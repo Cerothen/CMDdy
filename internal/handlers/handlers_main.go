@@ -210,11 +210,16 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	// Hosts
 	mux.Handle("GET /api/templates", authed(h.handleListTemplates))
 	mux.Handle("GET /api/templates/export", authed(h.handleExportTemplates))
-	mux.Handle("POST /api/templates/import", editorMw(h.handleImportTemplates))
-	mux.Handle("POST /api/templates", editorMw(h.handleSaveTemplate))
-	mux.Handle("PUT /api/templates/{id}", editorMw(h.handleSaveTemplate))
-	mux.Handle("DELETE /api/templates/{id}", editorMw(h.handleDeleteTemplate))
-	mux.Handle("POST /api/templates/{id}/apply", editorMw(h.handleApplyTemplate))
+	// Templates are shared by all users. Viewers get edit on the hosts feature by default
+	// (per-host tags decide what they may change), so writes also need an edit grant.
+	templateEditMw := func(next http.HandlerFunc) http.Handler {
+		return h.anyEditMw(h.featureGuard("edit", next).ServeHTTP)
+	}
+	mux.Handle("POST /api/templates/import", templateEditMw(h.handleImportTemplates))
+	mux.Handle("POST /api/templates", templateEditMw(h.handleSaveTemplate))
+	mux.Handle("PUT /api/templates/{id}", templateEditMw(h.handleSaveTemplate))
+	mux.Handle("DELETE /api/templates/{id}", templateEditMw(h.handleDeleteTemplate))
+	mux.Handle("POST /api/templates/{id}/apply", templateEditMw(h.handleApplyTemplate))
 	mux.Handle("GET /api/hosts", authed(h.handleListHosts))
 	mux.Handle("POST /api/hosts", h.anyEditMw(h.handleCreateHost))
 	mux.Handle("PUT /api/hosts/reorder", h.anyEditMw(h.handleReorderHosts))
