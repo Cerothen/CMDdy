@@ -528,7 +528,7 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie("cmddy_session"); err == nil {
 		_ = h.auth.Logout(cookie.Value)
 	}
-	http.SetCookie(w, &http.Cookie{Name: "cmddy_session", Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: "cmddy_session", Value: "", Path: "/", HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r)})
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "logged out"})
 }
 
