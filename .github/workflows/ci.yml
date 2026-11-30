@@ -85,6 +85,41 @@ jobs:
           sarif_file: gosec.sarif
           category: gosec
 
+  caddy-validate:
+    name: Caddyfile validation with real Caddy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build stock Caddy and Caddy with CMDdy's supported plugins
+        run: |
+          mkdir -p "$RUNNER_TEMP/caddy"
+          GOBIN="$RUNNER_TEMP/caddy" go install github.com/caddyserver/caddy/v2/cmd/caddy@latest
+          go run github.com/caddyserver/xcaddy/cmd/xcaddy@latest build --output "$RUNNER_TEMP/caddy/caddy-full" \
+            --with github.com/mholt/caddy-l4 \
+            --with github.com/Javex/caddy-fail2ban \
+            --with github.com/hslatman/caddy-crowdsec-bouncer/http \
+            --with github.com/hslatman/caddy-crowdsec-bouncer/layer4 \
+            --with github.com/hslatman/caddy-crowdsec-bouncer/appsec \
+            --with github.com/mholt/caddy-ratelimit \
+            --with github.com/greenpau/caddy-security \
+            --with github.com/muety/caddy-remote-host \
+            --with github.com/porech/caddy-maxmind-geolocation \
+            --with github.com/corazawaf/coraza-caddy/v2 \
+            --with github.com/caddy-dns/cloudflare
+      - name: Validate generated Caddyfiles
+        shell: bash # -o pipefail, so a test failure isn't hidden by tee
+        run: |
+          export CADDY_STOCK_BIN="$RUNNER_TEMP/caddy/caddy"
+          export CADDY_L4_BIN="$RUNNER_TEMP/caddy/caddy-full"
+          export CADDY_SEC_BIN="$RUNNER_TEMP/caddy/caddy-full"
+          export CADDY_FULL_BIN="$RUNNER_TEMP/caddy/caddy-full"
+          export CADDY_WAF_BIN="$RUNNER_TEMP/caddy/caddy-full"
+          go test -count=1 -v ./internal/caddyfile 2>&1 | tee caddy-test.log
+          if grep -q -- "--- SKIP" caddy-test.log; then echo "::warning::some Caddy validation tests were skipped"; fi
+
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
     needs: test
