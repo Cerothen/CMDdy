@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to CMDdy are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/). Development notes from before this file are in
+[CHANGES.md](CHANGES.md).
+
+## [Unreleased]
+
+### Security
+- DNS provider credentials and the settings that hold client secrets, tokens and passwords are encrypted at
+  rest (AES-256-GCM, key in `secret.key` next to the database). Existing values are encrypted on their next
+  save. Back up `secret.key` with the database.
+- OpenID Connect sign-in now uses the maintained `coreos/go-oidc` and `golang.org/x/oauth2` libraries instead
+  of hand-written token checks.
+- Viewers can no longer create, change, import or delete shared templates.
+- The logout cookie now carries `SameSite=Strict` and `Secure`.
+- Added `SECURITY.md` with a private reporting process.
+
+### Changed
+- Go module path is now `github.com/Cerothen/CMDdy`.
+- Flatpak app ID is now `io.github.cerothen.CMDdy`. Existing Flatpak installs keep their data under the old ID.
+- The `internal/uitls` package (web UI TLS) is renamed `internal/webtls`.
+- Flatpak, OPNsense, Windows on ARM and macOS are marked experimental.
+
+### Fixed
+- Data race when the web UI listener closed.
+
+### Added
+- Continuous integration: tests on Linux, Windows and macOS, linting, `govulncheck`, `gosec`, CodeQL,
+  cross-builds and Caddyfile validation against real Caddy builds. Dependabot for dependencies.
+- Tests that walk every API route for authentication and permission checks, and tests for sign-in, logout,
+  cross-site request refusal and two-factor sign-in.
