@@ -1,4 +1,4 @@
-// Package uitls serves CMDdy's own web UI over HTTPS.
+// Package webtls serves CMDdy's own web UI over HTTPS.
 //
 // With no certificate configured, CMDdy makes a small local certificate authority in
 // the data directory ("ui-tls/ca.crt") and a server certificate signed by it for this
@@ -6,7 +6,7 @@
 // from Global Settings > Web UI). Plain-HTTP requests to the same port get a redirect
 // to HTTPS, so existing http:// bookmarks keep working; plain HTTP from the machine
 // itself (a local reverse proxy) is still answered directly.
-package uitls
+package webtls
 
 import (
 	"bufio"

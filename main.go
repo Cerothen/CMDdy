@@ -28,7 +28,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/plugins"
 	"github.com/Cerothen/CMDdy/internal/service"
 	"github.com/Cerothen/CMDdy/internal/tunnel"
-	"github.com/Cerothen/CMDdy/internal/uitls"
+	"github.com/Cerothen/CMDdy/internal/webtls"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -446,9 +446,9 @@ func serve(o serveOptions, stop <-chan struct{}) {
 
 // uiTLSFor sets up HTTPS for the web UI: configured certificate files, else the
 // local CA (unless ui_tls is "off"). nil means plain HTTP.
-func uiTLSFor(cfg *config.Config, dataDir string) *uitls.Manager {
+func uiTLSFor(cfg *config.Config, dataDir string) *webtls.Manager {
 	if cfg.TLSCertFile != "" || cfg.TLSKeyFile != "" {
-		m, err := uitls.NewFiles(cfg.TLSCertFile, cfg.TLSKeyFile)
+		m, err := webtls.NewFiles(cfg.TLSCertFile, cfg.TLSKeyFile)
 		if err != nil {
 			log.Fatalf("web UI certificate (tls_cert_file / tls_key_file): %v", err)
 		}
@@ -458,7 +458,7 @@ func uiTLSFor(cfg *config.Config, dataDir string) *uitls.Manager {
 	case "off", "false", "no", "http":
 		return nil
 	}
-	m, err := uitls.NewAuto(dataDir)
+	m, err := webtls.NewAuto(dataDir)
 	if err != nil {
 		log.Printf("web UI: could not set up the local CA, serving plain HTTP: %v", err)
 		return nil
