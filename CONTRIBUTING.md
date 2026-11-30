@@ -36,7 +36,7 @@ those tests (CI does this):
 | Variable | Caddy build |
 | --- | --- |
 | `CADDY_STOCK_BIN` | plain Caddy, no plugins |
-| `CADDY_L4_BIN`, `CADDY_SEC_BIN`, `CADDY_FULL_BIN` | Caddy with the plugins CMDdy supports (see `ci.yml`) |
+| `CADDY_L4_BIN`, `CADDY_SEC_BIN`, `CADDY_FULL_BIN`, `CADDY_WAF_BIN` | Caddy with the plugins CMDdy supports (see `ci.yml`) |
 
 ## Releases
 
