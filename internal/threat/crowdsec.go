@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -225,8 +226,7 @@ func (c *CrowdSec) DeleteIP(ctx context.Context, ip string) (int, error) {
 	if err := c.do(ctx, http.MethodDelete, "/v1/decisions?ip="+url.QueryEscape(ip), nil, "machine", &res); err != nil {
 		return 0, err
 	}
-	n := 0
-	fmt.Sscanf(res.NbDeleted, "%d", &n)
+	n, _ := strconv.Atoi(res.NbDeleted) // count is informational; 0 if unparsable
 	return n, nil
 }
 

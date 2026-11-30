@@ -36,7 +36,6 @@ type Capabilities struct {
 // Manager handles Caddy module inspection, plugin dependencies, and xcaddy builds.
 type Manager struct {
 	mu        sync.Mutex
-	capCache  *Capabilities
 	modCache  []string
 	capExpiry time.Time
 	db        *database.DB
