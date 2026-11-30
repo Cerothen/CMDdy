@@ -53,7 +53,8 @@ func TestOIDCFlow(t *testing.T) {
 		}
 		tok := signJWT(t, key, "k1", map[string]interface{}{"iss": srv.URL, "aud": "cmddy", "sub": "u1", "nonce": nonce,
 			"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "preferred_username": "alice", "groups": []string{"ops"}})
-		json.NewEncoder(w).Encode(map[string]string{"id_token": tok, "token_type": "Bearer"})
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"id_token": tok, "access_token": "at", "token_type": "Bearer"})
 	})
 	srv = httptest.NewTLSServer(mux)
 	defer srv.Close()
