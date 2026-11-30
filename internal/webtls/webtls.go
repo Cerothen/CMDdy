@@ -402,8 +402,7 @@ func (l *dualListener) loop() {
 				time.Sleep(50 * time.Millisecond)
 				continue
 			}
-			l.err = err
-			l.Close()
+			_ = l.closeWith(err)
 			return
 		}
 		go l.sniff(c)
@@ -449,9 +448,14 @@ func (l *dualListener) Accept() (net.Conn, error) {
 	}
 }
 
-func (l *dualListener) Close() error {
+func (l *dualListener) Close() error { return l.closeWith(nil) }
+
+// closeWith closes the listener once. cause (the inner Accept error, if any) is set
+// before done is closed, so Accept reads it without a data race.
+func (l *dualListener) closeWith(cause error) error {
 	var err error
 	l.once.Do(func() {
+		l.err = cause
 		close(l.done)
 		err = l.Listener.Close()
 	})
