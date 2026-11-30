@@ -1,5 +1,7 @@
 # CMDdy on OPNsense
 
+> **Experimental.** This package has not yet been run on OPNsense. Please report what works and what doesn't.
+
 ## Install
 
 Copy the package to the firewall and install it as root (Console option 8, or SSH):

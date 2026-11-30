@@ -1,5 +1,15 @@
 # CMDdy
 
+[![CI](https://github.com/Cerothen/CMDdy/actions/workflows/ci.yml/badge.svg)](https://github.com/Cerothen/CMDdy/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Cerothen/CMDdy/actions/workflows/codeql.yml/badge.svg)](https://github.com/Cerothen/CMDdy/actions/workflows/codeql.yml)
+![Status: beta](https://img.shields.io/badge/status-beta-orange)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+
+> **Beta software.** CMDdy is young and has not had an independent security review. It holds certificate keys,
+> DNS API tokens and admin sign-ins, so keep its web interface off the public internet, keep backups private,
+> and check the [feature status](#project-status) before you rely on a feature. Report security issues privately
+> as described in [SECURITY.md](SECURITY.md).
+
 CMDdy is a self-hosted web app that runs, configures and watches the [Caddy](https://caddyserver.com)
 web server for you. You manage reverse-proxy hosts, certificates, access control, threat blocking, health checks
 and statistics in a browser. CMDdy writes the Caddyfile, checks it with Caddy before every change, and
@@ -55,6 +65,7 @@ Japanese, Korean and Hindi.
 ## Contents
 
 - [Screenshots](#screenshots)
+- [Project status](#project-status)
 - [Documentation](docs/index.md)
 - [Features](#features)
 - [Supported systems](#supported-systems)
@@ -81,6 +92,28 @@ Japanese, Korean and Hindi.
 - [Disclaimers](#disclaimers)
 - [Trademarks](#trademarks)
 - [License](#license)
+
+---
+
+## Project status
+
+CMDdy is in **beta**. The table shows how well each area is checked today. "Automated tests" means the CI
+workflow exercises it on every change; "limited tests" means some unit tests but no end-to-end coverage;
+"experimental" means it has not been verified on the real target and may not work.
+
+| Area | Status | How it is checked |
+| --- | --- | --- |
+| Caddyfile generation (hosts, routes, TLS, access control) | Beta, automated tests | Unit tests, then `caddy adapt --validate` with stock and plugin Caddy builds in CI |
+| Password sign-in, sessions, CSRF, lockout, TOTP, API tokens | Beta, automated tests | Unit and HTTP-level tests |
+| Permissions (roles, groups, tags) | Beta, automated tests | Every API route is checked for sign-in and read-only limits |
+| OpenID Connect single sign-on | Beta, limited tests | Uses `go-oidc`; tested against a fake identity provider |
+| SAML single sign-on | Beta, limited tests | Uses `crewjam/saml`; no automated end-to-end test yet |
+| Passkeys (WebAuthn) | Beta, limited tests | Uses `go-webauthn`; no automated end-to-end test yet |
+| Threat blocking (fail2ban, CrowdSec), web firewall, Layer 4 | Beta, limited tests | Generated config validated with Caddy; integrations tested manually |
+| Monitoring, notifications, statistics, request history | Beta, limited tests | Unit tests |
+| Build Center, importer, SSH tunnel | Beta, limited tests | Unit tests; real builds and tunnels tested manually |
+| Windows (x64), Linux, Docker, .deb, .rpm, Arch, Alpine packages | Beta | Built in CI; installed and run by hand |
+| Windows on ARM, macOS, Flatpak, OPNsense | **Experimental** | Built only; not run on the target system |
 
 ---
 
@@ -293,16 +326,16 @@ Japanese, Korean and Hindi.
 | System | CPU | Download | Notes |
 | --- | --- | --- | --- |
 | Windows 10 / 11, Windows Server 2016 or newer | x64 (amd64) | `cmddy-windows.zip` | Tested |
-| Windows 11 on ARM | arm64 | build from source | Built by `build.sh` |
+| Windows 11 on ARM | arm64 | build from source | **Experimental**: built by `build.sh`, not run in testing |
 | Linux (any modern distribution, systemd or OpenRC) | x86-64, arm64 | `cmddy-linux.tar.gz` | Tested |
 | Debian 11+ / Ubuntu 22.04+ / Raspberry Pi OS (64-bit) | amd64, arm64 | `cmddy-debian-amd64.deb`, `cmddy-debian-arm64.deb` | Installed and removed in testing |
 | Fedora, RHEL / Rocky / AlmaLinux 9+, openSUSE | x86_64, aarch64 | `cmddy-<version>-1.x86_64.rpm` (built by `build.sh`) | Installed in testing (Fedora) |
 | Arch Linux, Manjaro, EndeavourOS | x86_64, aarch64 | `cmddy-<version>-1-x86_64.pkg.tar.zst` (built by `build.sh`) | Installed and removed in testing |
 | Alpine Linux 3.17+ (OpenRC) | x86_64, aarch64 | `cmddy_<version>-r1_x86_64.apk` (built by `build.sh`) | Installed and removed in testing |
 | Docker / Podman | amd64, arm64 | `Dockerfile`, `packaging/docker/compose.yaml` | Image built and run in testing |
-| Flatpak (per-user desktop install) | x86_64, aarch64 | `packaging/flatpak/` (built by `build.sh` with flatpak-builder) | Manifest checked; not built in testing |
-| OPNsense (FreeBSD 14 based releases) | amd64 | `cmddy-opnsense-amd64.pkg` | Package format checked; not yet run on OPNsense |
-| macOS 12 or newer | Apple silicon (arm64) | build from source | Experimental, not regularly tested |
+| Flatpak (per-user desktop install) | x86_64, aarch64 | `packaging/flatpak/` (built by `build.sh` with flatpak-builder) | **Experimental**: manifest checked, not built in testing |
+| OPNsense (FreeBSD 14 based releases) | amd64 | `cmddy-opnsense-amd64.pkg` | **Experimental**: package format checked, not yet run on OPNsense |
+| macOS 12 or newer | Apple silicon (arm64) | build from source | **Experimental**: not regularly tested |
 
 CMDdy has no runtime dependencies. The Build Center needs internet access the first time to download
 Go, xcaddy and the Caddy source.
@@ -472,6 +505,8 @@ other containers or reach services on the host. A health check calls the web int
 
 ### Flatpak
 
+> **Experimental.** The manifest has been checked but the bundle has not been built and run in testing.
+
 For running CMDdy as yourself on a desktop. `build.sh` builds `cmddy-<version>-x86_64.flatpak` when
 `flatpak-builder` and the `org.freedesktop.Platform//24.08` runtime are installed:
 
@@ -520,6 +555,8 @@ Then run `launchctl load ~/Library/LaunchAgents/local.cmddy.plist`. The first-st
 to the log file.
 
 ### OPNsense
+
+> **Experimental.** The package format has been checked but it has not yet been run on OPNsense.
 
 ```sh
 pkg add ./cmddy-opnsense-amd64.pkg
@@ -760,6 +797,8 @@ Back this folder up. It contains private keys, password hashes and API secrets.
   they need.
 - **Keep backups private.** Full backups and the data folder contain certificate private keys, password hashes,
   API tokens and SSH keys.
+- **Back up `secret.key` with the database.** DNS credentials and other stored secrets are encrypted with it;
+  without it they must be entered again. Full backups include it.
 - **Keep Caddy current.** Rebuild in the Build Center from time to time to pick up Caddy and plugin security
   fixes.
 - **Prefer SSH keys** over passwords for the tunnel, and use a dedicated account on the server.
