@@ -132,7 +132,11 @@ func (db *DB) GetSecurityConfig() models.SecurityConfig {
 
 // SaveSecurityConfig stores the caddy-security config; the whole config needs an apply.
 func (db *DB) SaveSecurityConfig(s models.SecurityConfig) error {
-	_, err := db.conn.Exec(`UPDATE global_settings SET security_config = ?, pending_reload = 1 WHERE id = 1`, marshalJSON(s))
+	sealed, err := db.sealJSON(s)
+	if err != nil {
+		return err
+	}
+	_, err = db.conn.Exec(`UPDATE global_settings SET security_config = ?, pending_reload = 1 WHERE id = 1`, sealed)
 	if err == nil {
 		_, _ = db.conn.Exec(`UPDATE hosts SET pending = 1 WHERE security_policy_id IS NOT NULL`)
 	}
@@ -152,7 +156,11 @@ func (db *DB) SaveTunnelSettings(s models.TunnelSettings) error {
 	if tunnelCaddyKey(db.GetTunnelSettings()) == tunnelCaddyKey(s) {
 		return db.SaveTunnelSettingsQuiet(s)
 	}
-	_, err := db.conn.Exec(`UPDATE global_settings SET tunnel_settings = ?, pending_reload = 1 WHERE id = 1`, marshalJSON(s))
+	sealed, err := db.sealJSON(s)
+	if err != nil {
+		return err
+	}
+	_, err = db.conn.Exec(`UPDATE global_settings SET tunnel_settings = ?, pending_reload = 1 WHERE id = 1`, sealed)
 	return err
 }
 
@@ -167,7 +175,11 @@ func tunnelCaddyKey(s models.TunnelSettings) string {
 
 // SaveTunnelSettingsQuiet stores the settings without marking the configuration pending.
 func (db *DB) SaveTunnelSettingsQuiet(s models.TunnelSettings) error {
-	_, err := db.conn.Exec(`UPDATE global_settings SET tunnel_settings = ? WHERE id = 1`, marshalJSON(s))
+	sealed, err := db.sealJSON(s)
+	if err != nil {
+		return err
+	}
+	_, err = db.conn.Exec(`UPDATE global_settings SET tunnel_settings = ? WHERE id = 1`, sealed)
 	return err
 }
 
@@ -180,7 +192,11 @@ func (db *DB) GetStatsAPISettings() models.StatsAPISettings {
 
 // SaveStatsAPISettings stores the statistics API settings (no Caddyfile change).
 func (db *DB) SaveStatsAPISettings(s models.StatsAPISettings) error {
-	_, err := db.conn.Exec(`UPDATE global_settings SET stats_api_settings = ? WHERE id = 1`, marshalJSON(s.Normalized()))
+	sealed, err := db.sealJSON(s.Normalized())
+	if err != nil {
+		return err
+	}
+	_, err = db.conn.Exec(`UPDATE global_settings SET stats_api_settings = ? WHERE id = 1`, sealed)
 	return err
 }
 
@@ -214,7 +230,11 @@ func (db *DB) GetSSOSettings() models.SSOSettings {
 
 // SaveSSOSettings stores the single sign-on settings (no Caddyfile change).
 func (db *DB) SaveSSOSettings(s models.SSOSettings) error {
-	_, err := db.conn.Exec(`UPDATE global_settings SET sso_settings = ? WHERE id = 1`, marshalJSON(s.Normalized()))
+	sealed, err := db.sealJSON(s.Normalized())
+	if err != nil {
+		return err
+	}
+	_, err = db.conn.Exec(`UPDATE global_settings SET sso_settings = ? WHERE id = 1`, sealed)
 	return err
 }
 

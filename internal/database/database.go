@@ -15,6 +15,7 @@ import (
 type DB struct {
 	conn *sql.DB
 	path string
+	key  []byte // AES-256 key for secrets at rest (see secrets.go)
 }
 
 // Path is the database file.
@@ -29,7 +30,12 @@ func New(dbPath string) (*DB, error) {
 	}
 	conn.SetMaxOpenConns(1)
 
-	db := &DB{conn: conn, path: dbPath}
+	key, err := loadOrCreateKey(dbPath)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("secret key: %w", err)
+	}
+	db := &DB{conn: conn, path: dbPath, key: key}
 	if err := db.migrate(); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
@@ -1435,13 +1441,20 @@ func (db *DB) GetTLSConfig() (*models.TLSConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+	if tc.DNSCredentials, err = db.open(tc.DNSCredentials); err != nil {
+		return nil, err
+	}
 	return tc, nil
 }
 
 func (db *DB) SaveTLSConfig(tc *models.TLSConfig) error {
-	_, err := db.conn.Exec(
+	creds, err := db.seal(tc.DNSCredentials)
+	if err != nil {
+		return err
+	}
+	_, err = db.conn.Exec(
 		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=? WHERE id=1`,
-		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, tc.DNSCredentials, tc.ACMEProfile,
+		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, creds, tc.ACMEProfile,
 	)
 	if err == nil {
 		_ = db.SetPendingReload(true)

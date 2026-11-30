@@ -223,6 +223,10 @@ func (db *DB) getJSONSetting(col string, v interface{}) bool {
 	if err := db.conn.QueryRow(`SELECT ` + col + ` FROM global_settings WHERE id = 1`).Scan(&raw); err != nil || strings.TrimSpace(raw) == "" {
 		return false
 	}
+	raw, err := db.open(raw)
+	if err != nil {
+		return false
+	}
 	return json.Unmarshal([]byte(raw), v) == nil
 }
 
@@ -261,7 +265,11 @@ func (db *DB) GetNotifySettings() models.NotifySettings {
 
 // SaveNotifySettings stores the notification settings.
 func (db *DB) SaveNotifySettings(s models.NotifySettings) error {
-	_, err := db.conn.Exec(`UPDATE global_settings SET notify_settings = ? WHERE id = 1`, marshalJSON(s.Normalized()))
+	sealed, err := db.sealJSON(s.Normalized())
+	if err != nil {
+		return err
+	}
+	_, err = db.conn.Exec(`UPDATE global_settings SET notify_settings = ? WHERE id = 1`, sealed)
 	return err
 }
 
