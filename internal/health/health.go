@@ -671,9 +671,8 @@ func (m *Monitor) record(id int64, r Result) {
 			_ = m.db.AddHealthEvent(id, now, "down", r.Error)
 			m.notify(Transition{ID: id, Name: st.name, State: "down", Detail: r.Error, Since: since})
 		}
-	} else if prev == "unknown" && st.status.Failures < st.cfg.FailThreshold {
-		// stay unknown until the threshold is reached
 	}
+	// A monitor that was "unknown" stays unknown until FailThreshold is reached.
 	if st.status.State == "down" && st.cfg.PageEnabled && now.Sub(st.downSince) >= st.cfg.DownAfter {
 		m.setPageLocked(id, st, true)
 	}
