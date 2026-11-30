@@ -1,0 +1,17 @@
+/* For a CMDdy icon embedded as an INLINE SVG. The standalone loading.svg
+   contains these same rules and works without external dependencies. */
+@keyframes cmddy-outer-clockwise { to { transform: rotate(360deg); } }
+@keyframes cmddy-inner-counterclockwise { to { transform: rotate(-360deg); } }
+.cmddy-loader #outer-vanes {
+  transform-origin: 0px 0px;
+  animation: cmddy-outer-clockwise 12s linear infinite;
+}
+.cmddy-loader #inner-network {
+  transform-origin: 0px 0px;
+  animation: cmddy-inner-counterclockwise 6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmddy-loader #outer-vanes, .cmddy-loader #inner-network {
+    animation: none !important;
+  }
+}
