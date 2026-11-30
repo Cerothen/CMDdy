@@ -1,4 +1,4 @@
-package uitls
+package webtls
 
 import (
 	"crypto/tls"

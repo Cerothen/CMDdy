@@ -29,13 +29,13 @@ import (
 	"github.com/Cerothen/CMDdy/internal/reqlog"
 	"github.com/Cerothen/CMDdy/internal/threat"
 	"github.com/Cerothen/CMDdy/internal/tunnel"
-	"github.com/Cerothen/CMDdy/internal/uitls"
+	"github.com/Cerothen/CMDdy/internal/webtls"
 )
 
 // Handler holds all application dependencies.
 type Handler struct {
-	certw      certWatch      // certificate reload and expiry watcher
-	uiTLS      *uitls.Manager // web UI certificate (nil = plain HTTP)
+	certw      certWatch       // certificate reload and expiry watcher
+	uiTLS      *webtls.Manager // web UI certificate (nil = plain HTTP)
 	live       liveHub
 	routes     []apiRoute // registered API routes (for /api/openapi.json)
 	db         *database.DB
