@@ -1,0 +1,516 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log"
+	"mime"
+	"net/http"
+	"os"
+	"os/signal"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Cerothen/CMDdy/internal/audit"
+	"github.com/Cerothen/CMDdy/internal/auth"
+	"github.com/Cerothen/CMDdy/internal/caddy"
+	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/config"
+	"github.com/Cerothen/CMDdy/internal/database"
+	"github.com/Cerothen/CMDdy/internal/handlers"
+	"github.com/Cerothen/CMDdy/internal/plugins"
+	"github.com/Cerothen/CMDdy/internal/service"
+	"github.com/Cerothen/CMDdy/internal/tunnel"
+	"github.com/Cerothen/CMDdy/internal/uitls"
+	"golang.org/x/crypto/bcrypt"
+)
+
+//go:embed frontend/templates frontend/static
+var frontendFS embed.FS
+
+// helpFS holds the help documents shown in the UI's Help page (and readable on GitHub).
+//
+//go:embed README.md README-linux.md CHANGES.md docs
+var helpFS embed.FS
+
+var version = "dev"
+
+// uiCSP is the Content-Security-Policy of the web UI page.
+const uiCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; " +
+	"base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
+func main() {
+	// The SSH tunnel runs this program as its password helper (SSH_ASKPASS).
+	if tunnel.AskPass() {
+		return
+	}
+	configFlag := flag.String("config", "", "Path to config.yaml")
+	dataDirFlag := flag.String("datadir", "", "Path to data directory (defaults to ./data next to executable)")
+	listenFlag := flag.String("listen", "", "HTTP listen address override (e.g. :8443)")
+	versionFlag := flag.Bool("version", false, "Print version and exit")
+	hashPwFlag := flag.String("hash-password", "", "Generate a bcrypt password hash for config.yaml and exit")
+	installFlag := flag.Bool("install-service", false, "Install and start CMDdy as a system service (Windows service, systemd, OpenRC, launchd or rc.d) using --datadir/--config/--listen, then exit")
+	uninstallFlag := flag.Bool("uninstall-service", false, "Stop and remove the CMDdy system service (the data directory is kept), then exit")
+	initConfigFlag := flag.String("init-config", "", "Create a new config.yaml at this path with a random admin password (printed once), then exit")
+	httpPortFlag := flag.Int("http-port", 0, "With --init-config: the default HTTP port Caddy serves hosts on (default 80)")
+	httpsPortFlag := flag.Int("https-port", 0, "With --init-config: the default HTTPS port Caddy serves hosts on (default 443)")
+	serviceUserFlag := flag.String("service-user", "", "Account the service runs as on Linux and FreeBSD (default cmddy, created if missing)")
+	flag.Parse()
+
+	if *versionFlag {
+		fmt.Printf("cmddy %s\n", version)
+		return
+	}
+
+	if *hashPwFlag != "" {
+		hash, err := bcrypt.GenerateFromPassword([]byte(*hashPwFlag), 12)
+		if err != nil {
+			log.Fatalf("failed to hash password: %v", err)
+		}
+		fmt.Println(string(hash))
+		return
+	}
+
+	if *initConfigFlag != "" {
+		if *httpPortFlag < 0 || *httpPortFlag > 65535 || *httpsPortFlag < 0 || *httpsPortFlag > 65535 {
+			fmt.Fprintln(os.Stderr, "Error: ports must be between 1 and 65535")
+			os.Exit(1)
+		}
+		pw, err := config.CreateConfig(*initConfigFlag, *httpPortFlag, *httpsPortFlag)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Created %s\nSign in with  user: admin   password: %s\n(shown only now; only its hash is saved)\n", *initConfigFlag, pw)
+		return
+	}
+
+	opts := serveOptions{configPath: *configFlag, dataDir: *dataDirFlag, listen: *listenFlag}
+
+	if *installFlag || *uninstallFlag {
+		if err := serviceCommand(opts, *installFlag, *serviceUserFlag); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if service.RunningAsService() {
+		// Under the Windows service manager there is no console: log to a file in the
+		// data directory and stop when the service is stopped.
+		closeLog := serviceLog(opts)
+		defer closeLog()
+		if err := service.Run(func(stop <-chan struct{}) { serve(opts, stop) }); err != nil {
+			log.Fatalf("service: %v", err)
+		}
+		return
+	}
+	serve(opts, nil)
+}
+
+// serveOptions are the command-line settings that pick the data and config.
+type serveOptions struct {
+	configPath string
+	dataDir    string
+	listen     string
+}
+
+// resolveDataDir returns the absolute data directory (default ./data next to the program).
+func resolveDataDir(d string) string {
+	if d == "" {
+		d = config.DefaultDataDir()
+	}
+	if abs, err := filepath.Abs(d); err == nil {
+		d = abs
+	}
+	return d
+}
+
+// serviceLog sends log output to <datadir>/cmddy.log (the previous log is kept as
+// cmddy.log.1 once it passes 10 MB).
+func serviceLog(o serveOptions) func() {
+	dir := resolveDataDir(o.dataDir)
+	_ = os.MkdirAll(dir, 0o700)
+	p := filepath.Join(dir, "cmddy.log")
+	if st, err := os.Stat(p); err == nil && st.Size() > 10<<20 {
+		_ = os.Rename(p, p+".1")
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return func() {}
+	}
+	log.SetOutput(f)
+	os.Stdout, os.Stderr = f, f
+	return func() { _ = f.Close() }
+}
+
+// serviceCommand installs or removes the system service.
+func serviceCommand(o serveOptions, install bool, user string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
+	dataDir := resolveDataDir(o.dataDir)
+	so := service.Options{Exe: exe, DataDir: dataDir, Listen: o.listen, User: user}
+	if !install {
+		return service.Uninstall(so)
+	}
+	if err := service.CanInstall(); err != nil {
+		return err
+	}
+	cfgPath := o.configPath
+	if cfgPath != "" {
+		if cfgPath, err = filepath.Abs(cfgPath); err != nil {
+			return err
+		}
+		if _, err := os.Stat(cfgPath); err != nil {
+			return fmt.Errorf("config %s: %v", cfgPath, err)
+		}
+	} else {
+		if err := os.MkdirAll(dataDir, 0o700); err != nil {
+			return err
+		}
+		cfg, err := config.Load("", dataDir)
+		if err != nil {
+			return err
+		}
+		cfgPath = cfg.LoadedFrom
+		if cfgPath == "" {
+			// A service has no console to show the first-start password, so make the
+			// config now and show it here.
+			path, pw, err := config.CreateFirstRun(dataDir)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("\n================================================================\n"+
+				" Created %s\n"+
+				" Sign in with  user: admin   password: %s\n"+
+				" This password is shown only now; only its hash is saved.\n"+
+				"================================================================\n\n", path, pw)
+			cfgPath = path
+		}
+		if abs, err := filepath.Abs(cfgPath); err == nil {
+			cfgPath = abs
+		}
+	}
+	so.Config = cfgPath
+	return service.Install(so)
+}
+
+// serve runs CMDdy until it gets SIGINT/SIGTERM or stop is closed.
+func serve(o serveOptions, stop <-chan struct{}) {
+	configFlag, dataDirFlag, listenFlag := &o.configPath, &o.dataDir, &o.listen
+	dataDir := *dataDirFlag
+	if dataDir == "" {
+		dataDir = config.DefaultDataDir()
+	}
+	absDataDir, err := filepath.Abs(dataDir)
+	if err == nil {
+		dataDir = absDataDir
+	}
+
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		log.Fatalf("failed to create data directory %s: %v", dataDir, err)
+	}
+
+	cfg, err := config.Load(*configFlag, dataDir)
+	if err != nil {
+		log.Fatalf("failed to load configuration: %v", err)
+	}
+	// First run: no --config and no config.yaml in any of the usual places. Make one in the
+	// data directory with a random admin password, shown once here.
+	if *configFlag == "" && cfg.LoadedFrom == "" {
+		path, pw, err := config.CreateFirstRun(dataDir)
+		if err != nil {
+			log.Fatalf("no config.yaml was found and one could not be created: %v", err)
+		}
+		fmt.Printf("\n================================================================\n"+
+			" First start: created %s\n"+
+			" Sign in with  user: admin   password: %s\n"+
+			" This password is shown only now; only its hash is saved.\n"+
+			" Change it later with --hash-password and edit config.yaml.\n"+
+			"================================================================\n\n", path, pw)
+		if cfg, err = config.Load(path, dataDir); err != nil {
+			log.Fatalf("failed to load configuration: %v", err)
+		}
+	}
+
+	cfgDir := ""
+	if cfg.LoadedFrom != "" {
+		cfgDir = filepath.Dir(cfg.LoadedFrom)
+	}
+	config.ResolveBinaries(cfg, cfgDir, dataDir)
+	for _, p := range []*string{&cfg.TLSCertFile, &cfg.TLSKeyFile} {
+		if *p != "" && !filepath.IsAbs(*p) {
+			base := cfgDir
+			if base == "" {
+				base = dataDir
+			}
+			*p = filepath.Join(base, *p)
+		}
+	}
+
+	if *listenFlag != "" {
+		cfg.ListenAddr = *listenFlag
+	}
+	cfg.CaddyAdminAPI = adminAPIFor(cfg.CaddyAdminAPI, dataDir)
+
+	if cfg.Username == "" || cfg.PasswordHash == "" {
+		log.Printf("WARNING: superuser username or password_hash not set in config.yaml; superuser login will be disabled until configured")
+	}
+
+	if dbDir := filepath.Dir(cfg.DBPath); dbDir != "" && dbDir != "." {
+		if err := os.MkdirAll(dbDir, 0o755); err != nil {
+			log.Fatalf("failed to create database directory %s: %v", dbDir, err)
+		}
+	}
+
+	db, err := database.New(cfg.DBPath)
+	if err != nil {
+		log.Fatalf("failed to initialize database: %v", err)
+	}
+	defer db.Close()
+
+	_ = db.CleanExpiredSessions()
+	config.HardenPermissions(dataDir, cfg.LoadedFrom, cfg.DBPath, cfg.RequestsDBPath)
+
+	authSvc := auth.New(db, cfg.Username, cfg.PasswordHash)
+	sup := caddy.NewSupervisor(cfg.CaddyBin, cfg.CaddyAdminAPI, dataDir, db)
+	met := caddy.NewMetricsCollector(cfg.CaddyAdminAPI)
+	gen := caddyfile.New(db, dataDir, cfg.CaddyAdminAPI)
+	gen.SetDefaultPorts(cfg.HTTPPort, cfg.HTTPSPort)
+	plug := plugins.New(db, cfg.GoBin, cfg.XcaddyBin, cfg.CaddyBin, dataDir)
+	aud := audit.New(db)
+
+	_ = aud.LogSystem("startup", fmt.Sprintf("cmddy %s started (datadir=%s, listen=%s)", version, dataDir, cfg.ListenAddr))
+
+	uiTLS := uiTLSFor(cfg, dataDir)
+	handlers.AppVersion = version
+	mux := http.NewServeMux()
+	h := handlers.New(db, authSvc, sup, met, gen, plug, aud)
+	h.SetUITLS(uiTLS)
+	h.RegisterRoutes(mux)
+	h.SetConfigFile(cfg.LoadedFrom)
+	h.SetTunnelBinaries(cfg.SSHBin, cfg.PlinkBin)
+	statsPath := strings.TrimSpace(cfg.StatsAPIPath)
+	if statsPath == "" {
+		statsPath = "/api/v1/stats"
+	}
+	if !strings.HasPrefix(statsPath, "/") || strings.ContainsAny(statsPath, " ?#") || strings.HasPrefix(statsPath, "/static/") {
+		log.Printf("stats_api_path %q is not a usable path; using /api/v1/stats", statsPath)
+		statsPath = "/api/v1/stats"
+	}
+	h.SetStatsAPIPath(statsPath)
+	if err := h.SetRequestsDB(cfg.RequestsDBPath); err != nil {
+		log.Printf("request history database %s: %v (request history is off)", cfg.RequestsDBPath, err)
+		_ = aud.LogSystem("requests_db_failed", err.Error())
+	}
+	sup.SetRestartPolicy(h.RestartPolicy)
+	sup.SetPreStart(h.EnsureCaddyfile)
+	h.ApplyBinarySelection()
+	// Caddy now keeps its certificates inside the data directory; copy existing ones over once.
+	if gs, err := db.GetGlobalSettings(); err == nil && strings.TrimSpace(gs.StorageDir) == "" {
+		_ = caddy.EnsureHome(dataDir)
+		if src, err := caddy.MigrateLegacyStorage(dataDir); err != nil {
+			log.Printf("copying Caddy certificates from %s: %v", src, err)
+			_ = aud.LogSystem("caddy_storage_migrate_failed", err.Error())
+		} else if src != "" {
+			log.Printf("copied Caddy certificates from %s into %s", src, caddy.StorageDir(dataDir))
+			_ = aud.LogSystem("caddy_storage_migrated", "Copied certificates, local CA and ACME accounts from "+src+" into "+caddy.StorageDir(dataDir)+" (originals left in place)")
+		}
+	}
+	h.StartThreatEngine()
+	go h.AutoStart()
+
+	staticFS, err := fs.Sub(frontendFS, "frontend/static")
+	if err != nil {
+		log.Fatalf("failed to load embedded static assets: %v", err)
+	}
+	indexHTML, err := frontendFS.ReadFile("frontend/templates/index.html")
+	if err != nil {
+		log.Fatalf("failed to load embedded index.html: %v", err)
+	}
+
+	staticHandler := http.StripPrefix("/static/", http.FileServer(http.FS(staticFS)))
+
+	rootHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The UI is never framed by other sites (clickjacking) and responses are not sniffed.
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		if r.URL.Path == statsPath || r.URL.Path == statsPath+"/metrics" {
+			// Read-only statistics for other tools; authenticated with its own token.
+			h.ServeStatsAPI(w, r)
+			return
+		}
+		if r.URL.Path == "/ui-ca.crt" && uiTLS != nil && uiTLS.Auto() {
+			// The local CA that signs the web UI certificate, for adding to a trust store.
+			w.Header().Set("Content-Type", "application/x-x509-ca-cert")
+			w.Header().Set("Content-Disposition", `attachment; filename="cmddy-local-ca.crt"`)
+			http.ServeFile(w, r, uiTLS.CAFile())
+			return
+		}
+		if r.URL.Path == "/status" || r.URL.Path == "/status.json" {
+			// Public status page (only when turned on in Global Settings > Status page).
+			h.ServeStatusPage(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			limit := int64(32 << 20)
+			if r.URL.Path == "/api/login" {
+				limit = 64 << 10
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			// API answers carry config and account data: never kept by a browser or proxy cache.
+			w.Header().Set("Cache-Control", "no-store")
+			mux.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/static/") {
+			staticHandler.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/help-files/") {
+			serveHelpFile(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// The UI loads only its own script and styles, so injected markup can't run code
+		// or send data elsewhere even if some text slipped past escaping.
+		w.Header().Set("Content-Security-Policy", uiCSP)
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(indexHTML)
+	})
+
+	srv := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           rootHandler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       5 * time.Minute, // a slow client can't hold a connection open forever
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+	}
+
+	// Graceful shutdown
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		select {
+		case sig := <-sigCh:
+			log.Printf("received signal %v, shutting down...", sig)
+		case <-stop:
+			log.Printf("service stop requested, shutting down...")
+		}
+		h.Shutdown()
+		if sup.Status().Running {
+			if err := sup.Stop(); err != nil {
+				log.Printf("error stopping caddy: %v", err)
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("HTTP server shutdown error: %v", err)
+		}
+	}()
+
+	if uiTLS != nil {
+		ln, err := uiTLS.Listen(cfg.ListenAddr)
+		if err != nil {
+			log.Fatalf("server error: %v", err)
+		}
+		log.Printf("CMDdy %s listening on https://%s (data dir: %s)", version, cfg.ListenAddr, dataDir)
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("server error: %v", err)
+		}
+		return
+	}
+	log.Printf("CMDdy %s listening on http://%s (data dir: %s)", version, cfg.ListenAddr, dataDir)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("server error: %v", err)
+	}
+}
+
+// uiTLSFor sets up HTTPS for the web UI: configured certificate files, else the
+// local CA (unless ui_tls is "off"). nil means plain HTTP.
+func uiTLSFor(cfg *config.Config, dataDir string) *uitls.Manager {
+	if cfg.TLSCertFile != "" || cfg.TLSKeyFile != "" {
+		m, err := uitls.NewFiles(cfg.TLSCertFile, cfg.TLSKeyFile)
+		if err != nil {
+			log.Fatalf("web UI certificate (tls_cert_file / tls_key_file): %v", err)
+		}
+		return m
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.UITLS)) {
+	case "off", "false", "no", "http":
+		return nil
+	}
+	m, err := uitls.NewAuto(dataDir)
+	if err != nil {
+		log.Printf("web UI: could not set up the local CA, serving plain HTTP: %v", err)
+		return nil
+	}
+	return m
+}
+
+// adminAPIFor picks Caddy's admin API address. On Linux the default (an HTTP port on
+// localhost that any local user or process could use to reconfigure Caddy) becomes a
+// Unix socket inside the data directory that only CMDdy's account can open. Any other
+// value in config.yaml is kept as it is.
+func adminAPIFor(configured, dataDir string) string {
+	if runtime.GOOS != "linux" {
+		return configured
+	}
+	c := strings.TrimRight(strings.TrimSpace(configured), "/")
+	if c != "" && c != "http://localhost:2019" {
+		return configured
+	}
+	dir := filepath.Join(dataDir, "caddy")
+	sock := filepath.Join(dir, "admin.sock")
+	if len(sock) > 100 { // Unix socket paths are limited to about 108 bytes
+		log.Printf("data directory path is too long for Caddy's admin socket; using http://localhost:2019")
+		return "http://localhost:2019"
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "http://localhost:2019"
+	}
+	return "unix/" + sock
+}
+
+// serveHelpFile serves the embedded help documents: the READMEs, CHANGES.md and docs/.
+func serveHelpFile(w http.ResponseWriter, r *http.Request) {
+	name := path.Clean(strings.TrimPrefix(r.URL.Path, "/help-files/"))
+	allowed := name == "README.md" || name == "README-linux.md" || name == "CHANGES.md" || strings.HasPrefix(name, "docs/")
+	if !allowed || strings.Contains(name, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := helpFS.ReadFile(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ct := mime.TypeByExtension(path.Ext(name))
+	if strings.HasSuffix(name, ".md") {
+		ct = "text/markdown; charset=utf-8"
+	}
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(b)
+}

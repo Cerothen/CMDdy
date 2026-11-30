@@ -1,0 +1,40 @@
+#!/bin/sh
+# postinst for cmddy: creates the service account, the config and the data directory,
+# then enables and starts the service. Existing config and data are never replaced.
+set -e
+
+if [ "$1" = "configure" ]; then
+	if ! getent passwd cmddy >/dev/null; then
+		useradd --system --user-group --home-dir /var/lib/cmddy --no-create-home \
+			--shell /usr/sbin/nologin --comment "CMDdy service" cmddy
+	fi
+	# Data copied in by hand (or from a manual install): hand it to the service account.
+	if [ -d /var/lib/cmddy ] && [ "$(stat -c %U /var/lib/cmddy)" != cmddy ]; then
+		chown -R cmddy:cmddy /var/lib/cmddy
+	fi
+	install -d -o cmddy -g cmddy -m 0700 /var/lib/cmddy /var/lib/cmddy/home
+	install -d -o root -g cmddy -m 0750 /etc/cmddy
+	if [ ! -e /etc/cmddy/config.yaml ]; then
+		echo "================================================================"
+		/bin/cmddy --init-config /etc/cmddy/config.yaml
+		echo "Web UI: https://<this machine>:8443  (config: /etc/cmddy/config.yaml)"
+		echo "================================================================"
+	fi
+	chown root:cmddy /etc/cmddy/config.yaml
+	chmod 0640 /etc/cmddy/config.yaml
+
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload >/dev/null 2>&1 || true
+		if [ -z "$2" ]; then
+			systemctl enable cmddy.service >/dev/null 2>&1 || true
+		fi
+		if systemctl is-active --quiet caddy.service 2>/dev/null; then
+			echo "Note: the distribution's caddy.service is running and holds ports 80 and 443."
+			echo "CMDdy runs Caddy itself; stop it with: sudo systemctl disable --now caddy"
+		fi
+		if systemctl is-enabled --quiet cmddy.service 2>/dev/null; then
+			systemctl restart cmddy.service || true
+		fi
+	fi
+fi
+exit 0

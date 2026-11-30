@@ -1,0 +1,45 @@
+# systemd unit for CMDdy, installed by the cmddy RPM and Arch Linux packages.
+# Local changes: sudo systemctl edit cmddy (kept across upgrades).
+[Unit]
+Description=CMDdy: Caddy supervisor and web UI
+Documentation=file:///usr/share/doc/cmddy/README-linux.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cmddy
+Group=cmddy
+ExecStart=/usr/bin/cmddy --config /etc/cmddy/config.yaml --datadir /var/lib/cmddy
+WorkingDirectory=/var/lib/cmddy
+Restart=on-failure
+RestartSec=5
+# /var/lib/cmddy, owned by the cmddy account (systemd keeps it so).
+StateDirectory=cmddy
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/cmddy/home
+# Caddy (a child process) binds ports 80 and 443 without running as root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+LimitNOFILE=1048576
+UMask=0077
+# Hardening: the service can write only its data directory and can't gain privileges.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

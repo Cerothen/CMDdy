@@ -1,0 +1,71 @@
+package models
+
+import "time"
+
+// BanPolicy is the fail2ban-style policy of CMDdy's built-in ban engine.
+type BanPolicy struct {
+	MaxRetry    int    `json:"max_retry"`    // failures allowed within FindTime before a ban
+	FindTime    int    `json:"find_time"`    // seconds
+	BanTime     int    `json:"ban_time"`     // seconds; 0 = permanent
+	StatusCodes string `json:"status_codes"` // response codes that count as failures, one per line (e.g. 401, 403, 4xx)
+	Paths       string `json:"paths"`        // request paths that always count (one per line, * wildcard)
+}
+
+// DefaultBanPolicy mirrors fail2ban's defaults (5 failures in 10 minutes, 1 hour ban).
+func DefaultBanPolicy() BanPolicy {
+	return BanPolicy{MaxRetry: 5, FindTime: 600, BanTime: 3600, StatusCodes: "401\n403"}
+}
+
+// ThreatSettings are the global fail2ban / CrowdSec options (stored as JSON).
+type ThreatSettings struct {
+	EngineEnabled bool      `json:"engine_enabled"` // built-in ban engine watching Caddy's access logs
+	Policy        BanPolicy `json:"policy"`
+	BanScope      string    `json:"ban_scope"`    // "all" (ban on every fail2ban host) or "host"
+	IgnoreIPs     string    `json:"ignore_ips"`   // never banned / blocked by fail2ban (one per line)
+	IgnoreLAN     bool      `json:"ignore_lan"`   // never ban private / loopback addresses
+	MaxBanTime    int       `json:"max_ban_time"` // seconds; repeat offenders get double the previous ban up to this (0 = no increase)
+
+	CrowdSecMachineID       string `json:"crowdsec_machine_id"`       // watcher login for managing decisions
+	CrowdSecMachinePassword string `json:"crowdsec_machine_password"` // masked in API responses
+	CrowdSecIgnoreIPs       string `json:"crowdsec_ignore_ips"`       // never blocked by the bouncer (one per line)
+	CrowdSecBanDuration     string `json:"crowdsec_ban_duration"`     // default duration of manual bans, e.g. 4h
+
+	MaxMindAccountID  string `json:"maxmind_account_id"`
+	MaxMindLicenseKey string `json:"maxmind_license_key"` // masked in API responses
+}
+
+// DefaultThreatSettings is used when nothing has been saved yet.
+func DefaultThreatSettings() ThreatSettings {
+	return ThreatSettings{EngineEnabled: true, Policy: DefaultBanPolicy(), BanScope: "all", IgnoreLAN: true, CrowdSecBanDuration: "4h"}
+}
+
+// HostThreat are a host's fail2ban / CrowdSec overrides (stored as JSON on the host).
+type HostThreat struct {
+	OverridePolicy    bool      `json:"override_policy"`
+	Policy            BanPolicy `json:"policy"`
+	IgnoreIPs         string    `json:"ignore_ips"`          // extra fail2ban whitelist for this host
+	CrowdSecIgnoreIPs string    `json:"crowdsec_ignore_ips"` // extra CrowdSec whitelist for this host
+}
+
+// Ban is an IP blocked by the built-in ban engine (or by hand).
+type Ban struct {
+	ID         int64      `json:"id"`
+	IP         string     `json:"ip"`
+	HostID     int64      `json:"host_id"` // 0 = every host with fail2ban enabled
+	HostName   string     `json:"host_name,omitempty"`
+	Reason     string     `json:"reason"`
+	Source     string     `json:"source"` // auto, manual
+	Failures   int        `json:"failures"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  *time.Time `json:"expires_at"` // nil = permanent
+	UnbannedAt *time.Time `json:"unbanned_at,omitempty"`
+	UnbannedBy string     `json:"unbanned_by,omitempty"`
+}
+
+// Active reports whether the ban is in force at t.
+func (b Ban) Active(t time.Time) bool {
+	if b.UnbannedAt != nil {
+		return false
+	}
+	return b.ExpiresAt == nil || b.ExpiresAt.After(t)
+}

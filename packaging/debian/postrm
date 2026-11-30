@@ -1,0 +1,15 @@
+#!/bin/sh
+# postrm for cmddy. "remove" keeps everything but the program. "purge" also removes
+# /etc/cmddy; the data directory /var/lib/cmddy (database, certificates, Caddy builds)
+# is kept so a purge never loses hosts or certificates. Delete it by hand if wanted.
+set -e
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+if [ "$1" = "purge" ]; then
+	rm -rf /etc/cmddy
+	if [ -d /var/lib/cmddy ]; then
+		echo "Kept /var/lib/cmddy (database and certificates). Remove it with: sudo rm -rf /var/lib/cmddy"
+	fi
+fi
+exit 0

@@ -1,0 +1,86 @@
+# Access control
+
+Access control decides **who may reach a site**. It is set globally on the **Access Control** page (reusable
+providers, groups, lists and zones) and applied per host or per route on the editor's **Access Control** tab.
+
+The Access Control page has the tabs **Forward auth**, **Basic auth**, **IP access lists**, **caddy-security**
+and **Rate limits**. A tab whose plugin is missing shows a marker, and its section title carries a
+**Needs …** badge.
+
+## Order of evaluation
+
+Inside a host block, CMDdy writes access rules **before** any handler: first fail2ban bans and CrowdSec,
+then LAN only and IP rules, then country filters, then sign-in (basic auth, forward auth or caddy-security).
+Routes and the main handler come after. A request that fails an earlier rule never reaches a later one. Open
+**Advanced (Code) → Show where each line comes from** on a host to see the exact order for that host.
+
+## LAN only
+
+The simplest rule: only private addresses (`private_ranges`: 10/8, 172.16/12, 192.168/16, 127/8, fc00::/7,
+::1) may connect. Everyone else gets 403. Use it for admin panels you only use at home.
+
+> **Note:** With the [SSH tunnel](settings.md#ssh-tunnel) the real visitor address is passed to Caddy with the
+> PROXY protocol, so LAN only still works correctly.
+
+## IP rules on a host
+
+**Allow** or **block** a list of addresses and CIDR ranges directly on the host, or point to a list file (one
+entry per line). Spaces inside an address are rejected as you type.
+
+## IP access lists
+
+Named, reusable lists of ordered **allow** and **deny** rules. The first matching rule wins; a default action
+handles everything else. Rule types:
+
+| Type | Example |
+| --- | --- |
+| IP or CIDR | `203.0.113.7`, `198.51.100.0/24`, `2001:db8::/32` |
+| LAN | all private ranges |
+| List file | a file with one address per line |
+| Hostname | `home.example.net` (resolved continuously; needs the caddy-remote-host plugin) |
+
+Attach a list to any number of hosts or routes. Changing the list changes every host that uses it.
+
+## Basic auth
+
+**Basic auth groups** hold users and bcrypt password hashes. Users are stored inline, or in a `.basicauth` file
+in the data folder that you can edit in the browser. Assign a group to a host or a route.
+
+> **Warning:** Basic auth sends the password with every request. Only use it over HTTPS (CMDdy does so by
+> default), and prefer a sign-in provider for anything important.
+
+## Forward auth (sign-in providers)
+
+Forward auth asks another service whether a request is allowed. Presets are included for **Authentik**,
+**Authelia**, **VoidAuth**, **Tinyauth** and **oauth2-proxy**; OIDC providers such as Keycloak, Kanidm, Zitadel
+and Pocket ID work through oauth2-proxy.
+
+- **Pass-through paths** skip sign-in (for example `/api/*` for an app with its own tokens).
+- A provider can have a **health check**. While it is down, protected hosts show a "sign-in unavailable" page
+  (503) instead of an error.
+
+## caddy-security
+
+The [caddy-security](https://github.com/greenpau/caddy-security) plugin provides a **sign-in portal** with local
+accounts and OAuth/OIDC providers (Google, GitHub, GitLab, Microsoft Entra ID, Okta, Discord, AWS Cognito,
+Nextcloud, generic OIDC and more) and **authorization policies** you attach to hosts.
+
+Without the plugin, **+ Add portal** and **+ Add policy** are disabled. A host that is set to use a policy
+**fails closed** (403) if the plugin is missing, so it is never left open by accident.
+
+## Rate limits
+
+Rate limits (the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) plugin) answer `429 Too Many
+Requests` when a client sends too much. **Zones** are defined globally, keyed by client IP, hostname, a header
+or the path, with a number of events per window. A host or route can use the global zones, its own limit, or
+both.
+
+## "Why was this blocked?"
+
+The Threat Blocking page's **Overview** tab and the host's Threat Blocking tab have a tester: enter an IP,
+a path and a country, and CMDdy walks the host's rules and tells you which rule decides.
+
+## Related
+
+- [Threat blocking](threat-blocking.md) · [Caddy security practices](caddy-security-practices.md) ·
+  [Configuration examples](examples.md#a-lan-only-admin-panel)

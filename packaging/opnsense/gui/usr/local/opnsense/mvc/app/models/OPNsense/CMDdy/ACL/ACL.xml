@@ -1,0 +1,9 @@
+<acl>
+    <page-services-cmddy>
+        <name>Services: CMDdy</name>
+        <patterns>
+            <pattern>ui/cmddy/*</pattern>
+            <pattern>api/cmddy/*</pattern>
+        </patterns>
+    </page-services-cmddy>
+</acl>

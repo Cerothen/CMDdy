@@ -1,0 +1,2 @@
+# pre-deinstall for cmddy: stop the service (an upgrade starts it again in post-install).
+/usr/local/etc/rc.d/cmddy stop || true

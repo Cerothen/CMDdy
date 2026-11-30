@@ -1,0 +1,54 @@
+# CMDdy on OPNsense
+
+## Install
+
+Copy the package to the firewall and install it as root (Console option 8, or SSH):
+
+```sh
+pkg add ./cmddy-<version>.pkg
+```
+
+The install:
+
+- creates the `cmddy` account (no login), the data directory `/var/db/cmddy` and the log
+  folder `/var/log/cmddy`;
+- creates `/usr/local/etc/cmddy/config.yaml` with user `admin` and a random password, which
+  is printed once during the install, and Caddy's ports set to **10080 (HTTP) and 10443
+  (HTTPS)**, because OPNsense itself uses 80 and 443;
+- enables the service (`/etc/rc.conf.d/cmddy`) and starts it. It also starts at boot;
+- adds **Services > CMDdy (Caddy)** to the OPNsense menu: a page with the service status,
+  Start/Stop/Restart buttons and an **Open CMDdy** button (it reads the port from config.yaml).
+  CMDdy is also listed with the other services (Lobby dashboard and
+  System > Diagnostics > Services), where it can be started and stopped;
+- adds `configctl cmddy start|stop|restart|status` and a Monit check
+  (`/usr/local/etc/monit.opnsense.d/cmddy.conf`) that restarts CMDdy if it stops or its web UI
+  stops answering. Turn on **Services > Monit** to use it.
+
+The package is built for OPNsense releases based on FreeBSD 14 (amd64).
+
+## Use
+
+Open `https://<firewall address>:8443`. Add a firewall rule that allows TCP 8443 from your LAN
+only. CMDdy needs a Caddy binary: build one in the Build Center (Go is downloaded into the data
+directory) or install one with `pkg install caddy` and leave `caddy_bin: caddy` in config.yaml.
+
+To serve sites to the internet, forward WAN ports 80 and 443 to `127.0.0.1` ports 10080 and
+10443 (Firewall > NAT > Port Forward), after moving the OPNsense web GUI off port 443
+(System > Settings > Administration). The ports can be changed in CMDdy under
+Settings > Caddy.
+
+## Service
+
+```sh
+service cmddy status|start|stop|restart
+tail -f /var/log/cmddy/cmddy.log
+```
+
+## Remove
+
+```sh
+pkg delete cmddy
+```
+
+The config (`/usr/local/etc/cmddy`), the data (`/var/db/cmddy`) and the `cmddy` account are
+kept so hosts and certificates are never lost. Delete them by hand if you no longer need them.

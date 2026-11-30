@@ -1,0 +1,101 @@
+# nfpm configuration for the RPM (Fedora, RHEL/Rocky/Alma, openSUSE), Arch Linux and
+# Alpine packages. build.sh drives it through packaging/linuxpkg; it also works with the
+# nfpm command line (run from the source folder):
+#   CMDDY_VERSION=2026.11.30 CMDDY_ARCH=amd64 CMDDY_BIN=dist/cmddy-linux-amd64 \
+#     nfpm pkg --config packaging/linux/nfpm.yaml --packager rpm --target dist/
+name: cmddy
+arch: ${CMDDY_ARCH}
+platform: linux
+version: ${CMDDY_VERSION}
+version_schema: none
+release: "1"
+section: web
+priority: optional
+maintainer: CMDdy <noreply@cmddy.invalid>
+description: |
+  Caddy web server supervisor and web UI.
+  CMDdy configures, starts and monitors the Caddy web server from a web interface:
+  hosts and routes, certificates, access control, fail2ban-style bans, statistics and
+  request history. It runs as the "cmddy" account with its config in /etc/cmddy and its
+  data in /var/lib/cmddy.
+vendor: CMDdy
+homepage: https://github.com/Cerothen/CMDdy
+license: Apache-2.0
+
+contents:
+  - src: ${CMDDY_BIN}
+    dst: /usr/bin/cmddy
+    file_info: {mode: 0755}
+  - src: packaging/linux/setup.sh
+    dst: /usr/lib/cmddy/setup.sh
+    file_info: {mode: 0755}
+  - src: config.yaml.example
+    dst: /usr/share/doc/cmddy/config.yaml.example
+  - src: packaging/README-linux.md
+    dst: /usr/share/doc/cmddy/README-linux.md
+  - src: THIRD_PARTY_LICENSES.md
+    dst: /usr/share/licenses/cmddy/THIRD_PARTY_LICENSES.md
+  - src: LICENSE
+    dst: /usr/share/licenses/cmddy/LICENSE
+  - src: NOTICE
+    dst: /usr/share/licenses/cmddy/NOTICE
+  # systemd (RPM and Arch Linux)
+  - src: packaging/linux/cmddy.service
+    dst: /usr/lib/systemd/system/cmddy.service
+    packager: rpm
+  - src: packaging/linux/sysusers.conf
+    dst: /usr/lib/sysusers.d/cmddy.conf
+    packager: rpm
+  - src: packaging/linux/cmddy.service
+    dst: /usr/lib/systemd/system/cmddy.service
+    packager: archlinux
+  - src: packaging/linux/sysusers.conf
+    dst: /usr/lib/sysusers.d/cmddy.conf
+    packager: archlinux
+  # OpenRC (Alpine)
+  - src: packaging/linux/cmddy.initd
+    dst: /etc/init.d/cmddy
+    file_info: {mode: 0755}
+    packager: apk
+  - src: packaging/linux/cmddy.confd
+    dst: /etc/conf.d/cmddy
+    type: config|noreplace
+    packager: apk
+  - src: packaging/linux/cmddy.logrotate
+    dst: /etc/logrotate.d/cmddy
+    type: config|noreplace
+    packager: apk
+
+overrides:
+  rpm:
+    recommends: [systemd]
+    suggests: [caddy]
+    scripts:
+      postinstall: packaging/linux/scripts/rpm-postinstall.sh
+      preremove: packaging/linux/scripts/rpm-preremove.sh
+      postremove: packaging/linux/scripts/rpm-postremove.sh
+  archlinux:
+    depends: [systemd]
+    suggests: [caddy]
+    scripts:
+      postinstall: packaging/linux/scripts/arch-postinstall.sh
+      preremove: packaging/linux/scripts/arch-preremove.sh
+      postremove: packaging/linux/scripts/arch-postremove.sh
+  apk:
+    depends: [openrc, ca-certificates]
+    scripts:
+      postinstall: packaging/linux/scripts/apk-postinstall.sh
+      preremove: packaging/linux/scripts/apk-preremove.sh
+      postremove: packaging/linux/scripts/apk-postremove.sh
+
+rpm:
+  group: Applications/Internet
+  summary: Caddy web server supervisor and web UI
+  compression: zstd
+archlinux:
+  packager: CMDdy <noreply@cmddy.invalid>
+  scripts:
+    postupgrade: packaging/linux/scripts/arch-postupgrade.sh
+apk:
+  scripts:
+    postupgrade: packaging/linux/scripts/apk-postupgrade.sh

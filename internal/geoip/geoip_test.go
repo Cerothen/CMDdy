@@ -1,0 +1,95 @@
+package geoip
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func fakeMMDB() []byte {
+	return append(bytes.Repeat([]byte{1}, 4096), []byte("\xab\xcd\xefMaxMind.com metadata")...)
+}
+
+func gz(b []byte) []byte {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	_, _ = w.Write(b)
+	_ = w.Close()
+	return buf.Bytes()
+}
+
+func TestDownloadDBIPFallsBackAMonth(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(gz(fakeMMDB()))
+	}))
+	defer srv.Close()
+	DBIPURL = srv.URL + "/dbip-%s.mmdb.gz"
+	dir := t.TempDir()
+	res, err := Download(context.Background(), SourceDBIP, dir, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || res.Path != filepath.Join(dir, "dbip-country-lite.mmdb") {
+		t.Fatalf("calls=%d res=%+v", calls, res)
+	}
+}
+
+func TestDownloadMaxMindTarGzAndAuth(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		if !ok || u != "123" || p != "key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var tb bytes.Buffer
+		tw := tar.NewWriter(&tb)
+		data := fakeMMDB()
+		_ = tw.WriteHeader(&tar.Header{Name: "GeoLite2-Country_20261101/README.txt", Mode: 0o644, Size: 2})
+		_, _ = tw.Write([]byte("hi"))
+		_ = tw.WriteHeader(&tar.Header{Name: "GeoLite2-Country_20261101/GeoLite2-Country.mmdb", Mode: 0o644, Size: int64(len(data))})
+		_, _ = tw.Write(data)
+		_ = tw.Close()
+		_, _ = w.Write(gz(tb.Bytes()))
+	}))
+	defer srv.Close()
+	MaxMindURL = srv.URL
+	dir := t.TempDir()
+	if _, err := Download(context.Background(), SourceMaxMind, dir, "123", "bad"); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("expected 401 error, got %v", err)
+	}
+	res, err := Download(context.Background(), SourceMaxMind, dir, "123", "key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(res.Path); err != nil || st.Size() != int64(len(fakeMMDB())) {
+		t.Fatalf("bad file: %v", err)
+	}
+}
+
+func TestRejectsNonMMDB(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(gz(bytes.Repeat([]byte("x"), 5000)))
+	}))
+	defer srv.Close()
+	DBIPURL = srv.URL + "/%s"
+	dir := t.TempDir()
+	if _, err := Download(context.Background(), SourceDBIP, dir, "", ""); err == nil {
+		t.Fatal("expected an error for a non-mmdb file")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dbip-country-lite.mmdb")); err == nil {
+		t.Fatal("bad download should not be saved")
+	}
+}

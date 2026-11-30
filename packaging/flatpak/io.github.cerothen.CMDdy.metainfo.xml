@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.cerothen.CMDdy</id>
+  <name>CMDdy</name>
+  <summary>Configure, run and monitor the Caddy web server</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <description>
+    <p>CMDdy supervises and configures the Caddy web server from a web interface: hosts and
+    routes, certificates, access control, threat blocking, statistics and request history.</p>
+    <p>In the Flatpak, CMDdy and Caddy run as you. Caddy serves hosts on ports 10080 and 10443;
+    forward 80 and 443 to them on your router to publish sites.</p>
+  </description>
+  <launchable type="desktop-id">io.github.cerothen.CMDdy.desktop</launchable>
+  <url type="homepage">https://github.com/Cerothen/CMDdy</url>
+  <content_rating type="oars-1.1"/>
+</component>

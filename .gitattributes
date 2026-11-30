@@ -1,0 +1,42 @@
+# Normalise line endings: text files are stored with LF in the repository.
+* text=auto eol=lf
+
+# Source and docs
+*.go        text eol=lf diff=golang
+*.js        text eol=lf
+*.css       text eol=lf diff=css
+*.html      text eol=lf diff=html
+*.md        text eol=lf diff=markdown
+*.yaml      text eol=lf
+*.yml       text eol=lf
+*.json      text eol=lf
+*.sh        text eol=lf
+*.service   text eol=lf
+go.mod      text eol=lf
+go.sum      text eol=lf linguist-generated=true
+Caddyfile*  text eol=lf
+LICENSE     text eol=lf
+NOTICE      text eol=lf
+
+# Windows scripts keep CRLF
+*.bat       text eol=crlf
+*.cmd       text eol=crlf
+*.ps1       text eol=crlf
+
+# Binary files: never diffed or converted
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.ico       binary
+*.webp      binary
+*.woff      binary
+*.woff2     binary
+*.mmdb      binary
+*.db        binary
+*.exe       binary
+*.zip       binary
+*.gz        binary
+
+# Generated license bundle: collapsed in diffs and excluded from language stats
+THIRD_PARTY_LICENSES.md linguist-generated=true -diff

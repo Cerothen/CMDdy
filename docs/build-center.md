@@ -1,0 +1,59 @@
+# Build Center and plugins
+
+Caddy's plugins are compiled into the executable; there is no "plugin folder". To add a plugin you build a new
+Caddy. The **Build Center** does that for you with the standard Caddy tooling:
+[`xcaddy`](https://github.com/caddyserver/xcaddy) and the Go toolchain.
+
+![Build Center](screenshots/build-center.png)
+
+## Building
+
+1. In **Plugin modules (xcaddy)**, tick the plugins you want from the quick picks. Each shows whether the
+   running Caddy already has it.
+2. To add any other plugin, enter its **Go module path** (for example `github.com/caddy-dns/cloudflare`) and
+   optionally a **version**, then **Add module**.
+3. Press **Build Caddy**. The build log streams live.
+
+If Go or xcaddy are missing, they are downloaded into `data/build`. The Go download is checked against the Go
+checksum database before use. Builds are listed under **Built Caddy binaries** (stored in `data/bin`), and you can **switch** between
+them. If a new build fails to start, CMDdy rolls back to the previous one automatically.
+
+The result is an ordinary Caddy executable. You can copy it and run it anywhere with the same operating system
+and CPU.
+
+## Supported plugins
+
+| Plugin | Adds |
+| --- | --- |
+| [caddy-l4](https://github.com/mholt/caddy-l4) | [Layer 4](layer4.md) TCP/UDP hosts and protocol matchers |
+| [caddy-maxmind-geolocation](https://github.com/porech/caddy-maxmind-geolocation) | Country filters ([GeoIP](threat-blocking.md#geoip-country-filters)) |
+| [caddy-fail2ban](https://github.com/Javex/caddy-fail2ban) | [fail2ban](threat-blocking.md#fail2ban) ban files |
+| [caddy-crowdsec-bouncer](https://github.com/hslatman/caddy-crowdsec-bouncer) (HTTP, Layer 4) | [CrowdSec](threat-blocking.md#crowdsec) |
+| [coraza-caddy](https://github.com/corazawaf/coraza-caddy) | The [web application firewall](threat-blocking.md#web-firewall-coraza-waf) |
+| [caddy-security](https://github.com/greenpau/caddy-security) | Sign-in portals and policies ([caddy-security](access-control.md#caddy-security)) |
+| [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) | [Rate limits](access-control.md#rate-limits) |
+| [caddy-remote-host](https://github.com/muety/caddy-remote-host) | Hostname rules in [IP access lists](access-control.md#ip-access-lists) |
+| `caddy-dns/…` (Cloudflare, Route 53, DigitalOcean, DuckDNS, Porkbun, Namecheap) | [DNS-01](certificates-tls.md#dns-01) and wildcard certificates |
+
+## How CMDdy knows what a Caddy can do
+
+CMDdy runs `caddy list-modules` on the selected executable and checks for each plugin's modules. This works for
+any Caddy, including one you built or downloaded yourself.
+
+## Missing plugins
+
+When the running Caddy lacks a plugin:
+
+- **In the interface**, options that need it are disabled, and a **Needs …** badge appears in the title of
+  the section or next to the option. Its tooltip names the module and links to the Build Center. Tabs whose
+  feature needs the plugin carry a marker dot. Options that are **already on** stay editable, so you can turn
+  them off.
+- **In the Caddyfile**, features that need it are left out with a `# WARNING: … skipped` comment, so Apply never
+  fails because of a missing plugin.
+- **On Apply**, the missing plugins are listed with **Build a Caddy with them** and **Apply without those
+  features**. Your settings are kept and come back once a Caddy with the plugins runs.
+- **On the dashboard**, a warning stays until the plugins are available.
+
+## Related
+
+- [How CMDdy is designed](architecture.md) · [Using the Caddyfile without CMDdy](standalone-caddyfile.md)

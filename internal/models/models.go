@@ -1,0 +1,376 @@
+package models
+
+import (
+	"strings"
+	"time"
+)
+
+// UserPermission defines per-security-tag access for non-admin users.
+type UserPermission struct {
+	ID         int64  `json:"id"`
+	UserID     int64  `json:"user_id"`
+	Tag        string `json:"tag"`        // matches Host.SecurityTag or "*"
+	Permission string `json:"permission"` // "view" or "edit"
+	// Sections limits an edit permission to these host sections (empty = all).
+	Sections []string `json:"sections"`
+}
+
+// User represents an application user (either from DB or the YAML superuser).
+type User struct {
+	ID           int64            `json:"id"`
+	Username     string           `json:"username"`
+	PasswordHash string           `json:"-"`
+	Role         string           `json:"role"` // "admin", "editor", "viewer"
+	Permissions  []UserPermission `json:"permissions,omitempty"`
+	Access       *UserAccess      `json:"access,omitempty"`
+	CreatedAt    time.Time        `json:"created_at"`
+	UpdatedAt    time.Time        `json:"updated_at"`
+	IsSuper      bool             `json:"is_super"`
+}
+
+// Session represents an authenticated user session.
+type Session struct {
+	ID        string    `json:"id"`
+	UserID    int64     `json:"user_id"`
+	Username  string    `json:"username"`
+	Role      string    `json:"role"`
+	ExpiresAt time.Time `json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
+	// Set when the request was authenticated with an API token instead of a sign-in.
+	TokenID     int64             `json:"token_id,omitempty"`
+	TokenName   string            `json:"token_name,omitempty"`
+	TokenScopes map[string]string `json:"token_scopes,omitempty"` // feature -> view|edit
+	TokenAdmin  bool              `json:"token_admin,omitempty"`
+}
+
+// Token reports whether the session comes from an API token.
+func (s *Session) Token() bool { return s != nil && s.TokenID != 0 }
+
+// TokenAllows reports whether a token session's scopes allow level on feature
+// (always true for a signed-in session).
+func (s *Session) TokenAllows(feature, level string) bool {
+	if !s.Token() || feature == "" {
+		return true
+	}
+	return LevelAtLeast(s.TokenScopes[feature], level)
+}
+
+// ProxyHeaders holds individual unbundled reverse proxy header toggles.
+type ProxyHeaders struct {
+	Host            bool   `json:"host"`
+	HostValue       string `json:"host_value,omitempty"` // default "{upstream_hostport}"
+	XRealIP         bool   `json:"x_real_ip"`
+	XForwardedFor   bool   `json:"x_forwarded_for"`
+	XForwardedProto bool   `json:"x_forwarded_proto"`
+	XForwardedHost  bool   `json:"x_forwarded_host"`
+	XForwardedPort  bool   `json:"x_forwarded_port"`
+	XForwardedPref  bool   `json:"x_forwarded_prefix"`
+	Forwarded       bool   `json:"forwarded"`             // RFC 7239 Forwarded header
+	Custom          string `json:"custom,omitempty"`      // newline-separated "Header Value" sent upstream
+	CustomDown      string `json:"custom_down,omitempty"` // newline-separated "Header Value" set on responses
+	// Upstream transport options (stored alongside headers in the same JSON column)
+	TLSInsecureSkipVerify bool `json:"tls_insecure_skip_verify,omitempty"`
+	// StreamCloseDelay keeps WebSockets and other streams open this long after a reload
+	// (Caddy's stream_close_delay), so long-lived clients don't all reconnect at once.
+	StreamCloseDelay string `json:"stream_close_delay,omitempty"`
+}
+
+// Host represents a Caddy site/server block (HTTP/HTTPS or L4 TCP/UDP).
+type Host struct {
+	ID               int64          `json:"id"`
+	Name             string         `json:"name"`
+	Hostnames        string         `json:"hostnames"`
+	Type             string         `json:"type"` // "reverse_proxy", "static", "custom", "l4"
+	Enabled          bool           `json:"enabled"`
+	Pending          bool           `json:"pending"`
+	Color            string         `json:"color"`
+	Notes            string         `json:"notes"`
+	SecurityTag      string         `json:"security_tag"`
+	Port80           bool           `json:"port_80"`
+	Port443          bool           `json:"port_443"`
+	CustomPorts      string         `json:"custom_ports"`
+	ForceHTTPS       bool           `json:"force_https"`
+	DestScheme       string         `json:"dest_scheme"`
+	DestHost         string         `json:"dest_host"`
+	DestPort         string         `json:"dest_port"`
+	StripPrefix      string         `json:"strip_prefix"`
+	PrependPrefix    string         `json:"prepend_prefix"`
+	WebSocket        bool           `json:"websocket"`
+	ProxyHeaders     ProxyHeaders   `json:"proxy_headers"`
+	RootDir          string         `json:"root_dir"`
+	BrowseEnabled    bool           `json:"browse_enabled"`
+	CustomConfig     string         `json:"custom_config"`
+	TLSMode          string         `json:"tls_mode"`      // "global", "internal", "custom", "off"
+	TLSCertFile      string         `json:"tls_cert_file"` // for tls_mode=custom
+	TLSKeyFile       string         `json:"tls_key_file"`  // for tls_mode=custom
+	TLSProtocols     string         `json:"tls_protocols"` // "", "tls1.2", "tls1.3", "tls1.2-tls1.3"
+	HSTSEnabled      bool           `json:"hsts_enabled"`  // host-only HSTS (no includeSubDomains)
+	ForwardAuthID    *int64         `json:"forward_auth_id"`
+	AuthBypassPaths  string         `json:"auth_bypass_paths"`
+	BasicAuthGroupID *int64         `json:"basic_auth_group_id"`
+	LANOnly          bool           `json:"lan_only"`
+	IPMatchType      string         `json:"ip_match_type"` // "", "remote_ip", "remote_ip_list"
+	IPMatchNot       bool           `json:"ip_match_not"`
+	IPMatchValues    string         `json:"ip_match_values"` // IPs/CIDRs or list file path
+	GeoIPMode        string         `json:"geoip_mode"`
+	GeoIPCountries   string         `json:"geoip_countries"`
+	Fail2BanEnabled  bool           `json:"fail2ban_enabled"`   // block IPs in the fail2ban ban file
+	Fail2BanFile     string         `json:"fail2ban_file"`      // "" = global default ban file
+	CrowdSecEnabled  bool           `json:"crowdsec_enabled"`   // CrowdSec bouncer (HTTP handler or L4 matcher)
+	Threat           HostThreat     `json:"threat"`             // ban policy override and whitelists
+	Health           HostHealth     `json:"health"`             // backend health check override
+	AccessListID     *int64         `json:"access_list_id"`     // reusable IP access list
+	SecurityPolicyID *int64         `json:"security_policy_id"` // caddy-security authorization policy
+	RateLimit        HostRateLimit  `json:"rate_limit"`
+	RequestLog       HostRequestLog `json:"request_log"`
+	// StatsAPI: what the statistics API shares about this host.
+	StatsAPI HostStatsAPI `json:"stats_api"`
+	// Maintenance: maintenance page, schedule and bypass addresses.
+	Maintenance HostMaintenance `json:"maintenance"`
+	// WAF: web application firewall (inherits Global Settings unless set).
+	WAF WAFSettings `json:"waf"`
+	// Listeners and Upstreams are the editor's tables; Port80, Port443, CustomPorts and
+	// Dest* are derived from them on save (see NormalizeEndpoints).
+	Listeners   []Listener  `json:"listeners"`
+	Upstreams   []Upstream  `json:"upstreams"`
+	LoadBalance LoadBalance `json:"load_balance"`
+
+	// L4 specific fields
+	L4Protocol      string    `json:"l4_protocol"` // "tcp", "udp"
+	L4Matcher       string    `json:"l4_matcher"`  // "any", "tls", "quic", "http", "postgres", "openvpn", "wireguard", "dns", "socks4", "socks5", "xmpp", "winbox", "proxy_protocol", "ssh", "rdp", "regexp", "custom"
+	L4SNI           string    `json:"l4_sni"`
+	L4ALPN          string    `json:"l4_alpn"`
+	L4RegexPattern  string    `json:"l4_regex_pattern"`
+	L4RegexCount    int       `json:"l4_regex_count"`
+	L4ProxyProtocol string    `json:"l4_proxy_protocol"` // "", "v1", "v2"
+	SortOrder       int       `json:"sort_order"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// Route represents a nested path route (or L4 route matcher) within a host.
+type Route struct {
+	ID              int64        `json:"id"`
+	HostID          int64        `json:"host_id"`
+	PathMatcher     string       `json:"path_matcher"`
+	Type            string       `json:"type"` // "reverse_proxy", "static", "custom", "l4"
+	DestScheme      string       `json:"dest_scheme"`
+	DestHost        string       `json:"dest_host"`
+	DestPort        string       `json:"dest_port"`
+	StripPrefix     string       `json:"strip_prefix"`
+	PrependPrefix   string       `json:"prepend_prefix"`
+	WebSocket       bool         `json:"websocket"`
+	ProxyHeaders    ProxyHeaders `json:"proxy_headers"`
+	RootDir         string       `json:"root_dir"`
+	BrowseEnabled   bool         `json:"browse_enabled"`
+	CustomConfig    string       `json:"custom_config"`
+	ForwardAuthID   *int64       `json:"forward_auth_id"`
+	AuthBypassPaths string       `json:"auth_bypass_paths"`
+	// L4 route matcher fields
+	L4Protocol      string `json:"l4_protocol"`
+	L4Matcher       string `json:"l4_matcher"`
+	L4SNI           string `json:"l4_sni"`
+	L4ALPN          string `json:"l4_alpn"`
+	L4RegexPattern  string `json:"l4_regex_pattern"`
+	L4RegexCount    int    `json:"l4_regex_count"`
+	L4ProxyProtocol string `json:"l4_proxy_protocol"`
+	// AccessOverride: the route uses Access instead of the host's access control.
+	AccessOverride bool        `json:"access_override"`
+	Access         RouteAccess `json:"access"`
+	// Notes are written as a comment above the route.
+	Notes string `json:"notes"`
+	// WAF: the route's firewall (inherits the host's unless set).
+	WAF WAFSettings `json:"waf"`
+	// Disabled routes stay saved but are left out of the Caddyfile.
+	Disabled  bool      `json:"disabled"`
+	SortOrder int       `json:"sort_order"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// CustomBlock represents user-injected Caddyfile directives.
+type CustomBlock struct {
+	ID        int64     `json:"id"`
+	HostID    int64     `json:"host_id"`
+	RouteID   *int64    `json:"route_id"`
+	AnchorRef string    `json:"anchor_ref"`
+	LineIndex int       `json:"line_index"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ForwardAuthProvider represents a forward auth configuration.
+type ForwardAuthProvider struct {
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	URL          string `json:"url"`
+	AuthPath     string `json:"auth_path"`
+	TrustHeaders string `json:"trust_headers"`
+	ProxyPaths   string `json:"proxy_paths"`  // paths sent straight to the auth server on every protected host (e.g. /outpost.goauthentik.io/*)
+	HealthCheck  bool   `json:"health_check"` // check the auth server and show a "sign-in unavailable" page when it is down
+	Preset       string `json:"preset"`
+	// LoginRedirect sends visitors the auth server answers 401 for to this URL (oauth2-proxy style).
+	LoginRedirect string `json:"login_redirect"`
+	// ExtraConfig holds extra lines for the forward_auth block (e.g. header_up X-Forwarded-Uri {uri}).
+	ExtraConfig string    `json:"extra_config"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// BasicAuthUser represents a single user entry inside an inline BasicAuthGroup.
+type BasicAuthUser struct {
+	Username     string `json:"username"`
+	Password     string `json:"password,omitempty"` // plaintext input only when creating/updating
+	PasswordHash string `json:"password_hash,omitempty"`
+}
+
+// BasicAuthGroup represents a reusable group of Basic Auth users rendered as a Caddyfile snippet.
+type BasicAuthGroup struct {
+	ID          int64           `json:"id"`
+	Name        string          `json:"name"`
+	SourceType  string          `json:"source_type"` // "inline" or "file"
+	FileName    string          `json:"file_name"`   // relative .basicauth filename in dataDir
+	FileContent string          `json:"file_content,omitempty"`
+	Users       []BasicAuthUser `json:"users"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+}
+
+// TLSConfig holds global TLS/ACME configuration.
+type TLSConfig struct {
+	ID             int64  `json:"id"`
+	AcmeEmail      string `json:"acme_email"`
+	CertAuthority  string `json:"cert_authority"`
+	DNSProvider    string `json:"dns_provider"`
+	DNSCredentials string `json:"dns_credentials"`
+	// ACMEProfile asks Let's Encrypt for a certificate profile: "" or "classic" (90 days),
+	// "tlsserver", or "shortlived" (about 6 days). Only used with Let's Encrypt.
+	ACMEProfile string `json:"acme_profile"`
+}
+
+// ACMEProfiles lists the Let's Encrypt profiles CMDdy offers.
+var ACMEProfiles = []string{"", "classic", "tlsserver", "shortlived"}
+
+// PublicACME reports whether Caddy may ask a public certificate authority (Let's
+// Encrypt, ZeroSSL) for certificates. That needs an ACME email or a DNS-01 provider,
+// and the authority not set to "local". Otherwise every automatic certificate comes
+// from Caddy's own local CA, so an instance that isn't reachable from the internet
+// doesn't hammer Let's Encrypt with failing challenges.
+func (t *TLSConfig) PublicACME() bool {
+	if t == nil || t.CertAuthority == "local" {
+		return false
+	}
+	return strings.TrimSpace(t.AcmeEmail) != "" || strings.TrimSpace(t.DNSProvider) != ""
+}
+
+// GlobalSettings holds global HTTP upgrade and unknown-host handling settings.
+type GlobalSettings struct {
+	ID                     int64  `json:"id"`
+	GlobalForceHTTPS       bool   `json:"global_force_https"`
+	UnknownHostAction      string `json:"unknown_host_action"` // "none", "404", "redirect", "444", "html"
+	UnknownHostRedirectURL string `json:"unknown_host_redirect_url"`
+	UnknownHostHTML        string `json:"unknown_host_html"`
+	GeoIPDBPath            string `json:"geoip_db_path"`
+	// fail2ban (github.com/Javex/caddy-fail2ban): default ban file for hosts that enable it
+	Fail2BanFile string `json:"fail2ban_file"`
+	// CrowdSec bouncer app (github.com/hslatman/caddy-crowdsec-bouncer)
+	CrowdSecAPIURL         string `json:"crowdsec_api_url"`
+	CrowdSecAPIKey         string `json:"crowdsec_api_key"`
+	CrowdSecTickerInterval string `json:"crowdsec_ticker_interval"`
+	// StorageDir overrides Caddy's certificate storage folder ("" = Caddy's default)
+	StorageDir string `json:"storage_dir"`
+	// Threat holds the ban engine, whitelists, CrowdSec management and GeoIP download options.
+	Threat ThreatSettings `json:"threat"`
+	// Caddy process supervision (do not affect the generated Caddyfile)
+	AutoStartCaddy      bool   `json:"auto_start_caddy"`
+	AutoRestartCaddy    bool   `json:"auto_restart_caddy"`
+	RestartMaxAttempts  int    `json:"restart_max_attempts"` // consecutive attempts before giving up (0 = unlimited)
+	RestartDelaySeconds int    `json:"restart_delay_seconds"`
+	CaddyBinary         string `json:"caddy_binary"` // build in <data>/bin to use; "" = caddy_bin from config.yaml
+	PendingReload       bool   `json:"pending_reload"`
+	// HTTPPort / HTTPSPort are Caddy's main ports for plain HTTP and HTTPS (0 = the
+	// default from config.yaml, else 80 and 443). Hosts' "port 80 / 443" options use them.
+	HTTPPort  int `json:"http_port"`
+	HTTPSPort int `json:"https_port"`
+}
+
+// WildcardCert is a *.domain certificate obtained via DNS-01 and shared by every host
+// whose hostname is a direct subdomain of Domain (Caddy's auto_https prefer_wildcard).
+type WildcardCert struct {
+	ID        int64     `json:"id"`
+	Domain    string    `json:"domain"` // base domain, e.g. example.com (certificate is *.example.com)
+	Enabled   bool      `json:"enabled"`
+	Notes     string    `json:"notes"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// CaddyPlugin represents a Go module dependency for custom Caddy builds.
+type CaddyPlugin struct {
+	ID         int64     `json:"id"`
+	ModulePath string    `json:"module_path"`
+	Version    string    `json:"version"`
+	Enabled    bool      `json:"enabled"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// AuditLog represents a persistent audit trail entry.
+type AuditLog struct {
+	ID        int64     `json:"id"`
+	UserID    *int64    `json:"user_id"`
+	Username  string    `json:"username"`
+	Action    string    `json:"action"`
+	Details   string    `json:"details"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// CaddyStatus represents the live state of the Caddy process.
+type CaddyStatus struct {
+	Running       bool      `json:"running"`
+	PID           int       `json:"pid"`
+	StartedAt     time.Time `json:"started_at,omitempty"`
+	Uptime        string    `json:"uptime"`
+	PendingReload bool      `json:"pending_reload"`
+}
+
+// SiteStats holds per-host traffic statistics.
+type SiteStats struct {
+	HostID       int64   `json:"host_id"`
+	HostName     string  `json:"host_name"`
+	Hostnames    string  `json:"hostnames"`
+	Accesses     float64 `json:"accesses"`
+	Bandwidth    float64 `json:"bandwidth"`
+	Errors       float64 `json:"errors"`
+	AvgLatencyMs float64 `json:"avg_latency_ms"`
+	LastAccess   string  `json:"last_access,omitempty"`
+}
+
+// SplitList splits a multi-value field. Values are stored one per line; commas are
+// also accepted so older (comma-separated) data keeps working.
+func SplitList(s string) []string {
+	var out []string
+	for _, line := range strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
+		for _, v := range strings.Split(line, ",") {
+			if v = strings.TrimSpace(v); v != "" {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+// SplitTags returns a host's security tags (one per line), without duplicates.
+func SplitTags(s string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range SplitList(s) {
+		if k := strings.ToLower(t); !seen[k] {
+			seen[k] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// JoinLines normalises a multi-value field to one value per line.
+func JoinLines(vals []string) string { return strings.Join(vals, "\n") }

@@ -1,0 +1,2893 @@
+[
+ {
+  "id": -101,
+  "kind": "host",
+  "category": "Media",
+  "name": "Jellyfin",
+  "description": "In Jellyfin, add Caddy's IP under Dashboard > Networking > Known proxies so client IPs are shown correctly. Forward auth or basic auth in front of it stops the TV, phone and desktop apps (they sign in to the server themselves), so use LAN/IP rules, GeoIP or CrowdSec to restrict it instead.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Jellyfin",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8096",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/health",
+    "expect_body": "Healthy"
+   }
+  }
+ },
+ {
+  "id": -102,
+  "kind": "host",
+  "category": "Media",
+  "name": "Emby",
+  "description": "Emby's /emby/System/Ping answers without signing in, so it makes a good health check. Forward auth or basic auth in front of it stops the TV, phone and desktop apps (they sign in to the server themselves), so use LAN/IP rules, GeoIP or CrowdSec to restrict it instead.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Emby",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8096",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/emby/System/Ping"
+   }
+  }
+ },
+ {
+  "id": -103,
+  "kind": "host",
+  "category": "Media",
+  "name": "Plex",
+  "description": "In Plex, set Settings > Network > Custom server access URLs to https://your-hostname:443 so apps use this proxy. Forward auth or basic auth in front of it stops the TV, phone and desktop apps (they sign in to the server themselves), so use LAN/IP rules, GeoIP or CrowdSec to restrict it instead.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Plex",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "32400",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/identity"
+   }
+  }
+ },
+ {
+  "id": -104,
+  "kind": "host",
+  "category": "Media",
+  "name": "Immich",
+  "description": "The mobile app and shared links use /api and /.well-known/immich, so those bypass sign-in (Immich checks its own login). Large uploads work out of the box.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Immich",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "2283",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/api/server/ping",
+    "expect_body": "pong"
+   },
+   "auth_bypass_paths": "/api/*\n/.well-known/immich\n/share/*"
+  }
+ },
+ {
+  "id": -105,
+  "kind": "host",
+  "category": "Media",
+  "name": "Tdarr",
+  "description": "This is the web UI (8265). Tdarr nodes connect to the server port 8266 directly, not through this host.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Tdarr",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8265",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -106,
+  "kind": "host",
+  "category": "Media",
+  "name": "Dispatcharr",
+  "description": "IPTV players and media servers fetch the M3U/EPG output and streams without a browser sign-in, so those paths bypass it. Check Dispatcharr's output URLs if your players use others.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Dispatcharr",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "9191",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/output/*\n/proxy/*\n/player_api.php\n/get.php\n/xmltv.php\n/live/*\n/movie/*\n/series/*"
+  }
+ },
+ {
+  "id": -107,
+  "kind": "host",
+  "category": "Media",
+  "name": "RomM",
+  "description": "Handheld and emulator clients use the API with their own credentials, so /api bypasses sign-in.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "RomM",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8080",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api/*"
+  }
+ },
+ {
+  "id": -108,
+  "kind": "host",
+  "category": "Media",
+  "name": "Calibre-Web",
+  "description": "E-readers use OPDS (/opds) and Kobo sync (/kobo) with Calibre-Web's own login, so they bypass sign-in.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Calibre-Web",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8083",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/opds/*\n/opds\n/kobo/*"
+  }
+ },
+ {
+  "id": -109,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "Sonarr",
+  "description": "Other apps reach Sonarr with its API key on /api, and calendars use /feed, so those bypass sign-in. /ping is the health check.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Sonarr",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8989",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/ping"
+   },
+   "auth_bypass_paths": "/api/*\n/ping\n/feed/*"
+  }
+ },
+ {
+  "id": -110,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "Radarr",
+  "description": "Other apps reach Radarr with its API key on /api, and calendars use /feed, so those bypass sign-in. /ping is the health check.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Radarr",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "7878",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/ping"
+   },
+   "auth_bypass_paths": "/api/*\n/ping\n/feed/*"
+  }
+ },
+ {
+  "id": -111,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "Lidarr",
+  "description": "Other apps reach Lidarr with its API key on /api, so it bypasses sign-in. /ping is the health check.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Lidarr",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8686",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/ping"
+   },
+   "auth_bypass_paths": "/api/*\n/ping\n/feed/*"
+  }
+ },
+ {
+  "id": -112,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "Prowlarr",
+  "description": "Sonarr, Radarr and Lidarr search through Prowlarr's per-indexer /{id}/api and /{id}/download links with an API key, so those bypass sign-in.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Prowlarr",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "9696",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/ping"
+   },
+   "auth_bypass_paths": "/api/*\n/ping\n/*/api\n/*/download"
+  }
+ },
+ {
+  "id": -113,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "Seerr (Overseerr / Jellyseerr)",
+  "description": "Seerr has its own login (Plex, Jellyfin or Emby accounts). Its API and webhooks use /api, which bypasses sign-in.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Seerr (Overseerr / Jellyseerr)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "5055",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "http",
+    "target": "/api/v1/status"
+   },
+   "auth_bypass_paths": "/api/*"
+  }
+ },
+ {
+  "id": -114,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "SABnzbd",
+  "description": "The *arr apps use SABnzbd's API with its API key. Add the hostname to host_whitelist in SABnzbd's Config > Special.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "SABnzbd",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8080",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api\n/api/*\n/sabnzbd/api\n/sabnzbd/api/*"
+  }
+ },
+ {
+  "id": -115,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "qBittorrent",
+  "description": "The *arr apps use /api/v2 with qBittorrent's own login. If the web UI says \"Unauthorized\", turn off Host header validation or add the hostname in Options > Web UI.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "qBittorrent",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8080",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api/v2/*"
+  }
+ },
+ {
+  "id": -116,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "Transmission",
+  "description": "The web UI is at /transmission/web/. Apps use /transmission/rpc with Transmission's own login; add the hostname to rpc-host-whitelist in settings.json.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Transmission",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "9091",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/transmission/rpc"
+  }
+ },
+ {
+  "id": -117,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "Deluge",
+  "description": "The *arr apps use Deluge's /json web API with its password, so it bypasses sign-in.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Deluge",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8112",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/json"
+  }
+ },
+ {
+  "id": -118,
+  "kind": "host",
+  "category": "Downloads",
+  "name": "Spotweb",
+  "description": "Newznab clients use Spotweb's API (/api, or ?page=newznabapi) with an API key. If yours use the query string form, keep the host without forward auth or add a route.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Spotweb",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "80",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api\n/api/*"
+  }
+ },
+ {
+  "id": -119,
+  "kind": "host",
+  "category": "Home and productivity",
+  "name": "Home Assistant",
+  "description": "Home Assistant answers 400 to proxied requests until you add \"http: use_x_forwarded_for: true\" and \"trusted_proxies: [<Caddy IP>]\" to configuration.yaml. The companion app signs in through /auth and /api, so they bypass forward auth.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Home Assistant",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8123",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api/*\n/auth/*"
+  }
+ },
+ {
+  "id": -120,
+  "kind": "host",
+  "category": "Home and productivity",
+  "name": "Nextcloud",
+  "description": "Set 'overwriteprotocol' => 'https' and add Caddy's IP to 'trusted_proxies' in config.php. Sync clients, WebDAV and share links bypass forward auth; the CalDAV/CardDAV redirects are added as routes.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Nextcloud",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "80",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "hsts_enabled": true,
+   "health": {
+    "mode": "http",
+    "target": "/status.php",
+    "expect_body": "\"installed\":true"
+   },
+   "auth_bypass_paths": "/remote.php/*\n/ocs/*\n/status.php\n/index.php/login/v2*\n/login/v2*\n/.well-known/*\n/public.php/*\n/s/*",
+   "routes": [
+    {
+     "path_matcher": "/.well-known/carddav",
+     "type": "custom",
+     "custom_config": "redir * /remote.php/dav/ 301"
+    },
+    {
+     "path_matcher": "/.well-known/caldav",
+     "type": "custom",
+     "custom_config": "redir * /remote.php/dav/ 301"
+    }
+   ]
+  }
+ },
+ {
+  "id": -121,
+  "kind": "host",
+  "category": "Home and productivity",
+  "name": "Paperless-ngx",
+  "description": "Mobile apps and scanners use /api with a token, so it bypasses sign-in. Set PAPERLESS_URL to the public address.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Paperless-ngx",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8000",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api/*"
+  }
+ },
+ {
+  "id": -122,
+  "kind": "host",
+  "category": "Home and productivity",
+  "name": "Linkwarden",
+  "description": "The browser extension and mobile apps use /api/v1 with an access token. Set NEXTAUTH_URL to https://your-hostname/api/v1/auth.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Linkwarden",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "3000",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api/v1/*"
+  }
+ },
+ {
+  "id": -123,
+  "kind": "host",
+  "category": "Home and productivity",
+  "name": "Dawarich",
+  "description": "Location apps (OwnTracks, Overland, the Dawarich app) post to /api with an API key. Add the hostname to APPLICATION_HOSTS.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Dawarich",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "3000",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/api/v1/health"
+   },
+   "auth_bypass_paths": "/api/*"
+  }
+ },
+ {
+  "id": -124,
+  "kind": "host",
+  "category": "Home and productivity",
+  "name": "Vaultwarden",
+  "description": "Set DOMAIN=https://your-hostname in Vaultwarden so links and passkeys use the right address. Bitwarden apps and extensions sign in to Vaultwarden themselves, so their paths bypass forward auth; put forward auth on /admin with a route if you want.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Vaultwarden",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "80",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "hsts_enabled": true,
+   "health": {
+    "mode": "http",
+    "target": "/alive"
+   },
+   "auth_bypass_paths": "/api/*\n/identity/*\n/notifications/*\n/icons/*\n/attachments/*\n/sends/*\n/alive\n/.well-known/*"
+  }
+ },
+ {
+  "id": -125,
+  "kind": "host",
+  "category": "Home and productivity",
+  "name": "Grafana",
+  "description": "Set root_url in grafana.ini (or GF_SERVER_ROOT_URL) to the public address.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Grafana",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "3000",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/api/health"
+   },
+   "auth_bypass_paths": "/api/health\n/public/*"
+  }
+ },
+ {
+  "id": -126,
+  "kind": "host",
+  "category": "Home and productivity",
+  "name": "Uptime Kuma",
+  "description": "Uptime Kuma needs WebSockets, which this preset turns on. Public status pages, push monitors and badges bypass sign-in.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Uptime Kuma",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "3001",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/status/*\n/api/status-page/*\n/api/push/*\n/api/badge/*\n/assets/*\n/upload/*\n/icon.svg"
+  }
+ },
+ {
+  "id": -127,
+  "kind": "host",
+  "category": "Network",
+  "name": "AdGuard Home",
+  "description": "Use port 3000 for the first-run setup. For DNS-over-HTTPS through Caddy, set allow_unencrypted_doh: true and add Caddy to trusted_proxies in AdGuardHome.yaml; /dns-query bypasses sign-in so devices can resolve.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "AdGuard Home",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "80",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/dns-query\n/dns-query/*"
+  }
+ },
+ {
+  "id": -128,
+  "kind": "host",
+  "category": "Network",
+  "name": "Headscale",
+  "description": "Tailscale clients talk to Headscale directly (/ts2021, /key, /machine), so those paths bypass sign-in; forward auth on the rest is optional. Set server_url to https://your-hostname. The embedded DERP STUN port (UDP 3478) is not proxied.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Headscale",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8080",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "http",
+    "target": "/health"
+   },
+   "auth_bypass_paths": "/ts2021\n/key\n/machine/*\n/register/*\n/oidc/*\n/apple*\n/windows*\n/derp*\n/bootstrap-dns\n/health\n/verify\n/api/*"
+  }
+ },
+ {
+  "id": -129,
+  "kind": "host",
+  "category": "Network",
+  "name": "UniFi Network (self-hosted)",
+  "description": "The UniFi controller uses a self-signed certificate, so upstream TLS verification is skipped. Devices normally inform on port 8080 directly.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "UniFi Network (self-hosted)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8443",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "https",
+   "websocket": true,
+   "proxy_headers": {
+    "tls_insecure_skip_verify": true
+   },
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/inform"
+  }
+ },
+ {
+  "id": -130,
+  "kind": "host",
+  "category": "Network",
+  "name": "UniFi OS Server / console",
+  "description": "UniFi OS uses a self-signed certificate (verification skipped) and WebSockets. Device adoption (inform) normally goes to port 8080 directly; add an L4 host for it if it has to pass through Caddy.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "UniFi OS Server / console",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "443",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "https",
+   "websocket": true,
+   "proxy_headers": {
+    "tls_insecure_skip_verify": true
+   },
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/inform\n/api/*\n/proxy/network/inform"
+  }
+ },
+ {
+  "id": -131,
+  "kind": "host",
+  "category": "Network",
+  "name": "Proxmox VE",
+  "description": "Proxmox uses a self-signed certificate, so upstream TLS verification is skipped. WebSockets are needed for the noVNC/xterm.js console. /api2/json bypasses forward auth for API tokens (Terraform, apps); remove it if you don't use them.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Proxmox VE",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8006",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "https",
+   "websocket": true,
+   "proxy_headers": {
+    "tls_insecure_skip_verify": true
+   },
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api2/json/*"
+  }
+ },
+ {
+  "id": -132,
+  "kind": "host",
+  "category": "Network",
+  "name": "Proxmox Backup Server",
+  "description": "PBS uses a self-signed certificate (verification skipped). Proxmox VE backup clients talk to /api2 with tokens and pin PBS's own certificate fingerprint, so point them at PBS directly or keep /api2 bypassed.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Proxmox Backup Server",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8007",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "https",
+   "websocket": true,
+   "proxy_headers": {
+    "tls_insecure_skip_verify": true
+   },
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api2/*"
+  }
+ },
+ {
+  "id": -133,
+  "kind": "host",
+  "category": "Network",
+  "name": "Portainer",
+  "description": "Portainer's HTTPS port uses a self-signed certificate; port 9000 serves plain HTTP if you prefer. /api bypasses forward auth for API keys and the Edge agent.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Portainer",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "9443",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "https",
+   "websocket": true,
+   "proxy_headers": {
+    "tls_insecure_skip_verify": true
+   },
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api/*"
+  }
+ },
+ {
+  "id": -134,
+  "kind": "host",
+  "category": "Development",
+  "name": "Gitea",
+  "description": "git clone/push over HTTPS, LFS and the API bypass sign-in (Gitea checks its own credentials). Set ROOT_URL to https://your-hostname/. SSH (port 22/2222) needs an L4 host.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Gitea",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "3000",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "http",
+    "target": "/api/healthz"
+   },
+   "auth_bypass_paths": "/api/*\n*.git/*\n*/info/refs\n*/git-upload-pack\n*/git-receive-pack\n*/info/lfs/*\n/.well-known/*"
+  }
+ },
+ {
+  "id": -135,
+  "kind": "host",
+  "category": "Development",
+  "name": "Forgejo",
+  "description": "git clone/push over HTTPS, LFS and the API bypass sign-in (Forgejo checks its own credentials). Set ROOT_URL to https://your-hostname/. SSH needs an L4 host.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Forgejo",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "3000",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "http",
+    "target": "/api/healthz"
+   },
+   "auth_bypass_paths": "/api/*\n*.git/*\n*/info/refs\n*/git-upload-pack\n*/git-receive-pack\n*/info/lfs/*\n/.well-known/*"
+  }
+ },
+ {
+  "id": -136,
+  "kind": "host",
+  "category": "Chat and voice",
+  "name": "Matrix: Synapse",
+  "description": "Matrix clients and other servers can't sign in through forward auth, so /_matrix and /_synapse/client bypass it. The .well-known routes tell them to use port 443 (federation needs no port 8448).",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Matrix: Synapse",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8008",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "http",
+    "target": "/health"
+   },
+   "auth_bypass_paths": "/_matrix/*\n/_synapse/client/*\n/.well-known/matrix/*",
+   "routes": [
+    {
+     "path_matcher": "/.well-known/matrix/server",
+     "type": "custom",
+     "custom_config": "header Content-Type application/json\nheader Access-Control-Allow-Origin *\nrespond `{\"m.server\":\"{{first_hostname}}:443\"}` 200"
+    },
+    {
+     "path_matcher": "/.well-known/matrix/client",
+     "type": "custom",
+     "custom_config": "header Content-Type application/json\nheader Access-Control-Allow-Origin *\nrespond `{\"m.homeserver\":{\"base_url\":\"https://{{first_hostname}}\"}}` 200"
+    }
+   ]
+  }
+ },
+ {
+  "id": -137,
+  "kind": "host",
+  "category": "Chat and voice",
+  "name": "Matrix: Tuwunel / conduwuit",
+  "description": "Matrix clients and other servers can't sign in through forward auth, so /_matrix bypasses it. The .well-known routes tell them to use port 443. Set server_name and the port in the server's config.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Matrix: Tuwunel / conduwuit",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8008",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/_matrix/*\n/_synapse/client/*\n/.well-known/matrix/*",
+   "routes": [
+    {
+     "path_matcher": "/.well-known/matrix/server",
+     "type": "custom",
+     "custom_config": "header Content-Type application/json\nheader Access-Control-Allow-Origin *\nrespond `{\"m.server\":\"{{first_hostname}}:443\"}` 200"
+    },
+    {
+     "path_matcher": "/.well-known/matrix/client",
+     "type": "custom",
+     "custom_config": "header Content-Type application/json\nheader Access-Control-Allow-Origin *\nrespond `{\"m.homeserver\":{\"base_url\":\"https://{{first_hostname}}\"}}` 200"
+    }
+   ]
+  }
+ },
+ {
+  "id": -138,
+  "kind": "host",
+  "category": "Chat and voice",
+  "name": "FreePBX (web admin)",
+  "description": "This is the web admin and UCP. SIP (UDP/TCP 5060) needs an L4 host (FreePBX SIP preset), and RTP media (UDP 10000-20000) can't go through Caddy: forward it on the router.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "FreePBX (web admin)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "80",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/ucp/*\n/ws\n/admin/api/*"
+  }
+ },
+ {
+  "id": -139,
+  "kind": "host",
+  "category": "Chat and voice",
+  "name": "FreePBX / Asterisk SIP (L4)",
+  "description": "Passes SIP on 5060 (TCP and UDP) to the PBX. RTP media (UDP 10000-20000) can't go through Caddy; forward it on the router and set the external address in FreePBX's SIP settings.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "FreePBX / Asterisk SIP (L4)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Label / hostnames",
+    "default": "",
+    "required": false,
+    "help": "Informational for L4 hosts"
+   },
+   {
+    "name": "listen_port",
+    "label": "Listen port(s)",
+    "default": "5060",
+    "required": true,
+    "help": "Comma-separate several"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "5060",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "l4",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": false,
+   "port_443": false,
+   "custom_ports": "{{listen_port}}",
+   "l4_protocol": "both",
+   "l4_matcher": "any",
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -140,
+  "kind": "host",
+  "category": "Remote access",
+  "name": "RDP (Remote Desktop, L4)",
+  "description": "Matches RDP on 3389 and passes it to the Windows host. Restrict it with LAN-only, IP rules or CrowdSec; RDP should not be open to the whole internet.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "RDP (Remote Desktop, L4)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Label / hostnames",
+    "default": "",
+    "required": false,
+    "help": "Informational for L4 hosts"
+   },
+   {
+    "name": "listen_port",
+    "label": "Listen port(s)",
+    "default": "3389",
+    "required": true,
+    "help": "Comma-separate several"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "3389",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "l4",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": false,
+   "port_443": false,
+   "custom_ports": "{{listen_port}}",
+   "l4_protocol": "tcp",
+   "l4_matcher": "rdp",
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -141,
+  "kind": "host",
+  "category": "Remote access",
+  "name": "LDAP / LDAPS (L4)",
+  "description": "Passes LDAPS (636) through unchanged; the directory keeps its own certificate. For plain LDAP use 389 (keep it on the LAN). Restrict it with LAN-only or IP rules.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "LDAP / LDAPS (L4)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Label / hostnames",
+    "default": "",
+    "required": false,
+    "help": "Informational for L4 hosts"
+   },
+   {
+    "name": "listen_port",
+    "label": "Listen port(s)",
+    "default": "636",
+    "required": true,
+    "help": "Comma-separate several"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "636",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "l4",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": false,
+   "port_443": false,
+   "custom_ports": "{{listen_port}}",
+   "l4_protocol": "tcp",
+   "l4_matcher": "any",
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -142,
+  "kind": "host",
+  "category": "Remote access",
+  "name": "RustDesk server (L4)",
+  "description": "This passes the ID server port 21116 (TCP and UDP). RustDesk also uses TCP 21115 (NAT test), 21117 (relay, hbbr) and 21118/21119 (web client): add an L4 host for each, or forward them on the router.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "RustDesk server (L4)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Label / hostnames",
+    "default": "",
+    "required": false,
+    "help": "Informational for L4 hosts"
+   },
+   {
+    "name": "listen_port",
+    "label": "Listen port(s)",
+    "default": "21116",
+    "required": true,
+    "help": "Comma-separate several"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "21116",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "l4",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": false,
+   "port_443": false,
+   "custom_ports": "{{listen_port}}",
+   "l4_protocol": "both",
+   "l4_matcher": "any",
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -143,
+  "kind": "host",
+  "category": "Remote access",
+  "name": "BetterDesk web console",
+  "description": "BetterDesk's web console runs on port 5000. Its RustDesk-compatible ID and relay ports (21115-21117) need L4 hosts (RustDesk preset); see BetterDesk's Ports wiki page for the full list.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "BetterDesk web console",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "5000",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api/*"
+  }
+ },
+ {
+  "id": -144,
+  "kind": "host",
+  "category": "Remote access",
+  "name": "MeshCentral (web and agents)",
+  "description": "In MeshCentral's config.json set settings \"port\": 4430, \"aliasPort\": 443, \"redirPort\": 0, \"tlsOffload\": \"127.0.0.1,::1\" (the address Caddy connects from), \"trustedProxy\": \"127.0.0.1,::1\", \"agentPing\": 60 and \"agentPong\": 60 (keeps idle agent connections alive through Caddy), and under domains \"\" set \"certUrl\": \"https://<this hostname>:443/\" so agents trust Caddy's certificate and follow its renewals. Agents, MeshCentral Router, MeshCtrl and the Assistant sign in to MeshCentral themselves, so their paths bypass forward auth (MeshCentral has its own login and 2FA; forward auth on the rest is optional). Open connections are kept for an hour through an Apply so agents don't all reconnect at once. For the web relay add the \"MeshCentral web relay\" preset; for the most reliable agent link add the \"MeshCentral agent port\" preset.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "MeshCentral (web and agents)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "4430",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "proxy_headers": {
+    "stream_close_delay": "1h",
+    "host": true,
+    "host_value": "{host}"
+   },
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/agent.ashx\n/meshrelay.ashx\n/localrelay.ashx\n/control.ashx\n/webrelay.ashx\n/devicefile.ashx\n/meshagents*\n/meshsettings*\n/meshosxagent*\n/agentinvite*\n/invite*\n/amtevents.ashx\n/amtactivate*\n/apf.ashx\n/.well-known/*"
+  }
+ },
+ {
+  "id": -145,
+  "kind": "host",
+  "category": "Remote access",
+  "name": "MeshCentral web relay (relayDNS)",
+  "description": "Give this host the relay hostname (for example relay.example.com) and the same upstream as the main MeshCentral host. In config.json under domains \"\" set \"relayDNS\": \"relay.example.com\" (a list is allowed). MeshCentral tells the sites apart by the Host header, which this preset passes through unchanged. Relay sessions carry MeshCentral's own token: leave forward auth and basic auth off on this host.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "MeshCentral web relay (relayDNS)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "4430",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "proxy_headers": {
+    "stream_close_delay": "1h",
+    "host": true,
+    "host_value": "{host}"
+   },
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -146,
+  "kind": "host",
+  "category": "Remote access",
+  "name": "MeshCentral agent port (L4, TLS passthrough)",
+  "description": "Agents connect straight to MeshCentral's own TLS on a separate port, so their connection does not depend on Caddy's certificate or HTTP settings. In config.json set \"agentPort\": 4444, \"agentAliasPort\": 4443 (and \"agentPortTls\": true, the default), then re-download or update agents so they use the new port. Caddy passes the TCP stream through untouched.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "MeshCentral agent port (L4, TLS passthrough)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Label / hostnames",
+    "default": "",
+    "required": false,
+    "help": "Informational for L4 hosts"
+   },
+   {
+    "name": "listen_port",
+    "label": "Listen port(s)",
+    "default": "4443",
+    "required": true,
+    "help": "Comma-separate several"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "4444",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "l4",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": false,
+   "port_443": false,
+   "custom_ports": "{{listen_port}}",
+   "l4_protocol": "tcp",
+   "l4_matcher": "any",
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -147,
+  "kind": "host",
+  "category": "Remote access",
+  "name": "MeshCentral Intel AMT CIRA (MPS, L4)",
+  "description": "Only for Intel AMT devices that connect in with CIRA. In config.json set \"mpsPort\": 44330 and \"mpsAliasPort\": 4433. AMT uses its own TLS, which Caddy passes through untouched.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "MeshCentral Intel AMT CIRA (MPS, L4)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Label / hostnames",
+    "default": "",
+    "required": false,
+    "help": "Informational for L4 hosts"
+   },
+   {
+    "name": "listen_port",
+    "label": "Listen port(s)",
+    "default": "4433",
+    "required": true,
+    "help": "Comma-separate several"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "44330",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "l4",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": false,
+   "port_443": false,
+   "custom_ports": "{{listen_port}}",
+   "l4_protocol": "tcp",
+   "l4_matcher": "any",
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -148,
+  "kind": "host",
+  "category": "Games",
+  "name": "AMP (CubeCoders)",
+  "description": "AMP's panel uses WebSockets. Game ports themselves are not HTTP: add L4 hosts or forward them on the router.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "AMP (CubeCoders)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8080",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -149,
+  "kind": "host",
+  "category": "Games",
+  "name": "Pelican Panel",
+  "description": "Wings nodes call the panel on /api/remote and API keys use /api/client and /api/application, so /api bypasses sign-in. Set APP_URL to https://your-hostname and trust Caddy as a proxy.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Pelican Panel",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "80",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "health": {
+    "mode": "tcp"
+   },
+   "auth_bypass_paths": "/api/*"
+  }
+ },
+ {
+  "id": -150,
+  "kind": "host",
+  "category": "Games",
+  "name": "Pelican Wings (node)",
+  "description": "Give each Wings node its own hostname. The browser console connects to it over WebSockets with a token from the panel, so don't put forward auth on it. Game ports need L4 hosts or router forwarding.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Pelican Wings (node)",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "8080",
+    "required": true
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true,
+   "health": {
+    "mode": "tcp"
+   }
+  }
+ },
+ {
+  "id": -151,
+  "kind": "host",
+  "category": "Generic",
+  "name": "Any WebSocket / streaming app",
+  "description": "Turns on WebSocket / streaming (no response buffering). Set the upstream yourself.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Any WebSocket / streaming app",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "upstream_host",
+    "label": "Backend address",
+    "default": "127.0.0.1",
+    "required": true,
+    "help": "Host name or IP of the service"
+   },
+   {
+    "name": "upstream_port",
+    "label": "Backend port",
+    "default": "",
+    "required": false
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "reverse_proxy",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "dest_host": "{{upstream_host}}",
+   "dest_port": "{{upstream_port}}",
+   "dest_scheme": "http",
+   "websocket": true
+  }
+ },
+ {
+  "id": -152,
+  "kind": "host",
+  "category": "Generic",
+  "name": "Static website",
+  "description": "Serves files from the root directory. Change the folder to where your site lives.",
+  "variables": [
+   {
+    "name": "name",
+    "label": "Name",
+    "default": "Static website",
+    "required": true,
+    "help": "Shown in the host list"
+   },
+   {
+    "name": "hostname",
+    "label": "Hostname(s)",
+    "default": "",
+    "required": true,
+    "help": "One or more, e.g. app.example.com"
+   },
+   {
+    "name": "root",
+    "label": "Folder",
+    "default": "/var/www/site",
+    "required": true,
+    "help": "Folder on this machine with index.html"
+   }
+  ],
+  "body": {
+   "name": "{{name}}",
+   "type": "static",
+   "enabled": true,
+   "tls_mode": "global",
+   "hostnames": "{{hostname}}",
+   "port_80": true,
+   "port_443": true,
+   "force_https": true,
+   "root_dir": "{{root}}",
+   "health": {
+    "mode": "off"
+   }
+  }
+ }
+]

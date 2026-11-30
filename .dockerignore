@@ -1,0 +1,14 @@
+# Keep runtime data, secrets and build output out of the image build context.
+data
+dist
+*.exe
+cmddy-linux-*
+*.zip
+*.tar.gz
+*.deb
+*.rpm
+*.apk
+*.pkg
+*.pkg.tar.zst
+*.flatpak
+.git

@@ -1,0 +1,34 @@
+# post-install for cmddy: service account, config (ports 10080/10443, since OPNsense
+# itself uses 80 and 443), data directory, service and monitoring. Existing config and
+# data are never replaced.
+if ! pw usershow cmddy >/dev/null 2>&1; then
+	pw useradd cmddy -d /var/db/cmddy -s /usr/sbin/nologin -c "CMDdy service" -w no
+fi
+# Data copied in by hand (or from a manual install): hand it to the service account.
+if [ -d /var/db/cmddy ] && [ "$(stat -f %Su /var/db/cmddy)" != cmddy ]; then
+	chown -R cmddy:cmddy /var/db/cmddy
+fi
+install -d -o cmddy -g cmddy -m 0700 /var/db/cmddy /var/db/cmddy/home
+install -d -o cmddy -g cmddy -m 0750 /var/log/cmddy
+install -d -o root -g cmddy -m 0750 /usr/local/etc/cmddy
+if [ ! -e /usr/local/etc/cmddy/config.yaml ]; then
+	echo "================================================================"
+	/usr/local/bin/cmddy --init-config /usr/local/etc/cmddy/config.yaml --http-port 10080 --https-port 10443
+	echo "Web UI: https://<firewall address>:8443"
+	echo "Caddy serves hosts on ports 10080 (HTTP) and 10443 (HTTPS)."
+	echo "================================================================"
+fi
+chown root:cmddy /usr/local/etc/cmddy/config.yaml
+chmod 0640 /usr/local/etc/cmddy/config.yaml
+echo 'cmddy_enable="YES"' > /etc/rc.conf.d/cmddy
+# configd learns the cmddy actions (configctl cmddy start|stop|restart|status).
+if [ -x /usr/local/etc/rc.d/configd ]; then
+	/usr/local/etc/rc.d/configd restart >/dev/null 2>&1 || true
+fi
+# Monit (if running) picks up the check in monit.opnsense.d.
+if [ -x /usr/local/bin/monit ] && pgrep -q monit; then
+	/usr/local/bin/monit reload >/dev/null 2>&1 || true
+fi
+/usr/local/etc/rc.d/cmddy start || true
+# Services > CMDdy appears once the menu and ACL caches are rebuilt.
+rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cache.json

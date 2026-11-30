@@ -1,0 +1,45 @@
+# Flatpak manifest for CMDdy (a per-user install: the web UI and Caddy run as you, with
+# their data in ~/.var/app/io.github.cerothen.CMDdy/data/cmddy). build.sh builds it
+# with flatpak-builder from the executables in dist/:
+#   flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.cerothen.CMDdy.yml
+# A sandboxed user can't use ports below 1024, so Caddy serves hosts on 10080 and 10443.
+app-id: io.github.cerothen.CMDdy
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: cmddy-flatpak
+finish-args:
+  - --share=network
+  # Desktop notifications and opening the browser go through portals; nothing else needed.
+modules:
+  - name: cmddy
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 cmddy /app/bin/cmddy
+      - install -Dm755 cmddy-flatpak.sh /app/bin/cmddy-flatpak
+      - install -Dm644 io.github.cerothen.CMDdy.desktop /app/share/applications/io.github.cerothen.CMDdy.desktop
+      - install -Dm644 io.github.cerothen.CMDdy.svg /app/share/icons/hicolor/scalable/apps/io.github.cerothen.CMDdy.svg
+      - install -Dm644 io.github.cerothen.CMDdy.metainfo.xml /app/share/metainfo/io.github.cerothen.CMDdy.metainfo.xml
+      - install -Dm644 LICENSE /app/share/licenses/io.github.cerothen.CMDdy/LICENSE
+      - install -Dm644 THIRD_PARTY_LICENSES.md /app/share/licenses/io.github.cerothen.CMDdy/THIRD_PARTY_LICENSES.md
+    sources:
+      - type: file
+        path: ../../dist/cmddy-linux-amd64
+        dest-filename: cmddy
+        only-arches: [x86_64]
+      - type: file
+        path: ../../dist/cmddy-linux-arm64
+        dest-filename: cmddy
+        only-arches: [aarch64]
+      - type: file
+        path: cmddy-flatpak.sh
+      - type: file
+        path: io.github.cerothen.CMDdy.desktop
+      - type: file
+        path: io.github.cerothen.CMDdy.svg
+      - type: file
+        path: io.github.cerothen.CMDdy.metainfo.xml
+      - type: file
+        path: ../../LICENSE
+      - type: file
+        path: ../../THIRD_PARTY_LICENSES.md

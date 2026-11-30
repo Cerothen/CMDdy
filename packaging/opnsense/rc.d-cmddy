@@ -1,0 +1,71 @@
+#!/bin/sh
+# rc.d script for CMDdy on OPNsense / FreeBSD, installed by the cmddy package.
+#
+# PROVIDE: cmddy
+# REQUIRE: LOGIN NETWORKING
+# KEYWORD: shutdown
+#
+# /etc/rc.conf.d/cmddy (written by the package):
+#   cmddy_enable="YES"
+# Optional:
+#   cmddy_user="cmddy"
+#   cmddy_datadir="/var/db/cmddy"
+#   cmddy_config="/usr/local/etc/cmddy/config.yaml"
+
+. /etc/rc.subr
+
+name="cmddy"
+rcvar="cmddy_enable"
+load_rc_config $name
+
+: ${cmddy_enable:="NO"}
+: ${cmddy_user:="cmddy"}
+: ${cmddy_datadir:="/var/db/cmddy"}
+: ${cmddy_config:="/usr/local/etc/cmddy/config.yaml"}
+
+pidfile="/var/run/${name}.pid"
+logfile="/var/log/${name}/${name}.log"
+start_cmd="${name}_start"
+stop_cmd="${name}_stop"
+status_cmd="${name}_status"
+extra_commands="status"
+
+cmddy_start()
+{
+	if pgrep -F ${pidfile} >/dev/null 2>&1; then
+		echo "${name} is already running."
+		return 0
+	fi
+	install -d -o ${cmddy_user} -g ${cmddy_user} -m 0700 ${cmddy_datadir} ${cmddy_datadir}/home
+	install -d -o ${cmddy_user} -g ${cmddy_user} -m 0750 /var/log/${name}
+	echo "Starting ${name}."
+	# daemon(8) runs CMDdy as the cmddy account and restarts it if it stops.
+	env HOME=${cmddy_datadir}/home /usr/sbin/daemon -r -R 5 -P ${pidfile} -t ${name} -o ${logfile} -H \
+		-u ${cmddy_user} /usr/local/bin/cmddy --config ${cmddy_config} --datadir ${cmddy_datadir}
+}
+
+cmddy_stop()
+{
+	if ! pgrep -F ${pidfile} >/dev/null 2>&1; then
+		echo "${name} is not running."
+		return 0
+	fi
+	echo "Stopping ${name}."
+	# SIGTERM to daemon(8) stops CMDdy (which stops Caddy) without a restart.
+	pkill -TERM -F ${pidfile}
+	i=0
+	while pgrep -F ${pidfile} >/dev/null 2>&1 && [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done
+	rm -f ${pidfile}
+}
+
+cmddy_status()
+{
+	if pgrep -F ${pidfile} >/dev/null 2>&1; then
+		echo "${name} is running as pid $(cat ${pidfile})."
+	else
+		echo "${name} is not running."
+		return 1
+	fi
+}
+
+run_rc_command "$1"

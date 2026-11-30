@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CMDdy</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <!-- Login Overlay -->
+  <div id="login-overlay" class="login-overlay hidden">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-logo">CM</div>
+        <h1>CMDdy</h1>
+        <p class="muted">Sign in to supervise &amp; configure Caddy</p>
+      </div>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-username">Username</label>
+          <input type="text" id="login-username" autocomplete="username" required placeholder="admin">
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" autocomplete="current-password" required placeholder="••••••••">
+        </div>
+        <div class="form-group hidden" id="login-code-group">
+          <label for="login-code">Authenticator code</label>
+          <input type="text" id="login-code" autocomplete="one-time-code" inputmode="numeric" maxlength="11" placeholder="123456">
+          <p class="muted small">Open your authenticator app and enter the 6-digit code for CMDdy, or one of your recovery codes.</p>
+        </div>
+        <div id="login-error" class="form-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-block">Sign In</button>
+      </form>
+      <div id="login-alt" class="login-alt hidden"></div>
+      <div id="login-lang" class="login-lang"></div>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar" aria-label="Main navigation">
+      <div class="sidebar-header">
+        <div class="brand-logo small">CM</div>
+        <span class="brand-title">CMDdy</span>
+        <button id="sidebar-collapse" class="btn btn-ghost btn-icon sidebar-collapse" title="Collapse sidebar" aria-label="Collapse sidebar">&#171;</button>
+      </div>
+
+      <div class="sidebar-caddy" id="sidebar-caddy">
+        <div class="sc-row">
+          <span class="status-dot stopped" id="sc-dot"></span>
+          <div class="sc-text">
+            <div class="sc-title" id="sc-title">Caddy</div>
+            <div class="sc-sub" id="sc-sub">Checking...</div>
+          </div>
+        </div>
+        <div class="sc-actions">
+          <button id="sc-start" class="btn btn-primary btn-xs hidden">Start</button>
+          <button id="sc-apply" class="btn btn-warning btn-xs hidden">Apply changes</button>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section">Overview</div>
+        <a href="#/dashboard" class="nav-link" data-route="dashboard" title="Dashboard">
+          <span class="nav-icon">&#9635;</span><span class="nav-label">Dashboard</span>
+        </a>
+        <div class="nav-section">Configuration</div>
+        <a href="#/sites" class="nav-link" data-route="sites" title="Sites &amp; Routes">
+          <span class="nav-icon">&#9741;</span><span class="nav-label">Sites &amp; Routes</span>
+          <span class="nav-badge hidden" id="nav-badge-sites" title="Hosts with unapplied changes"></span>
+        </a>
+        <a href="#/templates" class="nav-link" data-route="templates" title="Template library">
+          <span class="nav-icon">&#128209;</span><span class="nav-label">Templates</span>
+        </a>
+        <a href="#/access" class="nav-link" data-route="access" title="Access Control">
+          <span class="nav-icon">&#128737;</span><span class="nav-label">Access Control</span>
+        </a>
+        <a href="#/threats" class="nav-link" data-route="threats" title="Threat Blocking">
+          <span class="nav-icon">&#9940;</span><span class="nav-label">Threat Blocking</span>
+        </a>
+        <a href="#/certs" class="nav-link" data-route="certs" title="Certificates &amp; TLS">
+          <span class="nav-icon">&#128220;</span><span class="nav-label">Certificates &amp; TLS</span>
+        </a>
+        <a href="#/monitoring" class="nav-link" data-route="monitoring" title="Monitoring &amp; Alerts">
+          <span class="nav-icon">&#128200;</span><span class="nav-label">Monitoring &amp; Alerts</span>
+        </a>
+        <a href="#/settings" class="nav-link" data-route="settings" title="Application Settings">
+          <span class="nav-icon">&#9881;</span><span class="nav-label">Settings</span>
+        </a>
+        <div class="nav-section">System</div>
+        <a href="#/build" class="nav-link" data-route="build" title="Build Center">
+          <span class="nav-icon">&#128296;</span><span class="nav-label">Build Center</span>
+        </a>
+        <a href="#/users" class="nav-link admin-only hidden" data-route="users" title="Users">
+          <span class="nav-icon">&#128101;</span><span class="nav-label">Users</span>
+        </a>
+        <a href="#/requests" class="nav-link" data-route="requests" title="Request History">
+          <span class="nav-icon">&#128269;</span><span class="nav-label">Requests</span>
+        </a>
+        <a href="#/logs" class="nav-link" data-route="logs" title="Logs">
+          <span class="nav-icon">&#128196;</span><span class="nav-label">Logs</span>
+        </a>
+        <a href="#/audit" class="nav-link" data-route="audit" title="Audit Log">
+          <span class="nav-icon">&#128203;</span><span class="nav-label">Audit Log</span>
+        </a>
+        <a href="#/help" class="nav-link" data-route="help" title="Help">
+          <span class="nav-icon">&#10067;</span><span class="nav-label">Help</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-pill">
+          <span class="avatar" id="current-user-avatar">?</span>
+          <div class="user-meta">
+            <span id="current-user-name">user</span>
+            <span id="current-user-role" class="badge badge-muted">role</span>
+          </div>
+          <button id="btn-account" class="btn btn-ghost btn-icon" title="My account: sign-in security and API tokens" aria-label="My account">&#128274;</button>
+          <button id="btn-logout-side" class="btn btn-ghost btn-icon" title="Sign out" aria-label="Sign out">&#9211;</button>
+        </div>
+      </div>
+    </aside>
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="sidebar-toggle" class="btn btn-ghost btn-icon" title="Menu" aria-label="Open menu">&#9776;</button>
+          <h2 id="page-title">Dashboard</h2>
+        </div>
+        <div class="topbar-right">
+          <button id="topbar-pending" class="btn btn-warning btn-sm hidden" title="Apply saved changes to Caddy">Pending changes · Apply</button>
+          <div class="status-pill" id="topbar-status">
+            <span class="status-dot stopped"></span>
+            <span class="status-text">Checking...</span>
+          </div>
+          <button id="btn-logout" class="btn btn-secondary btn-sm">Sign out</button>
+        </div>
+      </header>
+
+      <main id="main-content" class="main-content"></main>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

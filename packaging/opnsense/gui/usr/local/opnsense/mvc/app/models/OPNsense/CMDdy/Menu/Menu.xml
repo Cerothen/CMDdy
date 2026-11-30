@@ -1,0 +1,5 @@
+<menu>
+    <Services>
+        <CMDdy VisibleName="CMDdy (Caddy)" cssClass="fa fa-server fa-fw" url="/ui/cmddy/"/>
+    </Services>
+</menu>

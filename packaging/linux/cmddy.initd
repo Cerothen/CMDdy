@@ -1,0 +1,32 @@
+#!/sbin/openrc-run
+# OpenRC service for CMDdy, installed by the cmddy Alpine package.
+# Settings: /etc/conf.d/cmddy
+name="CMDdy"
+description="CMDdy: Caddy supervisor and web UI"
+supervisor=supervise-daemon
+: ${cmddy_config:=/etc/cmddy/config.yaml}
+: ${cmddy_datadir:=/var/lib/cmddy}
+: ${cmddy_user:=cmddy}
+: ${cmddy_args:=}
+command="/usr/bin/cmddy"
+command_args="--config ${cmddy_config} --datadir ${cmddy_datadir} ${cmddy_args}"
+command_user="${cmddy_user}:${cmddy_user}"
+directory="${cmddy_datadir}"
+# Caddy (a child process) binds ports 80 and 443 without running as root.
+capabilities="^cap_net_bind_service"
+respawn_delay=5
+respawn_max=0
+output_log="/var/log/cmddy/cmddy.log"
+error_log="/var/log/cmddy/cmddy.log"
+export HOME="${cmddy_datadir}/home"
+umask 077
+
+depend() {
+	need net
+	after firewall
+}
+
+start_pre() {
+	checkpath -d -o "${cmddy_user}:${cmddy_user}" -m 0700 "${cmddy_datadir}" "${cmddy_datadir}/home"
+	checkpath -d -o "${cmddy_user}:${cmddy_user}" -m 0750 /var/log/cmddy
+}

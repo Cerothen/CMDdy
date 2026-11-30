@@ -1,0 +1,141 @@
+package caddyfile
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Cerothen/CMDdy/internal/database"
+	"github.com/Cerothen/CMDdy/internal/models"
+)
+
+// buildSecurityScenario covers fail2ban, CrowdSec, one-per-line fields and wildcard certificates.
+func buildSecurityScenario(t *testing.T) (*Generator, string) {
+	t.Helper()
+	tmp := t.TempDir()
+	db, err := database.New(filepath.Join(tmp, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := db.SaveGlobalSettings(&models.GlobalSettings{UnknownHostAction: "none",
+		CrowdSecAPIURL: "http://127.0.0.1:8080", CrowdSecAPIKey: "test-key", CrowdSecTickerInterval: "15s"}); err != nil {
+		t.Fatal(err)
+	}
+	ts := models.DefaultThreatSettings()
+	ts.IgnoreIPs = "203.0.113.50"
+	ts.CrowdSecIgnoreIPs = "198.51.100.0/24"
+	if err := db.SaveThreatSettings(ts, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveTLSConfig(&models.TLSConfig{AcmeEmail: "ops@example.com", CertAuthority: "production",
+		DNSProvider: "cloudflare", DNSCredentials: `{"api_token":"Abcdefghijklmnopqrstuvwxyz0123456789ABCD"}`}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateWildcardCert(&models.WildcardCert{Domain: "example.com", Enabled: true, Notes: "shared"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateWildcardCert(&models.WildcardCert{Domain: "off.example.net", Enabled: false}); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(h models.Host) int64 {
+		h.Enabled = true
+		id, err := db.CreateHost(&h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	mk(models.Host{Name: "Guarded", Hostnames: "a.example.com\nb.example.com", Type: "reverse_proxy", Port443: true,
+		DestHost: "127.0.0.1", DestPort: "3000", SecurityTag: "prod\nmedia", Fail2BanEnabled: true, CrowdSecEnabled: true,
+		IPMatchType: "remote_ip", IPMatchValues: "10.0.0.0/8\n192.168.0.0/16", IPMatchNot: true})
+	mk(models.Host{Name: "Own banfile", Hostnames: "c.example.com", Type: "custom", Port443: true, CustomConfig: "respond ok",
+		Fail2BanEnabled: true, Fail2BanFile: "bans/custom-ips"})
+	mk(models.Host{Name: "L4 guarded", Type: "l4", L4Protocol: "tcp", CustomPorts: "2222", L4Matcher: "ssh",
+		DestHost: "10.0.0.2", DestPort: "22", CrowdSecEnabled: true})
+	if err := os.MkdirAll(filepath.Join(tmp, "bans"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return New(db, tmp, "http://localhost:2019"), tmp
+}
+
+func TestSecurityScenarioContent(t *testing.T) {
+	gen, tmp := buildSecurityScenario(t)
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"\tcrowdsec {\n\t\tapi_url http://127.0.0.1:8080\n\t\tapi_key test-key\n\t\tticker_interval 15s\n\t}",
+		"https://a.example.com, https://b.example.com {",
+		"# Security tags: prod, media",
+		"@cmddy_fail2ban {\n\t\t\tfail2ban " + filepath.Join(tmp, "fail2ban", "host-1.ips") + "\n\t\t\tnot remote_ip private_ranges 203.0.113.50\n\t\t}",
+		"abort @cmddy_fail2ban\n",
+		"@cmddy_crowdsec not remote_ip 198.51.100.0/24\n\t\tlog_append @cmddy_crowdsec cmddy_crowdsec on\n\t\tcrowdsec @cmddy_crowdsec\n",
+		"@cmddy_ip_blocked remote_ip 10.0.0.0/8 192.168.0.0/16",
+		"fail2ban " + filepath.Join(tmp, "fail2ban", "host-2.ips"),
+		"@cmddy_fail2ban_2 {\n\t\t\tfail2ban " + filepath.Join(tmp, "bans", "custom-ips"),
+		"abort @cmddy_fail2ban_2\n",
+		"@h3_wl {\n\t\t\t\tssh\n\t\t\t\tremote_ip 198.51.100.0/24\n\t\t\t}",
+		"ssh\n",
+		"*.example.com {\n\trespond \"Not found\" 404\n}",
+	}
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q", w)
+		}
+	}
+	// The L4 route must AND the crowdsec matcher.
+	if i := strings.Index(out, "@h3 {"); i < 0 || !strings.Contains(out[i:i+80], "crowdsec") {
+		t.Errorf("L4 matcher set without crowdsec")
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "fail2ban")); err != nil {
+		t.Errorf("default fail2ban folder not created: %v", err)
+	}
+	if strings.Contains(out, "off.example.net") {
+		t.Errorf("disabled wildcard was generated")
+	}
+	if t.Failed() {
+		t.Log(out)
+	}
+}
+
+func TestWildcardHelpers(t *testing.T) {
+	if d := WildcardDomainOf("https://app.example.com:8443"); d != "example.com" {
+		t.Errorf("WildcardDomainOf = %q", d)
+	}
+	if d := WildcardDomainOf("*.example.com"); d != "" {
+		t.Errorf("wildcard hostname should not map: %q", d)
+	}
+	for in, want := range map[string]string{"*.Example.com.": "example.com", "lan.example.org": "lan.example.org"} {
+		if got, err := NormalizeWildcardDomain(in); err != nil || got != want {
+			t.Errorf("NormalizeWildcardDomain(%q) = %q, %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"", "localhost", "exa mple.com", "*.*.x.com"} {
+		if _, err := NormalizeWildcardDomain(bad); err == nil {
+			t.Errorf("NormalizeWildcardDomain(%q) should fail", bad)
+		}
+	}
+}
+
+// TestSecurityCaddyValidate validates the scenario with a Caddy built with caddy-l4,
+// caddy-fail2ban and the CrowdSec bouncer (http + layer4). Set CADDY_SEC_BIN to run it.
+func TestSecurityCaddyValidate(t *testing.T) {
+	bin := os.Getenv("CADDY_SEC_BIN")
+	if bin == "" {
+		t.Skip("CADDY_SEC_BIN not set")
+	}
+	gen, tmp := buildSecurityScenario(t)
+	out, err := gen.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate")
+	res, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("caddy adapt --validate failed: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
+	}
+}

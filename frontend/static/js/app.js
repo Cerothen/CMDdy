@@ -1,0 +1,9291 @@
+(() => {
+  'use strict';
+
+  // Browser preferences saved before the rename to CMDdy ("cc_" keys) move to "cmddy_" keys once.
+  try {
+    Object.keys(window.localStorage).filter((k) => k.startsWith('cc_')).forEach((k) => {
+      const nk = 'cmddy_' + k.slice(3);
+      if (window.localStorage.getItem(nk) === null) window.localStorage.setItem(nk, window.localStorage.getItem(k));
+      window.localStorage.removeItem(k);
+    });
+  } catch { /* storage unavailable */ }
+
+  // ========== Languages ==========
+  // The interface is written in English. Other languages translate the visible text by
+  // exact match: a dictionary (/static/i18n/<code>.json, English → translation) is applied
+  // to text nodes and to placeholder/title/aria-label attributes as the page changes. Text
+  // without an entry stays in English, and code, logs and user data are never touched.
+  const LANGUAGES = [
+    ['en', 'English'], ['fr', 'Français'], ['de', 'Deutsch'], ['it', 'Italiano'], ['es', 'Español'],
+    ['nl', 'Nederlands'], ['pl', 'Polski'], ['ru', 'Русский'], ['zh', '中文（简体）'], ['ja', '日本語'],
+    ['ko', '한국어'], ['hi', 'हिन्दी'],
+  ];
+  const i18n = { lang: 'en', dict: null, observer: null, busy: false };
+  function pickLanguage() {
+    const saved = window.localStorage.getItem('cmddy_lang');
+    if (saved && LANGUAGES.some(([c]) => c === saved)) return saved;
+    for (const l of (navigator.languages || [navigator.language || 'en'])) {
+      const c = String(l).toLowerCase().split('-')[0];
+      if (LANGUAGES.some(([k]) => k === c)) return c;
+    }
+    return 'en';
+  }
+  const I18N_SKIP = 'script,style,code,pre,textarea,.no-i18n,.log-line,.code-input,.caddyfile-view';
+  const I18N_ATTRS = ['placeholder', 'title', 'aria-label'];
+  function trText(s) {
+    if (!i18n.dict) return s;
+    const k = s.trim();
+    if (!k) return s;
+    const v = i18n.dict[k];
+    return v === undefined ? s : s.replace(k, v);
+  }
+  // t() translates a string built in code (toasts, dialogs) when it has an entry.
+  function t(s) { return i18n.dict && i18n.dict[s] !== undefined ? i18n.dict[s] : s; }
+  window.cmddyT = t;
+  function translateNode(root) {
+    if (!i18n.dict || !root) return;
+    if (root.nodeType === 3) {
+      const p = root.parentElement;
+      if (p && !p.closest(I18N_SKIP)) {
+        const n = trText(root.nodeValue);
+        if (n !== root.nodeValue) root.nodeValue = n;
+      }
+      return;
+    }
+    if (root.nodeType !== 1 || root.closest(I18N_SKIP)) return;
+    const els = [root, ...root.querySelectorAll('[placeholder],[title],[aria-label]')];
+    for (const el of els) {
+      for (const a of I18N_ATTRS) {
+        const v = el.getAttribute(a);
+        if (v) { const n = trText(v); if (n !== v) el.setAttribute(a, n); }
+      }
+    }
+    const walker = document.createTreeWalker(root, window.NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement && n.parentElement.closest(I18N_SKIP) ? window.NodeFilter.FILTER_REJECT : window.NodeFilter.FILTER_ACCEPT),
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const n of nodes) {
+      const v = trText(n.nodeValue);
+      if (v !== n.nodeValue) n.nodeValue = v;
+    }
+  }
+  async function setLanguage(code, persist) {
+    if (!LANGUAGES.some(([c]) => c === code)) code = 'en';
+    if (persist) window.localStorage.setItem('cmddy_lang', code);
+    const changed = code !== i18n.lang;
+    i18n.lang = code;
+    document.documentElement.lang = code;
+    if (code === 'en') {
+      i18n.dict = null;
+      if (changed && persist) window.location.reload();
+      return;
+    }
+    try {
+      const res = await fetch(`/static/i18n/${code}.json`, { cache: 'no-cache' });
+      i18n.dict = res.ok ? await res.json() : null;
+    } catch { i18n.dict = null; }
+    if (changed && persist && i18n.observer) { window.location.reload(); return; }
+    translateNode(document.body);
+    if (!i18n.observer) {
+      i18n.observer = new window.MutationObserver((muts) => {
+        if (i18n.busy || !i18n.dict) return;
+        i18n.busy = true;
+        try {
+          for (const m of muts) {
+            if (m.type === 'characterData') translateNode(m.target);
+            else if (m.type === 'attributes') translateNode(m.target);
+            else m.addedNodes.forEach(translateNode);
+          }
+        } finally { i18n.busy = false; }
+      });
+      i18n.observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: I18N_ATTRS });
+    }
+  }
+  function languageSelectHtml(id) {
+    return `<select id="${id}" class="lang-select no-i18n" aria-label="Language">${LANGUAGES.map(([c, l]) => `<option value="${c}"${c === i18n.lang ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  }
+  function bindLanguageSelect(id) {
+    const el = document.getElementById(id);
+    if (el) el.onchange = () => setLanguage(el.value, true);
+  }
+
+  // ========== State ==========
+  const state = {
+    user: null,
+    caps: { geoip: false, l4: false, l4_matchers: [] },
+    currentRoute: 'dashboard',
+    pageTimer: null,
+    statusTimer: null,
+    logEventSource: null,
+    logAutoScroll: true,
+    logStreaming: true,
+    hideAccessLogs: localStorage.getItem('cmddy_hide_access') !== '0',
+    refreshMs: Number(localStorage.getItem('cmddy_refresh_ms') || 5000),
+    auditOffset: 0,
+    auditLimit: 30,
+    perfHistory: [],
+    lastStatus: null,
+    dragging: false,
+    selectedHosts: new Set(),
+    siteHosts: [],
+    subRoute: '',
+  };
+
+  // ========== Utilities ==========
+  function esc(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), units.length - 1);
+    return (n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+  }
+
+  function formatNum(n) {
+    return Math.round(Number(n) || 0).toLocaleString();
+  }
+
+  function formatMs(ms) {
+    const n = Number(ms) || 0;
+    if (n <= 0) return '–';
+    if (n < 1) return n.toFixed(2) + ' ms';
+    if (n < 1000) return n.toFixed(n < 10 ? 1 : 0) + ' ms';
+    return (n / 1000).toFixed(2) + ' s';
+  }
+
+  function formatTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString();
+  }
+
+  function relTime(iso) {
+    if (!iso) return 'never';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso);
+    const s = Math.round((Date.now() - d.getTime()) / 1000);
+    if (s < 5) return 'just now';
+    if (s < 60) return s + 's ago';
+    if (s < 3600) return Math.floor(s / 60) + 'm ago';
+    if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+    return Math.floor(s / 86400) + 'd ago';
+  }
+
+  const isAdmin = () => state.user && state.user.role === 'admin';
+  // Which permission feature each page belongs to.
+  const ROUTE_FEATURE = {
+    dashboard: 'dashboard', sites: 'hosts', templates: 'hosts', access: 'access', threats: 'threats', tls: 'tls', certs: 'certs',
+    settings: 'settings', monitoring: 'settings', build: 'build', logs: 'logs', requests: 'requests', audit: 'audit',
+  };
+  // featLevel returns none, view or edit for a feature, from the server's effective permissions.
+  const featLevel = (f) => {
+    if (!state.user) return 'none';
+    if (state.user.role === 'admin') return 'edit';
+    const eff = state.user.effective || {};
+    return (eff.features && eff.features[f]) || (state.user.role === 'editor' ? 'edit' : 'view');
+  };
+  // canEditFeature: viewers only edit a feature when it was granted to them (or a group) explicitly;
+  // hosts and caddy default to "edit" for viewers only so that tag permissions can decide.
+  const canEditFeature = (f) => {
+    if (!state.user) return false;
+    if (state.user.role === 'admin') return true;
+    if (featLevel(f) !== 'edit') return false;
+    if (state.user.role === 'editor') return true;
+    const ex = (state.user.effective || {}).explicit || {};
+    return Boolean(ex[f]);
+  };
+  const hasFlag = (f) => Boolean(state.user && (state.user.effective || {}).flags && state.user.effective.flags[f]);
+  // Global configuration (TLS, settings, auth providers, plugins) on the current page.
+  // The dashboard's start/stop controls belong to the "caddy" feature.
+  const canEditGlobal = () => {
+    const route = state.currentRoute || 'dashboard';
+    const f = route === 'dashboard' ? 'caddy' : (ROUTE_FEATURE[route] || 'settings');
+    return canEditFeature(f);
+  };
+  // Unblocking bans: Threat Blocking edit, or the "unblock only" permission.
+  const canUnban = () => canEditFeature('threats') || hasFlag('unban');
+  // Editing users of inline basic auth groups: Access Control edit, or the special permission.
+  const canInlineBA = () => canEditFeature('access') || hasFlag('basic_auth_inline');
+  // Host section limits from tag permissions (empty edit_sections = the whole host).
+  const hostFull = (h) => Boolean(h.can_edit) && !(h.edit_sections || []).length;
+  const hostSec = (h, sec) => Boolean(h.can_edit) && (!(h.edit_sections || []).length || h.edit_sections.includes(sec));
+  // Hosts can be edited by editors or by users with an "edit" permission on some tag.
+  const canEditAnyHost = () => state.user && Boolean(state.user.can_edit_any) && featLevel('hosts') === 'edit';
+
+  function opt(value, label, current) {
+    return `<option value="${esc(value)}" ${String(current ?? '') === String(value) ? 'selected' : ''}>${esc(label)}</option>`;
+  }
+
+  function checked(b) { return b ? 'checked' : ''; }
+
+  function idOrNull(v) {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  }
+
+  // ========== Toast ==========
+  const Toast = {
+    show(message, type = 'info', ms = 4500) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = `toast toast-${type}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), ms);
+    },
+  };
+
+  // Labels in form groups point at their field, so clicking a label focuses it and screen
+  // readers announce it (applied to every page and dialog as it is drawn).
+  let labelSeq = 0;
+  function linkLabels(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('.form-group > label:not([for])').forEach((lab) => {
+      const field = lab.parentElement.querySelector(':scope > input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), :scope > select, :scope > textarea, :scope > .dur-field input');
+      if (!field) return;
+      if (!field.id) field.id = `fld-${++labelSeq}`;
+      lab.htmlFor = field.id;
+    });
+  }
+  new window.MutationObserver((muts) => {
+    muts.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) linkLabels(n); }));
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
+  // ========== Stackable overlays ==========
+  let overlayZ = 200;
+  const overlayStack = [];
+  function openOverlay(title, html, opts = {}) {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.style.zIndex = String(++overlayZ);
+    overlay.innerHTML = `
+      <div class="modal-card ${opts.large ? 'modal-lg' : ''} ${opts.xl ? 'modal-xl' : ''}">
+        <div class="modal-header">
+          <h3>${title}</h3>
+          <button type="button" class="btn btn-ghost btn-icon modal-x" title="Close">&times;</button>
+        </div>
+        <div class="modal-body">${html}</div>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlayStack.push(overlay);
+    const saveTracker = pinFooter(overlay, opts);
+    const close = () => {
+      const i = overlayStack.indexOf(overlay);
+      if (i >= 0) overlayStack.splice(i, 1);
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+      if (opts.onClose) opts.onClose();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape' && overlay === overlayStack[overlayStack.length - 1]) close();
+    };
+    document.addEventListener('keydown', onKey);
+    overlay.querySelector('.modal-x').onclick = close;
+    overlay.addEventListener('mousedown', (e) => {
+      if (e.target === overlay && !opts.sticky) close();
+    });
+    return {
+      el: overlay, close, $: (sel) => overlay.querySelector(sel), $$: (sel) => overlay.querySelectorAll(sel),
+      // markClean: the current values become the new baseline (after an async fill-in).
+      markClean: () => saveTracker.reset(),
+      isDirty: () => saveTracker.dirty(),
+    };
+  }
+
+  // Dialog footers: the form's last .modal-footer moves to a footer fixed under the scrolling
+  // body, so Save and Cancel are always visible. Elements marked data-footer-left (presets)
+  // go to its left side. The Save (submit) button is only enabled once something changed.
+  let footerSeq = 0;
+  function formState(root) {
+    return Array.from(root.querySelectorAll('input, select, textarea'))
+      .filter((el) => el.type !== 'file' && !el.hasAttribute('data-nodirty'))
+      .map((el) => (el.type === 'checkbox' || el.type === 'radio' ? (el.checked ? '1' : '0') : el.value))
+      .join('\u0001') + '|' + root.querySelectorAll('input, select, textarea').length;
+  }
+  function pinFooter(overlay, opts) {
+    const none = { reset: () => {}, dirty: () => false };
+    const card = overlay.querySelector('.modal-card');
+    const body = overlay.querySelector('.modal-body');
+    const footers = Array.from(body.querySelectorAll('.modal-footer'));
+    const src = footers[footers.length - 1];
+    if (!src || opts.inlineFooter) return none;
+    const form = src.closest('form');
+    if (form && !form.id) form.id = `ovform-${++footerSeq}`;
+    const bar = document.createElement('div');
+    bar.className = 'modal-footer modal-footer-fixed';
+    const left = document.createElement('div');
+    left.className = 'footer-left';
+    const right = document.createElement('div');
+    right.className = 'footer-right';
+    body.querySelectorAll('[data-footer-left]').forEach((el) => left.appendChild(el));
+    while (src.firstChild) right.appendChild(src.firstChild);
+    src.remove();
+    bar.appendChild(left);
+    bar.appendChild(right);
+    card.appendChild(bar);
+    const submits = form ? Array.from(right.querySelectorAll('button[type="submit"]')) : [];
+    submits.forEach((b) => b.setAttribute('form', form.id));
+    if (!submits.length || opts.alwaysSave) return none;
+    // Baseline after the dialog's own setup code has run.
+    let base = null;
+    const check = () => {
+      if (base === null) return;
+      const dirty = formState(overlay) !== base;
+      submits.forEach((b) => {
+        b.disabled = !dirty;
+        b.title = dirty ? '' : 'Nothing has changed yet';
+      });
+    };
+    const reset = () => { base = formState(overlay); check(); };
+    const dirty = () => base !== null && formState(overlay) !== base;
+    setTimeout(reset, 0);
+    const later = () => setTimeout(check, 0);
+    ['input', 'change', 'click', 'keyup'].forEach((ev) => overlay.addEventListener(ev, later, true));
+    new window.MutationObserver(later).observe(body, { childList: true, subtree: true });
+    return { reset, dirty };
+  }
+
+  function anyOverlayOpen() {
+    return overlayStack.length > 0;
+  }
+
+  // In-app confirmation and question dialogs (same look as every other dialog).
+  // confirmAction resolves true when confirmed; destructive actions get a red button.
+  const CONFIRM_VERBS = ['Delete', 'Remove', 'Forget', 'Reset', 'Stop', 'Restore', 'Re-issue', 'Switch', 'Apply', 'Fill', 'Make', 'Put', 'Create', 'Use', 'Download'];
+  function confirmAction(message, opts = {}) {
+    const first = String(message).split(/[\s?]/)[0];
+    const verb = CONFIRM_VERBS.find((v) => v.toLowerCase() === first.toLowerCase());
+    const danger = opts.danger ?? /^(Delete|Remove|Forget|Reset|Stop|Re-issue)$/i.test(first);
+    const ok = opts.ok || verb || 'Continue';
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      const ov = openOverlay(esc(opts.title || 'Please confirm'), `
+        <p class="confirm-text">${esc(message).replace(/\n/g, '<br>')}</p>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" data-act="no">Cancel</button>
+          <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-act="yes">${esc(ok)}</button></div>`,
+      { onClose: () => finish(false) });
+      ov.$('[data-act="no"]').onclick = () => { finish(false); ov.close(); };
+      ov.$('[data-act="yes"]').onclick = () => { finish(true); ov.close(); };
+      ov.$('[data-act="yes"]').focus();
+    });
+  }
+
+  // promptText resolves the entered text, or null when cancelled.
+  function promptText(message, value = '', opts = {}) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      const ov = openOverlay(esc(opts.title || message), `
+        <form class="prompt-form">
+          <div class="form-group"><label for="pt-input">${esc(message)}</label>
+            <input type="text" id="pt-input" value="${esc(value)}" ${opts.placeholder ? `placeholder="${esc(opts.placeholder)}"` : ''} autocomplete="off"></div>
+          <div class="modal-footer"><button type="button" class="btn btn-secondary" data-act="no">Cancel</button>
+            <button type="submit" class="btn btn-primary">${esc(opts.ok || 'OK')}</button></div>
+        </form>`, { onClose: () => finish(null), alwaysSave: true });
+      const input = ov.$('#pt-input');
+      ov.$('[data-act="no"]').onclick = () => { finish(null); ov.close(); };
+      ov.$('form').onsubmit = (e) => { e.preventDefault(); finish(input.value); ov.close(); };
+      input.focus();
+      input.select();
+    });
+  }
+
+  function showOutput(title, text) {
+    openOverlay(esc(title), `<pre class="log-viewer output-pre">${esc(text || '(no output)')}</pre>`, { large: true });
+  }
+
+  // ========== API Client ==========
+  const API = {
+    async request(method, path, body) {
+      const opts = { method, headers: {}, credentials: 'same-origin' };
+      if (body !== undefined) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+      }
+      const res = await fetch(path, opts);
+      if (res.status === 401 && path !== '/api/login') {
+        showLogin();
+        throw new Error('Authentication required');
+      }
+      const text = await res.text();
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        data = { raw: text };
+      }
+      if (!res.ok) {
+        const err = new Error((data && (data.error || data.message)) || `Request failed (${res.status})`);
+        err.data = data;
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    },
+    get: (p) => API.request('GET', p),
+    post: (p, b) => API.request('POST', p, b),
+    put: (p, b) => API.request('PUT', p, b),
+    del: (p) => API.request('DELETE', p),
+    async download(path, fallbackName) {
+      const res = await fetch(path, { credentials: 'same-origin' });
+      if (res.status === 401) { showLogin(); throw new Error('Authentication required'); }
+      if (!res.ok) {
+        let msg = `Download failed (${res.status})`;
+        try { const d = await res.json(); if (d && d.error) msg = d.error; } catch {}
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      let name = fallbackName || 'download';
+      const cd = res.headers.get('Content-Disposition') || '';
+      const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+      if (m) name = decodeURIComponent(m[1]);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    },
+  };
+
+  // Apply the generated configuration to Caddy (reload, or start when stopped).
+  // Unless turned off, a review of the changes (diff + validation) is shown first.
+  async function applyConfig(btn, opts = {}) {
+    if (!opts.direct && localStorage.getItem('cmddy_review_apply') !== '0') return reviewAndApply();
+    const label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Applying...'; }
+    try {
+      let res;
+      try {
+        res = await API.post('/api/caddy/reload', opts.allowMissing ? { allow_missing: true } : {});
+      } catch (e) {
+        if (!(e.status === 409 && e.data && e.data.code === 'missing_plugins')) throw e;
+        const choice = await missingPluginsDialog(e.data.missing);
+        if (choice === 'build') { buildMissingPlugins(e.data.missing); return false; }
+        if (choice !== 'apply') return false;
+        res = await API.post('/api/caddy/reload', { allow_missing: true });
+        Toast.show('Applied without the features this Caddy build can\'t run. The dashboard shows what is left out.', 'warning', 9000);
+        loadMissingBanner();
+        return true;
+      }
+      Toast.show(res && res.status === 'started' ? 'Caddy started with the new configuration' : 'Configuration applied and Caddy reloaded', 'success');
+      loadMissingBanner();
+      return true;
+    } catch (e) {
+      Toast.show(e.message, 'error', 8000);
+      if (e.data && e.data.output) showOutput('Caddy rejected the configuration', e.data.output);
+      return false;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+      refreshTopbarStatus();
+      if (state.currentRoute === 'sites') loadSitesList();
+    }
+  }
+
+  // ---------- web application firewall (host, route) ----------
+  const WAF_MODES = { off: 'Off', detect: 'Detect only (log, never block)', block: 'Block attacks' };
+  function wafFieldsetHtml(p, w, inheritLabel) {
+    w = w || {};
+    const o = (v, l, cur) => `<option value="${v}"${(cur || '') === v ? ' selected' : ''}>${esc(l)}</option>`;
+    const wafOn = w.mode === 'detect' || w.mode === 'block';
+    return `<fieldset class="fieldset http-only" ${needsAttr('waf', state.caps.waf)}>
+      <legend>Web application firewall ${state.caps.waf ? '' : needsBadge('waf', false)}</legend>
+      <p class="muted small">Coraza with the OWASP Core Rule Set inspects requests for SQL injection, cross-site scripting, path traversal and other attacks.${state.caps.waf ? '' : (wafOn ? ' The firewall is left out of the Caddyfile until Caddy includes the plugin; you can still turn it off here.' : ' Turned off until Caddy includes the plugin (Build Center).')}</p>
+      <fieldset class="plain-fieldset" ${pluginGate('waf', wafOn)}>
+      <div class="form-row">
+        <div class="form-group"><label>Firewall</label><select id="${p}-waf-mode">${o('', inheritLabel, w.mode === 'inherit' ? '' : w.mode)}${Object.entries(WAF_MODES).map(([k, l]) => o(k, l, w.mode)).join('')}</select></div>
+        <div class="form-group ${p}-waf-own"><label>Paranoia level</label><select id="${p}-waf-pl">${o('0', 'Inherit', String(w.paranoia || 0))}${[1, 2, 3, 4].map((n) => o(String(n), `${n}${n === 1 ? ' (fewest false alarms)' : n === 4 ? ' (strictest)' : ''}`, String(w.paranoia || 0))).join('')}</select></div>
+        <div class="form-group ${p}-waf-own"><label>Anomaly threshold <span class="muted small">(0 = inherit; CRS default 5)</span></label><input type="number" id="${p}-waf-th" min="0" max="1000" value="${Number(w.anomaly_threshold || 0)}"></div>
+      </div>
+      <div class="form-row ${p}-waf-own">
+        <div class="form-group"><label>Turn off rules <span class="muted small">(ids or ranges, e.g. 942100 920300-920350; empty = inherit)</span></label><input type="text" id="${p}-waf-ex" value="${esc(w.exclude_rules || '')}" class="code-input"></div>
+      </div>
+      <div class="form-group ${p}-waf-own"><label>Extra directives <span class="muted small">(SecLang, added after the rules; empty = inherit)</span></label><textarea id="${p}-waf-dir" rows="2" class="code-input">${esc(w.directives || '')}</textarea></div>
+      </fieldset>
+    </fieldset>`;
+  }
+  function bindWAF(root, p) {
+    const q = (sel) => root.querySelector(sel);
+    const sync = () => root.querySelectorAll(`.${p}-waf-own`).forEach((el) => el.classList.toggle('hidden', q(`#${p}-waf-mode`).value === 'off'));
+    if (q(`#${p}-waf-mode`)) { q(`#${p}-waf-mode`).onchange = sync; sync(); }
+  }
+  function readWAF(root, p) {
+    const q = (sel) => root.querySelector(sel);
+    if (!q(`#${p}-waf-mode`)) return undefined;
+    return { mode: q(`#${p}-waf-mode`).value, paranoia: Number(q(`#${p}-waf-pl`).value) || 0, anomaly_threshold: Number(q(`#${p}-waf-th`).value) || 0,
+      exclude_rules: q(`#${p}-waf-ex`).value.trim(), directives: q(`#${p}-waf-dir`).value };
+  }
+  const wafGlobalLabel = () => (state.wafGlobal ? `Global default (${(WAF_MODES[state.wafGlobal.mode] || state.wafGlobal.mode).toLowerCase()})` : 'Global default');
+
+  async function loadWAFCard(editable) {
+    const el = document.getElementById('thr-waf-card');
+    if (!el) return;
+    let d;
+    try { d = await API.get('/api/threat/waf'); } catch (e) { el.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    const w = d.settings;
+    const o = (v, l, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${esc(l)}</option>`;
+    const rows = d.hosts.map((h) => `<tr><td>${esc(h.name)}</td><td>${h.mode === 'off' ? '<span class="badge badge-muted">off</span>' : `<span class="badge ${h.mode === 'block' ? 'badge-accent' : 'badge-warning'}">${esc(WAF_MODES[h.mode] || h.mode)}</span>`}</td>
+      <td class="muted small">${h.inherits ? 'global default' : 'set on the host'}${h.routes_own ? `, ${h.routes_own} route${h.routes_own === 1 ? '' : 's'} with their own` : ''}</td></tr>`).join('');
+    el.innerHTML = `<div class="card-header"><div><h3>Web application firewall ${needsBadge('waf', d.available)}</h3>
+        <p class="muted">Coraza with the OWASP Core Rule Set. These are the defaults: each host inherits them or sets its own (host editor → Threat Blocking), and each route inherits its host's or sets its own. Start with <strong>Detect only</strong>, check the logs for false alarms, then switch to <strong>Block</strong>.</p></div></div>
+      ${d.available ? '' : pluginMissingBanner('waf', 'These options are turned off, and hosts with the firewall on are applied without it, until Caddy includes the plugin.')}
+      <fieldset class="plain-fieldset" ${editable && d.available ? '' : 'disabled'}>
+      <div class="form-row">
+        <div class="form-group"><label>Default for hosts</label><select id="waf-mode">${Object.entries(WAF_MODES).map(([k, l]) => o(k, l, w.mode)).join('')}</select></div>
+        <div class="form-group"><label>Paranoia level</label><select id="waf-pl">${[1, 2, 3, 4].map((n) => o(n, String(n), w.paranoia)).join('')}</select></div>
+        <div class="form-group"><label>Anomaly threshold</label><input type="number" id="waf-th" min="1" max="1000" value="${Number(w.anomaly_threshold)}"></div>
+      </div>
+      <div class="form-group"><label>Turn off rules everywhere <span class="muted small">(ids or ranges)</span></label><input type="text" id="waf-ex" class="code-input" value="${esc(w.exclude_rules || '')}"></div>
+      <div class="form-group"><label>Extra directives <span class="muted small">(SecLang)</span></label><textarea id="waf-dir" rows="2" class="code-input">${esc(w.directives || '')}</textarea></div>
+      ${editable && d.available ? '<div class="form-actions"><button type="button" class="btn btn-primary" id="waf-save">Save firewall defaults</button></div>' : ''}
+      </fieldset>
+      ${rows ? `<h4>Hosts</h4><div class="table-wrap"><table class="table"><thead><tr><th>Host</th><th>Firewall</th><th>Set by</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
+    const sv = el.querySelector('#waf-save');
+    if (sv) {
+      sv.onclick = async () => {
+        try {
+          const r = await API.put('/api/threat/waf', { mode: el.querySelector('#waf-mode').value, paranoia: Number(el.querySelector('#waf-pl').value), anomaly_threshold: Number(el.querySelector('#waf-th').value),
+            exclude_rules: el.querySelector('#waf-ex').value, directives: el.querySelector('#waf-dir').value });
+          state.wafGlobal = r.settings;
+          Toast.show('Firewall defaults saved (pending apply)', 'success');
+          refreshTopbarStatus();
+          loadWAFCard(editable);
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    }
+  }
+
+  // ---------- live traffic (WebSocket, one sample per second) ----------
+  const live = { ws: null, samples: [], hover: false, retry: null };
+  function closeLiveSocket() {
+    if (live.retry) { window.clearTimeout(live.retry); live.retry = null; }
+    if (live.ws) { const w = live.ws; live.ws = null; w.onclose = null; w.close(); }
+  }
+  function openLiveSocket() {
+    closeLiveSocket();
+    live.samples = [];
+    const status = (t) => { const el = document.getElementById('live-status'); if (el) el.textContent = t; };
+    let w;
+    try { w = new window.WebSocket(`${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/api/stats/live`); } catch { status('Live updates are not available in this browser.'); return; }
+    live.ws = w;
+    w.onopen = () => status('Updates every second. Hover a chart to pause it.');
+    w.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.history) live.samples = m.history;
+      if (m.sample) { live.samples.push(m.sample); if (live.samples.length > 300) live.samples.shift(); }
+      renderLive();
+    };
+    w.onclose = () => {
+      if (live.ws !== w) return;
+      live.ws = null;
+      if (state.currentRoute !== 'dashboard') return;
+      status('Connection lost. Reconnecting...');
+      live.retry = setTimeout(() => { if (state.currentRoute === 'dashboard') openLiveSocket(); }, 3000);
+    };
+  }
+  function renderLive() {
+    const tiles = document.getElementById('live-tiles');
+    if (!tiles) { closeLiveSocket(); return; }
+    const last = live.samples[live.samples.length - 1];
+    const rate = (n) => (n >= 100 ? Math.round(n).toLocaleString() : (Math.round(n * 10) / 10).toLocaleString());
+    const bps = (n) => `${fmtBytes(Math.round(n))}/s`;
+    if (last) {
+      tiles.innerHTML = last.up ? [
+        ['Requests/s', rate(last.rps)], ['In flight', formatNum(last.in_flight)], ['Connections', formatNum(last.conns)],
+        ['Sent to clients', bps(last.tx_bps)], ['Received', bps(last.rx_bps)],
+      ].map(([k, v]) => `<div class="stat-tile"><span class="muted small">${k}</span><strong>${esc(v)}</strong></div>`).join('')
+        : '<p class="muted">Caddy\'s metrics can\'t be read (is Caddy running?).</p>';
+    }
+    if (live.hover || live.samples.length < 2) return;
+    const rpsSeries = [{ key: 'rps', label: 'Requests/s', color: CH.blue, type: 'line', fmt: rate }];
+    const bwSeries = [
+      { key: 'tx_bps', label: 'Sent to clients', color: CH.blue, type: 'line', fmt: bps },
+      { key: 'rx_bps', label: 'Received', color: CH.aqua, type: 'line', fmt: bps },
+    ];
+    const draw = (boxId, id, series, fmt, title) => {
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      box.innerHTML = timeChart(id, live.samples, 's', series, fmt, { height: 150, title });
+      bindTimeChart(box, id, live.samples, 's', series, fmt);
+      const svg = box.querySelector('svg');
+      svg.addEventListener('mouseenter', () => { live.hover = true; });
+      svg.addEventListener('mouseleave', () => { live.hover = false; renderLive(); });
+    };
+    draw('live-rps-box', 'live-rps', rpsSeries, rate, 'Requests per second, last 5 minutes');
+    draw('live-bw-box', 'live-bw', bwSeries, bps, 'Bandwidth, last 5 minutes');
+  }
+
+  // ---------- features the selected Caddy build can't run ----------
+  function missingListHtml(missing) {
+    return `<ul class="missing-list">${missing.map((m) => `<li><strong>${esc(m.name)}</strong> <span class="mono small">${esc(m.module)}</span>
+      ${(m.used_by || []).length ? `<div class="muted small">Used by: ${m.used_by.map(esc).join(', ')}</div>` : ''}</li>`).join('')}</ul>`;
+  }
+
+  // Asks what to do when configured features need plugins Caddy lacks: 'build', 'apply' or null.
+  function missingPluginsDialog(missing) {
+    return new Promise((resolve) => {
+      let choice = null;
+      const ov = openOverlay('This Caddy build is missing plugins', `
+        <p>These configured features need plugins that the selected Caddy executable doesn't include:</p>
+        ${missingListHtml(missing)}
+        <p class="muted small">You can build a Caddy that includes them (Build Center), or apply now with these features left out. Leaving them out keeps every setting: they come back as soon as a Caddy with the plugins is in use.</p>
+        <div class="form-actions">
+          ${isAdmin() ? '<button type="button" class="btn btn-primary" id="mp-build">Build Caddy with these plugins</button>' : ''}
+          <button type="button" class="btn btn-warning" id="mp-apply">Apply without these features</button>
+          <button type="button" class="btn btn-ghost" id="mp-cancel">Cancel</button>
+        </div>
+        ${isAdmin() ? '' : '<p class="muted small">Only an admin can build Caddy.</p>'}`, { onClose: () => resolve(choice) });
+      const done = (c) => { choice = c; ov.close(); };
+      const b = ov.el.querySelector('#mp-build');
+      if (b) b.onclick = () => done('build');
+      ov.el.querySelector('#mp-apply').onclick = () => done('apply');
+      ov.el.querySelector('#mp-cancel').onclick = () => done(null);
+    });
+  }
+
+  async function buildMissingPlugins(missing) {
+    try {
+      const r = await API.post('/api/plugins/ensure', { modules: missing.map((m) => m.module) });
+      Toast.show(r.added.length ? `Added ${r.added.length} plugin${r.added.length === 1 ? '' : 's'} to the build. Building Caddy...` : 'Building Caddy...', 'info', 6000);
+      window.location.hash = '#/build/autobuild';
+    } catch (e) { Toast.show(e.message, 'error'); }
+  }
+
+  // The large dashboard warning while the running configuration lacks features.
+  async function loadMissingBanner() {
+    const el = document.getElementById('dash-missing');
+    if (!el) return;
+    let d;
+    try { d = await API.get('/api/caddy/missing-plugins'); } catch { return; }
+    if (!d.missing || !d.missing.length) { el.innerHTML = ''; el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    el.innerHTML = `<div class="missing-banner" role="alert">
+        <div class="missing-banner-head"><span class="missing-banner-icon" aria-hidden="true">&#9888;</span>
+          <div><h3>Not all configured features are running</h3>
+          <p>The Caddy executable in use (<span class="mono small">${esc(d.caddy_bin || '')}</span>) lacks ${d.missing.length === 1 ? 'a plugin' : `${d.missing.length} plugins`}, so ${d.missing.length === 1 ? 'this feature is' : 'these features are'} left out of the running Caddyfile. The settings are kept and take effect once a Caddy with the plugins is in use.</p></div></div>
+        ${missingListHtml(d.missing)}
+        <div class="form-actions">${isAdmin() ? '<button type="button" class="btn btn-primary" id="dash-missing-build">Build Caddy with these plugins</button>' : ''}<a class="btn btn-secondary" href="#/build">Open Build Center</a></div>
+      </div>`;
+    const b = el.querySelector('#dash-missing-build');
+    if (b) b.onclick = () => buildMissingPlugins(d.missing);
+  }
+
+  // ---------- diff view ----------
+  function diffHtml(d, opts = {}) {
+    const lines = (d && d.lines) || [];
+    if (!lines.length) return `<p class="muted">${esc(opts.empty || 'No differences.')}</p>`;
+    return `<div class="diff-view">${lines.map((l) => {
+      if (l.op === '~') return `<div class="diff-line diff-skip">&#8943; ${esc(l.text)}</div>`;
+      const cls = l.op === '+' ? 'diff-add' : (l.op === '-' ? 'diff-del' : 'diff-same');
+      const num = l.op === '+' ? l.b : l.a;
+      return `<div class="diff-line ${cls}"><span class="diff-num">${num || ''}</span><span class="diff-op">${l.op === ' ' ? '&nbsp;' : esc(l.op)}</span><span class="diff-text">${esc(l.text) || '&nbsp;'}</span></div>`;
+    }).join('')}</div>`;
+  }
+
+  // Shows what Apply will change (hosts, Caddyfile diff) and whether Caddy accepts it.
+  async function reviewAndApply() {
+    let d;
+    try { d = await API.get('/api/caddyfile/diff'); } catch (e) { Toast.show(e.message, 'error'); return false; }
+    return new Promise((resolve) => {
+      let result = false;
+      const pend = d.pending_hosts || [];
+      const df = d.diff || { added: 0, removed: 0, lines: [] };
+      const nothing = !d.changed && !pend.length;
+      const ov = openOverlay('Review changes before applying', `
+        <div class="review-summary">
+          ${nothing ? '<p>Nothing has changed: Caddy already runs this configuration. Applying reloads it anyway.</p>' : `
+          <p><strong>${pend.length} host${pend.length === 1 ? '' : 's'} with unapplied edits</strong>${d.global_pending ? ' and changed global settings' : ''}.
+            The Caddyfile gets <span class="diff-count-add">+${formatNum(df.added)}</span> / <span class="diff-count-del">&minus;${formatNum(df.removed)}</span> lines.</p>
+          ${pend.length ? `<div class="chip-row">${pend.map((h) => `<span class="chip">${esc(h.name)}${h.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</span>`).join('')}</div>` : ''}`}
+          ${!d.applied_exists ? '<p class="muted small">No Caddyfile has been applied yet, so every line is new.</p>' : ''}
+          ${!d.running ? '<p class="muted small">Caddy is not running; Apply starts it.</p>' : ''}
+        </div>
+        <div id="rv-valid" class="review-valid"><span class="muted">Checking the new configuration with Caddy...</span></div>
+        <details class="review-diff" ${df.added + df.removed > 0 && df.added + df.removed < 400 ? 'open' : ''}>
+          <summary>Caddyfile changes</summary>
+          ${d.diff_hidden ? '<p class="muted small">The line-by-line diff covers every host, so it is shown only to users who can see all hosts.</p>' : diffHtml(df, { empty: 'The generated Caddyfile is the same as the running one.' })}
+          ${!d.diff_hidden && df.added + df.removed > 0 ? '<p class="muted small">Credentials (DNS tokens, API keys, client secrets, password hashes) are shown as [redacted].</p>' : ''}
+        </details>
+        <div class="modal-footer">
+          <label class="toggle-label small review-skip"><input type="checkbox" id="rv-skip"> Apply straight away next time (turn the review back on in Settings > Caddy)</label>
+          <button type="button" class="btn btn-secondary" id="rv-cancel">Cancel</button>
+          <button type="button" class="btn btn-primary" id="rv-apply">Apply now</button>
+        </div>`, { xl: true, onClose: () => resolve(result) });
+      ov.$('#rv-cancel').onclick = ov.close;
+      const applyBtn = ov.$('#rv-apply');
+      API.post('/api/caddy/validate').then((r) => {
+        const el = ov.$('#rv-valid');
+        if (!el) return;
+        if (r.valid) { el.innerHTML = '<span class="badge badge-accent">&#10003; Caddy accepts this configuration</span>'; return; }
+        el.innerHTML = `<div class="form-error">&#9888; Caddy would reject this configuration: ${esc(r.error || '')} <button type="button" class="btn btn-ghost btn-sm" id="rv-out">Show output</button></div>
+          <p class="muted small">Applying anyway keeps the current configuration running; nothing breaks, but the changes are not used.</p>`;
+        applyBtn.textContent = 'Try to apply anyway';
+        applyBtn.classList.replace('btn-primary', 'btn-warning');
+        ov.$('#rv-out').onclick = () => showOutput('Validation output', r.output);
+      }).catch((e) => {
+        const el = ov.$('#rv-valid');
+        if (el) el.innerHTML = `<span class="muted small">Could not validate: ${esc(e.message)}</span>`;
+      });
+      applyBtn.onclick = async () => {
+        if (ov.$('#rv-skip').checked) localStorage.setItem('cmddy_review_apply', '0');
+        result = await applyConfig(applyBtn, { direct: true });
+        if (result) ov.close();
+      };
+    });
+  }
+
+  // After an edit, quietly check that Caddy would still accept the configuration.
+  let validateTimer = null;
+  function validateSoon() {
+    window.clearTimeout(validateTimer);
+    validateTimer = setTimeout(async () => {
+      try {
+        const r = await API.post('/api/caddy/validate');
+        if (r && r.valid === false) Toast.show(`Saved, but Caddy would reject the configuration: ${r.error || 'see Validate'}. Fix it before applying.`, 'error', 12000);
+      } catch { /* no Caddy binary yet, or no permission */ }
+    }, 400);
+  }
+
+  // ---------- durations ("90s", "2m", "4h", "1d") ----------
+  const DUR_UNITS = { w: 604800, d: 86400, h: 3600, m: 60, s: 1 };
+  const DUR_NAMES = { w: 'week', d: 'day', h: 'hour', m: 'minute', s: 'second' };
+  function durStr(sec) {
+    let s = Math.round(Number(sec) || 0);
+    if (s <= 0) return '0s';
+    if (s % 604800 === 0) return `${s / 604800}w`;
+    let out = '';
+    for (const u of ['d', 'h', 'm', 's']) {
+      const n = DUR_UNITS[u];
+      if (s >= n) { out += `${Math.floor(s / n)}${u}`; s %= n; }
+    }
+    return out;
+  }
+  function durWords(sec) {
+    let s = Math.round(Number(sec) || 0);
+    if (s <= 0) return '0 seconds';
+    const parts = [];
+    for (const u of ['w', 'd', 'h', 'm', 's']) {
+      const n = DUR_UNITS[u];
+      if (s >= n) { const k = Math.floor(s / n); parts.push(`${k} ${DUR_NAMES[u]}${k === 1 ? '' : 's'}`); s %= n; }
+    }
+    return parts.join(' ');
+  }
+  // Parses "90s", "2m", "1h30m", "4h", "1.5d". A bare number uses defUnit. Returns NaN when invalid.
+  function parseDur(str, defUnit = 's') {
+    const t = String(str ?? '').trim().toLowerCase().replace(/\s+/g, '');
+    if (t === '') return null;
+    if (/^\d+(\.\d+)?$/.test(t)) return Math.round(Number(t) * (DUR_UNITS[defUnit] || 1));
+    const re = /(\d+(?:\.\d+)?)(w|d|h|m|s)/g;
+    let total = 0;
+    let used = '';
+    let m;
+    while ((m = re.exec(t)) !== null) { total += Number(m[1]) * DUR_UNITS[m[2]]; used += m[0]; }
+    return used === t ? Math.round(total) : NaN;
+  }
+  // A duration text field. opts: unit (bare-number unit), placeholder, zero (meaning of 0, e.g. "never").
+  function durField(id, sec, opts = {}) {
+    const has = sec !== null && sec !== undefined && sec !== '';
+    const val = has ? durStr(sec) : '';
+    return `<input type="text" id="${id}" class="dur-input" value="${esc(val)}" data-unit="${opts.unit || 's'}"
+      ${opts.zero ? `data-zero="${esc(opts.zero)}"` : ''} ${opts.min !== undefined ? `data-min="${opts.min}"` : ''} ${opts.max !== undefined ? `data-max="${opts.max}"` : ''}
+      placeholder="${esc(opts.placeholder || 'e.g. 90s, 2m, 4h, 1d')}" ${opts.attrs || ''} spellcheck="false" autocomplete="off">
+      <p class="muted small dur-hint" data-for="${id}"></p>`;
+  }
+  function durHint(el) {
+    const hint = el.parentElement && el.parentElement.querySelector(`.dur-hint[data-for="${el.id}"]`);
+    const v = parseDur(el.value, el.dataset.unit);
+    el.classList.toggle('input-invalid', Number.isNaN(v));
+    if (!hint) return;
+    if (v === null) hint.textContent = el.placeholder && !el.placeholder.startsWith('e.g.') ? '' : 'Write 90s, 2m, 4h or 1d';
+    else if (Number.isNaN(v)) hint.textContent = 'Not a duration: use s, m, h, d or w, e.g. 90s, 2m, 1h30m';
+    else if (v === 0 && el.dataset.zero) hint.textContent = `0 = ${el.dataset.zero}`;
+    else hint.textContent = `= ${durWords(v)}`;
+  }
+  function bindDurInputs(root) {
+    root.querySelectorAll('.dur-input').forEach((el) => {
+      el.addEventListener('input', () => durHint(el));
+      el.addEventListener('blur', () => {
+        const v = parseDur(el.value, el.dataset.unit);
+        if (v !== null && !Number.isNaN(v)) el.value = durStr(v);
+        durHint(el);
+      });
+      durHint(el);
+    });
+  }
+  // Reads a duration field in seconds; blank gives opts.blank (default 0). Throws on bad input.
+  function readDur(root, id, opts = {}) {
+    const el = root.querySelector(`#${id}`);
+    if (!el) return opts.blank ?? 0;
+    const v = parseDur(el.value, el.dataset.unit);
+    const lab = (el.closest('.form-group') || el.closest('.bulk-field') || document.createElement('div')).querySelector('label');
+    let label = id;
+    if (lab) { const c = lab.cloneNode(true); c.querySelectorAll('.src-chip, .muted, input').forEach((x) => x.remove()); label = c.textContent.trim() || id; }
+    if (Number.isNaN(v)) throw new Error(`${label.trim()}: "${el.value}" is not a duration (use 90s, 2m, 4h, 1d)`);
+    if (v === null) return opts.blank ?? 0;
+    const min = el.dataset.min !== undefined ? Number(el.dataset.min) : null;
+    const max = el.dataset.max !== undefined ? Number(el.dataset.max) : null;
+    if (v !== 0 && min !== null && v < min) throw new Error(`${label.trim()}: at least ${durWords(min)}`);
+    if (max !== null && v > max) throw new Error(`${label.trim()}: at most ${durWords(max)}`);
+    return v;
+  }
+
+  // ---------- where a setting comes from ----------
+  // Fields with data-global="<global value>" fall back to the global default when blank.
+  // Each gets a label chip saying "Global: x" or "This host", with a reset button.
+  function bindSourceChips(root) {
+    root.querySelectorAll('[data-global]').forEach((el) => {
+      const group = el.closest('.form-group');
+      const label = group && group.querySelector('label');
+      if (!label || label.querySelector('.src-chip')) return;
+      const chip = document.createElement('span');
+      chip.className = 'src-chip';
+      label.appendChild(chip);
+      const update = () => {
+        const own = String(el.value || '').trim() !== '';
+        chip.classList.toggle('src-own', own);
+        chip.innerHTML = own
+          ? 'This host <button type="button" class="src-reset" title="Use the global default again">&#8634; use global</button>'
+          : `Global: ${esc(el.dataset.global || 'default')}`;
+        const b = chip.querySelector('.src-reset');
+        if (b) b.onclick = (e) => {
+          e.preventDefault();
+          el.value = '';
+          el.dispatchEvent(new window.Event('input', { bubbles: true }));
+          el.dispatchEvent(new window.Event('change', { bubbles: true }));
+        };
+      };
+      el.addEventListener('input', update);
+      el.addEventListener('change', update);
+      update();
+    });
+  }
+
+  async function validateConfig(btn) {
+    const label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Validating...'; }
+    try {
+      const res = await API.post('/api/caddy/validate');
+      if (res.valid) Toast.show('Generated Caddyfile is valid', 'success');
+      else showOutput('Validation failed: ' + (res.error || ''), res.output);
+    } catch (e) {
+      Toast.show(e.message, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
+  }
+
+  // ========== Auth & Shell ==========
+  // ========== Setup guide (first run, and any time from the dashboard) ==========
+  async function openSetupWizard() {
+    let tc; let hosts = []; let tun = {};
+    try { [tc, hosts, tun] = await Promise.all([API.get('/api/tls'), API.get('/api/hosts').catch(() => []), API.get('/api/settings/tunnel').catch(() => ({}))]); } catch (e) { Toast.show(e.message, 'error'); return; }
+    const tunOn = Boolean(tun && (tun.settings ? tun.settings.enabled : tun.enabled));
+    const publicNow = tc.cert_authority !== 'local' && Boolean(tc.acme_email || tc.dns_provider);
+    const w = { reach: tunOn ? 'tunnel' : (publicNow ? 'direct' : 'local'), email: tc.acme_email || '', ca: ['production', 'staging', 'zerossl'].includes(tc.cert_authority) ? tc.cert_authority : 'production' };
+    let step = 0;
+    const ov = openOverlay('Setup guide', '<div id="wz-body"></div><div class="wz-nav"><button type="button" class="btn btn-secondary" id="wz-back">Back</button><span class="muted small" id="wz-step"></span><button type="button" class="btn btn-primary" id="wz-next">Next</button></div>', {
+      large: true, onClose: () => localStorage.setItem('cmddy_setup_seen', '1'),
+    });
+    const $ = (s) => ov.el.querySelector(s);
+    const steps = [
+      {
+        title: 'How will people reach your sites?',
+        html: () => `<p>This decides whether Caddy asks Let's Encrypt for real certificates. You can change it any time.</p>
+          ${[['local', 'Only on my own network (for now)', 'Caddy uses its own local certificates and never contacts Let\'s Encrypt. Browsers warn until you trust the local CA. Good while you test.'],
+            ['direct', 'Straight from the internet', 'Ports 80 and 443 on your router point at this machine, and your hostnames\' DNS points at your public IP.'],
+            ['tunnel', 'Through a public server (SSH tunnel)', 'No ports opened at home: a cheap VPS forwards ports 80 and 443 to this machine over SSH, and DNS points at the VPS. Visitors\' real IPs still reach Caddy.']]
+            .map(([k, t, d]) => `<label class="wz-choice ${w.reach === k ? 'on' : ''}"><input type="radio" name="wz-reach" value="${k}" ${w.reach === k ? 'checked' : ''}><span><strong>${t}</strong><span class="muted small">${d}</span></span></label>`).join('')}`,
+        bind: () => ov.el.querySelectorAll('input[name="wz-reach"]').forEach((r) => { r.onchange = () => { w.reach = r.value; render(); }; }),
+      },
+      {
+        title: 'Certificates',
+        html: () => (w.reach === 'local'
+          ? `<p><span class="badge badge-muted">Public certificates off</span> Caddy will only use its local CA, so no requests go to Let's Encrypt while the server isn't reachable from the internet.</p>
+             <p class="muted small">When you're ready to go public, run this guide again or set an ACME email on the TLS, ACME &amp; DNS-01 page.</p>`
+          : `<p>Let's Encrypt needs an email address for expiry notices, and it checks that each hostname really reaches this Caddy before issuing a certificate.</p>
+             <div class="form-row"><div class="form-group"><label>ACME email</label><input type="email" id="wz-email" value="${esc(w.email)}" placeholder="you@example.com"></div>
+               <div class="form-group"><label>Certificate authority</label><select id="wz-ca">${opt('production', "Let's Encrypt", w.ca)}${opt('staging', "Let's Encrypt staging (testing, untrusted certificates)", w.ca)}${opt('zerossl', 'ZeroSSL', w.ca)}</select></div></div>
+             <p class="muted small">Tip: use staging while you check that everything works. Repeated failures against the real Let's Encrypt lock a hostname out for an hour.</p>
+             <div class="form-group"><label>Check a hostname's DNS</label><div class="copy-row"><input type="text" id="wz-dns" placeholder="app.example.com"><button type="button" class="btn btn-secondary" id="wz-dns-go">Check</button></div><div id="wz-dns-out" class="small"></div></div>`),
+        bind: () => {
+          const go = $('#wz-dns-go');
+          if (!go) return;
+          go.onclick = async () => {
+            const out = $('#wz-dns-out');
+            try {
+              const r = await API.get(`/api/setup/dns?host=${encodeURIComponent($('#wz-dns').value.trim())}`);
+              out.innerHTML = r.error ? `<span class="form-error">${esc(r.error)}</span>`
+                : `Resolves to <span class="mono">${esc(r.ips.join(', '))}</span>. ${r.private_only ? '<span class="form-error">These are private addresses: Let\'s Encrypt can\'t reach them.</span>' : `Make sure this is ${w.reach === 'tunnel' ? 'your public server\'s address' : 'your public IP'}.`}`;
+            } catch (e) { out.innerHTML = `<span class="form-error">${esc(e.message)}</span>`; }
+          };
+        },
+        save: async () => {
+          const email = w.reach === 'local' ? '' : ($('#wz-email') ? $('#wz-email').value.trim() : w.email);
+          if (w.reach !== 'local' && !email && !tc.dns_provider) throw new Error('Enter an email address, or choose "Only on my own network".');
+          w.email = email;
+          if ($('#wz-ca')) w.ca = $('#wz-ca').value;
+          const ca = w.reach === 'local' ? 'local' : w.ca;
+          if (ca !== tc.cert_authority || email !== (tc.acme_email || '')) {
+            await API.put('/api/tls', { acme_email: email, cert_authority: ca, dns_provider: tc.dns_provider || '', dns_credentials: tc.dns_credentials || '{}' });
+            tc.cert_authority = ca; tc.acme_email = email;
+            refreshTopbarStatus();
+          }
+        },
+      },
+      {
+        title: w.reach === 'tunnel' ? 'The SSH tunnel' : 'Getting traffic here',
+        html: () => (w.reach === 'tunnel'
+          ? `<p>${tunOn ? '<span class="badge badge-accent">Tunnel on</span> ' : ''}Set the public server's address, user and key in <a href="#/settings/tunnel" class="wz-link">Settings &rarr; SSH tunnel</a>. The page shows the one-time sshd settings the server needs (GatewayPorts) and tests the connection.</p>
+             <p class="muted small">Then point your hostnames' DNS at the public server. The built-in client passes visitors' real IPs to Caddy.</p>`
+          : (w.reach === 'direct'
+            ? `<p>On your router, forward <strong>TCP 80 and 443</strong> (and UDP 443 for HTTP/3) to this machine. Then point each hostname's DNS (an A or AAAA record) at your public IP.</p>
+               <p class="muted small">Port 80 must stay open: Let's Encrypt checks it, and visitors are redirected from it to HTTPS.</p>`
+            : '<p>Nothing to set up: open your sites from this network. Add hostnames to your local DNS (or hosts file) pointing at this machine.</p>')),
+      },
+      {
+        title: 'Your sites',
+        html: () => `<p>${hosts.length ? `You have <strong>${hosts.length}</strong> host${hosts.length === 1 ? '' : 's'}.` : 'No hosts yet.'} Add one from a template (Nextcloud, Home Assistant, Jellyfin, MeshCentral and about 50 others), or bring existing sites over.</p>
+          <div class="btn-row"><button type="button" class="btn btn-primary" id="wz-add">+ Add a host</button><button type="button" class="btn btn-secondary" id="wz-import">Import from Caddyfile / NPM</button></div>
+          <h4 class="sub-head">Worth doing next</h4>
+          <ul class="wz-list"><li><a href="#" id="wz-2fa">Two-factor sign-in</a> for your own account</li><li><a href="#/monitoring/notify" class="wz-link">Notifications</a> for outages, certificate problems and error spikes</li>
+            <li><a href="#/monitoring/health" class="wz-link">Health checks</a> and a <a href="#/monitoring/status" class="wz-link">public status page</a></li><li><a href="#/settings/history" class="wz-link">Backups</a> of your configuration</li></ul>`,
+        bind: () => {
+          $('#wz-add').onclick = () => { ov.close(); navigate('#/sites'); setTimeout(() => openSiteModal(null), 300); };
+          $('#wz-import').onclick = () => { ov.close(); navigate('#/sites'); setTimeout(openMigrationImport, 300); };
+          $('#wz-2fa').onclick = (e) => { e.preventDefault(); openTwoFactor(); };
+        },
+      },
+    ];
+    const render = () => {
+      const s = steps[step];
+      $('#wz-body').innerHTML = `<h3 class="wz-title">${esc(typeof s.title === 'function' ? s.title() : s.title)}</h3>${s.html()}`;
+      $('#wz-step').textContent = `Step ${step + 1} of ${steps.length}`;
+      $('#wz-back').disabled = step === 0;
+      $('#wz-next').textContent = step === steps.length - 1 ? 'Done' : 'Next';
+      ov.el.querySelectorAll('.wz-link').forEach((a) => { a.addEventListener('click', () => ov.close()); });
+      if (s.bind) s.bind();
+    };
+    $('#wz-back').onclick = () => { if (step > 0) { step--; render(); } };
+    $('#wz-next').onclick = async () => {
+      try { if (steps[step].save) await steps[step].save(); } catch (e) { Toast.show(e.message, 'error'); return; }
+      if (step === steps.length - 1) { ov.close(); return; }
+      step++;
+      steps[2].title = w.reach === 'tunnel' ? 'The SSH tunnel' : 'Getting traffic here';
+      render();
+    };
+    render();
+  }
+
+  // ========== Template library ==========
+  async function saveAsTemplate(src, name) {
+    const n = await promptText('Template name', `${name} template`, { title: 'Save as template', ok: 'Save' });
+    if (!n) return;
+    try {
+      await API.post('/api/templates', { ...src, name: n, description: '' });
+      Toast.show('Saved to the template library', 'success');
+    } catch (e) { Toast.show(e.message, 'error'); }
+  }
+
+  async function renderTemplates() {
+    const main = document.getElementById('main-content');
+    const editable = canEditFeature('hosts');
+    let d;
+    try { d = await API.get('/api/templates'); } catch (e) {
+      main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    const sel = new Set();
+    // Same row layout as the Sites & Routes host list, without the ordering controls.
+    const card = (t) => {
+      const body = t.body || {};
+      const type = t.kind === 'host' ? (TYPE_LABELS[body.type] || body.type || '') : '';
+      const search = [t.name, t.description, t.category, type, ...(t.variables || []).map((v) => `${v.name} ${v.label || ''}`)].join(' ').toLowerCase();
+      return `<div class="site-card tpl-row" data-id="${t.id}" data-search="${esc(search)}">
+        <div class="site-info">
+          <div class="site-title">${editable || t.built_in ? `<input type="checkbox" class="bulk-sel tpl-sel" data-id="${t.id}" title="Select for export">` : ''}
+            <span>${esc(t.name)}</span>${t.built_in ? '<span class="badge badge-muted">built in</span>' : ''}${type ? `<span class="badge badge-info">${esc(type)}</span>` : ''}${tplRouteCount(t) ? `<span class="badge badge-info" title="Routes created with the host">${tplRouteCount(t)} route${tplRouteCount(t) === 1 ? '' : 's'}</span>` : ''}</div>
+          ${t.description ? `<div class="site-meta"><span>${esc(t.description)}</span></div>` : ''}
+          <div class="site-meta"><span>${t.variables.length ? `Asks for: ${t.variables.map((v) => esc(v.label || v.name)).join(', ')}` : 'No variables'}</span></div>
+        </div>
+        <div class="site-actions">
+          ${editable ? '<button type="button" class="btn btn-primary btn-sm tpl-use">Use</button>' : ''}
+          ${editable ? `<button type="button" class="btn btn-secondary btn-sm tpl-edit">${t.built_in ? 'Copy &amp; edit' : 'Edit'}</button>` : ''}
+          ${menuHtml(`tpl-menu-${String(t.id).replace(/[^0-9a-z]/gi, '_')}`, [
+            { cls: 'tpl-export', label: 'Export', title: 'Download this template as JSON' },
+            editable && !t.built_in && { sep: true },
+            editable && !t.built_in && { cls: 'tpl-del', label: 'Delete', danger: true },
+          ], 'Actions')}
+        </div>
+      </div>`;
+    };
+    const catOf = (t) => (t.built_in ? (t.category || 'Generic') : 'Your templates');
+    const catSort = (x, y) => (x === 'Your templates' ? -1 : y === 'Your templates' ? 1 : (x === 'Generic' ? -1 : y === 'Generic' ? 1 : x.localeCompare(y)));
+    const allCats = [...new Set(d.templates.map(catOf))].sort(catSort);
+    const group = (kind, title) => {
+      const list = d.templates.filter((t) => t.kind === kind);
+      const cats = [...new Set(list.map(catOf))].sort(catSort);
+      const inCat = (c) => list.filter((t) => catOf(t) === c);
+      return `<div class="card tpl-group"><div class="card-header"><h3>${title}</h3></div>${list.length ? cats.map((c) => `<div class="tpl-cat" data-cat="${esc(c)}"><h4 class="sub-head">${esc(c)}</h4><div class="site-list">${inCat(c).map(card).join('')}</div></div>`).join('') : '<p class="muted">None yet.</p>'}</div>`;
+    };
+    main.innerHTML = `<div class="card"><div class="card-header"><div><h3>Template library</h3>
+        <p class="muted small">Start hosts and routes from a template: pick one, fill in the blanks, done. Save your own from any host (Sites &amp; Routes → Save as template). Templates move between CMDdy installations as JSON files; access lists, basic auth groups and sign-in providers are matched by name.</p></div>
+        <div class="btn-row">${editable ? '<button type="button" class="btn btn-secondary btn-sm" id="tpl-new">New template</button><label class="btn btn-secondary btn-sm">Import<input type="file" id="tpl-import" accept=".json,application/json" hidden></label>' : ''}
+          <button type="button" class="btn btn-secondary btn-sm" id="tpl-export-sel" disabled>Export selected</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="tpl-export-all">Export library</button></div></div>
+        <div class="btn-row tpl-filters">
+          <input type="search" id="tpl-filter" class="input-sm" placeholder="Filter templates...">
+          <select id="tpl-filter-cat" class="input-sm" aria-label="Category"><option value="">All categories</option>${allCats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
+          <select id="tpl-filter-kind" class="input-sm" aria-label="Kind"><option value="">Hosts and routes</option><option value="host">Host templates</option><option value="route">Route templates</option></select>
+        </div></div>
+      ${group('host', 'Host templates')}${group('route', 'Route templates')}`;
+    const byId = (id) => d.templates.find((t) => String(t.id) === String(id));
+    bindMenus(main);
+    const tf = main.querySelector('#tpl-filter');
+    const tc = main.querySelector('#tpl-filter-cat');
+    const tk = main.querySelector('#tpl-filter-kind');
+    const applyTplFilter = () => {
+      const q = tf.value.trim().toLowerCase();
+      main.querySelectorAll('.tpl-row').forEach((el) => {
+        const t = byId(el.dataset.id);
+        el.classList.toggle('hidden', (q !== '' && !el.dataset.search.includes(q)) || (tc.value && catOf(t) !== tc.value) || (tk.value && t.kind !== tk.value));
+      });
+      main.querySelectorAll('.tpl-cat').forEach((el) => { el.classList.toggle('hidden', !el.querySelector('.tpl-row:not(.hidden)')); });
+      main.querySelectorAll('.tpl-group').forEach((el) => { el.classList.toggle('hidden', Boolean(q || tc.value || tk.value) && !el.querySelector('.tpl-row:not(.hidden)')); });
+      try { localStorage.setItem('cmddy_tpl_filter', JSON.stringify({ c: tc.value, k: tk.value })); } catch { /* private mode */ }
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem('cmddy_tpl_filter') || '{}');
+      if (saved.c && allCats.includes(saved.c)) tc.value = saved.c;
+      if (saved.k) tk.value = saved.k;
+    } catch { /* ignore */ }
+    tf.oninput = applyTplFilter;
+    tc.onchange = applyTplFilter;
+    tk.onchange = applyTplFilter;
+    applyTplFilter();
+    main.querySelectorAll('.tpl-sel').forEach((c) => {
+      c.onchange = () => { if (c.checked) sel.add(c.dataset.id); else sel.delete(c.dataset.id); main.querySelector('#tpl-export-sel').disabled = !sel.size; };
+    });
+    const exp = async (ids, name) => {
+      try { await API.download(`/api/templates/export${ids ? `?ids=${ids}` : ''}`, name); } catch (e) { Toast.show(e.message, 'error'); }
+    };
+    main.querySelector('#tpl-export-sel').onclick = () => exp([...sel].join(','), 'cmddy-templates.json');
+    main.querySelector('#tpl-export-all').onclick = () => exp('', 'cmddy-templates.json');
+    main.querySelectorAll('.tpl-row').forEach((el) => {
+      const t = byId(el.dataset.id);
+      el.querySelector('.tpl-export').onclick = () => exp(String(t.id), `cmddy-template-${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`);
+      const use = el.querySelector('.tpl-use');
+      if (use) use.onclick = () => useTemplate(t);
+      const ed = el.querySelector('.tpl-edit');
+      if (ed) ed.onclick = () => editTemplate(t);
+      const del = el.querySelector('.tpl-del');
+      if (del) {
+        del.onclick = async () => {
+          if (!await confirmAction(`Delete the template "${t.name}"? Hosts made from it are not changed.`)) return;
+          try { await API.del(`/api/templates/${t.id}`); Toast.show('Template deleted', 'success'); renderTemplates(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      }
+    });
+    const nw = main.querySelector('#tpl-new');
+    if (nw) nw.onclick = () => editTemplate({ id: 0, kind: 'host', name: '', description: '', variables: [], body: { name: '{{name}}', hostnames: '{{hostname}}', type: 'reverse_proxy', dest_scheme: 'http', dest_host: '{{upstream_host}}', dest_port: '{{upstream_port}}' } });
+    const imp = main.querySelector('#tpl-import');
+    if (imp) {
+      imp.onchange = async () => {
+        const f = imp.files[0];
+        if (!f) return;
+        try {
+          const r = await API.post('/api/templates/import', JSON.parse(await f.text()));
+          Toast.show(`Imported ${r.imported.length} template${r.imported.length === 1 ? '' : 's'}${r.problems.length ? `; skipped ${r.problems.length}: ${r.problems.join('; ')}` : ''}`, r.problems.length ? 'warning' : 'success', 8000);
+          renderTemplates();
+        } catch (e) { Toast.show(e instanceof SyntaxError ? 'That file is not JSON' : e.message, 'error'); }
+      };
+    }
+  }
+
+  function tplRouteCount(t) {
+    return t.kind === 'host' && t.body && Array.isArray(t.body.routes) ? t.body.routes.length : 0;
+  }
+
+  // Picker for "New host from template" on the Sites & Routes page.
+  async function pickHostTemplate() {
+    let d;
+    try { d = await API.get('/api/templates'); } catch (e) { Toast.show(e.message, 'error'); return; }
+    const list = d.templates.filter((t) => t.kind === 'host');
+    const catOf = (t) => (t.built_in ? (t.category || 'Generic') : 'Your templates');
+    const cats = [...new Set(list.map(catOf))].sort((x, y) => (x === 'Your templates' ? -1 : y === 'Your templates' ? 1 : (x === 'Generic' ? -1 : y === 'Generic' ? 1 : x.localeCompare(y))));
+    const ov = openOverlay('New host from a template', `
+      <input type="search" id="tp-filter" placeholder="Search templates (Jellyfin, Nextcloud, RDP...)" style="width:100%;margin-bottom:10px">
+      <div class="tp-list">${cats.map((c) => `<div class="tp-cat"><h4 class="sub-head">${esc(c)}</h4>${list.filter((t) => catOf(t) === c).map((t) => `
+        <button type="button" class="tp-item" data-id="${t.id}"><strong>${esc(t.name)}</strong>${tplRouteCount(t) ? ` <span class="badge badge-info">${tplRouteCount(t)} route${tplRouteCount(t) === 1 ? '' : 's'}</span>` : ''}
+          <span class="muted small">${esc((t.description || '').slice(0, 160))}${(t.description || '').length > 160 ? '…' : ''}</span></button>`).join('')}</div>`).join('')}</div>
+      <p class="muted small">Manage templates in the <a href="#/templates">Template library</a>.</p>`, { large: true });
+    const f = ov.$('#tp-filter');
+    f.focus();
+    f.oninput = () => {
+      const q = f.value.trim().toLowerCase();
+      ov.$$('.tp-item').forEach((el) => el.classList.toggle('hidden', q !== '' && !el.textContent.toLowerCase().includes(q)));
+      ov.$$('.tp-cat').forEach((el) => el.classList.toggle('hidden', !el.querySelector('.tp-item:not(.hidden)')));
+    };
+    ov.$$('.tp-item').forEach((b) => {
+      b.onclick = () => { const t = list.find((x) => String(x.id) === b.dataset.id); ov.close(); useTemplate(t); };
+    });
+  }
+
+  async function useTemplate(t) {
+    let hosts = [];
+    if (t.kind === 'route') {
+      try { hosts = (await API.get('/api/hosts')).filter((h) => h.can_edit && h.type !== 'l4'); } catch { hosts = []; }
+    }
+    const ov = openOverlay(`New ${t.kind} from "${esc(t.name)}"`, `<form id="tpl-use-form">
+      ${t.description ? `<div class="info-banner">${esc(t.description)}</div>` : ''}
+      ${tplRouteCount(t) ? `<p class="muted small">Also creates ${tplRouteCount(t)} route${tplRouteCount(t) === 1 ? '' : 's'}: ${t.body.routes.map((r) => esc(r.path_matcher || '')).join(', ')}</p>` : ''}
+      ${t.kind === 'route' ? `<div class="form-group"><label>Add to host</label><select id="tpl-host">${hosts.map((h) => `<option value="${h.id}">${esc(h.name)}</option>`).join('')}</select></div>` : ''}
+      ${t.variables.map((v) => `<div class="form-group"><label>${esc(v.label || v.name)}${v.required ? ' *' : ''}</label>
+        <input type="text" data-var="${esc(v.name)}" value="${esc(v.default || '')}" ${v.required ? 'required' : ''}>${v.help ? `<p class="muted small">${esc(v.help)}</p>` : ''}</div>`).join('')}
+      <div class="form-actions"><button type="submit" class="btn btn-primary">Create ${t.kind}</button></div></form>`);
+    ov.el.querySelector('#tpl-use-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const values = {};
+      ov.el.querySelectorAll('[data-var]').forEach((i) => { values[i.dataset.var] = i.value; });
+      const hs = ov.el.querySelector('#tpl-host');
+      try {
+        const r = await API.post(`/api/templates/${t.id}/apply`, { values, host_id: hs ? Number(hs.value) : 0 });
+        ov.close();
+        const warn = [].concat((r.missing_refs || []).map((m) => `not found here: ${m}`), r.route_errors || []);
+        Toast.show(`${t.kind === 'host' ? 'Host' : 'Route'} created (pending apply)${warn.length ? `. Check: ${warn.join('; ')}` : ''}`, warn.length ? 'warning' : 'success', warn.length ? 10000 : 4000);
+        if (state.currentRoute === 'sites') afterHostChange(); else window.location.hash = '#/sites';
+      } catch (err) { Toast.show(err.message, 'error', 8000); }
+    };
+  }
+
+  // Field reference shown on the template editor's "Fields" tab: [field, applies to, description].
+  const TEMPLATE_FIELD_DOCS = [
+    ['Template', [
+      ['Name', 'both', 'Shown in the library and the "New host from a template" picker (up to 100 characters).'],
+      ['Makes a', 'both', 'host creates a new host (and its routes); route adds a route to a host picked when the template is used.'],
+      ['Description', 'both', 'Help text shown in the library and above the form when the template is used.'],
+      ['Variables', 'both', 'One per line: name | Label | default | required. Each is asked for when the template is used and replaces {{name}} in the settings. Variables used in the settings but not listed are added automatically.'],
+      ['{{name}}', 'both', 'Put a variable anywhere in a text value. When a value is only {{name}} and the answer is true or false, it becomes a true/false setting.'],
+      ['{{first_hostname}}', 'host', 'Filled in automatically: the first entry of the hostname variable, without scheme, port or path.'],
+    ]],
+    ['Basics', [
+      ['name', 'host', 'Display name of the host.'],
+      ['hostnames', 'host', 'Domains the host answers on, comma or newline separated (e.g. app.example.com).'],
+      ['type', 'both', 'reverse_proxy, static, custom or l4 (Layer 4 TCP/UDP, needs caddy-l4).'],
+      ['enabled', 'host', 'false keeps the host saved but leaves it out of the Caddyfile.'],
+      ['disabled', 'route', 'true keeps the route saved but leaves it out of the Caddyfile.'],
+      ['path_matcher', 'route', 'Path the route handles, e.g. /api/* (L4 routes leave it empty).'],
+      ['notes', 'both', 'Free text notes (written as a comment for routes).'],
+      ['color', 'host', 'Colour stripe in the host list, e.g. #4ea8de.'],
+      ['security_tag', 'host', 'Tag used by user permissions to group hosts.'],
+    ]],
+    ['Ports and upstreams', [
+      ['listeners', 'host', 'Listening ports table: [{ "enabled": true, "scheme": "https", "port": "443", "note": "" }]. scheme is http/https; L4 hosts use l4_protocol for every row.'],
+      ['upstreams', 'host', 'Upstreams table: [{ "enabled": true, "scheme": "http", "host": "{{upstream_host}}", "port": "{{upstream_port}}", "note": "" }]. Notes are one line, up to 128 characters.'],
+      ['dest_scheme / dest_host / dest_port', 'both', 'Single upstream (older form, still used by routes): http or https, host name or IP, and port. Several hosts can be comma separated.'],
+      ['port_80 / port_443 / custom_ports', 'host', 'Older form of the listening ports; listeners take priority when present.'],
+      ['load_balance', 'host', 'Object: policy (round_robin, least_conn, first, ip_hash, cookie, header, query...), policy_arg, try_duration, try_interval, retries, max_fails, fail_duration.'],
+    ]],
+    ['Proxy behaviour', [
+      ['websocket', 'both', 'true to pass WebSocket upgrades through.'],
+      ['strip_prefix / prepend_prefix', 'both', 'Remove or add a path prefix before proxying.'],
+      ['proxy_headers', 'both', 'Object of headers sent upstream: host, host_value, x_real_ip, x_forwarded_for, x_forwarded_proto, x_forwarded_host, forwarded, custom ("Header Value" lines), custom_down, tls_insecure_skip_verify, stream_close_delay.'],
+      ['root_dir / browse_enabled', 'both', 'Static files: folder to serve and whether to list directories.'],
+      ['custom_config', 'both', 'Raw Caddyfile lines for custom hosts and routes (raw caddy-l4 matcher lines for l4_matcher custom).'],
+    ]],
+    ['TLS', [
+      ['tls_mode', 'host', 'global (automatic HTTPS), internal (Caddy local CA), custom (your own files) or off.'],
+      ['tls_cert_file / tls_key_file', 'host', 'Certificate and key paths for tls_mode custom.'],
+      ['tls_protocols', 'host', 'Blank, tls1.2, tls1.3 or tls1.2-tls1.3.'],
+      ['force_https / hsts_enabled', 'host', 'Redirect HTTP to HTTPS, and send the HSTS header.'],
+    ]],
+    ['Access control', [
+      ['forward_auth_id_ref', 'both', 'Sign-in provider by name (matched on the installation the template is used on).'],
+      ['basic_auth_group_id_ref', 'host', 'Basic auth group by name.'],
+      ['access_list_id_ref', 'host', 'IP access list by name.'],
+      ['security_policy_id_ref', 'host', 'caddy-security policy by name.'],
+      ['auth_bypass_paths', 'both', 'Paths that skip sign-in, one per line.'],
+      ['lan_only', 'host', 'true to allow private network addresses only.'],
+      ['ip_match_type / ip_match_not / ip_match_values', 'host', 'remote_ip or remote_ip_list, whether to invert, and the IPs/CIDRs or list file.'],
+      ['geoip_mode / geoip_countries', 'host', 'allow or block, and ISO country codes (needs the GeoIP plugin).'],
+      ['fail2ban_enabled / crowdsec_enabled', 'host', 'Block IPs from the fail2ban ban file, or use the CrowdSec bouncer.'],
+      ['access_override / access', 'route', 'true to give the route its own access control (object) instead of the host\'s.'],
+      ['rate_limit / waf / threat', 'both', 'Rate limit zones, web application firewall and threat blocking overrides (objects; easiest to copy from a host saved as a template).'],
+    ]],
+    ['Layer 4 (type l4)', [
+      ['l4_protocol', 'both', 'tcp, udp or both. Every listening port and upstream of the host uses it.'],
+      ['l4_matcher', 'both', 'any, tls, quic, http, ssh, rdp, openvpn, wireguard, postgres, dns, socks4, socks5, xmpp, winbox, proxy_protocol, regexp or custom.'],
+      ['l4_sni / l4_alpn', 'both', 'Server names and ALPN protocols for the tls and quic matchers (l4_sni holds the Host names for http).'],
+      ['l4_regex_pattern / l4_regex_count', 'both', 'Regular expression matched against the first bytes, and how many bytes to read.'],
+      ['l4_proxy_protocol', 'both', 'Blank, v1 or v2 to send a PROXY protocol header upstream.'],
+    ]],
+    ['Other', [
+      ['routes', 'host', 'Host templates only: a list of route objects created with the host, in order.'],
+      ['health / maintenance / request_log / stats_api', 'host', 'Health check, maintenance page, request log and statistics API settings (objects).'],
+      ['id, pending, sort_order, created_at...', 'both', 'Ignored: state of an existing host or route is removed when a template is used.'],
+    ]],
+  ];
+
+  function templateFieldsHtml() {
+    return `<p class="muted small">Settings are the same JSON fields as the API. Use Sites &amp; Routes → Save as template to start from a working host. Fields left out get their normal defaults.</p>
+      <input type="search" id="te-doc-filter" class="input-sm" placeholder="Filter fields..." style="width:100%;margin-bottom:8px">
+      <div class="table-wrap"><table class="data-table compact te-docs"><thead><tr><th>Field</th><th>For</th><th>What it does</th></tr></thead><tbody>
+      ${TEMPLATE_FIELD_DOCS.map(([sec, rows]) => `<tr class="te-doc-sec"><th colspan="3">${esc(sec)}</th></tr>${rows.map(([f, k, d]) => `<tr class="te-doc-row" data-search="${esc(`${f} ${d}`.toLowerCase())}"><td class="mono te-doc-field">${esc(f)}</td><td class="small muted">${k === 'both' ? 'host, route' : esc(k)}</td><td class="small">${esc(d)}</td></tr>`).join('')}`).join('')}
+      </tbody></table></div>`;
+  }
+
+  function editTemplate(t) {
+    const copy = t.built_in;
+    const ov = openOverlay(copy ? `Copy of "${esc(t.name)}"` : (t.id ? `Edit template: ${esc(t.name)}` : 'New template'), `<form id="tpl-edit-form">
+      <div class="tabs" id="te-tabs">
+        <button type="button" class="tab-btn active" data-tab="edit">Template</button>
+        <button type="button" class="tab-btn" data-tab="fields">Fields reference</button>
+      </div>
+      <div class="tab-pane active" data-pane="edit">
+      <div class="form-row"><div class="form-group"><label>Name</label><input type="text" id="te-name" value="${esc(copy ? `${t.name} (copy)` : t.name)}" required maxlength="100"></div>
+        <div class="form-group"><label>Makes a</label><select id="te-kind"><option value="host"${t.kind === 'host' ? ' selected' : ''}>host</option><option value="route"${t.kind === 'route' ? ' selected' : ''}>route</option></select></div></div>
+      <div class="form-group"><label>Description</label><input type="text" id="te-desc" value="${esc(t.description || '')}" maxlength="1000"></div>
+      <div class="form-group"><label>Variables <span class="muted small">(one per line: <span class="mono">name | Label | default | required</span>)</span></label>
+        <textarea id="te-vars" rows="4" class="mono small">${esc(t.variables.map((v) => [v.name, v.label || '', v.default || '', v.required ? 'required' : ''].join(' | ')).join('\n'))}</textarea></div>
+      <div class="form-group"><label>Settings (JSON, the same fields as the API; write <span class="mono">{{name}}</span> where a variable goes. See the Fields reference tab.)</label>
+        <textarea id="te-body" rows="14" class="mono small">${esc(JSON.stringify(t.body, null, 2))}</textarea></div>
+      </div>
+      <div class="tab-pane" data-pane="fields">${templateFieldsHtml()}</div>
+      <div class="form-actions"><button type="submit" class="btn btn-primary">Save template</button></div></form>`, { large: true });
+    ov.$$('#te-tabs .tab-btn').forEach((b) => {
+      b.onclick = () => {
+        ov.$$('#te-tabs .tab-btn').forEach((x) => x.classList.toggle('active', x === b));
+        ov.$$('#tpl-edit-form > .tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === b.dataset.tab));
+      };
+    });
+    const df = ov.$('#te-doc-filter');
+    df.oninput = () => {
+      const q = df.value.trim().toLowerCase();
+      ov.$$('.te-doc-row').forEach((r) => r.classList.toggle('hidden', q !== '' && !r.dataset.search.includes(q)));
+      ov.$$('.te-doc-sec').forEach((r) => {
+        let n = r.nextElementSibling; let any = false;
+        while (n && !n.classList.contains('te-doc-sec')) { if (!n.classList.contains('hidden')) any = true; n = n.nextElementSibling; }
+        r.classList.toggle('hidden', !any);
+      });
+    };
+    ov.el.querySelector('#tpl-edit-form').onsubmit = async (e) => {
+      e.preventDefault();
+      let body;
+      try { body = JSON.parse(ov.el.querySelector('#te-body').value); } catch (err) { Toast.show(`Settings are not valid JSON: ${err.message}`, 'error'); return; }
+      const variables = ov.el.querySelector('#te-vars').value.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[0])
+        .map(([name, label, def, req]) => ({ name, label: label || name, default: def || '', required: req === 'required' }));
+      const payload = { kind: ov.el.querySelector('#te-kind').value, name: ov.el.querySelector('#te-name').value, description: ov.el.querySelector('#te-desc').value, variables, body };
+      try {
+        if (t.id > 0) await API.put(`/api/templates/${t.id}`, payload); else await API.post('/api/templates', payload);
+        ov.close();
+        Toast.show('Template saved', 'success');
+        renderTemplates();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+  // ========== My account (sign-in security, API tokens, API reference) ==========
+  const ACCOUNT_TABS = [['security', 'Sign-in security'], ['tokens', 'API tokens'], ['api', 'API reference']];
+  async function renderAccount() {
+    const main = document.getElementById('main-content');
+    main.innerHTML = `<div class="tabs settings-tabs" id="account-tabs">${ACCOUNT_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
+      <div id="account-pane"></div>`;
+    const setTab = (tab) => {
+      if (!ACCOUNT_TABS.some(([k]) => k === tab)) tab = 'security';
+      main.querySelectorAll('#account-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      if (window.location.hash !== `#/account/${tab}`) window.history.replaceState(null, '', `#/account/${tab}`);
+      const pane = document.getElementById('account-pane');
+      pane.innerHTML = '<div class="card"><p class="muted">Loading...</p></div>';
+      if (tab === 'security') loadAccountSecurity(pane);
+      if (tab === 'tokens') loadTokensPane(pane);
+      if (tab === 'api') loadAPIReference(pane);
+    };
+    main.querySelectorAll('#account-tabs .tab-btn').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+    setTab(state.subRoute || 'security');
+  }
+
+  async function loadAccountSecurity(pane) {
+    let st = { enabled: false };
+    try { st = await API.get('/api/me/2fa'); } catch { /* shown as off */ }
+    pane.innerHTML = `<div class="card"><div class="card-header"><h3>Two-factor sign-in</h3></div>
+        <p>${st.enabled ? '<span class="badge badge-accent">On</span> Signing in needs a code from your authenticator app.' : 'Off. Signing in needs only your password.'}</p>
+        <div class="form-actions"><button type="button" class="btn btn-secondary" id="acc-2fa">${st.enabled ? 'Manage' : 'Set up'} two-factor sign-in</button></div></div>
+      <div id="passkeys-card"></div>
+      <div class="card"><div class="card-header"><h3>Language</h3></div>
+        <p class="muted small">Saved in this browser. Text that has no translation yet stays in English.</p>
+        <div class="form-group" style="max-width:20rem">${languageSelectHtml('acc-lang')}</div></div>`;
+    bindLanguageSelect('acc-lang');
+    pane.querySelector('#acc-2fa').onclick = () => openTwoFactor();
+    loadPasskeysCard(pane.querySelector('#passkeys-card'));
+  }
+
+  async function loadTokensPane(pane) {
+    let d;
+    try { d = await API.get(`/api/tokens${isAdmin() ? '?all=1' : ''}`); } catch (e) {
+      pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    const lvRank = { none: 0, view: 1, edit: 2 };
+    const scopeRows = d.features.map((f) => {
+      const max = d.effective[f] || 'none';
+      const opts = ['none', 'view', 'edit'].filter((lv) => lvRank[lv] <= lvRank[max]);
+      return `<tr><th>${esc(d.labels[f] || f)}</th><td>${opts.map((lv) => `<label class="inline-radio"><input type="radio" name="tok-${f}" value="${lv}"${lv === 'none' ? ' checked' : ''}> ${lv}</label>`).join(' ')}</td></tr>`;
+    }).join('');
+    const rows = d.tokens.map((t) => {
+      const sc = Object.entries(t.scopes || {}).map(([f, lv]) => `<span class="badge">${esc(f)}:${esc(lv)}</span>`).join(' ') + (t.admin ? ' <span class="badge badge-warning">admin</span>' : '');
+      return `<tr><td>${esc(t.name)}<div class="muted small mono">${esc(t.prefix)}…</div></td>${d.is_admin ? `<td>${esc(t.username)}</td>` : ''}<td>${sc}</td>
+        <td>${t.expires_at ? `${t.expired ? '<span class="badge badge-danger">expired</span> ' : ''}${esc(formatTime(t.expires_at))}` : '<span class="muted">never</span>'}</td>
+        <td>${t.last_used_at ? `${esc(formatTime(t.last_used_at))}<div class="muted small">${esc(t.last_used_ip || '')}</div>` : '<span class="muted">never</span>'}</td>
+        <td><button type="button" class="btn btn-danger btn-sm tok-del" data-id="${t.id}" data-name="${esc(t.name)}">Revoke</button></td></tr>`;
+    }).join('');
+    pane.innerHTML = `<div class="card"><div class="card-header"><h3>API tokens</h3></div>
+        <p class="muted small">A token lets scripts and other tools use the CMDdy API as you, limited to the scopes you choose (never more than your own access). Send it as <span class="mono">Authorization: Bearer cmddy_pat_…</span>. Tokens can't change sign-in settings or manage tokens. See the API reference tab for every endpoint.</p>
+        ${d.tokens.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Name</th>${d.is_admin ? '<th>Owner</th>' : ''}<th>Scopes</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No tokens yet.</p>'}
+      </div>
+      <div class="card"><div class="card-header"><h3>New token</h3></div>
+        <div class="form-row"><div class="form-group"><label for="tok-name">Name</label><input type="text" id="tok-name" maxlength="80" placeholder="e.g. Backup script"></div>
+          <div class="form-group"><label for="tok-exp">Expires</label><select id="tok-exp"><option value="30">in 30 days</option><option value="90" selected>in 90 days</option><option value="365">in a year</option><option value="0">never</option></select></div></div>
+        <div class="form-group"><label>Scopes</label><div class="table-wrap"><table class="table kv-table"><tbody>${scopeRows}</tbody></table></div>
+          <div class="form-actions"><button type="button" class="btn btn-ghost btn-sm" id="tok-allview">Everything: view</button>${d.is_admin ? '<label class="toggle-label"><input type="checkbox" id="tok-admin"> Admin scope (users, groups, restores and other admin-only endpoints)</label>' : ''}</div></div>
+        <div class="form-actions"><button type="button" class="btn btn-primary" id="tok-create">Create token</button></div>
+        <div id="tok-secret"></div></div>`;
+    pane.querySelector('#tok-allview').onclick = () => {
+      d.features.forEach((f) => { const r = pane.querySelector(`input[name="tok-${f}"][value="view"]`); if (r) r.checked = true; });
+    };
+    pane.querySelector('#tok-create').onclick = async () => {
+      const scopes = {};
+      d.features.forEach((f) => { const r = pane.querySelector(`input[name="tok-${f}"]:checked`); if (r && r.value !== 'none') scopes[f] = r.value; });
+      const adm = pane.querySelector('#tok-admin');
+      try {
+        const r = await API.post('/api/tokens', { name: pane.querySelector('#tok-name').value, scopes, admin: Boolean(adm && adm.checked), expires_days: Number(pane.querySelector('#tok-exp').value) });
+        await loadTokensPane(pane);
+        const box = pane.querySelector('#tok-secret');
+        box.innerHTML = `<div class="pending-banner"><strong>Copy the token now.</strong> It won't be shown again.
+          <div class="copy-row"><input type="text" readonly class="mono" id="tok-val" value="${esc(r.token)}"><button type="button" class="btn btn-secondary" id="tok-copy">Copy</button></div></div>`;
+        box.querySelector('#tok-copy').onclick = () => { navigator.clipboard.writeText(r.token).then(() => Toast.show('Copied', 'success')).catch(() => {}); };
+        box.scrollIntoView({ block: 'nearest' });
+      } catch (e) { Toast.show(e.message, 'error'); }
+    };
+    pane.querySelectorAll('.tok-del').forEach((b) => {
+      b.onclick = async () => {
+        if (!await confirmAction(`Revoke the token "${b.dataset.name}"? Anything using it stops working.`)) return;
+        try { await API.del(`/api/tokens/${b.dataset.id}`); Toast.show('Token revoked', 'success'); loadTokensPane(pane); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    });
+  }
+
+  async function loadAPIReference(pane) {
+    let spec;
+    try { spec = await API.get('/api/openapi.json'); } catch (e) {
+      pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    const byTag = {};
+    Object.entries(spec.paths).forEach(([path, ops]) => {
+      Object.entries(ops).forEach(([m, op]) => {
+        const tag = (op.tags || ['Other'])[0];
+        (byTag[tag] = byTag[tag] || []).push({ m: m.toUpperCase(), path, op });
+      });
+    });
+    const tags = Object.keys(byTag).sort();
+    pane.innerHTML = `<div class="card"><div class="card-header"><div><h3>API reference</h3><p class="muted small">${esc(spec.info.description)}</p></div>
+        <a class="btn btn-secondary btn-sm" href="/api/openapi.json" download="cmddy-openapi.json">Download OpenAPI 3.1 file</a></div>
+        <div class="form-group"><input type="search" id="api-filter" placeholder="Filter endpoints"></div>
+        <p class="muted small">Example: <span class="mono">curl -H "Authorization: Bearer $CMDDY_TOKEN" ${esc(window.location.origin)}/api/hosts</span></p></div>
+      ${tags.map((t) => `<div class="card api-group"><div class="card-header"><h3>${esc(t)}</h3></div><table class="table api-table"><tbody>
+        ${byTag[t].sort((a, b) => a.path.localeCompare(b.path)).map((e) => `<tr data-q="${esc(`${e.m} ${e.path} ${e.op.summary}`.toLowerCase())}"><td class="api-method"><span class="badge api-${e.m.toLowerCase()}">${e.m}</span></td><td class="mono small">${esc(e.path)}</td><td>${esc(e.op.summary)}${e.op.description ? `<div class="muted small">${esc(e.op.description)}</div>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>`).join('')}`;
+    pane.querySelector('#api-filter').oninput = (ev) => {
+      const q = ev.target.value.trim().toLowerCase();
+      pane.querySelectorAll('.api-group').forEach((g) => {
+        let any = false;
+        g.querySelectorAll('tr[data-q]').forEach((tr) => { const hit = !q || tr.dataset.q.includes(q); tr.classList.toggle('hidden', !hit); any = any || hit; });
+        g.classList.toggle('hidden', !any);
+      });
+    };
+  }
+
+  // ========== Passkeys (WebAuthn) ==========
+  const b64u = {
+    toBuf: (s) => { const b = window.atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, (c) => c.charCodeAt(0)).buffer; },
+    from: (buf) => window.btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  };
+  function credToJSON(c) {
+    const r = c.response;
+    const out = { id: c.id, rawId: b64u.from(c.rawId), type: c.type, response: { clientDataJSON: b64u.from(r.clientDataJSON) } };
+    if (r.attestationObject) {
+      out.response.attestationObject = b64u.from(r.attestationObject);
+      if (r.getTransports) out.response.transports = r.getTransports();
+    }
+    if (r.authenticatorData) {
+      out.response.authenticatorData = b64u.from(r.authenticatorData);
+      out.response.signature = b64u.from(r.signature);
+      if (r.userHandle) out.response.userHandle = b64u.from(r.userHandle);
+    }
+    out.clientExtensionResults = c.getClientExtensionResults ? c.getClientExtensionResults() : {};
+    return out;
+  }
+
+  async function passkeySignIn() {
+    const errEl = document.getElementById('login-error');
+    errEl.classList.add('hidden');
+    try {
+      const b = await API.post('/api/passkeys/login/begin', {});
+      const pk = b.options.publicKey;
+      pk.challenge = b64u.toBuf(pk.challenge);
+      (pk.allowCredentials || []).forEach((c) => { c.id = b64u.toBuf(c.id); });
+      const cred = await navigator.credentials.get({ publicKey: pk });
+      const res = await API.post(`/api/passkeys/login/finish?ceremony=${encodeURIComponent(b.ceremony)}`, credToJSON(cred));
+      await showApp(res.user);
+    } catch (e) {
+      if (e && e.name === 'NotAllowedError') return; // cancelled
+      errEl.textContent = e.message;
+      errEl.classList.remove('hidden');
+    }
+  }
+
+  async function loadPasskeysCard(el) {
+    let d;
+    try { d = await API.get('/api/me/passkeys'); } catch (e) { el.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    const rows = d.passkeys.map((p) => `<tr><td>${esc(p.name)}</td><td class="mono small">${esc(p.rp_id)}</td><td>${esc(formatTime(p.created_at))}</td><td>${p.last_used_at ? esc(formatTime(p.last_used_at)) : '<span class="muted">never</span>'}</td>
+      <td><button type="button" class="btn btn-danger btn-sm pk-del" data-id="${p.id}" data-name="${esc(p.name)}">Remove</button></td></tr>`).join('');
+    el.innerHTML = `<div class="card"><div class="card-header"><h3>Passkeys</h3></div>
+      <p class="muted small">Sign in without a password using your device (Windows Hello, Touch ID, Android, iPhone) or a security key. A passkey works for the address it was made on${d.rp_id ? ` (now <span class="mono">${esc(d.rp_id)}</span>)` : ''}.</p>
+      ${d.passkeys.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Name</th><th>Address</th><th>Added</th><th>Last used</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No passkeys yet.</p>'}
+      ${d.unavailable ? `<p class="form-error">${esc(d.unavailable)}</p>` : `<div class="copy-row"><input type="text" id="pk-name" maxlength="60" placeholder="Name, e.g. Work laptop"><button type="button" class="btn btn-primary" id="pk-add">Add a passkey</button></div>`}</div>`;
+    const add = el.querySelector('#pk-add');
+    if (add) {
+      add.onclick = async () => {
+        if (!window.PublicKeyCredential) { Toast.show('This browser does not support passkeys', 'error'); return; }
+        try {
+          const b = await API.post('/api/me/passkeys/begin', { name: el.querySelector('#pk-name').value });
+          const pk = b.options.publicKey;
+          pk.challenge = b64u.toBuf(pk.challenge);
+          pk.user.id = b64u.toBuf(pk.user.id);
+          (pk.excludeCredentials || []).forEach((c) => { c.id = b64u.toBuf(c.id); });
+          const cred = await navigator.credentials.create({ publicKey: pk });
+          await API.post(`/api/me/passkeys/finish?ceremony=${encodeURIComponent(b.ceremony)}`, credToJSON(cred));
+          Toast.show('Passkey added', 'success');
+          loadPasskeysCard(el);
+        } catch (e) {
+          if (e && e.name === 'NotAllowedError') return;
+          Toast.show(e.message, 'error', 8000);
+        }
+      };
+    }
+    el.querySelectorAll('.pk-del').forEach((b) => {
+      b.onclick = async () => {
+        if (!await confirmAction(`Remove the passkey "${b.dataset.name}"? It can no longer sign in.`)) return;
+        try { await API.del(`/api/me/passkeys/${b.dataset.id}`); Toast.show('Passkey removed', 'success'); loadPasskeysCard(el); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    });
+  }
+
+  // ========== Two-factor sign-in (own account) ==========
+  async function openTwoFactor() {
+    let st;
+    try { st = await API.get('/api/me/2fa'); } catch (e) { Toast.show(e.message, 'error'); return; }
+    const ov = openOverlay('Two-factor sign-in', '<div id="tf-body"></div>');
+    const body = ov.el.querySelector('#tf-body');
+    const showOff = () => {
+      body.innerHTML = `<p>Two-factor sign-in is <strong>off</strong> for <span class="mono">${esc(state.user.username)}</span>. With it on, signing in also needs a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis...).</p>
+        <div class="form-actions"><button type="button" class="btn btn-primary" id="tf-start">Set up two-factor sign-in</button></div>`;
+      body.querySelector('#tf-start').onclick = async () => {
+        let s;
+        try { s = await API.post('/api/me/2fa/setup', {}); } catch (e) { Toast.show(e.message, 'error'); return; }
+        body.innerHTML = `<p><strong>1.</strong> Scan this with your authenticator app, or enter the key by hand.</p>
+          <div class="tf-qr">${s.qr ? `<img src="${esc(s.qr)}" alt="QR code for the authenticator app" width="200" height="200">` : ''}
+            <div><div class="muted small">Key</div><div class="mono tf-secret">${esc(s.secret.replace(/(.{4})/g, '$1 ').trim())}</div></div></div>
+          <p><strong>2.</strong> Enter the 6-digit code it shows.</p>
+          <div class="copy-row"><input type="text" id="tf-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456"><button type="button" class="btn btn-primary" id="tf-confirm">Turn on</button></div>`;
+        body.querySelector('#tf-code').focus();
+        body.querySelector('#tf-confirm').onclick = async () => {
+          try {
+            const r = await API.post('/api/me/2fa/enable', { code: body.querySelector('#tf-code').value });
+            body.innerHTML = `<p><span class="badge badge-accent">On</span> Two-factor sign-in is on.</p>
+              <p><strong>Save these recovery codes now.</strong> Each one works once if you lose your phone; they won't be shown again.</p>
+              <pre class="log-viewer output-pre">${esc(r.recovery_codes.join('\n'))}</pre>
+              <div class="form-actions"><button type="button" class="btn btn-secondary" id="tf-copy">Copy codes</button></div>`;
+            body.querySelector('#tf-copy').onclick = () => { navigator.clipboard.writeText(r.recovery_codes.join('\n')).then(() => Toast.show('Copied', 'success')).catch(() => {}); };
+          } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      };
+    };
+    const showOn = () => {
+      body.innerHTML = `<p><span class="badge badge-accent">On</span> Two-factor sign-in is on for <span class="mono">${esc(state.user.username)}</span>. ${st.recovery_left} recovery code${st.recovery_left === 1 ? '' : 's'} left.</p>
+        <p class="muted small">To turn it off, enter a current code (or a recovery code). ${isAdmin() ? 'As an admin you can also remove the device without a code, here or on the Users page (for any user).' : 'Lost your phone and your codes? An admin can remove the device on the Users page.'}</p>
+        <div class="copy-row"><input type="text" id="tf-off-code" maxlength="11" placeholder="123456"><button type="button" class="btn btn-danger" id="tf-off">Turn off</button></div>
+        ${isAdmin() ? '<div class="form-actions"><button type="button" class="btn btn-ghost btn-sm" id="tf-admin-off">Remove my device without a code (admin)</button></div>' : ''}`;
+      const adminOff = body.querySelector('#tf-admin-off');
+      if (adminOff) {
+        adminOff.onclick = async () => {
+          if (!await confirmAction('Remove your authenticator device? You will sign in with only your password until you set it up again.')) return;
+          try { await API.del(`/api/users/2fa?username=${encodeURIComponent(state.user.username)}`); Toast.show('Two-factor device removed', 'success'); st = { enabled: false }; showOff(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      }
+      body.querySelector('#tf-off').onclick = async () => {
+        try { await API.post('/api/me/2fa/disable', { code: body.querySelector('#tf-off-code').value }); Toast.show('Two-factor sign-in is off', 'success'); st = { enabled: false }; showOff(); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    };
+    if (st.enabled) showOn(); else showOff();
+  }
+
+  function showLogin() {
+    stopTimers();
+    closeLogStream();
+    state.user = null;
+    document.getElementById('app-shell').classList.add('hidden');
+    document.getElementById('login-overlay').classList.remove('hidden');
+    document.getElementById('login-error').classList.add('hidden');
+    loadLoginOptions();
+  }
+
+  // Sign-in buttons for single sign-on providers (and passkeys) under the password form.
+  async function loadLoginOptions() {
+    const alt = document.getElementById('login-alt');
+    const form = document.getElementById('login-form');
+    if (!alt) return;
+    let d = { providers: [], hide_password: false };
+    try { d = await API.get('/api/sso/providers'); } catch { /* none */ }
+    const passkeys = Boolean(window.PublicKeyCredential);
+    const btns = d.providers.map((p) => `<a class="btn btn-secondary btn-block" href="/api/sso/${encodeURIComponent(p.id)}/start">Sign in with ${esc(p.name)}</a>`);
+    if (passkeys) btns.push('<button type="button" class="btn btn-secondary btn-block" id="login-passkey">Sign in with a passkey</button>');
+    const showPw = !d.hide_password || window.location.hash === '#password';
+    form.classList.toggle('hidden', !showPw);
+    alt.innerHTML = btns.length ? `${showPw ? '<div class="login-sep"><span>or</span></div>' : ''}${btns.join('')}` : '';
+    alt.classList.toggle('hidden', !btns.length);
+    const pk = alt.querySelector('#login-passkey');
+    if (pk) pk.onclick = () => passkeySignIn();
+  }
+
+  async function loadCapabilities() {
+    try {
+      const caps = await API.get('/api/plugins/capabilities');
+      state.caps = {
+        geoip: Boolean(caps.geoip),
+        l4: Boolean(caps.l4),
+        fail2ban: Boolean(caps.fail2ban),
+        crowdsec: Boolean(caps.crowdsec),
+        crowdsec_l4: Boolean(caps.crowdsec_l4),
+        security: Boolean(caps.security),
+        ratelimit: Boolean(caps.ratelimit),
+        remote_host: Boolean(caps.remote_host),
+        waf: Boolean(caps.waf),
+        l4_matchers: caps.l4_matchers || [],
+        plugin_hints: caps.plugin_hints || {},
+        dns_providers: caps.dns_providers,
+        geoip_db: caps.geoip_db || { exists: false },
+        caddy_bin: caps.caddy_bin || '',
+        error: caps.error || '',
+      };
+    } catch {
+      state.caps = { geoip: false, l4: false, l4_matchers: [] };
+    }
+    try { state.wafGlobal = (await API.get('/api/threat/waf')).settings; } catch { state.wafGlobal = null; }
+  }
+
+  async function showApp(user) {
+    state.user = user;
+    document.getElementById('login-overlay').classList.add('hidden');
+    document.getElementById('app-shell').classList.remove('hidden');
+    document.getElementById('current-user-name').textContent = user.username;
+    document.getElementById('current-user-role').textContent = user.role;
+    document.getElementById('current-user-avatar').textContent = (user.username || '?').slice(0, 1).toUpperCase();
+    document.querySelectorAll('.admin-only').forEach((el) => el.classList.toggle('hidden', user.role !== 'admin'));
+    document.querySelectorAll('.nav-link[data-route]').forEach((el) => {
+      if (ROUTE_FEATURE[el.dataset.route]) el.classList.toggle('hidden', !routeAllowed(el.dataset.route));
+    });
+
+    await loadCapabilities();
+    await refreshTopbarStatus();
+    if (!state.statusTimer) state.statusTimer = setInterval(refreshTopbarStatus, 5000);
+    navigate(window.location.hash || '#/dashboard');
+    // First run: an admin with no hosts gets the setup guide once.
+    if (user.role === 'admin' && !localStorage.getItem('cmddy_setup_seen')) {
+      API.get('/api/hosts').then((hs) => { if (!(hs || []).length) openSetupWizard(); }).catch(() => {});
+    }
+  }
+
+  // Caddy's main HTTP and HTTPS ports (Settings > Caddy, else the installation's default).
+  function mainPorts() {
+    const st = state.lastStatus || {};
+    return { http: st.http_port || 80, https: st.https_port || 443, defHttp: st.default_http_port || 80, defHttps: st.default_https_port || 443 };
+  }
+
+  async function refreshTopbarStatus() {
+    if (!state.user || document.hidden) return;
+    try {
+      const st = await API.get('/api/status');
+      state.lastStatus = st;
+      setBuildOnly(st.caddy_available === false);
+      const pill = document.getElementById('topbar-status');
+      const dot = pill.querySelector('.status-dot');
+      const txt = pill.querySelector('.status-text');
+      dot.className = 'status-dot ' + (st.running ? 'running' : 'stopped');
+      txt.textContent = st.running ? `Running (PID ${st.pid})` : 'Stopped';
+
+      const n = st.pending_hosts || 0;
+      const canApply = st.pending_reload && canEditAnyHost();
+      const pend = document.getElementById('topbar-pending');
+      if (pend) {
+        pend.classList.toggle('hidden', !canApply);
+        pend.innerHTML = `<span class="lbl-long">${n > 0 ? `${n} pending change${n === 1 ? '' : 's'} · ` : 'Pending changes · '}</span>Apply${n > 0 ? `<span class="lbl-short"> (${n})</span>` : ''}`;
+      }
+      updateSidebarStatus(st, n, canApply);
+    } catch {
+      // ignore (logged out or transient)
+    }
+  }
+
+  // With no Caddy executable available, only the Build Center is shown.
+  function setBuildOnly(on) {
+    if (state.buildOnly === on) return;
+    const was = state.buildOnly;
+    state.buildOnly = on;
+    document.getElementById('app-shell').classList.toggle('build-only', on);
+    if (on && state.currentRoute !== 'build') navigate('#/build');
+    else if (!on && was) {
+      loadCapabilities().then(() => {
+        if (state.currentRoute === 'build') renderPlugins();
+      });
+    }
+  }
+
+  function updateSidebarStatus(st, pendingCount, canApply) {
+    const dot = document.getElementById('sc-dot');
+    if (!dot) return;
+    const sv = st.supervisor || {};
+    const restarting = sv.next_restart_at && !String(sv.next_restart_at).startsWith('0001');
+    dot.className = 'status-dot ' + (st.running ? 'running' : (restarting ? 'restarting' : 'stopped'));
+    document.getElementById('sc-title').textContent = st.running ? 'Caddy running' : (restarting ? 'Caddy restarting' : 'Caddy stopped');
+    let sub = st.running ? `Up ${st.uptime || '0s'} · PID ${st.pid}` : (sv.gave_up ? 'Auto-restart gave up' : (restarting ? `Attempt ${sv.restarts}` : 'Not running'));
+    if (pendingCount > 0) sub += ` · ${pendingCount} pending`;
+    else if (st.pending_reload) sub += ' · changes pending';
+    document.getElementById('sc-sub').textContent = sub;
+    const editor = canEditAnyHost();
+    document.getElementById('sc-start').classList.toggle('hidden', !(editor && !st.running && !restarting));
+    document.getElementById('sc-apply').classList.toggle('hidden', !(canApply && st.running));
+    const badge = document.getElementById('nav-badge-sites');
+    badge.textContent = String(pendingCount);
+    badge.classList.toggle('hidden', pendingCount === 0);
+  }
+
+  function setSidebarOpen(open) {
+    document.getElementById('sidebar').classList.toggle('open', open);
+    document.getElementById('sidebar-backdrop').classList.toggle('show', open);
+  }
+
+  function setSidebarCollapsed(collapsed) {
+    document.getElementById('app-shell').classList.toggle('sidebar-collapsed', collapsed);
+    const btn = document.getElementById('sidebar-collapse');
+    btn.innerHTML = collapsed ? '&#187;' : '&#171;';
+    btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    localStorage.setItem('cmddy_sidebar_collapsed', collapsed ? '1' : '0');
+  }
+
+  function stopPageTimer() {
+    if (state.pageTimer) {
+      clearInterval(state.pageTimer);
+      state.pageTimer = null;
+    }
+  }
+
+  function stopTimers() {
+    stopPageTimer();
+    if (state.statusTimer) {
+      clearInterval(state.statusTimer);
+      state.statusTimer = null;
+    }
+  }
+
+  function closeLogStream() {
+    if (state.logEventSource) {
+      state.logEventSource.close();
+      state.logEventSource = null;
+    }
+  }
+
+  // ========== Router ==========
+  const routeTitles = {
+    account: 'My account',
+    templates: 'Template library',
+    dashboard: 'Dashboard & Performance',
+    sites: 'Sites & Routes',
+    access: 'Access Control',
+    threats: 'Threat Blocking',
+    monitoring: 'Monitoring & Alerts',
+    settings: 'Application Settings',
+    logs: 'Logs',
+    requests: 'Request History',
+    certs: 'Certificates & TLS',
+    build: 'Build Center',
+    users: 'Users & Permissions',
+    audit: 'Audit Log',
+    help: 'Help',
+  };
+  const routeAliases = { 'forward-auth': 'access', plugins: 'build' };
+
+  // ========== Category pages ==========
+  // Related options live on one page per category, one tab per feature or plugin (at most
+  // eight). A tab shows cards from one or more of the existing renderers: a "page" source
+  // runs that page's renderer into its own box, a "settings" source shows one Global
+  // Settings pane (the whole settings form is still rendered, hidden, so Save keeps
+  // every field). cards lists the ids to show; without it everything is shown.
+  const CATEGORIES = {
+    certs: [
+      { k: 'acme', l: 'ACME & DNS-01', feat: 'tls', src: [{ page: 'tls' }] },
+      { k: 'certs', l: 'Certificates', feat: 'certs', src: [{ page: 'certs', cards: ['certs-inuse-card', 'certs-list-card'] }] },
+      { k: 'wildcards', l: 'Wildcards', feat: 'certs', src: [{ page: 'certs', cards: ['certs-wild-card'] }] },
+      { k: 'storage', l: 'Storage', feat: 'certs', src: [{ page: 'certs', cards: ['certs-storage-card'] }] },
+      { k: 'localca', l: 'Local CA', feat: 'certs', src: [{ page: 'certs', cards: ['certs-ca-card'] }] },
+    ],
+    threats: [
+      { k: 'overview', l: 'Overview', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-test-card', 'thr-watch-card'] }] },
+      { k: 'fail2ban', l: 'fail2ban', plugin: 'fail2ban', feat: 'threats', src: [{ page: 'threats', cards: ['thr-f2b-card'] }, { settings: 'threats', cards: ['gs-threat-card'] }] },
+      { k: 'crowdsec', l: 'CrowdSec', plugin: 'crowdsec', feat: 'threats', src: [{ page: 'threats', cards: ['thr-cs-card'] }, { settings: 'threats', cards: ['gs-cs-card'] }] },
+      { k: 'waf', l: 'Web firewall', plugin: 'waf', feat: 'threats', src: [{ page: 'threats', cards: ['thr-waf-card'] }] },
+      { k: 'geoip', l: 'GeoIP', plugin: 'geoip', feat: 'settings', src: [{ settings: 'geoip' }] },
+    ],
+    monitoring: [
+      { k: 'health', l: 'Health checks', feat: 'settings', src: [{ settings: 'health' }] },
+      { k: 'notify', l: 'Notifications', feat: 'settings', src: [{ settings: 'notify' }] },
+      { k: 'stats', l: 'Statistics', feat: 'settings', src: [{ settings: 'stats' }] },
+      { k: 'reqlog', l: 'Request history', feat: 'settings', src: [{ settings: 'reqlog' }] },
+      { k: 'statsapi', l: 'Statistics API', feat: 'settings', src: [{ settings: 'statsapi' }] },
+      { k: 'status', l: 'Status page', feat: 'settings', src: [{ settings: 'status' }] },
+    ],
+    settings: [
+      { k: 'caddy', l: 'Caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
+      { k: 'requests', l: 'HTTPS & unknown hosts', feat: 'settings', src: [{ settings: 'requests' }] },
+      { k: 'tunnel', l: 'SSH tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
+      { k: 'webui', l: 'Web UI', feat: 'settings', src: [{ settings: 'webui' }] },
+      { k: 'sso', l: 'Single sign-on', feat: 'settings', admin: true, src: [{ settings: 'sso' }] },
+      { k: 'history', l: 'History & backup', feat: 'settings', src: [{ settings: 'history' }] },
+    ],
+  };
+  // Where the old Global Settings tabs moved (keeps bookmarks and in-app links working).
+  const SETTINGS_TAB_HOME = {
+    threats: 'threats/fail2ban', geoip: 'threats/geoip', health: 'monitoring/health', notify: 'monitoring/notify',
+    stats: 'monitoring/stats', reqlog: 'monitoring/reqlog', statsapi: 'monitoring/statsapi', status: 'monitoring/status',
+  };
+  state.roots = {};
+  function pageRoot(name) {
+    const r = state.roots[name];
+    return r && r.isConnected ? r : document.getElementById('main-content');
+  }
+  function categoryTabs(cat) {
+    return (CATEGORIES[cat] || []).filter((t) => (!t.admin || isAdmin()) && (featLevel(t.feat) !== 'none'
+      || (cat === 'threats' && t.feat === 'threats' && hasFlag('unban'))));
+  }
+  function categoryAllowed(cat) { return categoryTabs(cat).length > 0; }
+  // Show only the listed cards among a box's top-level cards (and those of the visible
+  // settings pane), again whenever the renderer redraws.
+  function filterCards(box, ids) {
+    if (!ids) return;
+    const apply = () => {
+      const tops = [...box.children];
+      box.querySelectorAll('#settings-form > fieldset > .tab-pane.active').forEach((pn) => tops.push(...pn.children));
+      tops.forEach((el) => {
+        if (el.classList.contains('card') || el.classList.contains('stats-grid')) el.classList.toggle('hidden', !ids.includes(el.id));
+      });
+    };
+    apply();
+    new window.MutationObserver(apply).observe(box, { childList: true });
+  }
+  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats() };
+  function renderCategory(cat) {
+    const main = document.getElementById('main-content');
+    const tabs = categoryTabs(cat);
+    const plug = (t) => (t.plugin && !capOk(t.plugin) ? ` <span class="tab-plugin" title="${esc(pluginTip(t.plugin))}">&#9679;</span>` : '');
+    main.innerHTML = `<div class="tabs settings-tabs" id="cat-tabs">${tabs.map((t) => `<button type="button" class="tab-btn" data-tab="${t.k}">${esc(t.l)}${plug(t)}</button>`).join('')}</div>
+      <div id="cat-pane"></div>`;
+    const setTab = (k) => {
+      const tab = tabs.find((t) => t.k === k) || tabs[0];
+      if (!tab) return;
+      stopPageTimer();
+      main.querySelectorAll('#cat-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab.k));
+      localStorage.setItem(`cmddy_cat_${cat}`, tab.k);
+      if (window.location.hash !== `#/${cat}/${tab.k}`) window.history.replaceState(null, '', `#/${cat}/${tab.k}`);
+      const pane = document.getElementById('cat-pane');
+      pane.innerHTML = '';
+      state.roots = {};
+      // Settings first, so a page renderer's cards come after the settings in the tab.
+      const srcs = [...tab.src].sort((a, b) => (a.page ? 1 : 0) - (b.page ? 1 : 0));
+      for (const s of tab.src) {
+        const box = document.createElement('div');
+        box.className = 'cat-src';
+        pane.appendChild(box);
+        s.box = box;
+      }
+      for (const s of srcs) {
+        const name = s.page || 'settings';
+        state.roots[name] = s.box;
+        filterCards(s.box, s.cards);
+        if (s.page) PAGE_RENDERERS[s.page]();
+        else renderSettings({ tab: s.settings });
+      }
+    };
+    main.querySelectorAll('#cat-tabs .tab-btn').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+    setTab(state.subRoute || localStorage.getItem(`cmddy_cat_${cat}`) || (tabs[0] && tabs[0].k));
+  }
+
+  // A page is shown when its feature is at least "view". Threat Blocking also opens with the unblock-only
+  // permission, and Access Control with the inline basic auth permission.
+  function routeAllowed(route) {
+    if (CATEGORIES[route]) return categoryAllowed(route);
+    const f = ROUTE_FEATURE[route];
+    if (!f || featLevel(f) !== 'none') return true;
+    if (route === 'threats' && hasFlag('unban')) return true;
+    if (route === 'access' && hasFlag('basic_auth_inline')) return true;
+    return false;
+  }
+
+  function navigate(hash) {
+    let clean = (hash || '#/dashboard').replace(/^#\/?/, '') || 'dashboard';
+    const slash = clean.indexOf('/');
+    state.subRoute = slash > 0 ? clean.slice(slash + 1) : '';
+    if (slash > 0) clean = clean.slice(0, slash);
+    // Pages and settings tabs that moved into a category page.
+    let moved = '';
+    if (clean === 'tls') moved = 'certs/acme';
+    else if (clean === 'settings' && SETTINGS_TAB_HOME[state.subRoute]) moved = SETTINGS_TAB_HOME[state.subRoute];
+    if (moved) {
+      [clean, state.subRoute] = moved.split('/');
+      window.history.replaceState(null, '', `#/${moved}`);
+    }
+    if (routeAliases[clean]) {
+      clean = routeAliases[clean];
+      window.history.replaceState(null, '', `#/${clean}`);
+    }
+    let route = routeTitles[clean] ? clean : 'dashboard';
+    if (route === 'users' && !isAdmin()) route = 'dashboard';
+    if (ROUTE_FEATURE[route] && !routeAllowed(route)) {
+      route = Object.keys(ROUTE_FEATURE).find(routeAllowed) || route;
+      window.history.replaceState(null, '', `#/${route}`);
+    }
+    if (state.buildOnly && route !== 'build' && route !== 'help') {
+      route = 'build';
+      window.history.replaceState(null, '', '#/build');
+    }
+    state.currentRoute = route;
+
+    stopPageTimer();
+    if (route !== 'dashboard') { closeLogStream(); closeLiveSocket(); }
+    if (route !== 'logs') closeLogsPageStream();
+
+    document.getElementById('page-title').textContent = routeTitles[route];
+    document.querySelectorAll('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.route === route));
+    setSidebarOpen(false);
+    window.scrollTo(0, 0);
+
+    switch (route) {
+      case 'dashboard': renderDashboard(); break;
+      case 'sites': renderSites(); break;
+      case 'access': renderAccessControl(); break;
+      case 'threats': case 'settings': case 'monitoring': case 'certs': renderCategory(route); break;
+      case 'logs': renderLogs(); break;
+      case 'requests': renderRequests(); break;
+      case 'build': renderPlugins(); break;
+      case 'users': renderUsers(); break;
+      case 'audit': renderAudit(); break;
+      case 'help': renderHelp(); break;
+      case 'account': renderAccount(); break;
+      case 'templates': renderTemplates(); break;
+    }
+  }
+
+  // Run fn every state.refreshMs while route is active and the tab is visible.
+  function startPageTimer(route, fn) {
+    stopPageTimer();
+    if (!state.refreshMs) return;
+    state.pageTimer = setInterval(() => {
+      if (state.currentRoute !== route || document.hidden) return;
+      fn();
+    }, state.refreshMs);
+  }
+
+  function refreshSelectorHtml(id) {
+    const choices = [[2000, '2s'], [5000, '5s'], [10000, '10s'], [30000, '30s'], [0, 'Off']];
+    return `<label class="inline-select">Auto-refresh
+      <select id="${id}">${choices.map(([v, l]) => opt(v, l, state.refreshMs)).join('')}</select>
+    </label>`;
+  }
+
+  function bindRefreshSelector(id, route, fn) {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    sel.onchange = () => {
+      state.refreshMs = Number(sel.value);
+      localStorage.setItem('cmddy_refresh_ms', String(state.refreshMs));
+      startPageTimer(route, fn);
+    };
+  }
+
+  // Simple single-series sparkline (SVG polyline).
+  function sparkline(values, opts = {}) {
+    const w = opts.width || 160;
+    const h = opts.height || 36;
+    const pts = values.filter((v) => Number.isFinite(v));
+    if (pts.length < 2) return `<svg class="sparkline" width="${w}" height="${h}" aria-hidden="true"></svg>`;
+    const max = Math.max(...pts, opts.min0 === false ? -Infinity : 0) || 1;
+    const min = opts.min0 === false ? Math.min(...pts) : 0;
+    const span = max - min || 1;
+    const step = w / (pts.length - 1);
+    const coords = pts.map((v, i) => `${(i * step).toFixed(1)},${(h - 3 - ((v - min) / span) * (h - 6)).toFixed(1)}`);
+    return `<svg class="sparkline" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+      <polyline points="${coords.join(' ')}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg>`;
+  }
+
+  // ========== Dashboard ==========
+  async function renderDashboard() {
+    const main = document.getElementById('main-content');
+    const editable = canEditAnyHost();
+    const fullControl = canEditGlobal();
+    main.innerHTML = `
+      <div id="dash-missing" class="hidden"></div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Caddy Supervisor</h3>
+            <p id="dash-status-detail" class="muted">Checking status...</p>
+          </div>
+          <div class="btn-row">
+            ${refreshSelectorHtml('dash-refresh')}
+            ${editable ? `<button id="btn-caddy-start" class="btn btn-primary btn-sm">Start Caddy</button>
+              <button id="btn-caddy-reload" class="btn btn-secondary btn-sm">Apply &amp; Reload</button>` : ''}
+            ${fullControl ? `<button id="btn-caddy-stop" class="btn btn-danger btn-sm">Stop Caddy</button>` : ''}
+            ${!editable ? '<span class="badge badge-muted">Read-only</span>' : ''}
+            ${isAdmin() ? '<button id="btn-setup-guide" class="btn btn-secondary btn-sm" title="Certificates, going public, tunnel, first hosts">Setup guide</button>' : ''}
+          </div>
+        </div>
+        <div id="dash-pending" class="pending-banner hidden"></div>
+      </div>
+
+      <div class="card" id="dash-live-card">
+        <div class="card-header">
+          <div><h3>Live traffic</h3><p class="muted small" id="live-status">Connecting...</p></div>
+        </div>
+        <div class="stat-tiles st-tiles" id="live-tiles"></div>
+        <div class="st-charts">
+          <div class="st-chart"><h4>Requests per second</h4><div id="live-rps-box"></div></div>
+          <div class="st-chart"><h4>Bandwidth</h4><div id="live-bw-box"></div></div>
+        </div>
+      </div>
+
+      <div class="card" id="dash-health-card">
+        <div class="card-header">
+          <div>
+            <h3>Backend health</h3>
+            <p class="muted">Every health-checked backend and sign-in server, with outages in the last 24 hours.</p>
+          </div>
+          <a class="btn btn-secondary btn-sm" href="#/monitoring/health">Health settings</a>
+        </div>
+        <div id="dash-health"><p class="muted">Loading...</p></div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card"><div class="stat-label">Total requests</div><div class="stat-value" id="metric-requests">0</div><div class="stat-sub" id="metric-rps">– req/s</div></div>
+        <div class="stat-card"><div class="stat-label">Active connections</div><div class="stat-value" id="metric-conns">0</div><div class="stat-sub">Open upstream connections</div></div>
+        <div class="stat-card"><div class="stat-label">In-flight requests</div><div class="stat-value" id="metric-inflight">0</div><div class="stat-sub">Currently processing</div></div>
+        <div class="stat-card"><div class="stat-label">Bandwidth served</div><div class="stat-value" id="metric-bandwidth">0 B</div><div class="stat-sub" id="metric-bw-detail">In: 0 B / Out: 0 B</div></div>
+      </div>
+
+      <div class="stats-grid" id="dash-extra">
+        <div class="stat-card"><div class="stat-label">Hosts</div><div class="stat-value" id="dx-hosts">–</div><div class="stat-sub" id="dx-hosts-sub">&nbsp;</div></div>
+        <div class="stat-card"><div class="stat-label">Requests (24 h, history)</div><div class="stat-value" id="dx-req">–</div><div class="stat-sub" id="dx-req-sub">&nbsp;</div></div>
+        <div class="stat-card"><div class="stat-label">Response time (24 h)</div><div class="stat-value" id="dx-lat">–</div><div class="stat-sub" id="dx-lat-sub">&nbsp;</div></div>
+        <div class="stat-card"><div class="stat-label">Certificates</div><div class="stat-value" id="dx-cert">–</div><div class="stat-sub" id="dx-cert-sub">&nbsp;</div></div>
+      </div>
+
+      <div class="card hidden" id="dash-tunnel-card">
+        <div class="card-header">
+          <div><h3>SSH tunnel</h3><p class="muted" id="dash-tunnel-sub">Reverse tunnel to the public server.</p></div>
+          <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a>
+        </div>
+        <div id="dash-tunnel"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Threat blocking</h3>
+            <p class="muted">fail2ban bans made by CMDdy and CrowdSec decisions.</p>
+          </div>
+          <a class="btn btn-secondary btn-sm" href="#/threats">Manage bans</a>
+        </div>
+        <div id="dash-threats"><p class="muted">Loading...</p></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Caddy performance</h3>
+            <p class="muted" id="perf-sub">Runtime metrics collected from Caddy's admin API.</p>
+          </div>
+          ${fullControl ? `<div class="btn-row">
+            <span class="muted small">Download pprof:</span>
+            <button class="btn btn-secondary btn-sm btn-pprof" data-type="profile" data-seconds="10">CPU (10s)</button>
+            <button class="btn btn-secondary btn-sm btn-pprof" data-type="heap">Heap</button>
+            <button class="btn btn-secondary btn-sm btn-pprof" data-type="goroutine">Goroutines</button>
+            <button class="btn btn-secondary btn-sm btn-pprof" data-type="allocs">Allocs</button>
+          </div>` : ''}
+        </div>
+        <div id="perf-grid" class="perf-grid"><p class="muted">Loading performance data...</p></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Top sites</h3>
+            <p class="muted">Counted from Caddy's access logs since CMDdy started.</p>
+          </div>
+          ${fullControl ? '<button id="btn-reset-stats" class="btn btn-secondary btn-sm">Reset counters</button>' : ''}
+        </div>
+        <div id="dash-top-sites" class="top-grid"><p class="muted">Loading...</p></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Per-server telemetry</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Server</th><th>Requests</th><th>Connections</th><th>In-flight</th><th>Bytes read</th><th>Bytes written</th></tr></thead>
+            <tbody id="per-service-body"><tr><td colspan="6" class="muted">Loading metrics...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><div><h3>Caddy binary</h3>
+          <p class="muted">Read once each time the Caddy process starts.</p></div></div>
+        <div id="dash-binary"><p class="muted">Loading...</p></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Live Caddy logs</h3>
+          <div class="checkbox-row">
+            <label class="toggle-label"><input type="checkbox" id="chk-log-stream" ${checked(state.logStreaming)}> Live stream</label>
+            <label class="toggle-label"><input type="checkbox" id="chk-log-scroll" ${checked(state.logAutoScroll)}> Auto-scroll</label>
+            <label class="toggle-label"><input type="checkbox" id="chk-log-access" ${checked(state.hideAccessLogs)}> Hide access &amp; admin API logs</label>
+            <button id="btn-clear-logs" class="btn btn-secondary btn-sm">Clear</button>
+          </div>
+        </div>
+        <div id="log-viewer" class="log-viewer"></div>
+      </div>
+    `;
+
+    const act = async (path, okMsg) => {
+      try {
+        await API.post(path);
+        Toast.show(okMsg, 'success');
+      } catch (e) {
+        Toast.show(e.message, 'error', 8000);
+        if (e.data && e.data.output) showOutput('Caddy output', e.data.output);
+      }
+      updateDashboardData();
+      refreshTopbarStatus();
+    };
+    if (editable) {
+      document.getElementById('btn-caddy-start').onclick = () => act('/api/caddy/start', 'Caddy started');
+      document.getElementById('btn-caddy-reload').onclick = async (e) => { await applyConfig(e.target); updateDashboardData(); };
+    }
+    if (fullControl) {
+      document.getElementById('btn-caddy-stop').onclick = async () => {
+        if (await confirmAction('Stop Caddy? All proxied sites will go offline.')) act('/api/caddy/stop', 'Caddy stopped');
+      };
+      document.querySelectorAll('.btn-pprof').forEach((b) => {
+        b.onclick = async () => {
+          const t = b.dataset.type;
+          const secs = b.dataset.seconds ? `&seconds=${b.dataset.seconds}` : '';
+          const label = b.textContent;
+          b.disabled = true;
+          b.textContent = t === 'profile' ? 'Profiling...' : 'Fetching...';
+          try {
+            await API.download(`/api/profiling/download?type=${t}${secs}`, `caddy-${t}.pprof`);
+          } catch (e) { Toast.show(e.message, 'error'); }
+          b.disabled = false;
+          b.textContent = label;
+        };
+      });
+      document.getElementById('btn-reset-stats').onclick = async () => {
+        if (!await confirmAction('Reset all per-site counters?')) return;
+        try { await API.post('/api/stats/sites/reset'); updateDashboardData(); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    }
+
+    if (document.getElementById('btn-setup-guide')) document.getElementById('btn-setup-guide').onclick = openSetupWizard;
+    document.getElementById('btn-clear-logs').onclick = () => { document.getElementById('log-viewer').innerHTML = ''; };
+    document.getElementById('chk-log-scroll').onchange = (e) => { state.logAutoScroll = e.target.checked; };
+    document.getElementById('chk-log-access').onchange = (e) => {
+      state.hideAccessLogs = e.target.checked;
+      localStorage.setItem('cmddy_hide_access', state.hideAccessLogs ? '1' : '0');
+      loadInitialLogs();
+    };
+    document.getElementById('chk-log-stream').onchange = (e) => {
+      state.logStreaming = e.target.checked;
+      if (state.logStreaming) startLogStream(); else closeLogStream();
+    };
+    bindRefreshSelector('dash-refresh', 'dashboard', updateDashboardData);
+
+    await updateDashboardData();
+    await loadInitialLogs();
+    if (state.logStreaming) startLogStream();
+    loadMissingBanner();
+    openLiveSocket();
+    let missingAt = Date.now();
+    startPageTimer('dashboard', () => {
+      updateDashboardData();
+      if (Date.now() - missingAt > 60000) { missingAt = Date.now(); loadMissingBanner(); }
+    });
+  }
+
+  async function loadBinaryInfo(pid) {
+    const el = document.getElementById('dash-binary');
+    if (!el) return;
+    let pi;
+    try { pi = await API.get('/api/caddy/process'); } catch { return; }
+    state.binInfoPid = pid;
+    state.binInfoPending = Boolean(pi.info_pending || (pi.running && !pi.info));
+    const info = pi.info;
+    const plugins = info && info.plugins && info.plugins.length
+      ? info.plugins.map((p) => `<span class="badge badge-muted" title="${esc(p.modules.join('\n'))}">${esc(p.package.replace(/^github\.com\//, ''))} · ${p.modules.length}</span>`).join(' ')
+      : (info ? '<span class="muted">Standard modules only</span>' : '<span class="muted">Not read yet</span>');
+    el.innerHTML = `<div class="kv-grid kv-wide">
+      <span>Executable</span><span class="mono">${esc(pi.binary)}${info && info.size ? ` <span class="muted small">(${formatBytes(info.size)}${info.modified ? ', modified ' + esc(formatTime(info.modified)) : ''})</span>` : ''}</span>
+      <span>Version</span><span class="mono">${esc(info ? (info.version || '?') : (pi.info_pending ? 'reading...' : '–'))}</span>
+      <span>Plugins</span><span>${plugins}</span>
+      <span>Command line</span><span class="mono">${esc(pi.args && pi.args.length ? pi.command : '(Caddy has not been started yet)')}</span>
+      <span>Working dir</span><span class="mono">${esc(pi.work_dir || '–')}</span>
+      <span>Started</span><span>${pi.running && pi.started_at ? esc(formatTime(pi.started_at)) + ` · PID ${esc(pi.pid)}` : '<span class="muted">not running</span>'}</span>
+    </div>${info && info.error ? `<p class="form-error" style="margin-top:8px">${esc(info.error)}</p>` : ''}`;
+  }
+
+  function supervisorNote(sv) {
+    if (!sv) return '';
+    const parts = [];
+    if (sv.next_restart_at && !sv.next_restart_at.startsWith('0001')) {
+      const secs = Math.max(0, Math.round((new Date(sv.next_restart_at) - Date.now()) / 1000));
+      parts.push(`<span class="badge badge-warning">Restarting in ${secs}s (attempt ${sv.restarts})</span>`);
+    }
+    if (sv.gave_up) parts.push('<span class="badge badge-danger">Auto-restart gave up</span>');
+    if (sv.total_restarts) parts.push(`<span class="muted small">${sv.total_restarts} automatic restart${sv.total_restarts === 1 ? '' : 's'}</span>`);
+    if (sv.last_exit && sv.last_exit_at && !sv.last_exit_at.startsWith('0001')) {
+      parts.push(`<span class="muted small" title="${esc(sv.last_exit)}">Last crash ${esc(relTime(sv.last_exit_at))}: ${esc(sv.last_exit.slice(0, 80))}</span>`);
+    }
+    return parts.length ? `<div class="sup-note">${parts.join(' ')}</div>` : '';
+  }
+
+  function perfTile(label, value, sub, series, opts) {
+    return `<div class="perf-tile">
+      <div class="stat-label">${esc(label)}</div>
+      <div class="perf-value">${esc(value)}</div>
+      <div class="perf-spark">${sparkline(series, opts)}</div>
+      <div class="stat-sub">${esc(sub || '')}</div>
+    </div>`;
+  }
+
+  function renderPerf(prof, metrics) {
+    const grid = document.getElementById('perf-grid');
+    if (!grid) return;
+    const sub = document.getElementById('perf-sub');
+    if (!prof || !prof.available) {
+      grid.innerHTML = `<p class="muted">${esc((prof && prof.error) || 'Caddy is not running or its admin API is unreachable.')}</p>`;
+      return;
+    }
+    const now = Date.now();
+    const hist = state.perfHistory;
+    const prev = hist[hist.length - 1];
+    const point = {
+      t: now,
+      cpuTotal: prof.cpu_seconds_total,
+      reqTotal: metrics ? metrics.total_requests : 0,
+      heap: prof.heap_alloc_bytes,
+      rss: prof.resident_mem_bytes || prof.sys_bytes,
+      goroutines: prof.goroutines,
+      latency: prof.avg_request_latency_ms,
+      gc: prof.gc_count,
+      cpuPct: NaN,
+      rps: NaN,
+    };
+    if (prev) {
+      const dt = (now - prev.t) / 1000;
+      if (dt > 0) {
+        if (point.cpuTotal >= prev.cpuTotal) point.cpuPct = ((point.cpuTotal - prev.cpuTotal) / dt) * 100;
+        if (point.reqTotal >= prev.reqTotal) point.rps = (point.reqTotal - prev.reqTotal) / dt;
+      }
+    }
+    hist.push(point);
+    while (hist.length > 60) hist.shift();
+    const series = (k) => hist.map((p) => p[k]);
+    const last = (k) => point[k];
+
+    const rpsEl = document.getElementById('metric-rps');
+    if (rpsEl) rpsEl.textContent = Number.isFinite(point.rps) ? `${point.rps.toFixed(1)} req/s` : '– req/s';
+
+    grid.innerHTML = [
+      perfTile('CPU', Number.isFinite(last('cpuPct')) ? last('cpuPct').toFixed(1) + '%' : '–', `${(prof.cpu_seconds_total || 0).toFixed(1)} CPU-seconds total`, series('cpuPct')),
+      perfTile('Requests / sec', Number.isFinite(last('rps')) ? last('rps').toFixed(1) : '–', 'All HTTP servers', series('rps')),
+      perfTile('Avg latency', formatMs(last('latency')), 'Mean request duration', series('latency')),
+      perfTile('Heap in use', formatBytes(last('heap')), `${formatNum(prof.heap_objects)} objects`, series('heap')),
+      perfTile('Process memory', formatBytes(last('rss')), prof.resident_mem_bytes ? 'Resident set size' : 'Reserved from OS', series('rss')),
+      perfTile('Goroutines', formatNum(last('goroutines')), `${formatNum(prof.threads)} OS threads`, series('goroutines')),
+      perfTile('GC cycles', formatNum(last('gc')), `${(prof.gc_total_pause_ms || 0).toFixed(1)} ms total pause`, series('gc'), { min0: false }),
+    ].join('');
+    if (sub) sub.textContent = `Runtime metrics from Caddy's admin API · updated ${new Date(prof.fetched_at || now).toLocaleTimeString()} · ${hist.length} samples`;
+  }
+
+  function topList(title, items, valueFn, fmt) {
+    const max = Math.max(...items.map(valueFn), 0) || 1;
+    const rows = items.length === 0
+      ? '<li class="muted empty">No traffic recorded yet.</li>'
+      : items.map((s, i) => `
+        <li>
+          <span class="rank">${i + 1}</span>
+          <span class="top-name" title="${esc(s.hostnames)}">${esc(s.host_name)}</span>
+          <span class="top-val">${esc(fmt(valueFn(s)))}</span>
+          <span class="meter"><span style="width:${Math.max(3, (valueFn(s) / max) * 100).toFixed(1)}%"></span></span>
+        </li>`).join('');
+    return `<div class="top-card"><h4>${esc(title)}</h4><ol class="top-list">${rows}</ol></div>`;
+  }
+
+  function topSitesHtml(stats, n = 3) {
+    const top = (fn) => stats.filter((s) => fn(s) > 0).sort((a, b) => fn(b) - fn(a)).slice(0, n);
+    return [
+      topList('Most requests', top((s) => s.accesses), (s) => s.accesses, formatNum),
+      topList('Most bandwidth', top((s) => s.bandwidth), (s) => s.bandwidth, formatBytes),
+      topList('Most server errors (5xx)', top((s) => s.errors), (s) => s.errors, formatNum),
+      topList('Slowest (avg latency)', top((s) => s.avg_latency_ms), (s) => s.avg_latency_ms, formatMs),
+    ].join('');
+  }
+
+  async function updateDashboardData() {
+    if (state.currentRoute !== 'dashboard') return;
+    const [st, m, prof, stats] = await Promise.all([
+      API.get('/api/status').catch(() => null),
+      API.get('/api/metrics').catch(() => null),
+      API.get('/api/profiling').catch(() => null),
+      API.get('/api/stats/sites').catch(() => []),
+    ]);
+    if (state.currentRoute !== 'dashboard') return;
+
+    if (st) {
+      const detail = document.getElementById('dash-status-detail');
+      if (detail) {
+        detail.innerHTML = st.running
+          ? `<span class="badge badge-accent">Running</span> &nbsp; PID <strong>${esc(st.pid)}</strong> · Uptime <strong>${esc(st.uptime || '0s')}</strong> · <span class="mono small">${esc(st.caddy_bin || '')}</span>`
+          : `<span class="badge badge-danger">Stopped</span> &nbsp; Caddy is not running. <span class="mono small">${esc(st.caddy_bin || '')}</span>`;
+        detail.innerHTML += supervisorNote(st.supervisor);
+      }
+      const startBtn = document.getElementById('btn-caddy-start');
+      const stopBtn = document.getElementById('btn-caddy-stop');
+      if (startBtn) startBtn.disabled = st.running;
+      if (stopBtn) stopBtn.disabled = !st.running;
+      const pend = document.getElementById('dash-pending');
+      if (pend) {
+        pend.classList.toggle('hidden', !st.pending_reload);
+        pend.innerHTML = `<strong>Changes not applied yet.</strong> ${st.pending_hosts ? `${st.pending_hosts} host(s) have edits that Caddy is not running.` : 'Global settings changed since the last apply.'} <a href="#/sites">Review in Sites &amp; Routes</a>`;
+      }
+    }
+
+    if (m) {
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      set('metric-requests', formatNum(m.total_requests));
+      set('metric-conns', formatNum(m.active_connections));
+      set('metric-inflight', formatNum(m.in_flight_requests));
+      set('metric-bandwidth', formatBytes((m.total_bytes_read || 0) + (m.total_bytes_written || 0)));
+      set('metric-bw-detail', `In: ${formatBytes(m.total_bytes_read)} / Out: ${formatBytes(m.total_bytes_written)}`);
+      const tbody = document.getElementById('per-service-body');
+      if (tbody) {
+        const services = Object.entries(m.per_service || {});
+        tbody.innerHTML = services.length === 0
+          ? `<tr><td colspan="6" class="muted">${m.error ? esc(m.error) : 'No per-server metrics reported yet.'}</td></tr>`
+          : services.map(([name, sm]) => `
+            <tr><td class="mono">${esc(name)}</td><td>${formatNum(sm.requests)}</td><td>${formatNum(sm.connections)}</td>
+            <td>${formatNum(sm.in_flight)}</td><td>${formatBytes(sm.bytes_read)}</td><td>${formatBytes(sm.bytes_written)}</td></tr>`).join('');
+      }
+    }
+
+    renderPerf(prof, m);
+    if (st && (st.pid !== state.binInfoPid || state.binInfoPending)) loadBinaryInfo(st.pid);
+
+    const topEl = document.getElementById('dash-top-sites');
+    if (topEl) topEl.innerHTML = topSitesHtml(stats || [], 5);
+    loadDashThreats();
+    loadDashHealth();
+    loadDashExtra();
+  }
+
+  // Statistics that are not read live from Caddy: host counts, request history,
+  // certificates and the SSH tunnel (the same numbers the statistics API serves).
+  async function loadDashExtra() {
+    let d;
+    try { d = await API.get('/api/dashboard/stats'); } catch { return; }
+    if (state.currentRoute !== 'dashboard' || !document.getElementById('dash-extra')) return;
+    const g = d.global || {};
+    const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+    const c = g.caddy || {};
+    set('dx-hosts', `${formatNum(c.hosts_enabled || 0)}<span class="stat-of"> / ${formatNum(c.hosts_total || 0)}</span>`);
+    set('dx-hosts-sub', c.pending_hosts ? `enabled / total · ${formatNum(c.pending_hosts)} with changes not applied` : (c.pending_changes ? 'enabled / total · global changes not applied' : 'enabled / total · all applied'));
+    const rq = g.requests || {};
+    if (rq.available === false) {
+      set('dx-req', '–'); set('dx-req-sub', 'Request history is off'); set('dx-lat', '–'); set('dx-lat-sub', '&nbsp;');
+    } else {
+      set('dx-req', formatNum(rq.total || 0));
+      set('dx-req-sub', `${formatNum(rq.permitted || 0)} permitted · ${formatNum(rq.blocked || 0)} blocked · ${formatNum(rq.client_errors || 0)} 4xx · ${formatNum(rq.server_errors || 0)} 5xx`);
+      set('dx-lat', rq.total ? esc(formatMs(rq.avg_ms)) : '–');
+      set('dx-lat-sub', rq.total ? `average · p95 ${esc(formatMs(rq.p95_ms))}` : 'no requests recorded');
+    }
+    const ce = g.certificates || {};
+    if (ce.error) { set('dx-cert', '–'); set('dx-cert-sub', esc(ce.error.slice(0, 80))); } else {
+      set('dx-cert', `${formatNum(ce.total || 0)}${ce.expired ? ` <span class="badge badge-danger">${ce.expired} expired</span>` : ''}${ce.expiring ? ` <span class="badge badge-warning">${ce.expiring} expiring</span>` : ''}`);
+      set('dx-cert-sub', ce.next_expiry_days !== undefined ? `next expiry ${ce.next_expiry_days ? `in ${ce.next_expiry_days} day${ce.next_expiry_days === 1 ? '' : 's'}` : 'within a day'} <span class="muted" title="${esc(ce.next_expiry_names || '')}">(${esc(String(ce.next_expiry_names || '').slice(0, 40))})</span>` : 'none stored yet');
+    }
+    const card = document.getElementById('dash-tunnel-card');
+    const t = g.tunnel;
+    if (!card) return;
+    card.classList.toggle('hidden', !t);
+    if (!t) return;
+    const tel = document.getElementById('dash-tunnel');
+    if (!t.enabled) { tel.innerHTML = '<p class="muted">The tunnel is off. Turn it on in <a href="#/settings/tunnel">Settings &rarr; SSH tunnel</a> to publish your hosts through a public server without opening ports.</p>'; return; }
+    const stateBadge = t.state === 'connected' ? '<span class="badge badge-accent">Connected</span>'
+      : (t.state === 'connecting' || t.state === 'retrying' || t.state === 'waiting_for_caddy' ? `<span class="badge badge-warning">${t.state === 'retrying' ? 'Reconnecting' : (t.state === 'waiting_for_caddy' ? 'Waiting for Caddy' : 'Connecting')}</span>` : `<span class="badge badge-danger">${esc(t.state === 'forwarding_refused' ? 'Forward refused' : (t.state === 'error' ? 'Error' : (t.state || 'Down')))}</span>`);
+    const tile = (label, value, sub) => `<div class="stat-card"><div class="stat-label">${esc(label)}</div><div class="stat-value">${value}</div><div class="stat-sub">${sub}</div></div>`;
+    set('dash-tunnel-sub', `${esc(t.client === 'system' ? 'System ssh client' : 'Built-in client')} to <span class="mono">${esc(t.remote || '')}</span>`);
+    tel.innerHTML = `<div class="stats-grid">
+      ${tile('State', stateBadge, t.uptime_sec ? `up ${esc(durText(t.uptime_sec))} · ${formatNum(t.reconnects || 0)} reconnects` : `${formatNum(t.reconnects || 0)} reconnects`)}
+      ${tile('Round trip', t.probe_avg_ms ? esc(formatMs(t.probe_avg_ms)) : (t.keepalive_ms ? esc(formatMs(t.keepalive_ms)) : '–'), `${t.probe_p95_ms ? `p95 ${esc(formatMs(t.probe_p95_ms))} · ` : ''}${t.probe_loss_pct ? `${t.probe_loss_pct}% loss` : 'no loss'}${t.keepalive_ms ? ` · keep-alive ${esc(formatMs(t.keepalive_ms))}` : ''}`)}
+      ${tile('Connections', formatNum(t.open_connections || 0), `open now · ${formatNum(t.connections_total || 0)} since connect`)}
+      ${tile('Traffic', esc(formatBytes((t.bytes_in || 0) + (t.bytes_out || 0))), `in ${esc(formatBytes(t.bytes_in || 0))} / out ${esc(formatBytes(t.bytes_out || 0))} · now ${esc(formatBytes(Math.round((t.rate_in_bps || 0) + (t.rate_out_bps || 0))))}/s`)}
+      ${tile('Visitor addresses', t.passing_client_ips ? '<span class="badge badge-accent">Passed to Caddy</span>' : '<span class="badge badge-muted">Not passed</span>', t.passing_client_ips ? 'Caddy sees each visitor\'s real IP' : (t.client === 'system' ? 'the system ssh client can\'t pass them' : 'turned off in tunnel settings'))}
+    </div>${t.last_error ? `<p class="form-error" style="margin-top:8px">${esc(t.last_error)}</p>` : ''}${t.hint ? `<p class="muted small">${esc(t.hint)}</p>` : ''}`;
+  }
+
+  async function loadDashHealth() {
+    const el = document.getElementById('dash-health');
+    if (!el) return;
+    let d;
+    try { d = await API.get('/api/health/summary?hours=24'); } catch (e) { el.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    if (!el.isConnected) return;
+    const rows = (d.rows || []).slice();
+    if (!rows.length) { el.innerHTML = '<p class="muted">No backends are health-checked. Turn checks on in <a href="#/monitoring/health">Monitoring &rarr; Health checks</a> or in a host\'s Health tab.</p>'; return; }
+    const rank = (r) => (r.status.state === 'down' ? 0 : (r.status.failures > 0 ? 1 : (r.status.state === 'unknown' ? 2 : 3)));
+    rows.sort((a, b) => rank(a) - rank(b) || b.outages - a.outages || a.name.localeCompare(b.name));
+    const down = rows.filter((r) => r.status.state === 'down').length;
+    const up = rows.filter((r) => r.status.state === 'up').length;
+    el.innerHTML = `
+      <div class="health-sum">
+        <span class="health-sum-item"><span class="health-sum-num">${up}</span> up</span>
+        <span class="health-sum-item ${down ? 'is-down' : ''}"><span class="health-sum-num">${down}</span> down</span>
+        <span class="health-sum-item"><span class="health-sum-num">${rows.reduce((n, r) => n + r.outages, 0)}</span> outages in 24h</span>
+      </div>
+      <div class="table-wrap"><table class="health-table">
+        <thead><tr><th>Name</th><th>State</th><th>Response</th><th>Outages (24h)</th><th>Down time (24h)</th><th>Last outage</th></tr></thead>
+        <tbody>${rows.map((r) => `<tr class="${r.status.state === 'down' ? 'row-down' : ''}">
+          <td>${r.kind === 'auth' ? '<span class="badge badge-muted" title="Forward auth server">Sign-in</span> ' : ''}${r.kind === 'host' ? `<a href="#/sites" class="dh-host" data-id="${r.id}">${esc(r.name)}</a>` : esc(r.name)}${r.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
+          <td class="nowrap">${healthBadge(r.status, true, r.kind === 'auth' ? 'Server' : 'Backend')}</td>
+          <td class="nowrap">${r.status.state === 'up' ? esc(formatMs(r.status.last_ms)) : `<span class="small muted" title="${esc(r.status.last_error || '')}">${esc((r.status.last_error || '').slice(0, 60))}</span>`}</td>
+          <td>${r.outages ? `<strong>${formatNum(r.outages)}</strong>` : '<span class="muted">0</span>'}</td>
+          <td class="nowrap">${r.down_seconds ? esc(durText(r.down_seconds)) : '<span class="muted">–</span>'}</td>
+          <td class="nowrap small">${r.last_outage ? `<span title="${esc(formatTime(r.last_outage))}">${esc(relTime(r.last_outage))}</span>` : '<span class="muted">none</span>'}</td>
+        </tr>`).join('')}</tbody></table></div>`;
+    el.querySelectorAll('.dh-host').forEach((a) => {
+      a.onclick = async (e) => {
+        e.preventDefault();
+        const hs = await API.get('/api/hosts').catch(() => []);
+        const h = (hs || []).find((x) => x.id === Number(a.dataset.id));
+        if (h) openHostStats(h);
+      };
+    });
+  }
+
+  // Access logs plus the admin API chatter caused by this dashboard's own polling.
+  function isAccessLog(line) {
+    const c = line.content || '';
+    return c.includes('"logger":"http.log.access') ||
+      (c.includes('"logger":"admin.api"') && c.includes('"msg":"received request"'));
+  }
+
+  function appendLogLine(line) {
+    const viewer = document.getElementById('log-viewer');
+    if (!viewer) return;
+    if (state.hideAccessLogs && isAccessLog(line)) return;
+    const row = document.createElement('div');
+    row.className = 'log-line';
+    const timeStr = line.time ? new Date(line.time).toLocaleTimeString() : '';
+    let cls = line.stream === 'stderr' ? 'log-stream-stderr' : 'log-stream-stdout';
+    if (/"level":"(error|fatal)"/.test(line.content || '')) cls += ' log-error';
+    else if (/"level":"warn"/.test(line.content || '')) cls += ' log-warn';
+    row.innerHTML = `<span class="log-time">[${esc(timeStr)}]</span><span class="${cls}">${esc(line.content)}</span>`;
+    viewer.appendChild(row);
+    while (viewer.childElementCount > 1000) viewer.firstElementChild.remove();
+    if (state.logAutoScroll) viewer.scrollTop = viewer.scrollHeight;
+  }
+
+  async function loadInitialLogs() {
+    try {
+      const logs = await API.get('/api/caddy/logs?last=300');
+      const viewer = document.getElementById('log-viewer');
+      if (!viewer) return;
+      viewer.innerHTML = '';
+      (logs || []).forEach(appendLogLine);
+    } catch {
+      // ignore
+    }
+  }
+
+  function startLogStream() {
+    closeLogStream();
+    const es = new EventSource('/api/caddy/logs/stream');
+    es.onmessage = (evt) => {
+      try { appendLogLine(JSON.parse(evt.data)); } catch {}
+    };
+    state.logEventSource = es;
+  }
+
+  // ========== Sites & Routes ==========
+  const COLOR_PRESETS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#64748b'];
+  const DEFAULT_PROXY_HEADERS = {
+    host: true, host_value: '{host}', x_real_ip: true, x_forwarded_for: true, x_forwarded_proto: true,
+    x_forwarded_host: true, x_forwarded_port: true, x_forwarded_prefix: true, forwarded: true,
+  };
+  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)' };
+  const L4_MATCHER_LABELS = {
+    any: 'Any (all traffic on the port)', tls: 'TLS (SNI / ALPN)', quic: 'QUIC (SNI / ALPN)', http: 'HTTP (Host header)',
+    ssh: 'SSH', rdp: 'RDP', postgres: 'PostgreSQL', openvpn: 'OpenVPN', wireguard: 'WireGuard', dns: 'DNS',
+    socks4: 'SOCKS4', socks5: 'SOCKS5', xmpp: 'XMPP', winbox: 'Winbox (MikroTik)', proxy_protocol: 'PROXY protocol header',
+    regexp: 'Regex byte matching', custom: 'Custom matcher (raw caddy-l4)',
+  };
+
+  function hostPorts(h) {
+    const ports = [];
+    const mp = mainPorts();
+    if (h.port_80) ports.push(String(mp.http));
+    if (h.port_443) ports.push(String(mp.https));
+    if (h.custom_ports) ports.push(...h.custom_ports.split(/[\s,]+/).filter(Boolean));
+    return ports;
+  }
+
+  function hostSummary(h) {
+    if (h.type === 'reverse_proxy') {
+      const on = (h.upstreams || []).filter((u) => u.enabled && u.host);
+      if (on.length > 1) return `→ ${on[0].scheme}://${on.map((u) => `${u.host}${u.port ? ':' + u.port : ''}`).join(', ')}${h.load_balance && h.load_balance.policy ? ` (${h.load_balance.policy.replace(/_/g, ' ')})` : ''}`;
+      return `→ ${h.dest_scheme || 'http'}://${h.dest_host || '?'}${h.dest_port ? ':' + h.dest_port : ''}`;
+    }
+    if (h.type === 'static') return `Root: ${h.root_dir || '(unset)'}${h.browse_enabled ? ' (browse)' : ''}`;
+    if (h.type === 'l4') {
+      const m = h.l4_matcher || 'any';
+      const crit = [h.l4_sni && `SNI ${h.l4_sni}`, h.l4_alpn && `ALPN ${h.l4_alpn}`].filter(Boolean).join(', ');
+      return `${(h.l4_protocol || 'tcp').toUpperCase()} ${m}${crit ? ' (' + crit + ')' : ''} → ${h.dest_host || '(routes only)'}${h.dest_port ? ':' + h.dest_port : ''}`;
+    }
+    return 'Custom Caddyfile block';
+  }
+
+  // ---- Maintenance mode ----
+  function maintActive(h, now = Date.now()) {
+    const m = h.maintenance || {};
+    if (!m.enabled || !h.enabled || h.type === 'l4') return false;
+    if (m.end && now >= new Date(m.end).getTime()) return false;
+    if (m.on) return true;
+    return Boolean(m.start) && now >= new Date(m.start).getTime();
+  }
+  const toLocalInput = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  };
+  const fromLocalInput = (v) => (v ? new Date(v).toISOString() : '');
+  function maintenanceHtml(h) {
+    const m = h.maintenance || {};
+    return `<fieldset class="fieldset" id="h-maint-box"><legend>Maintenance mode</legend>
+      <p class="muted small">Visitors get a "down for maintenance" page (503) instead of the site, and backend alerts for this host are muted. Addresses in the bypass list still reach the site, so you can test. The first time you use it, the page is added to this host's Caddyfile (Apply once); after that switching it on and off takes effect within seconds, with no reload. There's also a quick switch on the host card.</p>
+      <label class="toggle-label block"><input type="checkbox" id="h-maint-on" ${checked(m.on)}> In maintenance now</label>
+      <div class="form-row">
+        <div class="form-group"><label>Or start at <span class="muted small">(optional, your local time)</span></label><input type="datetime-local" id="h-maint-start" value="${esc(toLocalInput(m.start))}"></div>
+        <div class="form-group"><label>End at <span class="muted small">(optional; maintenance switches itself off)</span></label><input type="datetime-local" id="h-maint-end" value="${esc(toLocalInput(m.end))}"></div>
+      </div>
+      <div class="form-group"><label>Message for visitors</label><textarea id="h-maint-msg" rows="2" placeholder="${esc(h.name || 'This site')} is down for scheduled maintenance. Please check back soon.">${esc(m.message || '')}</textarea></div>
+      <div class="form-group"><label>Bypass addresses <span class="muted small">(IP, CIDR or private_ranges, one per line)</span></label><textarea id="h-maint-bypass" rows="2" class="lines-input" placeholder="192.168.1.0/24">${esc(m.bypass || '')}</textarea></div>
+      <label class="toggle-label block"><input type="checkbox" id="h-maint-enabled" ${checked(m.enabled)}> Keep the maintenance page in this host's Caddyfile even when it's off <span class="muted small">(so the quick switch never needs an Apply)</span></label>
+    </fieldset>`;
+  }
+
+  function hostBadges(h) {
+    const b = [];
+    b.push(`<span class="badge ${h.enabled ? 'badge-accent' : 'badge-muted'}">${h.enabled ? 'Enabled' : 'Disabled'}</span>`);
+    if (h.pending) b.push('<span class="badge badge-pending" title="Saved, but not applied to Caddy yet">Pending</span>');
+    if (maintActive(h)) b.push(`<span class="badge badge-warning" title="${esc(h.maintenance.end ? `Until ${formatTime(h.maintenance.end)}` : 'Until switched off')}">Maintenance</span>`);
+    b.push(`<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`);
+    tagsOf(h.security_tag).forEach((t) => b.push(`<span class="badge badge-tag" title="Security tag">#${esc(t)}</span>`));
+    if (h.type !== 'l4') {
+      if (h.tls_mode === 'internal') b.push('<span class="badge badge-warning">TLS internal</span>');
+      if (h.tls_mode === 'custom') b.push('<span class="badge badge-muted">Custom cert</span>');
+      if (h.tls_mode === 'off') b.push('<span class="badge badge-muted">HTTP only</span>');
+      if (h.force_https) b.push('<span class="badge badge-muted">Force HTTPS</span>');
+      if (h.hsts_enabled) b.push('<span class="badge badge-muted">HSTS</span>');
+      if (h.forward_auth_id) b.push('<span class="badge badge-warning">Forward auth</span>');
+      if (h.basic_auth_group_id) b.push('<span class="badge badge-warning">Basic auth</span>');
+      if (h.security_policy_id) b.push('<span class="badge badge-warning">caddy-security</span>');
+      if (h.access_list_id) b.push('<span class="badge badge-warning">IP access list</span>');
+      if (h.rate_limit && ['custom', 'both', 'global'].includes(h.rate_limit.mode)) b.push('<span class="badge badge-muted">Rate limited</span>');
+    }
+    if (h.lan_only) b.push('<span class="badge badge-warning">LAN only</span>');
+    if (h.ip_match_type && h.ip_match_values) b.push(`<span class="badge badge-warning">IP ${h.ip_match_not ? 'block' : 'allow'} list</span>`);
+    if (h.geoip_mode) b.push(`<span class="badge badge-warning">GeoIP ${esc(h.geoip_mode)}</span>`);
+    if (h.route_count) b.push(`<span class="badge badge-info" title="This host has nested routes">${h.route_count} route${h.route_count === 1 ? '' : 's'}</span>`);
+    return b.join('');
+  }
+
+  // A "⋯" button that opens a small menu. items: {id|cls, label, title, danger, disabled,
+  // href} or {sep: true}; false entries are skipped. Bind with bindMenus(container).
+  function menuHtml(id, items, label = 'More') {
+    const list = items.filter(Boolean);
+    while (list.length && list[0].sep) list.shift();
+    while (list.length && list[list.length - 1].sep) list.pop();
+    const rows = list.filter((x, i) => !(x.sep && list[i - 1] && list[i - 1].sep));
+    if (!rows.length) return '';
+    return `<div class="menu-wrap"><button type="button" class="btn btn-secondary btn-sm menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="${esc(id)}" title="${esc(label)}">&#8943;</button>
+      <div class="menu-pop hidden" role="menu" id="${esc(id)}">${rows.map((x) => {
+        if (x.sep) return '<div class="menu-sep" role="separator"></div>';
+        if (x.href) return `<a class="menu-item" role="menuitem" href="${esc(x.href)}">${x.label}</a>`;
+        return `<button type="button" role="menuitem" class="menu-item ${x.cls || ''} ${x.danger ? 'menu-danger' : ''}" ${x.id ? `id="${esc(x.id)}"` : ''} ${x.title ? `title="${esc(x.title)}"` : ''} ${x.disabled ? 'disabled' : ''}>${x.label}</button>`;
+      }).join('')}</div></div>`;
+  }
+
+  function closeMenus(except) {
+    document.querySelectorAll('.menu-pop:not(.hidden)').forEach((p) => {
+      if (p === except) return;
+      p.classList.add('hidden');
+      const b = p.parentElement.querySelector('.menu-btn');
+      if (b) b.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  function bindMenus(root) {
+    root.querySelectorAll('.menu-wrap').forEach((w) => {
+      const btn = w.querySelector('.menu-btn');
+      const pop = w.querySelector('.menu-pop');
+      if (!btn || btn.dataset.bound) return;
+      btn.dataset.bound = '1';
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const open = pop.classList.contains('hidden');
+        closeMenus(pop);
+        pop.classList.toggle('hidden', !open);
+        btn.setAttribute('aria-expanded', String(open));
+        if (open) {
+          // Open upwards when there is no room below.
+          pop.classList.remove('menu-up');
+          const r = pop.getBoundingClientRect();
+          if (r.bottom > window.innerHeight - 8) pop.classList.add('menu-up');
+          const first = pop.querySelector('.menu-item:not([disabled])');
+          if (first) first.focus();
+        }
+      };
+      pop.addEventListener('click', (e) => { if (e.target.closest('.menu-item')) closeMenus(); });
+      pop.addEventListener('keydown', (e) => {
+        const items = [...pop.querySelectorAll('.menu-item:not([disabled])')];
+        const i = items.indexOf(document.activeElement);
+        if (e.key === 'Escape') { closeMenus(); btn.focus(); }
+        if (e.key === 'ArrowDown') { e.preventDefault(); (items[i + 1] || items[0]).focus(); }
+        if (e.key === 'ArrowUp') { e.preventDefault(); (items[i - 1] || items[items.length - 1]).focus(); }
+      });
+    });
+    if (!document.body.dataset.menusBound) {
+      document.body.dataset.menusBound = '1';
+      document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
+    }
+  }
+
+  async function renderSites() {
+    const main = document.getElementById('main-content');
+    const editable = canEditAnyHost();
+    main.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Top sites</h3>
+            <p class="muted">Top 3 by requests, bandwidth, errors and latency since CMDdy started.</p>
+          </div>
+        </div>
+        <div id="sites-top" class="top-grid"><p class="muted">Loading...</p></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Configured hosts</h3>
+            <p class="muted">Caddy applies hosts in this order. Drag a card (or use the arrows) to change it.</p>
+          </div>
+          <div class="btn-row">
+            <input type="search" id="sites-filter" class="input-sm" placeholder="Filter hosts...">
+            ${editable ? '<button id="btn-add-site" class="btn btn-primary btn-sm">+ Add Host</button>' : ''}
+            ${menuHtml('sites-menu', [
+              editable && { id: 'btn-add-from-tpl', label: 'New host from a template...' },
+              editable && { id: 'btn-validate', label: 'Validate configuration' },
+              editable && { id: 'btn-apply-reload', label: 'Apply &amp; reload' },
+              editable && { sep: true },
+              editable && { id: 'btn-import-hosts', label: 'Import hosts...', title: 'Import host files exported from CMDdy' },
+              editable && { id: 'btn-import-migrate', label: 'Import from Caddyfile / NPM...', title: 'Bring sites over from a Caddyfile or Nginx Proxy Manager' },
+              canEditGlobal() && { id: 'btn-export-all', label: 'Export full Caddyfile', title: 'Download the complete generated Caddyfile' },
+              { sep: true },
+              { href: '#/templates', label: 'Template library' },
+            ])}
+          </div>
+        </div>
+        <div id="sites-pending" class="pending-banner hidden"></div>
+        ${editable ? `<div class="bulk-bar" id="bulk-bar">
+          <label class="toggle-label"><input type="checkbox" id="bulk-all"> <span id="bulk-count">Select hosts for bulk actions</span></label>
+          <span class="bulk-actions hidden" id="bulk-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="enable">Enable</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="disable">Disable</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="maint_on" title="Show visitors a maintenance page">Maintenance on</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="maint_off">Maintenance off</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="add_tag">Add tag</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="remove_tag">Remove tag</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="health">Health check...</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="export">Export</button>
+            <button type="button" class="btn btn-danger btn-sm" data-bulk="delete">Delete</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="bulk-clear">Clear selection</button>
+          </span>
+        </div>` : ''}
+        <div id="sites-list" class="site-list"><p class="muted">Loading hosts...</p></div>
+      </div>
+    `;
+
+    bindMenus(main);
+    const exportAll = document.getElementById('btn-export-all');
+    if (exportAll) exportAll.onclick = async () => {
+      try { await API.download('/api/caddyfile/export', 'Caddyfile'); } catch (e) { Toast.show(e.message, 'error'); }
+    };
+    document.getElementById('sites-filter').oninput = applySiteFilter;
+    if (editable) {
+      document.getElementById('btn-add-site').onclick = () => openSiteModal(null);
+      document.getElementById('btn-add-from-tpl').onclick = pickHostTemplate;
+      document.getElementById('btn-import-hosts').onclick = importHostFiles;
+      document.getElementById('btn-import-migrate').onclick = openMigrationImport;
+      document.getElementById('btn-apply-reload').onclick = () => applyConfig(document.getElementById('btn-add-site'));
+      document.getElementById('btn-validate').onclick = () => validateConfig(document.getElementById('btn-add-site'));
+    }
+
+    if (editable) bindBulkBar();
+    await loadSitesList();
+    // Keep stats and pending markers fresh, but never re-render under an open editor or a drag.
+    startPageTimer('sites', () => { if (!anyOverlayOpen() && !state.dragging) loadSitesList(); });
+  }
+
+  function applySiteFilter() {
+    const q = (document.getElementById('sites-filter')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('#sites-list .site-card').forEach((c) => {
+      c.classList.toggle('hidden', q !== '' && !c.dataset.search.includes(q));
+    });
+    if (document.getElementById('bulk-all')) syncBulkBar();
+  }
+
+  async function loadSitesList() {
+    const listEl = document.getElementById('sites-list');
+    if (!listEl) return;
+    let hosts;
+    let healthMap = {};
+    try {
+      [hosts, healthMap] = await Promise.all([API.get('/api/hosts'), API.get('/api/health').catch(() => ({}))]);
+    } catch (e) {
+      listEl.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+      return;
+    }
+    if (state.currentRoute !== 'sites') return;
+    hosts = hosts || [];
+
+    const topEl = document.getElementById('sites-top');
+    if (topEl) topEl.innerHTML = topSitesHtml(hosts.filter((h) => h.stats).map((h) => h.stats), 3);
+
+    const pendingCount = hosts.filter((h) => h.pending).length;
+    const banner = document.getElementById('sites-pending');
+    const st = state.lastStatus;
+    const globalPending = st && st.pending_reload && pendingCount === 0;
+    if (banner) {
+      banner.classList.toggle('hidden', pendingCount === 0 && !globalPending);
+      banner.innerHTML = `<span><strong>${pendingCount || 'Some'} change${pendingCount === 1 ? '' : 's'} not applied yet.</strong> Highlighted hosts have saved edits that Caddy is not running.</span>
+        ${canEditAnyHost() ? '<button class="btn btn-warning btn-sm" id="btn-banner-apply">Apply now</button>' : ''}`;
+      const b = document.getElementById('btn-banner-apply');
+      if (b) b.onclick = (e) => applyConfig(e.target);
+    }
+
+    if (hosts.length === 0) {
+      listEl.innerHTML = `<p class="muted">No hosts configured yet.${canEditAnyHost() ? ' Click "+ Add Host" to create one.' : ''}</p>`;
+      return;
+    }
+
+    listEl.innerHTML = hosts.map((h, idx) => {
+      const s = h.stats;
+      const search = [h.name, h.hostnames, h.notes, h.security_tag, h.dest_host, h.type].join(' ').toLowerCase();
+      return `
+        <div class="site-card ${h.pending ? 'pending' : ''} ${h.enabled ? '' : 'disabled'} ${h.color ? 'has-color' : ''}" data-id="${h.id}"
+             data-search="${esc(search)}" style="${h.color ? `--host-color:${esc(h.color)}` : ''}" ${h.can_edit ? 'draggable="true"' : ''}>
+          ${h.can_edit ? `<input type="checkbox" class="bulk-sel" data-id="${h.id}" title="Select for bulk actions" ${checked(state.selectedHosts.has(h.id))}><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>` : '<span class="drag-spacer"></span>'}
+          <div class="site-info">
+            <div class="site-title"><span class="order-num">${idx + 1}</span><span>${esc(h.name)}</span>${hostBadges(h)}${healthBadge((healthMap || {})[h.id], false)}</div>
+            <div class="site-meta">
+              <span class="mono">${esc(h.hostnames || (h.type === 'l4' ? '(any)' : ':80'))}</span>
+              <span>Ports: ${esc(hostPorts(h).join(', ') || 'default')}</span>
+              <span class="mono">${esc(hostSummary(h))}</span>
+            </div>
+            ${h.notes ? `<div class="site-notes">${esc(h.notes)}</div>` : ''}
+            ${s && h.type !== 'l4' ? `<div class="site-stats">
+              <span title="Requests">&#8645; ${formatNum(s.accesses)} req</span>
+              <span title="Bandwidth sent">&#8681; ${formatBytes(s.bandwidth)}</span>
+              <span title="Server errors (5xx)" class="${s.errors ? 'warn' : ''}">&#9888; ${formatNum(s.errors)} err</span>
+              <span title="Average latency">&#9201; ${formatMs(s.avg_latency_ms)}</span>
+              <span title="Last request">${esc(relTime(s.last_access))}</span>
+            </div>` : (h.type === 'l4' ? '' : '<div class="site-stats muted">No traffic recorded yet</div>')}
+          </div>
+          <div class="site-actions">
+            <button class="btn btn-secondary btn-sm btn-stats-host" title="Traffic, errors, bandwidth and backend health history">Stats</button>
+            <button class="btn btn-primary btn-sm btn-edit-host">${h.can_edit ? 'Edit' : 'View'}</button>
+            ${menuHtml(`host-menu-${h.id}`, [
+              h.can_edit && hostSec(h, 'general') && { cls: 'btn-toggle-host', label: h.enabled ? 'Disable' : 'Enable' },
+              h.can_edit && hostSec(h, 'health') && h.type !== 'l4' && h.enabled && { cls: 'btn-maint-host', label: maintActive(h) ? 'End maintenance' : 'Start maintenance', title: 'Show visitors a maintenance page instead of the site' },
+              h.can_edit && { cls: 'btn-move-up', label: 'Move up', disabled: idx === 0 },
+              h.can_edit && { cls: 'btn-move-down', label: 'Move down', disabled: idx === hosts.length - 1 },
+              h.can_edit && { sep: true },
+              { cls: 'btn-export-host', label: 'Download Caddyfile', title: "Download this host's generated Caddyfile" },
+              h.can_edit && { cls: 'btn-bundle-host', label: 'Export host', title: "Download this host's full configuration (routes, custom code, auth, threat rules) to import into another CMDdy" },
+              h.can_edit && { cls: 'btn-tpl-host', label: 'Save as template', title: 'Save this host and its routes as a reusable template' },
+              h.can_edit && hostFull(h) && { cls: 'btn-dup-host', label: 'Duplicate' },
+              h.can_edit && hostFull(h) && { sep: true },
+              h.can_edit && hostFull(h) && { cls: 'btn-delete-host', label: 'Delete', danger: true },
+            ], 'Actions')}
+          </div>
+        </div>`;
+    }).join('');
+
+    hosts.forEach((h, idx) => {
+      const card = listEl.querySelector(`.site-card[data-id="${h.id}"]`);
+      card.querySelector('.btn-edit-host').onclick = () => openSiteModal(h);
+      card.querySelector('.btn-stats-host').onclick = () => openHostStats(h);
+      card.querySelector('.btn-export-host').onclick = async () => {
+        try { await API.download(`/api/hosts/${h.id}/export`, `${h.name}.Caddyfile`); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+      if (!h.can_edit) return;
+      card.querySelector('.btn-bundle-host').onclick = async () => {
+        try { await API.download(`/api/hosts/${h.id}/bundle`, `${h.name}.host.json`); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+      if (card.querySelector('.btn-toggle-host')) card.querySelector('.btn-toggle-host').onclick = async () => {
+        try {
+          await API.put(`/api/hosts/${h.id}`, { enabled: !h.enabled });
+          Toast.show(`Host ${h.enabled ? 'disabled' : 'enabled'} (pending apply)`, 'info');
+          afterHostChange();
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
+      if (card.querySelector('.btn-maint-host')) card.querySelector('.btn-maint-host').onclick = async () => {
+        const on = !maintActive(h);
+        if (on && !await confirmAction(`Put ${h.name} into maintenance? Visitors see a maintenance page until you end it.`)) return;
+        try {
+          const r = await API.post(`/api/hosts/${h.id}/maintenance`, { on });
+          Toast.show(on ? (r.needs_apply ? `${h.name}: maintenance page added. Apply to start showing it.` : `${h.name} is in maintenance`) : `${h.name} is out of maintenance`, on && r.needs_apply ? 'info' : 'success', 6000);
+          afterHostChange();
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
+      card.querySelector('.btn-tpl-host').onclick = () => saveAsTemplate({ from_host_id: h.id }, h.name);
+      if (card.querySelector('.btn-dup-host')) card.querySelector('.btn-dup-host').onclick = async () => {
+        try {
+          await API.post(`/api/hosts/${h.id}/duplicate`);
+          Toast.show('Host duplicated (disabled until you enable it)', 'success');
+          afterHostChange();
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
+      if (card.querySelector('.btn-delete-host')) card.querySelector('.btn-delete-host').onclick = async () => {
+        if (!await confirmAction(`Delete host "${h.name}" and its routes?`)) return;
+        try {
+          await API.del(`/api/hosts/${h.id}`);
+          Toast.show('Host deleted (pending apply)', 'success');
+          afterHostChange();
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
+      card.querySelector('.btn-move-up').onclick = () => moveHost(hosts, idx, -1);
+      card.querySelector('.btn-move-down').onclick = () => moveHost(hosts, idx, 1);
+    });
+
+    bindMenus(listEl);
+    bindHostDrag(listEl, hosts);
+    // Drop selections of hosts that no longer exist.
+    const ids = new Set(hosts.map((h) => h.id));
+    [...state.selectedHosts].forEach((id) => { if (!ids.has(id)) state.selectedHosts.delete(id); });
+    listEl.querySelectorAll('.bulk-sel').forEach((cb) => {
+      cb.onchange = () => { const id = Number(cb.dataset.id); if (cb.checked) state.selectedHosts.add(id); else state.selectedHosts.delete(id); syncBulkBar(); };
+      cb.addEventListener('mousedown', (e) => e.stopPropagation());
+    });
+    state.siteHosts = hosts;
+    syncBulkBar();
+    applySiteFilter();
+  }
+
+  function syncBulkBar() {
+    const n = state.selectedHosts.size;
+    const cnt = document.getElementById('bulk-count');
+    if (!cnt) return;
+    cnt.textContent = n ? `${n} host${n === 1 ? '' : 's'} selected` : 'Select hosts for bulk actions';
+    document.getElementById('bulk-actions').classList.toggle('hidden', n === 0);
+    const visible = [...document.querySelectorAll('#sites-list .site-card:not(.hidden) .bulk-sel')];
+    const all = document.getElementById('bulk-all');
+    all.checked = visible.length > 0 && visible.every((c) => c.checked);
+    all.indeterminate = !all.checked && visible.some((c) => c.checked);
+  }
+
+  function bindBulkBar() {
+    document.getElementById('bulk-all').onchange = (e) => {
+      document.querySelectorAll('#sites-list .site-card:not(.hidden) .bulk-sel').forEach((cb) => {
+        cb.checked = e.target.checked;
+        const id = Number(cb.dataset.id);
+        if (cb.checked) state.selectedHosts.add(id); else state.selectedHosts.delete(id);
+      });
+      syncBulkBar();
+    };
+    document.getElementById('bulk-clear').onclick = () => {
+      state.selectedHosts.clear();
+      document.querySelectorAll('#sites-list .bulk-sel').forEach((cb) => { cb.checked = false; });
+      syncBulkBar();
+    };
+    document.querySelectorAll('#bulk-actions [data-bulk]').forEach((b) => { b.onclick = () => runBulk(b.dataset.bulk); });
+  }
+
+  async function runBulk(action, extra = {}) {
+    const ids = [...state.selectedHosts];
+    if (!ids.length) return;
+    const names = (state.siteHosts || []).filter((h) => state.selectedHosts.has(h.id)).map((h) => h.name);
+    const list = names.slice(0, 8).join(', ') + (names.length > 8 ? ` and ${names.length - 8} more` : '');
+    const body = { ids, action, ...extra };
+    if (action === 'add_tag' || action === 'remove_tag') {
+      const tag = await promptText(`${action === 'add_tag' ? 'Add' : 'Remove'} which security tag on ${ids.length} host(s)?`, '', { title: action === 'add_tag' ? 'Add security tag' : 'Remove security tag', ok: action === 'add_tag' ? 'Add tag' : 'Remove tag' });
+      if (!tag || !tag.trim()) return;
+      body.tag = tag.trim();
+    }
+    if (action === 'health' && !extra.health) { openBulkHealth(); return; }
+    if (action === 'maint_on' && !await confirmAction(`Put ${ids.length} host(s) into maintenance? Visitors see a maintenance page until you end it.
+
+${list}`)) return;
+    if (action === 'delete' && !await confirmAction(`Delete ${ids.length} host(s) and their routes?
+
+${list}
+
+A snapshot of the current settings is kept in Settings → History & backup after your last apply.`)) return;
+    if (action === 'export') {
+      try {
+        const res = await fetch('/api/hosts/bulk', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Export failed (${res.status})`); }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `hosts-${new Date().toISOString().slice(0, 10)}.hosts.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        Toast.show(`Exported ${ids.length} host(s). Import the file with "Import hosts".`, 'success');
+      } catch (e) { Toast.show(e.message, 'error'); }
+      return;
+    }
+    try {
+      const r = await API.post('/api/hosts/bulk', body);
+      const failed = (r.results || []).filter((x) => x.error);
+      if (failed.length) Toast.show(`${r.changed} changed; ${failed.length} skipped: ${failed.map((x) => `${x.name || x.id} (${x.error})`).join(', ')}`, 'error', 9000);
+      else if (action === 'maint_on' || action === 'maint_off') Toast.show(`${r.changed} host(s) ${action === 'maint_on' ? 'in' : 'out of'} maintenance${r.needs_apply ? `. ${r.needs_apply} need an Apply before the page shows` : ''}`, r.needs_apply ? 'info' : 'success', 6000);
+      else Toast.show(`${r.changed} host(s) updated (pending apply)`, 'success');
+      if (action === 'delete') state.selectedHosts.clear();
+      afterHostChange();
+      validateSoon();
+    } catch (e) { Toast.show(e.message, 'error'); }
+  }
+
+  async function openBulkHealth() {
+    const g = await API.get('/api/health/settings').catch(() => ({}));
+    const n = state.selectedHosts.size;
+    const row = (key, label, input) => `<div class="bulk-field"><label class="toggle-label"><input type="checkbox" class="bh-on" data-key="${key}"> ${label}</label><div class="bulk-input">${input}</div></div>`;
+    const ov = openOverlay(`Health check for ${n} host${n === 1 ? '' : 's'}`, `
+      <p class="muted">Tick the settings to change; the others stay as they are on each host. Blank values go back to the global default.</p>
+      ${row('mode', 'Check type', `<select id="bh-mode">${opt('', `Global default (${g.mode || 'tcp'})`, '')}${opt('tcp', 'TCP connect', '')}${opt('ping', 'Ping', '')}${opt('http', 'HTTP(S) request', '')}${opt('off', 'Off', '')}</select>`)}
+      ${row('target', 'Target', '<input type="text" id="bh-target" placeholder="blank = each host\'s upstream, or a path like /health">')}
+      ${row('interval_sec', 'Check every', `<div class="form-group">${durField('bh-interval', null, { placeholder: `${durStr(g.interval_sec || 30)} (global)`, min: 5, max: 86400 })}</div>`)}
+      ${row('timeout_sec', 'Timeout', `<div class="form-group">${durField('bh-timeout', null, { placeholder: `${durStr(g.timeout_sec || 5)} (global)`, min: 1, max: 600 })}</div>`)}
+      ${row('expect_status', 'Expected status (HTTP)', `<input type="text" id="bh-status" placeholder="${esc(g.expect_status || '200-399')} (global)">`)}
+      ${row('down_page', 'Show the down page', `<select id="bh-page">${opt('', `Global default (${g.down_page ? 'on' : 'off'})`, '')}${opt('on', 'On', '')}${opt('off', 'Off', '')}</select>`)}
+      ${row('down_after_sec', 'Down page after', `<div class="form-group">${durField('bh-after', null, { placeholder: `${durStr(g.down_after_sec ?? 120)} (global)`, max: 86400 })}</div>`)}
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="bh-cancel">Cancel</button><button type="button" class="btn btn-primary" id="bh-go">Apply to ${n} host${n === 1 ? '' : 's'}</button></div>`, { large: true });
+    bindDurInputs(ov.el);
+    ov.$$('.bulk-input input, .bulk-input select').forEach((el) => {
+      el.addEventListener('input', () => { const cb = el.closest('.bulk-field').querySelector('.bh-on'); cb.checked = true; });
+      el.addEventListener('change', () => { const cb = el.closest('.bulk-field').querySelector('.bh-on'); cb.checked = true; });
+    });
+    ov.$('#bh-cancel').onclick = ov.close;
+    ov.$('#bh-go').onclick = async () => {
+      const fields = [...ov.$$('.bh-on:checked')].map((c) => c.dataset.key);
+      if (!fields.length) { Toast.show('Tick at least one setting to change', 'error'); return; }
+      let health;
+      try {
+        health = {
+          mode: ov.$('#bh-mode').value, target: ov.$('#bh-target').value.trim(),
+          interval_sec: readDur(ov.el, 'bh-interval'), timeout_sec: readDur(ov.el, 'bh-timeout'),
+          expect_status: ov.$('#bh-status').value.trim(), down_page: ov.$('#bh-page').value, down_after_sec: readDur(ov.el, 'bh-after'),
+        };
+      } catch (err) { Toast.show(err.message, 'error'); return; }
+      ov.close();
+      runBulk('health', { health, health_fields: fields });
+    };
+  }
+
+  function afterHostChange() {
+    loadSitesList();
+    refreshTopbarStatus();
+  }
+
+  async function saveHostOrder(ids) {
+    try {
+      await API.put('/api/hosts/reorder', { ids });
+      Toast.show('Order updated (pending apply)', 'info');
+    } catch (e) { Toast.show(e.message, 'error'); }
+    afterHostChange();
+  }
+
+  function moveHost(hosts, idx, delta) {
+    const target = idx + delta;
+    if (target < 0 || target >= hosts.length) return;
+    const ids = hosts.map((h) => h.id);
+    [ids[idx], ids[target]] = [ids[target], ids[idx]];
+    saveHostOrder(ids);
+  }
+
+  function bindHostDrag(listEl, hosts) {
+    let dragEl = null;
+    listEl.querySelectorAll('.site-card[draggable="true"]').forEach((card) => {
+      card.addEventListener('dragstart', (e) => {
+        dragEl = card;
+        state.dragging = true;
+        card.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', card.dataset.id);
+      });
+      card.addEventListener('dragend', () => {
+        card.classList.remove('dragging');
+        state.dragging = false;
+        listEl.querySelectorAll('.drop-before,.drop-after').forEach((c) => c.classList.remove('drop-before', 'drop-after'));
+        dragEl = null;
+      });
+    });
+    listEl.querySelectorAll('.site-card').forEach((card) => {
+      card.addEventListener('dragover', (e) => {
+        if (!dragEl || card === dragEl) return;
+        e.preventDefault();
+        const r = card.getBoundingClientRect();
+        const after = e.clientY > r.top + r.height / 2;
+        card.classList.toggle('drop-after', after);
+        card.classList.toggle('drop-before', !after);
+      });
+      card.addEventListener('dragleave', () => card.classList.remove('drop-before', 'drop-after'));
+      card.addEventListener('drop', (e) => {
+        if (!dragEl || card === dragEl) return;
+        e.preventDefault();
+        const after = card.classList.contains('drop-after');
+        card.classList.remove('drop-before', 'drop-after');
+        const ids = hosts.map((h) => h.id).filter((id) => id !== Number(dragEl.dataset.id));
+        let pos = ids.indexOf(Number(card.dataset.id));
+        if (after) pos += 1;
+        ids.splice(pos, 0, Number(dragEl.dataset.id));
+        state.dragging = false;
+        saveHostOrder(ids);
+      });
+    });
+  }
+
+  // ---------- Shared form fragments ----------
+  function proxyHeadersHtml(prefix, ph, opts = {}) {
+    ph = ph || {};
+    const cb = (key, label, hint) => `
+      <label class="toggle-label" title="${esc(hint)}"><input type="checkbox" id="${prefix}-ph-${key}" ${checked(ph[key])}> ${label}</label>`;
+    return `
+      <fieldset class="fieldset">
+        <legend>Upstream request headers</legend>
+        <p class="muted small">New hosts start with all of these on. Host <span class="mono">{host}</span> passes the client's hostname through; use <span class="mono">{upstream_hostport}</span> for upstreams that expect their own name. X-Forwarded-Prefix is only sent when a path prefix is stripped.</p>
+        <div class="check-grid">
+          ${cb('host', 'Host', 'Rewrite the Host header sent upstream')}
+          ${cb('x_real_ip', 'X-Real-IP', 'Client IP address')}
+          ${cb('x_forwarded_for', 'X-Forwarded-For', 'Client IP (overrides Caddy default)')}
+          ${cb('x_forwarded_proto', 'X-Forwarded-Proto', 'http or https')}
+          ${cb('x_forwarded_host', 'X-Forwarded-Host', 'Original Host requested by the client')}
+          ${cb('x_forwarded_port', 'X-Forwarded-Port', 'Port the client connected to')}
+          ${cb('x_forwarded_prefix', 'X-Forwarded-Prefix', 'Stripped path prefix, for apps behind a sub-path')}
+          ${cb('forwarded', 'Forwarded (RFC 7239)', 'Standard combined for/host/proto header')}
+        </div>
+        <div class="form-group ${ph.host ? '' : 'hidden'}" id="${prefix}-ph-host-wrap">
+          <label>Host header value</label>
+          <input type="text" id="${prefix}-ph-host_value" value="${esc(ph.host_value || '')}" placeholder="{host} (original) or {upstream_hostport}">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Extra request headers (one per line: <span class="mono">Name value</span>)</label>
+            <textarea id="${prefix}-ph-custom" class="code-input" rows="2" placeholder="X-Custom-Header value">${esc(ph.custom || '')}</textarea>
+          </div>
+          <div class="form-group">
+            <label>Response headers to clients (one per line)</label>
+            <textarea id="${prefix}-ph-custom_down" class="code-input" rows="2" placeholder="-Server&#10;X-Frame-Options SAMEORIGIN">${esc(ph.custom_down || '')}</textarea>
+          </div>
+        </div>
+        <div class="checkbox-row">
+          <label class="toggle-label" title="Disables response buffering so WebSockets, SSE and streams flush immediately"><input type="checkbox" id="${prefix}-websocket" ${checked(opts.websocket)}> WebSocket / streaming (no buffering)</label>
+          <label class="toggle-label" title="Only used when the upstream scheme is https"><input type="checkbox" id="${prefix}-ph-tls_insecure_skip_verify" ${checked(ph.tls_insecure_skip_verify)}> Skip upstream TLS verification</label>
+        </div>
+        <div class="form-group"><label>Keep open connections through an Apply for <span class="muted small">(optional)</span></label>
+          <input type="text" id="${prefix}-ph-stream_close_delay" value="${esc(ph.stream_close_delay || '')}" placeholder="e.g. 30m" style="max-width:10rem">
+          <p class="muted small">Applying the configuration normally closes WebSockets and other long connections at once, so every client reconnects together. With a delay they stay open on the old configuration until they end or the time runs out (remote-access agents, chat, streams).</p></div>
+      </fieldset>`;
+  }
+
+  function bindProxyHeaders(root, prefix) {
+    const hostCb = root.querySelector(`#${prefix}-ph-host`);
+    if (hostCb) hostCb.onchange = () => root.querySelector(`#${prefix}-ph-host-wrap`).classList.toggle('hidden', !hostCb.checked);
+  }
+
+  function readProxyHeaders(root, prefix) {
+    const c = (k) => Boolean(root.querySelector(`#${prefix}-ph-${k}`)?.checked);
+    const v = (k) => (root.querySelector(`#${prefix}-ph-${k}`)?.value || '').trim();
+    return {
+      host: c('host'), host_value: v('host_value'), x_real_ip: c('x_real_ip'), x_forwarded_for: c('x_forwarded_for'),
+      x_forwarded_proto: c('x_forwarded_proto'), x_forwarded_host: c('x_forwarded_host'), x_forwarded_port: c('x_forwarded_port'),
+      x_forwarded_prefix: c('x_forwarded_prefix'), forwarded: c('forwarded'), custom: v('custom'), custom_down: v('custom_down'),
+      tls_insecure_skip_verify: c('tls_insecure_skip_verify'), stream_close_delay: v('stream_close_delay'),
+    };
+  }
+
+  function l4Matchers() {
+    return (state.caps.l4_matchers && state.caps.l4_matchers.length) ? state.caps.l4_matchers : Object.keys(L4_MATCHER_LABELS);
+  }
+
+  function l4MatcherHtml(prefix, o, opts = {}) {
+    return `
+      <div class="form-row">
+        ${opts.noSelect ? '' : `<div class="form-group">
+          <label>Protocol matcher</label>
+          <select id="${prefix}-l4-matcher">${l4Matchers().map((m) => opt(m, L4_MATCHER_LABELS[m] || m, o.l4_matcher || 'any')).join('')}</select>
+        </div>`}
+        <div class="form-group">
+          <label>Send PROXY protocol header upstream</label>
+          <select id="${prefix}-l4-pp">${opt('', 'No', o.l4_proxy_protocol)}${opt('v1', 'v1 (text)', o.l4_proxy_protocol)}${opt('v2', 'v2 (binary)', o.l4_proxy_protocol)}</select>
+        </div>
+      </div>
+      <div class="l4-crit" data-for="tls quic">
+        <div class="form-row">
+          <div class="form-group"><label>SNI server names (comma-separated, wildcards allowed)</label>
+            <input type="text" id="${prefix}-l4-sni" value="${esc(o.l4_sni || '')}" placeholder="vpn.example.com, *.lab.example.com"></div>
+          <div class="form-group"><label>ALPN protocols (comma-separated)</label>
+            <input type="text" id="${prefix}-l4-alpn" value="${esc(o.l4_alpn || '')}" placeholder="h2, http/1.1"></div>
+        </div>
+      </div>
+      <div class="l4-crit" data-for="http">
+        <div class="form-group"><label>HTTP Host names (comma-separated)</label>
+          <input type="text" id="${prefix}-l4-httphost" value="${esc(o.l4_matcher === 'http' ? (o.l4_sni || '') : '')}" placeholder="app.example.com"></div>
+      </div>
+      <div class="l4-crit" data-for="regexp">
+        <div class="form-row">
+          <div class="form-group"><label>Regular expression (matched against the first bytes)</label>
+            <input type="text" id="${prefix}-l4-regex" class="mono" value="${esc(o.l4_regex_pattern || '')}" placeholder="^\\x16\\x03"></div>
+          <div class="form-group"><label>Bytes to read before matching</label>
+            <input type="number" id="${prefix}-l4-regexcount" min="0" value="${esc(o.l4_regex_count || '')}" placeholder="auto"></div>
+        </div>
+      </div>
+      <div class="l4-crit" data-for="custom">
+        <div class="form-group"><label>Raw caddy-l4 matcher lines (inside the named matcher)</label>
+          <textarea id="${prefix}-l4-custom" class="code-input" rows="4" placeholder="ssh&#10;remote_ip 10.0.0.0/8">${esc(o.l4_matcher === 'custom' ? (o.custom_config || '') : '')}</textarea></div>
+      </div>
+      <p class="muted small l4-crit" data-for="any">Every connection on this host's listen ports is proxied. Put more specific hosts or routes first.</p>`;
+  }
+
+  function bindL4Matcher(root, prefix) {
+    const sel = root.querySelector(`#${prefix}-l4-matcher`);
+    if (!sel) return;
+    const sync = () => root.querySelectorAll('.l4-crit').forEach((el) => {
+      el.classList.toggle('hidden', !el.dataset.for.split(' ').includes(sel.value));
+    });
+    sel.onchange = sync;
+    sync();
+  }
+
+  function readL4Matcher(root, prefix) {
+    const v = (id) => (root.querySelector(`#${prefix}-${id}`)?.value || '').trim();
+    const m = v('l4-matcher') || 'any';
+    const out = {
+      l4_matcher: m, l4_proxy_protocol: v('l4-pp'), l4_sni: '', l4_alpn: '', l4_regex_pattern: '', l4_regex_count: 0,
+    };
+    if (m === 'tls' || m === 'quic') { out.l4_sni = v('l4-sni'); out.l4_alpn = v('l4-alpn'); }
+    if (m === 'http') out.l4_sni = v('l4-httphost');
+    if (m === 'regexp') { out.l4_regex_pattern = root.querySelector(`#${prefix}-l4-regex`).value; out.l4_regex_count = Number(v('l4-regexcount')) || 0; }
+    if (m === 'custom') out.custom_config = root.querySelector(`#${prefix}-l4-custom`).value;
+    return out;
+  }
+
+  // ---------- Host editor ----------
+  // ---------- Host editor: listening ports and upstreams tables ----------
+  // Rows: { enabled, scheme, port } and { enabled, scheme, host, port }. HTTP hosts use
+  // http/https, L4 hosts tcp/udp (and tcp+udp for listeners). Hosts saved before the
+  // tables existed get rows built from their port and upstream fields.
+  function hostListenRows(h) {
+    if (Array.isArray(h.listeners) && h.listeners.length) return h.listeners.map((x) => ({ ...x }));
+    const mp = mainPorts();
+    const isL4 = h.type === 'l4';
+    const def = isL4 ? ({ both: 'tcp+udp' }[h.l4_protocol] || h.l4_protocol || 'tcp') : '';
+    const rows = [];
+    if (h.port_80) rows.push({ enabled: true, scheme: isL4 ? def : 'http', port: String(mp.http) });
+    if (h.port_443) rows.push({ enabled: true, scheme: isL4 ? def : 'https', port: String(mp.https) });
+    String(h.custom_ports || '').split(/[\s,]+/).filter(Boolean).forEach((f) => {
+      const m = f.match(/^(https?|tcp|udp|tcp\+udp):(\d+)$/i);
+      rows.push(m ? { enabled: true, scheme: m[1].toLowerCase(), port: m[2] } : { enabled: true, scheme: isL4 ? def : 'https', port: f.replace(/^:/, '') });
+    });
+    return rows;
+  }
+
+  function hostUpstreamRows(h) {
+    if (Array.isArray(h.upstreams) && h.upstreams.length) return h.upstreams.map((x) => ({ ...x }));
+    const isL4 = h.type === 'l4';
+    const rows = String(h.dest_host || '').split(/[\s,]+/).filter(Boolean).map((d) => {
+      let scheme = isL4 ? (h.l4_protocol === 'udp' ? 'udp' : 'tcp') : (h.dest_scheme || 'http');
+      if (d.startsWith('udp/')) { scheme = 'udp'; d = d.slice(4); }
+      let host = d;
+      let port = h.dest_port || '';
+      const v6 = d.match(/^\[(.+)\](?::(\d+))?$/);
+      if (v6) { host = v6[1]; port = v6[2] || port; } else if ((d.match(/:/g) || []).length === 1) { [host, port] = d.split(':'); }
+      return { enabled: true, scheme, host, port };
+    });
+    return rows;
+  }
+
+  function bindEndpointTables(ov, h, isNew) {
+    const $ = ov.$;
+    const mp = mainPorts();
+    let isL4 = h.type === 'l4';
+    let listen = isNew ? [{ enabled: true, scheme: 'http', port: String(mp.http) }, { enabled: true, scheme: 'https', port: String(mp.https) }] : hostListenRows(h);
+    let ups = hostUpstreamRows(h);
+    if (!ups.length && h.type !== 'static' && h.type !== 'custom') ups = [{ enabled: true, scheme: isL4 ? 'tcp' : 'http', host: '', port: '' }];
+    const listenSchemes = () => (isL4 ? [['tcp', 'TCP'], ['udp', 'UDP'], ['tcp+udp', 'TCP + UDP']] : [['http', 'HTTP'], ['https', 'HTTPS']]);
+    const upSchemes = () => (isL4 ? [['tcp', 'TCP'], ['udp', 'UDP']] : [['http', 'http'], ['https', 'https']]);
+    // L4 hosts use one transport for every row, picked next to Match protocol.
+    const l4Sel = $('#h-l4-transport');
+    const l4t = () => ({ both: 'tcp+udp' }[l4Sel ? l4Sel.value : 'tcp'] || (l4Sel ? l4Sel.value : 'tcp'));
+    const l4up = () => (l4t() === 'udp' ? 'udp' : 'tcp');
+    const note = (r) => {
+      if (isL4) return l4t() === 'tcp+udp' ? 'TCP and UDP' : l4t().toUpperCase();
+      if (r.scheme === 'http' && String(r.port) === String(mp.http)) return 'Caddy\'s HTTP port';
+      if (r.scheme === 'https' && String(r.port) === String(mp.https)) return 'Caddy\'s HTTPS port';
+      return r.scheme === 'https' ? 'HTTPS on its own port' : 'plain HTTP';
+    };
+    const readRows = () => {
+      const sc = (tr, def) => (isL4 ? def : tr.querySelector('.ep-sc').value);
+      const nt = (tr) => tr.querySelector('.ep-nt').value.replace(/\s+/g, ' ').trim().slice(0, 128);
+      listen = [...$('#h-listeners tbody').querySelectorAll('tr[data-i]')].map((tr) => ({
+        enabled: tr.querySelector('.ep-en').checked, scheme: sc(tr, l4t()), port: tr.querySelector('.ep-pt').value.trim(), note: nt(tr),
+      }));
+      ups = [...$('#h-upstreams tbody').querySelectorAll('tr[data-i]')].map((tr) => ({
+        enabled: tr.querySelector('.ep-en').checked, scheme: sc(tr, l4up()), host: tr.querySelector('.ep-host').value.trim(), port: tr.querySelector('.ep-pt').value.trim(), note: nt(tr),
+      }));
+    };
+    const rowHtml = (r, i, kind) => `<tr data-i="${i}" class="${r.enabled ? '' : 'ep-off'}">
+        <td class="ep-on"><input type="checkbox" class="ep-en" ${checked(r.enabled)} aria-label="Enabled" title="Enabled"></td>
+        ${isL4 ? '' : `<td class="ep-scheme"><select class="ep-sc" aria-label="Scheme">${(kind === 'l' ? listenSchemes() : upSchemes()).map(([val, lab]) => opt(val, lab, r.scheme)).join('')}</select></td>`}
+        ${kind === 'u' ? `<td><input type="text" class="ep-host" value="${esc(r.host || '')}" placeholder="127.0.0.1" aria-label="Host name or IP"></td>` : ''}
+        <td class="ep-port"><input type="text" class="ep-pt" inputmode="numeric" value="${esc(r.port || '')}" placeholder="${kind === 'u' ? '8080' : '8443'}" aria-label="Port"></td>
+        <td class="ep-notecol"><input type="text" class="ep-nt" maxlength="128" value="${esc(r.note || '')}" placeholder="${esc(kind === 'l' && !isL4 ? note(r) : 'Note')}" aria-label="Note (up to 128 characters)" title="Optional note, up to 128 characters"></td>
+        <td class="ep-x"><button type="button" class="btn btn-ghost btn-sm btn-icon ep-del" title="Remove" aria-label="Remove">&#10005;</button></td>
+      </tr>`;
+    const render = () => {
+      const lb = $('#h-listeners tbody');
+      lb.innerHTML = listen.length ? listen.map((r, i) => rowHtml(r, i, 'l')).join('') : `<tr class="ep-empty"><td colspan="6">No listening ports. ${isL4 ? 'An L4 host needs at least one.' : `The host answers on HTTPS port ${mp.https}.`}</td></tr>`;
+      const ub = $('#h-upstreams tbody');
+      ub.innerHTML = ups.length ? ups.map((r, i) => rowHtml(r, i, 'u')).join('') : '<tr class="ep-empty"><td colspan="6">No upstreams.</td></tr>';
+      $('#h-listen-scheme-head').classList.toggle('hidden', isL4);
+      $('#h-up-scheme-head').classList.toggle('hidden', isL4);
+      $('#h-listen-help').textContent = isL4
+        ? `Ports this host listens on (${note({})} connections, set by Transport above).`
+        : `Ports Caddy serves this host on. HTTP ${mp.http} and HTTPS ${mp.https} are Caddy's main ports; other HTTPS ports redirect plain HTTP to HTTPS on the same port when Force HTTPS is on.`;
+      [lb, ub].forEach((tb) => {
+        tb.querySelectorAll('.ep-del').forEach((b) => {
+          b.onclick = () => {
+            readRows();
+            const i = Number(b.closest('tr').dataset.i);
+            if (tb === lb) listen.splice(i, 1); else ups.splice(i, 1);
+            render();
+          };
+        });
+        tb.querySelectorAll('.ep-en').forEach((c) => { c.onchange = () => c.closest('tr').classList.toggle('ep-off', !c.checked); });
+        tb.querySelectorAll('.ep-sc, .ep-pt').forEach((el) => {
+          el.addEventListener('change', () => { if (tb === lb) { readRows(); const tr = el.closest('tr'); const n = tr.querySelector('.ep-nt'); if (n && !isL4) n.placeholder = note(listen[Number(tr.dataset.i)]); } });
+        });
+      });
+    };
+    $('#h-listen-add').onclick = () => {
+      readRows();
+      const used = new Set(listen.map((r) => String(r.port)));
+      let p = isL4 ? '' : (used.has(String(mp.https)) ? '8443' : String(mp.https));
+      if (!isL4 && used.has(p)) p = '';
+      listen.push({ enabled: true, scheme: isL4 ? l4t() : 'https', port: p });
+      render();
+      const inputs = $('#h-listeners').querySelectorAll('.ep-pt');
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    };
+    $('#h-up-add').onclick = () => {
+      readRows();
+      const last = ups[ups.length - 1];
+      ups.push({ enabled: true, scheme: isL4 ? l4up() : (last ? last.scheme : 'http'), host: '', port: last ? last.port : '' });
+      render();
+      const inputs = $('#h-upstreams').querySelectorAll('.ep-host');
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    };
+    if (l4Sel) l4Sel.addEventListener('change', () => { readRows(); render(); });
+    render();
+    const dest = () => {
+      readRows();
+      const on = ups.filter((u) => u.enabled && u.host);
+      if (!on.length) return { dest_scheme: isL4 ? 'http' : 'http', dest_host: '', dest_port: '' };
+      const port = on[0].port;
+      const hosts = on.map((u, i) => {
+        let a = u.host.includes(':') && !u.host.startsWith('[') ? `[${u.host}]` : u.host;
+        if (isL4 && u.scheme === 'udp') a = `udp/${a}`;
+        if (u.port && (i > 0 && u.port !== port || (isL4 && u.scheme === 'udp'))) a += `:${u.port}`;
+        return a;
+      });
+      return { dest_scheme: isL4 ? 'http' : on[0].scheme, dest_host: hosts.join(','), dest_port: port };
+    };
+    return {
+      retype(l4) {
+        if (l4 === isL4) return;
+        readRows();
+        isL4 = l4;
+        listen = listen.map((r) => ({ ...r, scheme: l4 ? l4t() : (String(r.port) === String(mp.http) ? 'http' : 'https') }));
+        ups = ups.map((r) => ({ ...r, scheme: l4 ? l4up() : 'http' }));
+        render();
+      },
+      dest,
+      read() {
+        const d = dest();
+        const first = listen.find((l) => l.enabled);
+        const out = {
+          listeners: listen.filter((l) => l.port !== '' || l.enabled), upstreams: ups.filter((u) => u.host || u.port),
+          port_80: false, port_443: false, custom_ports: '', ...d,
+        };
+        if (isL4) out.l4_protocol = l4Sel ? l4Sel.value : (first && first.scheme === 'tcp+udp' ? 'both' : (first ? first.scheme : 'tcp'));
+        return out;
+      },
+    };
+  }
+
+  // "Why was this blocked?": runs the saved rules of a host against an IP / path / country.
+  function requestTesterHtml(prefix) {
+    return `<div class="form-row tester-row">
+        <div class="form-group"><label>Client IP</label><input type="text" id="${prefix}-ip" class="mono" placeholder="203.0.113.7"></div>
+        <div class="form-group"><label>Path</label><input type="text" id="${prefix}-path" class="mono" placeholder="/" value="/"></div>
+        <div class="form-group"><label>Country <span class="muted small">(blank = look it up)</span></label><input type="text" id="${prefix}-cc" class="mono" maxlength="2" placeholder="CA"></div>
+        <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="${prefix}-go" class="btn btn-secondary">Test</button></div>
+      </div>
+      <div id="${prefix}-out"></div>`;
+  }
+  function bindRequestTester(root, prefix, hostIdFn) {
+    const $ = (q) => root.querySelector(q);
+    const go = $(`#${prefix}-go`);
+    if (!go) return;
+    const run = async () => {
+      const id = hostIdFn();
+      const out = $(`#${prefix}-out`);
+      if (!id) { out.innerHTML = '<p class="form-error">Pick a host first.</p>'; return; }
+      go.disabled = true;
+      try {
+        const r = await API.post(`/api/hosts/${id}/test-request`, { ip: $(`#${prefix}-ip`).value.trim(), path: $(`#${prefix}-path`).value.trim() || '/', country: $(`#${prefix}-cc`).value.trim().toUpperCase() });
+        const icon = { pass: '&#10003;', block: '&#10007;', skip: '&ndash;', info: 'i', final: '&#8594;' };
+        const vcls = /^Blocked/.test(r.verdict) ? 'block' : (/^Shows|^No route/.test(r.verdict) ? 'info' : 'pass');
+        out.innerHTML = `<div class="tester-verdict tester-${vcls}"><strong>${esc(r.verdict)}</strong> <span class="muted small">for ${esc(r.ip)} ${esc(r.path)}</span></div>
+          <ol class="tester-steps">${(r.steps || []).map((st) => `<li class="tester-${esc(st.result)}"><span class="tester-icon">${icon[st.result] || ''}</span>
+            <span class="tester-rule">${esc(st.rule)}</span><span class="tester-detail">${esc(st.detail)}</span>${st.section ? `<span class="muted small"> (${esc(st.section)})</span>` : ''}</li>`).join('')}</ol>
+          ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ''}`;
+      } catch (e) { out.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+      go.disabled = false;
+    };
+    go.onclick = run;
+    [`#${prefix}-ip`, `#${prefix}-path`, `#${prefix}-cc`].forEach((q) => { const el = $(q); if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } }); });
+  }
+
+  async function openSiteModal(host, initialTab = 'general') {
+    const isNew = !host;
+    const [faProviders, groups, tags, fresh, wildcards, accessLists, secData, rlGlobal, rqGlobal] = await Promise.all([
+      API.get('/api/forward-auth').catch(() => []),
+      API.get('/api/basic-auth').catch(() => []),
+      API.get('/api/security-tags').catch(() => []),
+      host ? API.get(`/api/hosts/${host.id}`).catch(() => null) : Promise.resolve(null),
+      API.get('/api/wildcards').catch(() => []),
+      API.get('/api/access-lists').catch(() => []),
+      API.get('/api/security').catch(() => ({ config: { portals: [], policies: [] } })),
+      API.get('/api/ratelimit').catch(() => ({ zones: [] })),
+      API.get('/api/requests/settings').catch(() => ({ settings: {} })),
+    ]);
+    const secPolicies = ((secData && secData.config) || {}).policies || [];
+    const editable = isNew ? canEditAnyHost() : Boolean(host.can_edit);
+    // A tag permission can limit editing to some sections of the host (empty means all).
+    const editSections = (!isNew && fresh && Array.isArray(fresh.edit_sections)) ? fresh.edit_sections : [];
+    const secEdit = (sec) => editable && (editSections.length === 0 || editSections.includes(sec));
+    const h = fresh ? { ...host, ...fresh } : (host ? { ...host } : {
+      name: '', hostnames: '', type: 'reverse_proxy', enabled: true, port_80: true, port_443: true, custom_ports: '',
+      dest_scheme: 'http', dest_host: '', dest_port: '', strip_prefix: '', prepend_prefix: '', websocket: false,
+      proxy_headers: { ...DEFAULT_PROXY_HEADERS }, root_dir: '', browse_enabled: false, custom_config: '', tls_mode: 'global',
+      tls_protocols: '', force_https: true, hsts_enabled: false, forward_auth_id: null, auth_bypass_paths: '',
+      basic_auth_group_id: null, lan_only: false, ip_match_type: '', ip_match_not: false, ip_match_values: '',
+      geoip_mode: '', geoip_countries: '', color: '', notes: '', security_tag: '', l4_protocol: 'tcp', l4_matcher: 'any',
+    });
+    const hlb = h.load_balance || {};
+    const authMode = h.forward_auth_id ? 'forward' : (h.security_policy_id ? 'security' : (h.basic_auth_group_id ? 'basic' : 'none'));
+    const hrl = h.rate_limit || { mode: '', zones: [] };
+    const hrq = h.request_log || { mode: '', categories: [] };
+    const rlZonesText = (rlGlobal.zones || []).map((z) => `${z.name}: ${z.events}/${durStr(z.window_sec)}`).join(', ') || 'none set';
+    const [gsThreat, gsAll, geoDB, gsHealth] = await Promise.all([
+      API.get('/api/threat/settings').catch(() => ({})),
+      API.get('/api/settings').catch(() => ({})),
+      API.get('/api/geoip/status').catch(() => (state.caps.geoip_db || { exists: false })),
+      API.get('/api/health/settings').catch(() => ({})),
+    ]);
+    const gsFail2BanFile = (gsAll && gsAll.fail2ban_file) || '';
+    const ht = h.threat || {};
+    const crowdOk = (x) => x.crowdsec_enabled || (x.type === 'l4' ? state.caps.crowdsec_l4 : state.caps.crowdsec) || state.caps.crowdsec || state.caps.crowdsec_l4;
+    const l4Allowed = state.caps.l4 || h.type === 'l4';
+
+    const html = `
+      ${!editable ? '<div class="readonly-banner">You have view access to this host. Changes cannot be saved.</div>' : ''}
+      <div class="tabs" id="site-modal-tabs">
+        <button type="button" class="tab-btn" data-tab="general">General</button>
+        <button type="button" class="tab-btn ${isNew ? 'tab-locked' : ''}" data-tab="routes" ${isNew ? 'aria-disabled="true" title="Create the host first, then you can add routes"' : ''}>Routes</button>
+        <button type="button" class="tab-btn http-only" data-tab="tls">Certificates &amp; TLS</button>
+        <button type="button" class="tab-btn" data-tab="access">Access Control</button>
+        <button type="button" class="tab-btn" data-tab="threats">Threat Blocking</button>
+        <button type="button" class="tab-btn" data-tab="health">Monitoring</button>
+        <button type="button" class="tab-btn" data-tab="org">Notes &amp; Tags</button>
+        <button type="button" class="tab-btn ${isNew ? 'tab-locked' : ''}" data-tab="advanced" ${isNew ? 'aria-disabled="true" title="Create the host first, then you can add custom code"' : ''}>Advanced (Code)</button>
+      </div>
+      ${isNew ? '<p class="muted small new-host-hint" id="h-locked-hint">Routes and Advanced (Code) open once the host is created: fill in General, then click Create host.</p>' : ''}
+
+      <form id="site-form" autocomplete="off">
+        <fieldset ${editable ? '' : 'disabled'} class="plain-fieldset">
+        <!-- GENERAL -->
+        <div class="tab-pane" data-pane="general">
+          <fieldset class="fieldset">
+            <legend>General</legend>
+            <div class="form-row">
+              <div class="form-group"><label>Display name</label>
+                <input type="text" id="h-name" value="${esc(h.name)}" required placeholder="My App"></div>
+              <div class="form-group"><label>Host type</label>
+                <select id="h-type">
+                  ${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, h.type)}
+                  ${opt('static', TYPE_LABELS.static, h.type)}
+                  ${opt('custom', TYPE_LABELS.custom, h.type)}
+                  ${l4Allowed ? opt('l4', TYPE_LABELS.l4, h.type) : `<option value="l4" disabled ${needsAttr('l4', false)}>Layer 4 (needs ${esc(pluginShort('l4'))})</option>`}
+                </select></div>
+            </div>
+            <label class="toggle-label block"><input type="checkbox" id="h-enabled" ${checked(h.enabled)}> Enabled <span class="muted small">(disabled hosts stay saved but are left out of the Caddyfile)</span></label>
+            <div class="form-group http-only"><label>Hostnames (one per line)</label>
+              <textarea id="h-hostnames" rows="2" class="lines-input" placeholder="app.example.com&#10;www.example.com">${esc(toLines(h.hostnames))}</textarea></div>
+            <div class="l4-only">
+              ${!state.caps.l4 ? pluginMissingBanner('l4', 'Layer 4 hosts are left out of the Caddyfile until Caddy is built with it.') : ''}
+              <div class="form-row">
+                <div class="form-group"><label>Match protocol</label>
+                  <select id="h-l4-matcher">${l4Matchers().map((m) => opt(m, L4_MATCHER_LABELS[m] || m, h.l4_matcher || 'any')).join('')}</select></div>
+                <div class="form-group"><label>Transport <span class="muted small">(all ports and upstreams)</span></label>
+                  <select id="h-l4-transport">${[['tcp', 'TCP'], ['udp', 'UDP'], ['both', 'TCP + UDP']].map(([val, lab]) => opt(val, lab, ({ 'tcp+udp': 'both' }[h.l4_protocol] || h.l4_protocol || 'tcp'))).join('')}</select></div>
+              </div>
+              <p class="muted small">Connections on the listening ports are matched by protocol before they are proxied. Every listening port and upstream of an L4 host uses the transport above (TCP + UDP listens on both and dials upstreams over TCP). Several L4 hosts can share a port (for example SNI routing on 443); they are tried in list order.</p>
+            </div>
+          </fieldset>
+
+          <fieldset class="fieldset">
+            <legend>Listeners</legend>
+            <div class="ep-head"><p class="muted small" id="h-listen-help"></p>
+              <button type="button" class="btn btn-secondary btn-sm btn-icon" id="h-listen-add" title="Add a listening port">+ Add</button></div>
+            <table class="ep-table" id="h-listeners"><thead><tr><th class="ep-on" title="Enabled">On</th><th class="ep-scheme" id="h-listen-scheme-head">Scheme</th><th class="ep-port">Port</th><th class="ep-notecol">Note</th><th class="ep-x"></th></tr></thead><tbody></tbody></table>
+          </fieldset>
+
+          <fieldset class="fieldset type-section" data-type="reverse_proxy l4">
+            <legend>Load balancer</legend>
+            <div class="type-section" data-type="reverse_proxy">
+              <div class="form-row">
+                <div class="form-group"><label>Load balancing policy <span class="muted small">(used with more than one upstream)</span></label>
+                  <select id="h-lb-policy">
+                    ${opt('', 'Caddy default (random)', hlb.policy || '')}
+                    ${opt('round_robin', 'Round robin', hlb.policy)}
+                    ${opt('least_conn', 'Least connections', hlb.policy)}
+                    ${opt('first', 'First available (failover)', hlb.policy)}
+                    ${opt('ip_hash', 'Client IP hash (sticky)', hlb.policy)}
+                    ${opt('client_ip_hash', 'Real client IP hash (sticky, behind proxies)', hlb.policy)}
+                    ${opt('uri_hash', 'URI hash', hlb.policy)}
+                    ${opt('cookie', 'Cookie (sticky sessions)', hlb.policy)}
+                    ${opt('header', 'Request header hash', hlb.policy)}
+                    ${opt('query', 'Query parameter hash', hlb.policy)}
+                    ${opt('random_choose', 'Random, pick the less busy of two', hlb.policy)}
+                    ${opt('random', 'Random', hlb.policy)}
+                  </select></div>
+                <div class="form-group" id="h-lb-arg-wrap"><label id="h-lb-arg-label">Name</label>
+                  <input type="text" id="h-lb-arg" value="${esc(hlb.policy_arg || '')}" placeholder="lb"></div>
+              </div>
+              <div class="form-row">
+                <div class="form-group"><label>Retry for up to <span class="muted small">(lb_try_duration)</span></label>
+                  <input type="text" id="h-lb-try" value="${esc(hlb.try_duration || '')}" placeholder="e.g. 5s (off)"></div>
+                <div class="form-group"><label>Wait between tries</label>
+                  <input type="text" id="h-lb-interval" value="${esc(hlb.try_interval || '')}" placeholder="250ms"></div>
+                <div class="form-group"><label>Retries</label>
+                  <input type="number" id="h-lb-retries" min="0" max="100" value="${hlb.retries || ''}" placeholder="0"></div>
+              </div>
+              <div class="form-row">
+                <div class="form-group"><label>Mark an upstream down after <span class="muted small">(failed requests)</span></label>
+                  <input type="number" id="h-lb-maxfails" min="0" max="1000" value="${hlb.max_fails || ''}" placeholder="1"></div>
+                <div class="form-group"><label>For <span class="muted small">(fail_duration; blank = off)</span></label>
+                  <input type="text" id="h-lb-faildur" value="${esc(hlb.fail_duration || '')}" placeholder="e.g. 30s"></div>
+              </div>
+            </div>
+            <div class="ep-head"><h4>Upstreams</h4>
+              <button type="button" class="btn btn-secondary btn-sm btn-icon" id="h-up-add" title="Add an upstream">+ Add</button></div>
+            <table class="ep-table" id="h-upstreams"><thead><tr><th class="ep-on" title="Enabled">On</th><th class="ep-scheme" id="h-up-scheme-head">Scheme</th><th>Host name or IP</th><th class="ep-port">Port</th><th class="ep-notecol">Note</th><th class="ep-x"></th></tr></thead><tbody></tbody></table>
+            <div class="btn-row upstream-test"><button type="button" id="h-test-upstream" class="btn btn-secondary btn-sm" title="Connects to the enabled upstreams as entered (no need to save first)">Test upstreams</button><span id="h-test-upstream-out" class="small"></span></div>
+            <p class="muted small l4-only">Leave the upstreams empty if this host only uses its routes.</p>
+          </fieldset>
+
+          <fieldset class="fieldset type-section" data-type="reverse_proxy">
+            <legend>Path handling</legend>
+            <div class="form-row">
+              <div class="form-group"><label>Strip path prefix (optional)</label>
+                <input type="text" id="h-strip-prefix" value="${esc(h.strip_prefix)}" placeholder="/app"></div>
+              <div class="form-group"><label>Prepend path prefix (optional)</label>
+                <input type="text" id="h-prepend-prefix" value="${esc(h.prepend_prefix)}" placeholder="/v1"></div>
+            </div>
+          </fieldset>
+          <div class="type-section" data-type="reverse_proxy">${proxyHeadersHtml('h', h.proxy_headers, { websocket: h.websocket })}</div>
+
+          <fieldset class="fieldset type-section" data-type="static">
+            <legend>Static files</legend>
+            <div class="form-row">
+              <div class="form-group"><label>Root directory</label>
+                <input type="text" id="h-root-dir" value="${esc(h.root_dir)}" placeholder="/var/www/html"></div>
+              <div class="form-group"><label>&nbsp;</label>
+                <label class="toggle-label"><input type="checkbox" id="h-browse" ${checked(h.browse_enabled)}> Enable directory browsing</label></div>
+            </div>
+          </fieldset>
+
+          <fieldset class="fieldset type-section" data-type="custom">
+            <legend>Custom directives</legend>
+            <div class="form-group"><label>Directives inside the site block</label>
+              <textarea id="h-custom-config" class="code-input" rows="8" placeholder="respond &quot;Hello&quot; 200">${esc(h.type === 'custom' ? h.custom_config : '')}</textarea></div>
+          </fieldset>
+
+          <fieldset class="fieldset type-section" data-type="l4">
+            <legend>L4 matching and upstream options</legend>
+            ${l4MatcherHtml('h', h, { noSelect: true })}
+          </fieldset>
+        </div>
+
+        <!-- ROUTES -->
+        <div class="tab-pane" data-pane="routes">
+          <div class="pane-head">
+            <p class="muted">Routes are evaluated top to bottom, before the host's default upstream.</p>
+            ${secEdit('routes') && !isNew ? '<button type="button" id="btn-add-route" class="btn btn-primary btn-sm">+ Add route</button>' : ''}
+          </div>
+          <div id="routes-wrap"><p class="muted">Loading routes...</p></div>
+        </div>
+
+        <!-- TLS -->
+        <div class="tab-pane" data-pane="tls">
+          <fieldset class="fieldset">
+          <legend>Certificate</legend>
+          <div id="h-wildcard-note"></div>
+          <div class="form-row">
+            <div class="form-group"><label>Certificate source</label>
+              <select id="h-tls-mode">
+                ${opt('global', 'Automatic (global ACME / DNS-01 settings)', h.tls_mode || 'global')}
+                ${opt('internal', 'Internal CA (self-signed)', h.tls_mode)}
+                ${opt('custom', 'Custom certificate files', h.tls_mode)}
+                ${opt('off', 'Off (HTTP only, no certificate)', h.tls_mode)}
+              </select></div>
+            <div class="form-group tls-on"><label>Allowed TLS versions</label>
+              <select id="h-tls-protocols">
+                ${opt('', 'Caddy default (TLS 1.2 and 1.3)', h.tls_protocols)}
+                ${opt('tls1.2-tls1.3', 'TLS 1.2 and 1.3 (explicit)', h.tls_protocols)}
+                ${opt('tls1.3', 'TLS 1.3 only', h.tls_protocols)}
+                ${opt('tls1.2', 'TLS 1.2 only', h.tls_protocols)}
+              </select></div>
+          </div>
+          <div class="form-row tls-custom">
+            <div class="form-group"><label>Certificate file (PEM)</label>
+              <input type="text" id="h-tls-cert" value="${esc(h.tls_cert_file || '')}" placeholder="certs/app.crt"></div>
+            <div class="form-group"><label>Private key file (PEM)</label>
+              <input type="text" id="h-tls-key" value="${esc(h.tls_key_file || '')}" placeholder="certs/app.key"></div>
+          </div>
+          </fieldset>
+          <fieldset class="fieldset">
+          <legend>HTTPS redirect and HSTS</legend>
+          <div class="tls-on">
+            <label class="toggle-label block"><input type="checkbox" id="h-force-https" ${checked(h.force_https)}> Force HTTPS: redirect HTTP to HTTPS</label>
+            <p class="muted small indent">Port ${mainPorts().http} redirects to ${mainPorts().https}. On a custom port, plain-HTTP requests are redirected to HTTPS on the same port.</p>
+            <label class="toggle-label block"><input type="checkbox" id="h-hsts" ${checked(h.hsts_enabled)}> Send HSTS header for this host only (no includeSubDomains)</label>
+            <p class="muted small indent">Browsers will refuse plain HTTP for this hostname for one year. Only enable once HTTPS works.</p>
+          </div>
+          <p class="muted small tls-off-note">TLS is off, so HTTPS redirect and HSTS are not available.</p>
+          </fieldset>
+        </div>
+
+        <!-- ACCESS -->
+        <div class="tab-pane" data-pane="access">
+          <fieldset class="fieldset http-only">
+            <legend>IP access list</legend>
+            <div class="form-row">
+              <div class="form-group"><label>Reusable allow / deny list</label>
+                <select id="h-acl">${opt('', 'None', '')}${(accessLists || []).map((a) => opt(a.id, `${a.name} (${a.rules.length} rule${a.rules.length === 1 ? '' : 's'}, otherwise ${a.default_action})`, h.access_list_id)).join('')}</select>
+                <p class="muted small">Ordered allow / deny rules with IPs, list files, the LAN and hostnames. Manage lists under <a href="#/access/ip">Access Control &rarr; IP access lists</a>. Checked after the options below.</p></div>
+              ${!isNew ? `<div class="form-group"><label>&nbsp;</label><button type="button" class="btn btn-secondary btn-sm" id="h-acl-convert" title="Turns this host's LAN-only and IP matcher settings into a reusable access list and links it">Convert the rules below into an access list</button></div>` : ''}
+            </div>
+          </fieldset>
+          <fieldset class="fieldset">
+            <legend>Client IP restrictions</legend>
+            <label class="toggle-label block"><input type="checkbox" id="h-lan-only" ${checked(h.lan_only)}> Only allow connections from LAN / private IP addresses</label>
+            <div class="form-row">
+              <div class="form-group"><label>IP matcher</label>
+                <select id="h-ip-type">
+                  ${opt('', 'None', h.ip_match_type)}
+                  ${opt('remote_ip', 'remote_ip (IPs / CIDRs)', h.ip_match_type)}
+                  ${opt('remote_ip_list', 'remote_ip_list (list file in data dir)', h.ip_match_type)}
+                </select></div>
+              <div class="form-group ip-on"><label>Mode</label>
+                <select id="h-ip-not">
+                  ${opt('0', 'Allow only these addresses', h.ip_match_not ? '1' : '0')}
+                  ${opt('1', 'NOT: block these addresses', h.ip_match_not ? '1' : '0')}
+                </select></div>
+            </div>
+            <div class="form-group ip-on">
+              <label id="h-ip-values-label">Addresses</label>
+              <textarea id="h-ip-values" class="code-input lines-input" rows="3">${esc(toLines(h.ip_match_values, true))}</textarea>
+            </div>
+          </fieldset>
+
+          <fieldset class="fieldset http-only">
+            <legend>Authentication</legend>
+            <div class="radio-row">
+              <label class="toggle-label"><input type="radio" name="h-auth" value="none" ${checked(authMode === 'none')}> None</label>
+              <label class="toggle-label"><input type="radio" name="h-auth" value="forward" ${checked(authMode === 'forward')}> Forward auth</label>
+              <label class="toggle-label"><input type="radio" name="h-auth" value="basic" ${checked(authMode === 'basic')}> Basic auth group</label>
+              <label class="toggle-label" ${needsAttr('security', state.caps.security)}><input type="radio" name="h-auth" value="security" ${checked(authMode === 'security')} ${state.caps.security || authMode === 'security' ? '' : 'disabled'}> caddy-security policy ${state.caps.security ? '' : needsBadge('security', false)}</label>
+            </div>
+            <div class="auth-security">
+              <div class="form-row">
+                <div class="form-group"><label>Authorization policy</label>
+                  <select id="h-secpol">${opt('', 'Select a policy...', '')}${secPolicies.map((p) => opt(p.id, p.name, h.security_policy_id)).join('')}</select></div>
+                <div class="form-group"><label>Bypass paths (one per line)</label>
+                  <textarea id="h-sec-bypass" rows="2" class="lines-input code-input" placeholder="/public/*">${esc(toLines(h.auth_bypass_paths, true))}</textarea></div>
+              </div>
+              ${secPolicies.length === 0 ? '<p class="muted small">No policies yet. Add a portal and a policy under <a href="#/access/security">Access Control &rarr; caddy-security</a>.</p>' : ''}
+            </div>
+            <div class="auth-forward">
+              <div class="form-row">
+                <div class="form-group"><label>Forward auth provider</label>
+                  <select id="h-fa">${opt('', 'Select a provider...', '')}${faProviders.map((p) => opt(p.id, `${p.name} (${p.url})`, h.forward_auth_id)).join('')}</select></div>
+                <div class="form-group"><label>Bypass paths (one per line)</label>
+                  <textarea id="h-bypass" rows="2" class="lines-input code-input" placeholder="/api/*&#10;/health">${esc(toLines(h.auth_bypass_paths, true))}</textarea></div>
+              </div>
+              ${faProviders.length === 0 ? '<p class="muted small">No providers yet. Add one under <a href="#/access">Access Control</a>.</p>' : ''}
+            </div>
+            <div class="auth-basic">
+              <div class="form-row">
+                <div class="form-group"><label>Basic auth group (reusable snippet)</label>
+                  <select id="h-ba">${opt('', 'Select a group...', '')}${groups.map((g) => opt(g.id, `${g.name} (${g.source_type === 'file' ? g.file_name : (g.users || []).length + ' users'})`, h.basic_auth_group_id)).join('')}</select></div>
+                <div class="form-group"><label>Bypass paths (one per line)</label>
+                  <textarea id="h-ba-bypass" rows="2" class="lines-input code-input" placeholder="/health">${esc(toLines(h.auth_bypass_paths, true))}</textarea></div>
+              </div>
+              ${groups.length === 0 ? '<p class="muted small">No groups yet. Create one under <a href="#/access">Access Control</a>.</p>' : ''}
+            </div>
+          </fieldset>
+
+          <fieldset class="fieldset http-only" ${needsAttr('ratelimit', state.caps.ratelimit)}>
+            <legend>Rate limits ${state.caps.ratelimit ? '' : needsBadge('ratelimit', false)}</legend>
+            <fieldset class="plain-fieldset" ${pluginGate('ratelimit', ['global', 'custom', 'both'].includes(hrl.mode))}>
+            <div class="form-group"><label>Limits for this host</label>
+              <select id="h-rl-mode">
+                ${opt('', `Global default (${rlGlobal.apply_to_all ? 'global limits' : 'none'})`, hrl.mode)}
+                ${opt('off', 'Off', hrl.mode)}
+                ${opt('global', 'Global limits', hrl.mode)}
+                ${opt('custom', 'This host\'s own limits only', hrl.mode)}
+                ${opt('both', 'Global limits plus this host\'s own', hrl.mode)}
+              </select>
+              <p class="muted small">Global limits: ${esc(rlZonesText)} (<a href="#/access/ratelimit">change</a>).</p></div>
+            <div class="h-rl-custom">${zonesEditorHtml('h-rl-zones', hrl.zones || [], false)}</div>
+            </fieldset>
+          </fieldset>
+
+        </div>
+
+
+        <!-- THREAT BLOCKING -->
+        <div class="tab-pane" data-pane="threats">
+          ${!isNew ? `<details class="fieldset tester-box"><summary><strong>Why was this blocked?</strong> <span class="muted small">Test which rule lets a request through or blocks it</span></summary>
+            <p class="muted small">Runs this host's <em>saved</em> settings (save first to test edits) against a client IP, path and country: bans, CrowdSec, IP and LAN rules, GeoIP, the backend down page, sign-in and routes.</p>
+            ${requestTesterHtml('ht')}
+          </details>` : ''}
+          <fieldset class="fieldset">
+            <legend>Threat blocking</legend>
+            <div class="http-only">
+              <label class="toggle-label block" ${needsAttr('fail2ban', state.caps.fail2ban)}>
+                <input type="checkbox" id="h-fail2ban" ${checked(h.fail2ban_enabled)} ${state.caps.fail2ban || h.fail2ban_enabled ? '' : 'disabled'}> fail2ban: ban IPs that keep failing on this host${needsInline('fail2ban')}</label>
+              <div class="f2b-on indent-block">
+                <p class="muted small">Uses the rules on the Threat Blocking fail2ban tab: ${esc(gsThreat.policy ? `${gsThreat.policy.max_retry} failures in ${durText(gsThreat.policy.find_time)} bans for ${gsThreat.policy.ban_time ? durText(gsThreat.policy.ban_time) : 'ever'}` : '')}${gsThreat.engine_enabled === false ? ' (the ban engine is turned off on the fail2ban tab)' : ''}.</p>
+                <label class="toggle-label block"><input type="checkbox" id="h-thr-override" ${checked(ht.override_policy)}> Use different rules for this host <span class="src-chip" id="h-thr-src"></span></label>
+                <div class="thr-override">${policyFieldsHtml('hp', ht.override_policy ? ht.policy : gsThreat.policy)}</div>
+                <div class="form-row">
+                  <div class="form-group"><label>Never ban these IPs on this host (one per line)</label>
+                    <textarea id="h-thr-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4&#10;10.0.0.0/8">${esc(ht.ignore_ips || '')}</textarea>
+                    <p class="muted small">Added to the global whitelist${gsThreat.ignore_lan ? ', which already covers LAN addresses' : ''}.</p></div>
+                  <div class="form-group"><label>External fail2ban ban file <span class="muted small">(optional)</span></label>
+                    <input type="text" id="h-fail2ban-file" value="${esc(h.fail2ban_file || '')}" placeholder="${esc(gsFail2BanFile || 'none')}" data-global="${esc(gsFail2BanFile || 'none')}">
+                    <p class="muted small">Also drop IPs listed by a separate fail2ban server (blank = the default from the Threat Blocking fail2ban tab).</p></div>
+                </div>
+              </div>
+            </div>
+            <label class="toggle-label block" ${crowdOk(h) ? '' : needsAttr(h.type === 'l4' ? 'crowdsec_l4' : 'crowdsec', false)}>
+              <input type="checkbox" id="h-crowdsec" ${checked(h.crowdsec_enabled)} ${crowdOk(h) ? '' : 'disabled'}> CrowdSec: block clients with a CrowdSec ban decision${needsInline('crowdsec')}</label>
+            <div class="cs-on indent-block">
+              <div class="form-group"><label>Never block these IPs with CrowdSec on this host (one per line)</label>
+                <textarea id="h-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ht.crowdsec_ignore_ips || '')}</textarea>
+                <p class="muted small">Added to the CrowdSec whitelist on the Threat Blocking CrowdSec tab.</p></div>
+              <p class="muted small crowd-note">CrowdSec needs the Local API URL and bouncer API key on the Threat Blocking CrowdSec tab. Manage decisions on the <a href="#/threats">Threat Blocking</a> page.</p>
+            </div>
+            ${!isNew ? `<div class="http-only f2b-on host-bans">
+              <h4 class="sub-head">Bans on this host</h4>
+              ${editable ? banFormHtml('hb', [], h.id) : ''}
+              <div id="h-bans"><p class="muted small">Loading...</p></div>
+            </div>` : ''}
+          </fieldset>
+
+          <fieldset class="fieldset http-only" ${needsAttr('geoip', state.caps.geoip)}>
+            <legend>GeoIP country filter ${state.caps.geoip ? '' : needsBadge('geoip', false)}</legend>
+            ${state.caps.geoip && !geoDB.exists ? `<div class="pending-banner"><span>The country database is missing (<span class="mono">${esc(geoDB.path || '')}</span>). Download it in <a href="#/threats/geoip">Threat Blocking → GeoIP</a> before applying a country filter.</span></div>` : ''}
+            <fieldset class="plain-fieldset" ${state.caps.geoip ? '' : 'disabled'}>
+              <div class="form-row">
+                <div class="form-group"><label>Mode</label>
+                  <select id="h-geoip-mode">
+                    ${opt('', 'Disabled', h.geoip_mode)}
+                    ${opt('whitelist', 'Allow only listed countries', h.geoip_mode === 'allow' ? 'whitelist' : h.geoip_mode)}
+                    ${opt('blacklist', 'Block listed countries', h.geoip_mode === 'deny' ? 'blacklist' : h.geoip_mode)}
+                  </select></div>
+                <div class="form-group"><label>Countries</label>
+                  ${countryPickerHtml('h-geoip-countries', h.geoip_countries)}</div>
+              </div>
+              <p class="muted small">LAN and private addresses are always let through by the country filter. Use the client IP restrictions on the Access Control tab to block them.</p>
+            </fieldset>
+          </fieldset>
+          ${wafFieldsetHtml('h', h.waf, wafGlobalLabel())}
+        </div>
+
+        <!-- HEALTH -->
+        <div class="tab-pane" data-pane="health">${healthTabHtml(h, gsHealth)}${h.type === 'l4' ? '' : maintenanceHtml(h)}
+          <fieldset class="fieldset http-only">
+            <legend>Request history</legend>
+            <div class="form-group"><label>Record requests to this host</label>
+              <select id="h-rq-mode">
+                ${opt('', `Global setting (${rqGlobal.settings && rqGlobal.settings.enabled === false ? 'off' : 'on'})`, hrq.mode)}
+                ${opt('off', 'Off: never record this host', hrq.mode)}
+                ${opt('custom', 'Only these outcomes', hrq.mode)}
+              </select></div>
+            <div class="h-rq-custom">${reqCatChecks('hrq', hrq.mode === 'custom' ? hrq.categories : (rqGlobal.settings || {}).categories)}</div>
+            ${!isNew ? `<p class="muted small"><a href="#/requests/${h.id}">See this host's requests</a></p>` : ''}
+          </fieldset>
+        </div>
+
+        <!-- ORGANIZE -->
+        <div class="tab-pane" data-pane="org">
+          <fieldset class="fieldset"><legend>Colour</legend>
+          <div class="form-group">
+            <div class="color-row">
+              <button type="button" class="swatch swatch-none ${h.color ? '' : 'selected'}" data-color="" title="No colour">&#8856;</button>
+              ${COLOR_PRESETS.map((c) => `<button type="button" class="swatch ${h.color === c ? 'selected' : ''}" data-color="${c}" style="background:${c}" title="${c}"></button>`).join('')}
+              <input type="color" id="h-color-picker" value="${esc(h.color || '#3b82f6')}" title="Custom colour">
+              <input type="hidden" id="h-color" value="${esc(h.color || '')}">
+            </div>
+            <p class="muted small">Marks the host's card on the Sites &amp; Routes page.</p></div>
+          </fieldset>
+          <fieldset class="fieldset"><legend>Notes</legend>
+          <div class="form-group"><label>Notes <span class="muted small">(also written as a comment in the generated Caddyfile)</span></label>
+            <textarea id="h-notes" rows="4" placeholder="Who owns this, what it is for...">${esc(h.notes)}</textarea></div>
+          </fieldset>
+          <fieldset class="fieldset"><legend>Security tags</legend>
+          <div class="form-group"><label>Security tags, one per line <span class="muted small">(non-admin users get view/edit access when any of the host's tags is granted to them)</span></label>
+            <textarea id="h-tag" rows="2" class="lines-input" placeholder="media&#10;internal">${esc(tagsOf(h.security_tag).join('\n'))}</textarea>
+            ${(tags || []).length ? `<div class="tag-suggest"><span class="muted small">Existing tags:</span> ${(tags || []).map((t) => `<button type="button" class="chip chip-btn tag-add" data-tag="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}</div>
+          </fieldset>
+          <fieldset class="fieldset"><legend>Statistics API</legend>
+          <div class="form-group"><label>Statistics API <span class="muted small">(what this host shares through the read-only statistics address in Settings → Statistics API)</span></label>
+            <select id="h-sapi-mode">
+              <option value="" ${(h.stats_api || {}).mode ? '' : 'selected'}>Follow the global setting</option>
+              <option value="custom" ${(h.stats_api || {}).mode === 'custom' ? 'selected' : ''}>Share only the groups ticked below</option>
+              <option value="off" ${(h.stats_api || {}).mode === 'off' ? 'selected' : ''}>Leave this host out</option>
+            </select>
+            <div id="h-sapi-types" class="${(h.stats_api || {}).mode === 'custom' ? '' : 'hidden'}">
+              ${['traffic', 'performance', 'health', 'requests', 'threats'].map((t) => `<label class="toggle-label block"><input type="checkbox" class="h-sapi-t" value="${t}" ${((h.stats_api || {}).types || []).includes(t) ? 'checked' : ''}> ${esc(statsTypeLabel(t))}</label>`).join('')}
+            </div></div>
+          </fieldset>
+        </div>
+
+        <!-- ADVANCED -->
+        <div class="tab-pane" data-pane="advanced">
+          <div class="pane-head">
+            <p class="muted">Generated Caddyfile for this host. ${editable ? 'Click a gap to inject your own directives at that line.' : ''}</p>
+            <div class="btn-row">
+              <button type="button" id="btn-copy-preview" class="btn btn-secondary btn-sm">Copy</button>
+              <button type="button" id="btn-export-preview" class="btn btn-secondary btn-sm">Download</button>
+            </div>
+          </div>
+          <div id="advanced-lines-wrap"><p class="muted">Loading...</p></div>
+        </div>
+        </fieldset>
+
+        <div class="modal-footer">
+          <span class="muted small" id="h-save-note">${isNew ? '' : 'Saved changes are marked Pending until you apply them.'}</span>
+          <button type="button" class="btn btn-secondary" id="h-cancel">${editable ? 'Cancel' : 'Close'}</button>
+          ${editable ? `<button type="submit" class="btn btn-primary">${isNew ? 'Create host' : 'Save host'}</button>` : ''}
+        </div>
+      </form>`;
+
+    const ov = openOverlay(isNew ? 'Add host' : `${editable ? 'Edit' : 'View'} host: ${esc(h.name)}`, html, { xl: true, sticky: true });
+    const $ = ov.$;
+
+    const tabs = ov.$$('.tab-btn');
+    const activate = (tab) => {
+      tabs.forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      ov.$$('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === tab));
+      if (tab === 'routes' && !isNew) loadHostRoutes(h, ov, secEdit('routes'), faProviders);
+      if (tab === 'advanced' && !isNew) {
+        // Custom code is placed by line number in the generated config: save other edits first.
+        const unsaved = ov.isDirty();
+        loadHostLines(h.id, secEdit('general') && !unsaved, unsaved);
+      }
+    };
+    tabs.forEach((b) => {
+      b.onclick = () => {
+        if (b.classList.contains('tab-locked')) {
+          const hint = $('#h-locked-hint');
+          if (hint) { hint.classList.remove('flash-hint'); void hint.offsetWidth; hint.classList.add('flash-hint'); }
+          Toast.show(`${b.textContent.trim()} opens after the host is created. Click Create host first.`, 'info');
+          return;
+        }
+        if (!b.disabled) activate(b.dataset.tab);
+      };
+    });
+    if (editable && editSections.length) {
+      const names = { general: 'General', routes: 'Routes', tls: 'Certificates & TLS', l4: 'L4 matching', access: 'Access Control and Threat Blocking', health: 'Monitoring', org: 'Notes & Tags' };
+      // The Threat Blocking tab is part of the access section of the permissions.
+      const paneSec = (k) => ({ advanced: 'general', threats: 'access' }[k] || k);
+      ov.$$('.tab-pane').forEach((pane) => {
+        const sec = paneSec(pane.dataset.pane);
+        if (secEdit(sec)) return;
+        pane.querySelectorAll('input, select, textarea, button').forEach((el) => { el.disabled = true; });
+        pane.insertAdjacentHTML('afterbegin', `<div class="readonly-banner">View only: you can edit ${editSections.map((x) => esc(names[x] || x)).join(', ')} on this host.</div>`);
+      });
+      tabs.forEach((b) => {
+        const sec = paneSec(b.dataset.tab);
+        if (!secEdit(sec)) b.insertAdjacentHTML('beforeend', ' <span class="tab-lock" title="View only">&#128274;</span>');
+      });
+    }
+
+    const ep = bindEndpointTables(ov, h, isNew);
+    const syncType = () => {
+      const t = $('#h-type').value;
+      const isL4 = t === 'l4';
+      ov.$$('.type-section').forEach((s) => s.classList.toggle('hidden', !s.dataset.type.split(' ').includes(t)));
+      ov.$$('.http-only').forEach((el) => el.classList.toggle('hidden', isL4));
+      ov.$$('.l4-only').forEach((el) => el.classList.toggle('hidden', !isL4));
+      ep.retype(isL4);
+      syncLB();
+      const active = ov.el.querySelector('.tab-btn.active');
+      if (active && active.classList.contains('hidden')) activate('general');
+    };
+    $('#h-type').onchange = syncType;
+    const syncLB = () => {
+      const p = $('#h-lb-policy').value;
+      const arg = { cookie: 'Cookie name', header: 'Header name', query: 'Query parameter' }[p];
+      $('#h-lb-arg-wrap').classList.toggle('hidden', !arg);
+      if (arg) $('#h-lb-arg-label').textContent = arg;
+    };
+    $('#h-lb-policy').onchange = syncLB;
+
+    const syncTLS = () => {
+      const m = $('#h-tls-mode').value;
+      ov.$$('.tls-custom').forEach((el) => el.classList.toggle('hidden', m !== 'custom'));
+      ov.$$('.tls-on').forEach((el) => el.classList.toggle('hidden', m === 'off'));
+      ov.$$('.tls-off-note').forEach((el) => el.classList.toggle('hidden', m !== 'off'));
+    };
+    $('#h-tls-mode').onchange = syncTLS;
+
+    const syncIP = () => {
+      const t = $('#h-ip-type').value;
+      ov.$$('.ip-on').forEach((el) => el.classList.toggle('hidden', !t));
+      $('#h-ip-values-label').textContent = t === 'remote_ip_list'
+        ? 'List file path(s), one per line (relative paths are in the data directory; one IP/CIDR per line inside the file)'
+        : 'IP addresses or CIDR ranges (one per line)';
+      $('#h-ip-values').placeholder = t === 'remote_ip_list' ? 'allowed-ips.txt' : '192.168.1.0/24\n203.0.113.7';
+    };
+    $('#h-ip-type').onchange = syncIP;
+
+    const syncAuth = () => {
+      const mode = (ov.el.querySelector('input[name="h-auth"]:checked') || {}).value || 'none';
+      $('.auth-forward').classList.toggle('hidden', mode !== 'forward');
+      $('.auth-basic').classList.toggle('hidden', mode !== 'basic');
+      $('.auth-security').classList.toggle('hidden', mode !== 'security');
+    };
+    ov.$$('input[name="h-auth"]').forEach((r) => { r.onchange = syncAuth; });
+    const syncRL = () => $('.h-rl-custom').classList.toggle('hidden', !['custom', 'both'].includes($('#h-rl-mode').value));
+    $('#h-rl-mode').onchange = syncRL;
+    bindWAF(ov.el, 'h');
+    syncRL();
+    const syncRQ = () => $('.h-rq-custom').classList.toggle('hidden', $('#h-rq-mode').value !== 'custom');
+    $('#h-rq-mode').onchange = syncRQ;
+    syncRQ();
+    bindZonesEditor(ov.el, 'h-rl-zones', false);
+    if ($('#h-acl-convert')) {
+      $('#h-acl-convert').onclick = async () => {
+        if (!await confirmAction('Create an access list from this host\'s saved LAN-only and IP matcher settings and link it? The inline settings are cleared (save your other edits first).')) return;
+        try {
+          const a = await API.post(`/api/hosts/${h.id}/access-list`, {});
+          Toast.show(`Access list "${a.name}" created and linked`, 'success');
+          ov.close();
+          openSiteModal(h, 'access');
+          refreshTopbarStatus();
+        } catch (err) { Toast.show(err.message, 'error', 7000); }
+      };
+    }
+
+    ov.$$('.swatch').forEach((sw) => {
+      sw.onclick = () => {
+        ov.$$('.swatch').forEach((s) => s.classList.remove('selected'));
+        sw.classList.add('selected');
+        $('#h-color').value = sw.dataset.color;
+        if (sw.dataset.color) $('#h-color-picker').value = sw.dataset.color;
+      };
+    });
+    $('#h-color-picker').oninput = (e) => {
+      ov.$$('.swatch').forEach((s) => s.classList.remove('selected'));
+      $('#h-color').value = e.target.value;
+    };
+
+    bindProxyHeaders(ov.el, 'h');
+    bindL4Matcher(ov.el, 'h');
+    bindCountryPicker(ov.el, 'h-geoip-countries');
+    const c0 = (id) => Boolean($(id) && $(id).checked);
+    const syncF2B = () => {
+      ov.$$('.f2b-on').forEach((el) => el.classList.toggle('hidden', !c0('#h-fail2ban')));
+      ov.$$('.cs-on').forEach((el) => el.classList.toggle('hidden', !c0('#h-crowdsec')));
+      ov.$$('.thr-override').forEach((el) => el.classList.toggle('hidden', !c0('#h-thr-override')));
+    };
+    ['#h-fail2ban', '#h-crowdsec', '#h-thr-override'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncF2B); });
+    const syncHealth = () => {
+      const m = $('#hh-mode').value || (gsHealth && gsHealth.mode) || 'tcp';
+      ov.$$('.hh-http').forEach((el) => el.classList.toggle('hidden', m !== 'http'));
+    };
+    $('#hh-mode').addEventListener('change', syncHealth);
+    syncHealth();
+    if (!isNew) {
+      API.get('/api/health').then((all) => { const el = $('#hh-status-now'); if (el) el.innerHTML = healthBadge((all || {})[h.id]); }).catch(() => {});
+      $('#hh-check').onclick = async () => {
+        try { const st = await API.post(`/api/hosts/${h.id}/health/check`); $('#hh-status-now').innerHTML = healthBadge(st); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    }
+    if (!isNew) {
+      const hb = $('#h-bans');
+      const loadHB = async () => {
+        const bans = await API.get(`/api/threat/bans?host_id=${h.id}`).catch(() => []);
+        if (!hb.isConnected) return;
+        hb.innerHTML = bansTableHtml(bans, { canEdit: editable, empty: 'No active bans for this host.' });
+        bindBansTable(hb, bans, loadHB);
+      };
+      if (hb) { loadHB(); bindBanForm(ov.el, 'hb', h.id, loadHB); }
+    }
+    const sapiMode = $('#h-sapi-mode');
+    if (sapiMode) sapiMode.onchange = () => $('#h-sapi-types').classList.toggle('hidden', sapiMode.value !== 'custom');
+    ov.$$('.tag-add').forEach((b) => {
+      b.onclick = () => {
+        const ta = $('#h-tag');
+        const cur = tagsOf(ta.value);
+        if (!cur.some((t) => t.toLowerCase() === b.dataset.tag.toLowerCase())) cur.push(b.dataset.tag);
+        ta.value = cur.join('\n');
+      };
+    });
+    const syncWildcard = () => {
+      const el = $('#h-wildcard-note');
+      if (!el) return;
+      const names = tagsOf($('#h-hostnames').value).map((n) => n.replace(/^https?:\/\//, '').replace(/[:/].*$/, '').toLowerCase());
+      const hits = (wildcards || []).filter((w) => w.enabled && names.some((n) => n.endsWith(`.${w.domain}`) && !n.slice(0, -(w.domain.length + 1)).includes('.')));
+      el.innerHTML = hits.length && $('#h-tls-mode').value === 'global'
+        ? `<div class="info-banner">&#128274; Covered by the wildcard certificate <strong class="mono">${hits.map((w) => `*.${esc(w.domain)}`).join(', ')}</strong>. With automatic TLS this host uses it instead of getting its own certificate. <a href="#/certs">Certificate Center</a></div>`
+        : '';
+    };
+    $('#h-hostnames').addEventListener('input', syncWildcard);
+    $('#h-tls-mode').addEventListener('change', syncWildcard);
+    syncType(); syncTLS(); syncIP(); syncAuth(); syncF2B(); syncWildcard();
+    bindDurInputs(ov.el);
+    bindSourceChips(ov.el);
+    const thrSrc = $('#h-thr-src');
+    const syncThrSrc = () => { if (thrSrc) { const own = c0('#h-thr-override'); thrSrc.classList.toggle('src-own', own); thrSrc.textContent = own ? 'This host' : 'Global rules'; } };
+    if ($('#h-thr-override')) $('#h-thr-override').addEventListener('change', syncThrSrc);
+    syncThrSrc();
+    if (!isNew) bindRequestTester(ov.el, 'ht', () => h.id);
+    const tu = $('#h-test-upstream');
+    if (tu) tu.onclick = async () => {
+      const outEl = $('#h-test-upstream-out');
+      let hh;
+      try { hh = readHealthTab(ov.el); } catch (err) { outEl.innerHTML = `<span class="form-error">${esc(err.message)}</span>`; return; }
+      tu.disabled = true;
+      outEl.innerHTML = '<span class="muted">Testing...</span>';
+      try {
+        const r = await API.post('/api/test-upstream', {
+          type: $('#h-type').value, ...ep.dest(),
+          health: hh,
+        });
+        outEl.innerHTML = (r.results || []).map((x) => `<span class="badge ${x.ok ? 'badge-accent' : 'badge-danger'}" title="${esc(x.error || '')}">${x.ok ? '&#10003;' : '&#10007;'} ${esc(x.kind.toUpperCase())} ${esc(x.target)}${x.ok ? ` ${esc(formatMs(x.ms))}` : ''}</span>${x.ok ? '' : ` <span class="form-error small">${esc(x.error)}</span>`}`).join(' ');
+      } catch (err) { outEl.innerHTML = `<span class="form-error">${esc(err.message)}</span>`; }
+      tu.disabled = false;
+    };
+    activate(initialTab);
+
+    $('#h-cancel').onclick = ov.close;
+    if (!isNew) {
+      $('#btn-copy-preview').onclick = async () => {
+        try {
+          const res = await API.get(`/api/hosts/${h.id}/preview`);
+          await navigator.clipboard.writeText(res.preview || '');
+          Toast.show('Copied to clipboard', 'success');
+        } catch (e) { Toast.show(e.message || 'Copy failed', 'error'); }
+      };
+      $('#btn-export-preview').onclick = async () => {
+        try { await API.download(`/api/hosts/${h.id}/export`, `${h.name}.Caddyfile`); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    }
+
+    if (!editable) return;
+    $('#site-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const v = (id) => ($(id)?.value || '').trim();
+      const c = (id) => Boolean($(id)?.checked);
+      const type = v('#h-type');
+      const mode = (ov.el.querySelector('input[name="h-auth"]:checked') || {}).value || 'none';
+      let healthIn;
+      let policyIn;
+      try {
+        healthIn = readHealthTab(ov.el);
+      } catch (err) { Toast.show(err.message, 'error', 7000); activate('health'); return; }
+      try {
+        policyIn = c('#h-thr-override') ? readPolicy(ov.el, 'hp') : (ht.policy || {});
+      } catch (err) { Toast.show(err.message, 'error', 7000); activate('threats'); return; }
+      const payload = {
+        name: v('#h-name'), hostnames: v('#h-hostnames'), type, enabled: c('#h-enabled'),
+        ...ep.read(),
+        load_balance: {
+          policy: v('#h-lb-policy'), policy_arg: v('#h-lb-arg'), try_duration: v('#h-lb-try'), try_interval: v('#h-lb-interval'),
+          retries: Number(v('#h-lb-retries')) || 0, max_fails: Number(v('#h-lb-maxfails')) || 0, fail_duration: v('#h-lb-faildur'),
+        },
+        strip_prefix: v('#h-strip-prefix'), prepend_prefix: v('#h-prepend-prefix'),
+        websocket: c('#h-websocket'), proxy_headers: readProxyHeaders(ov.el, 'h'),
+        root_dir: v('#h-root-dir'), browse_enabled: c('#h-browse'),
+        tls_mode: v('#h-tls-mode'), tls_protocols: v('#h-tls-protocols'), tls_cert_file: v('#h-tls-cert'), tls_key_file: v('#h-tls-key'),
+        force_https: c('#h-force-https'), hsts_enabled: c('#h-hsts'),
+        access_list_id: type === 'l4' ? null : idOrNull(v('#h-acl')), security_policy_id: null,
+        rate_limit: { mode: v('#h-rl-mode'), zones: [] },
+        waf: readWAF(ov.el, 'h'),
+        request_log: { mode: v('#h-rq-mode'), categories: readCats(ov.el, 'hrq') },
+        lan_only: c('#h-lan-only'), ip_match_type: v('#h-ip-type'), ip_match_not: v('#h-ip-not') === '1', ip_match_values: $('#h-ip-values').value.trim(),
+        forward_auth_id: null, basic_auth_group_id: null, auth_bypass_paths: '',
+        color: v('#h-color'), notes: $('#h-notes').value.trim(), security_tag: tagsOf(v('#h-tag')).join('\n'),
+        stats_api: { mode: v('#h-sapi-mode'), types: [...ov.$$('.h-sapi-t')].filter((x) => x.checked).map((x) => x.value) },
+        crowdsec_enabled: c('#h-crowdsec'), fail2ban_enabled: type !== 'l4' && c('#h-fail2ban'), fail2ban_file: v('#h-fail2ban-file'),
+        health: healthIn,
+        maintenance: $('#h-maint-box') ? {
+          enabled: c('#h-maint-enabled') || c('#h-maint-on') || Boolean(v('#h-maint-start')),
+          on: c('#h-maint-on'), start: fromLocalInput(v('#h-maint-start')), end: fromLocalInput(v('#h-maint-end')),
+          message: $('#h-maint-msg').value.trim(), bypass: $('#h-maint-bypass').value.trim(),
+        } : (h.maintenance || {}),
+        threat: {
+          override_policy: c('#h-thr-override'),
+          policy: policyIn,
+          ignore_ips: v('#h-thr-ignore'), crowdsec_ignore_ips: v('#h-cs-ignore'),
+        },
+      };
+      try { payload.rate_limit.zones = readZones(ov.el, 'h-rl-zones'); } catch (err) { Toast.show(err.message, 'error', 7000); activate('access'); return; }
+      if (type === 'custom') payload.custom_config = $('#h-custom-config').value;
+      if (type !== 'l4') {
+        if (mode === 'forward') {
+          payload.forward_auth_id = idOrNull(v('#h-fa'));
+          payload.auth_bypass_paths = v('#h-bypass');
+          if (!payload.forward_auth_id) { Toast.show('Pick a forward auth provider (Access Control tab)', 'error'); activate('access'); return; }
+        } else if (mode === 'security') {
+          payload.security_policy_id = idOrNull(v('#h-secpol'));
+          payload.auth_bypass_paths = v('#h-sec-bypass');
+          if (!payload.security_policy_id) { Toast.show('Pick a caddy-security policy (Access Control tab)', 'error'); activate('access'); return; }
+        } else if (mode === 'basic') {
+          payload.basic_auth_group_id = idOrNull(v('#h-ba'));
+          payload.auth_bypass_paths = v('#h-ba-bypass');
+          if (!payload.basic_auth_group_id) { Toast.show('Pick a basic auth group (Access Control tab)', 'error'); activate('access'); return; }
+        }
+        if (state.caps.geoip) {
+          payload.geoip_mode = v('#h-geoip-mode');
+          payload.geoip_countries = v('#h-geoip-countries');
+        }
+      } else {
+        Object.assign(payload, readL4Matcher(ov.el, 'h'));
+        if (payload.l4_matcher !== 'custom') payload.custom_config = '';
+      }
+      if (payload.tls_mode === 'off') { payload.force_https = false; payload.hsts_enabled = false; }
+      if (!payload.listeners.some((l) => l.enabled) && type === 'l4') {
+        Toast.show('An L4 host needs at least one listen port', 'error'); activate('general'); return;
+      }
+      try {
+        if (isNew) {
+          await API.post('/api/hosts', payload);
+          Toast.show('Host created (pending apply). Edit it to add routes or custom code.', 'success', 6000);
+          ov.close();
+          afterHostChange();
+          validateSoon();
+        } else {
+          await API.put(`/api/hosts/${h.id}`, payload);
+          Toast.show('Host saved (pending apply)', 'success');
+          ov.close();
+          afterHostChange();
+          validateSoon();
+        }
+      } catch (err) {
+        Toast.show(err.message, 'error', 7000);
+      }
+    };
+  }
+
+  // ---------- Routes ----------
+  async function loadHostRoutes(host, ov, editable, faProviders) {
+    const wrap = ov.$('#routes-wrap');
+    if (!wrap) return;
+    const addBtn = ov.$('#btn-add-route');
+    if (addBtn) addBtn.onclick = () => openRouteModal(host, null, faProviders, () => loadHostRoutes(host, ov, editable, faProviders));
+    let routes;
+    try {
+      routes = (await API.get(`/api/hosts/${host.id}/routes`)) || [];
+    } catch (e) {
+      wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+      return;
+    }
+    if (routes.length === 0) {
+      wrap.innerHTML = '<p class="muted">No routes. All traffic goes to the host\'s default target.</p>';
+      return;
+    }
+    const isL4 = host.type === 'l4';
+    const target = (r) => {
+      if (r.type === 'static') return `Static: ${r.root_dir}`;
+      if (r.type === 'custom' && !isL4) return 'Custom directives';
+      const scheme = isL4 ? '' : `${r.dest_scheme || 'http'}://`;
+      return `${scheme}${r.dest_host}${r.dest_port ? ':' + r.dest_port : ''}`;
+    };
+    const match = (r) => {
+      if (!isL4) return r.path_matcher || '(all paths)';
+      const crit = [r.l4_sni && `SNI ${r.l4_sni}`, r.l4_alpn && `ALPN ${r.l4_alpn}`, r.l4_regex_pattern && `/${r.l4_regex_pattern}/`].filter(Boolean).join(', ');
+      return `${L4_MATCHER_LABELS[r.l4_matcher] || r.l4_matcher || 'any'}${crit ? ': ' + crit : ''}`;
+    };
+    wrap.innerHTML = `
+      <div class="table-wrap"><table>
+        <thead><tr><th>#</th><th>${isL4 ? 'Matcher' : 'Path'}</th><th>Type</th><th>Target</th><th></th></tr></thead>
+        <tbody>${routes.map((r, i) => `
+          <tr data-id="${r.id}" class="${r.disabled ? 'route-off' : ''}">
+            <td>${i + 1}</td>
+            <td class="mono">${esc(match(r))}${r.disabled ? ' <span class="badge badge-muted" title="Saved but left out of the Caddyfile">disabled</span>' : ''}</td>
+            <td>${esc(isL4 ? 'L4 proxy' : (TYPE_LABELS[r.type] || r.type))}${r.access_override ? ' <span class="badge badge-warning" title="This route has its own access control">own access</span>' : ''}${r.notes ? ` <span class="badge badge-muted" title="${esc(r.notes)}">notes</span>` : ''}</td>
+            <td class="mono">${esc(target(r))}</td>
+            <td class="nowrap">${editable ? `
+              <button type="button" class="btn btn-ghost btn-sm r-up" ${i === 0 ? 'disabled' : ''}>&#8593;</button>
+              <button type="button" class="btn btn-ghost btn-sm r-down" ${i === routes.length - 1 ? 'disabled' : ''}>&#8595;</button>
+              <button type="button" class="btn btn-secondary btn-sm r-toggle">${r.disabled ? 'Enable' : 'Disable'}</button>
+              <button type="button" class="btn btn-secondary btn-sm r-edit">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm r-del">Delete</button>` : ''}</td>
+          </tr>`).join('')}
+        </tbody></table></div>`;
+    if (!editable) return;
+    const reload = () => loadHostRoutes(host, ov, editable, faProviders);
+    const reorder = async (i, d) => {
+      const ids = routes.map((r) => r.id);
+      [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+      try { await API.put(`/api/hosts/${host.id}/routes/reorder`, { ids }); } catch (e) { Toast.show(e.message, 'error'); }
+      reload();
+      refreshTopbarStatus();
+    };
+    routes.forEach((r, i) => {
+      const row = wrap.querySelector(`tr[data-id="${r.id}"]`);
+      row.querySelector('.r-up').onclick = () => reorder(i, -1);
+      row.querySelector('.r-down').onclick = () => reorder(i, 1);
+      row.querySelector('.r-edit').onclick = () => openRouteModal(host, r, faProviders, reload);
+      row.querySelector('.r-toggle').onclick = async () => {
+        try {
+          await API.put(`/api/routes/${r.id}`, { disabled: !r.disabled });
+          Toast.show(`Route ${r.disabled ? 'enabled' : 'disabled'} (pending apply)`, 'success');
+          reload();
+          refreshTopbarStatus();
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
+      row.querySelector('.r-del').onclick = async () => {
+        if (!await confirmAction('Delete this route?')) return;
+        try { await API.del(`/api/routes/${r.id}`); Toast.show('Route deleted (pending apply)', 'success'); reload(); refreshTopbarStatus(); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    });
+  }
+
+  // Short description of a host's (or route's) access control, for "inherited from the host".
+  function accessSummary(a, names) {
+    const parts = [];
+    if (a.access_list_id) parts.push(`IP access list ${names.acl[a.access_list_id] || '#' + a.access_list_id}`);
+    if (a.lan_only) parts.push('LAN only');
+    if (a.ip_match_type && String(a.ip_match_values || '').trim()) parts.push(a.ip_match_not ? 'blocks listed IPs' : 'only listed IPs');
+    if (a.forward_auth_id) parts.push(`forward auth ${names.fa[a.forward_auth_id] || ''}`.trim());
+    else if (a.security_policy_id) parts.push(`caddy-security policy ${names.sec[a.security_policy_id] || ''}`.trim());
+    else if (a.basic_auth_group_id) parts.push(`basic auth ${names.ba[a.basic_auth_group_id] || ''}`.trim());
+    if (a.geoip_mode && a.geoip_countries) parts.push(`${a.geoip_mode === 'whitelist' || a.geoip_mode === 'allow' ? 'allows' : 'blocks'} ${a.geoip_countries}`);
+    if (a.fail2ban_enabled) parts.push('fail2ban');
+    if (a.crowdsec_enabled) parts.push('CrowdSec');
+    const rl = (a.rate_limit || {}).mode;
+    if (rl && rl !== 'off') parts.push(`rate limits (${rl})`);
+    return parts.length ? parts.join(', ') : 'no restrictions';
+  }
+  const ACCESS_KEYS = ['forward_auth_id', 'auth_bypass_paths', 'basic_auth_group_id', 'security_policy_id', 'lan_only', 'ip_match_type', 'ip_match_not',
+    'ip_match_values', 'geoip_mode', 'geoip_countries', 'fail2ban_enabled', 'fail2ban_file', 'crowdsec_enabled', 'threat', 'access_list_id', 'rate_limit'];
+  const accessOf = (x) => { const o = {}; ACCESS_KEYS.forEach((k) => { o[k] = x[k]; }); return o; };
+
+  // The Access Control fields for a route, laid out like the host's Access Control tab.
+  function routeAccessHtml(p, a, ctx) {
+    const authMode = a.forward_auth_id ? 'forward' : (a.security_policy_id ? 'security' : (a.basic_auth_group_id ? 'basic' : 'none'));
+    const rl = a.rate_limit || { mode: '', zones: [] };
+    const th = a.threat || {};
+    return `
+      <fieldset class="fieldset">
+        <legend>IP access list</legend>
+        <div class="form-group"><label>Reusable allow / deny list</label>
+          <select id="${p}-acl">${opt('', 'None', '')}${(ctx.accessLists || []).map((x) => opt(x.id, `${x.name} (${x.rules.length} rule${x.rules.length === 1 ? '' : 's'}, otherwise ${x.default_action})`, a.access_list_id)).join('')}</select></div>
+      </fieldset>
+      <fieldset class="fieldset">
+        <legend>Client IP restrictions</legend>
+        <label class="toggle-label block"><input type="checkbox" id="${p}-lan-only" ${checked(a.lan_only)}> Only allow connections from LAN / private IP addresses</label>
+        <div class="form-row">
+          <div class="form-group"><label>IP matcher</label>
+            <select id="${p}-ip-type">${opt('', 'None', a.ip_match_type || '')}${opt('remote_ip', 'remote_ip (IPs / CIDRs)', a.ip_match_type)}${opt('remote_ip_list', 'remote_ip_list (list file in data dir)', a.ip_match_type)}</select></div>
+          <div class="form-group ${p}-ip-on"><label>Mode</label>
+            <select id="${p}-ip-not">${opt('0', 'Allow only these addresses', a.ip_match_not ? '1' : '0')}${opt('1', 'NOT: block these addresses', a.ip_match_not ? '1' : '0')}</select></div>
+        </div>
+        <div class="form-group ${p}-ip-on"><label id="${p}-ip-values-label">Addresses</label>
+          <textarea id="${p}-ip-values" class="code-input lines-input" rows="3">${esc(toLines(a.ip_match_values, true))}</textarea></div>
+      </fieldset>
+      <fieldset class="fieldset">
+        <legend>Authentication</legend>
+        <div class="radio-row">
+          <label class="toggle-label"><input type="radio" name="${p}-auth" value="none" ${checked(authMode === 'none')}> None</label>
+          <label class="toggle-label"><input type="radio" name="${p}-auth" value="forward" ${checked(authMode === 'forward')}> Forward auth</label>
+          <label class="toggle-label"><input type="radio" name="${p}-auth" value="basic" ${checked(authMode === 'basic')}> Basic auth group</label>
+          <label class="toggle-label" ${needsAttr('security', state.caps.security)}><input type="radio" name="${p}-auth" value="security" ${checked(authMode === 'security')} ${state.caps.security || authMode === 'security' ? '' : 'disabled'}> caddy-security policy ${state.caps.security ? '' : needsBadge('security', false)}</label>
+        </div>
+        <div class="form-row ${p}-auth-pick">
+          <div class="form-group ${p}-auth-forward"><label>Forward auth provider</label>
+            <select id="${p}-fa">${opt('', 'Select a provider...', '')}${(ctx.faProviders || []).map((x) => opt(x.id, `${x.name} (${x.url})`, a.forward_auth_id)).join('')}</select></div>
+          <div class="form-group ${p}-auth-basic"><label>Basic auth group</label>
+            <select id="${p}-ba">${opt('', 'Select a group...', '')}${(ctx.groups || []).map((g) => opt(g.id, g.name, a.basic_auth_group_id)).join('')}</select></div>
+          <div class="form-group ${p}-auth-security"><label>Authorization policy</label>
+            <select id="${p}-secpol">${opt('', 'Select a policy...', '')}${(ctx.secPolicies || []).map((x) => opt(x.id, x.name, a.security_policy_id)).join('')}</select></div>
+          <div class="form-group"><label>Bypass paths (one per line, full paths)</label>
+            <textarea id="${p}-bypass" rows="2" class="lines-input code-input" placeholder="/admin/health">${esc(toLines(a.auth_bypass_paths, true))}</textarea></div>
+        </div>
+      </fieldset>
+      <fieldset class="fieldset" ${needsAttr('ratelimit', state.caps.ratelimit)}>
+        <legend>Rate limits ${state.caps.ratelimit ? '' : needsBadge('ratelimit', false)}</legend>
+        <fieldset class="plain-fieldset" ${pluginGate('ratelimit', ['global', 'custom', 'both'].includes(rl.mode))}>
+        <div class="form-group"><label>Limits for this route</label>
+          <select id="${p}-rl-mode">
+            ${opt('', `Global default (${(ctx.rlGlobal || {}).apply_to_all ? 'global limits' : 'none'})`, rl.mode)}
+            ${opt('off', 'Off', rl.mode)}${opt('global', 'Global limits', rl.mode)}
+            ${opt('custom', 'This route\'s own limits only', rl.mode)}${opt('both', 'Global limits plus this route\'s own', rl.mode)}
+          </select></div>
+        <div class="${p}-rl-custom">${zonesEditorHtml(`${p}-rl-zones`, rl.zones || [], false)}</div>
+        </fieldset>
+      </fieldset>
+      <fieldset class="fieldset ra-threats">
+        <legend>Threat blocking</legend>
+        <label class="toggle-label block" ${needsAttr('fail2ban', state.caps.fail2ban)}>
+          <input type="checkbox" id="${p}-fail2ban" ${checked(a.fail2ban_enabled)} ${state.caps.fail2ban || a.fail2ban_enabled ? '' : 'disabled'}> fail2ban: drop IPs banned on this host${needsInline('fail2ban')}</label>
+        <div class="${p}-f2b-on indent-block form-row">
+          <div class="form-group"><label>Never ban these IPs here (one per line)</label>
+            <textarea id="${p}-thr-ignore" rows="2" class="lines-input code-input">${esc(th.ignore_ips || '')}</textarea></div>
+          <div class="form-group"><label>External fail2ban ban file <span class="muted small">(optional)</span></label>
+            <input type="text" id="${p}-fail2ban-file" value="${esc(a.fail2ban_file || '')}"></div>
+        </div>
+        <label class="toggle-label block" ${state.caps.crowdsec || a.crowdsec_enabled ? '' : needsAttr('crowdsec', false)}>
+          <input type="checkbox" id="${p}-crowdsec" ${checked(a.crowdsec_enabled)} ${state.caps.crowdsec || a.crowdsec_enabled ? '' : 'disabled'}> CrowdSec: block clients with a CrowdSec ban decision${needsInline('crowdsec')}</label>
+        <div class="${p}-cs-on indent-block form-group"><label>Never block these IPs with CrowdSec here (one per line)</label>
+          <textarea id="${p}-cs-ignore" rows="2" class="lines-input code-input">${esc(th.crowdsec_ignore_ips || '')}</textarea></div>
+        <p class="muted small">Bans and the ban rules are the host's (Threat Blocking page and the host's Threat Blocking tab).</p>
+      </fieldset>
+      <fieldset class="fieldset ra-threats" ${needsAttr('geoip', state.caps.geoip)}>
+        <legend>GeoIP country filter ${state.caps.geoip ? '' : needsBadge('geoip', false)}</legend>
+        <fieldset class="plain-fieldset" ${state.caps.geoip ? '' : 'disabled'}>
+          <div class="form-row">
+            <div class="form-group"><label>Mode</label>
+              <select id="${p}-geoip-mode">${opt('', 'Disabled', a.geoip_mode || '')}${opt('whitelist', 'Allow only listed countries', a.geoip_mode === 'allow' ? 'whitelist' : a.geoip_mode)}${opt('blacklist', 'Block listed countries', a.geoip_mode === 'deny' ? 'blacklist' : a.geoip_mode)}</select></div>
+            <div class="form-group"><label>Countries</label>${countryPickerHtml(`${p}-geoip-countries`, a.geoip_countries)}</div>
+          </div>
+        </fieldset>
+      </fieldset>`;
+  }
+
+  function bindRouteAccess(root, p) {
+    const q = (sel) => root.querySelector(sel);
+    const all = (sel) => root.querySelectorAll(sel);
+    const syncIP = () => {
+      const t = q(`#${p}-ip-type`).value;
+      all(`.${p}-ip-on`).forEach((el) => el.classList.toggle('hidden', !t));
+      q(`#${p}-ip-values-label`).textContent = t === 'remote_ip_list' ? 'List file path(s), one per line' : 'IP addresses or CIDR ranges (one per line)';
+    };
+    const syncAuth = () => {
+      const m = (root.querySelector(`input[name="${p}-auth"]:checked`) || {}).value || 'none';
+      ['forward', 'basic', 'security'].forEach((k) => all(`.${p}-auth-${k}`).forEach((el) => el.classList.toggle('hidden', m !== k)));
+      all(`.${p}-auth-pick`).forEach((el) => el.classList.toggle('hidden', m === 'none'));
+    };
+    const syncRL = () => all(`.${p}-rl-custom`).forEach((el) => el.classList.toggle('hidden', !['custom', 'both'].includes(q(`#${p}-rl-mode`).value)));
+    const syncThr = () => {
+      all(`.${p}-f2b-on`).forEach((el) => el.classList.toggle('hidden', !q(`#${p}-fail2ban`).checked));
+      all(`.${p}-cs-on`).forEach((el) => el.classList.toggle('hidden', !q(`#${p}-crowdsec`).checked));
+    };
+    q(`#${p}-ip-type`).onchange = syncIP;
+    all(`input[name="${p}-auth"]`).forEach((r) => { r.onchange = syncAuth; });
+    q(`#${p}-rl-mode`).onchange = syncRL;
+    q(`#${p}-fail2ban`).onchange = syncThr;
+    q(`#${p}-crowdsec`).onchange = syncThr;
+    bindZonesEditor(root, `${p}-rl-zones`, false);
+    bindCountryPicker(root, `${p}-geoip-countries`);
+    syncIP(); syncAuth(); syncRL(); syncThr();
+  }
+
+  function readRouteAccess(root, p, base) {
+    const q = (sel) => root.querySelector(sel);
+    const v = (sel) => ((q(sel) || {}).value || '').trim();
+    const m = (root.querySelector(`input[name="${p}-auth"]:checked`) || {}).value || 'none';
+    const a = {
+      access_list_id: idOrNull(v(`#${p}-acl`)), lan_only: q(`#${p}-lan-only`).checked,
+      ip_match_type: v(`#${p}-ip-type`), ip_match_not: v(`#${p}-ip-not`) === '1', ip_match_values: q(`#${p}-ip-values`).value.trim(),
+      forward_auth_id: m === 'forward' ? idOrNull(v(`#${p}-fa`)) : null,
+      basic_auth_group_id: m === 'basic' ? idOrNull(v(`#${p}-ba`)) : null,
+      security_policy_id: m === 'security' ? idOrNull(v(`#${p}-secpol`)) : null,
+      auth_bypass_paths: m === 'none' ? '' : v(`#${p}-bypass`),
+      rate_limit: { mode: v(`#${p}-rl-mode`), zones: readZones(root, `${p}-rl-zones`) },
+      fail2ban_enabled: q(`#${p}-fail2ban`).checked, fail2ban_file: v(`#${p}-fail2ban-file`),
+      crowdsec_enabled: q(`#${p}-crowdsec`).checked,
+      threat: { ...((base && base.threat) || {}), ignore_ips: v(`#${p}-thr-ignore`), crowdsec_ignore_ips: v(`#${p}-cs-ignore`) },
+      geoip_mode: v(`#${p}-geoip-mode`), geoip_countries: v(`#${p}-geoip-countries`),
+    };
+    if (m === 'forward' && !a.forward_auth_id) throw new Error('Pick a forward auth provider (Access Control tab)');
+    if (m === 'basic' && !a.basic_auth_group_id) throw new Error('Pick a basic auth group (Access Control tab)');
+    if (m === 'security' && !a.security_policy_id) throw new Error('Pick a caddy-security policy (Access Control tab)');
+    return a;
+  }
+
+  // Tabs in a dialog: buttons .tab-btn[data-tab] show the matching .tab-pane[data-pane].
+  // Locked tabs explain themselves instead of opening.
+  function bindDialogTabs(ov, first, onShow, lockedMsg) {
+    const tabs = ov.$$('.tab-btn');
+    const show = (tab) => {
+      tabs.forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      ov.$$('.tab-pane').forEach((pn) => pn.classList.toggle('active', pn.dataset.pane === tab));
+      if (onShow) onShow(tab);
+    };
+    tabs.forEach((b) => {
+      b.onclick = () => {
+        if (b.classList.contains('tab-locked')) { Toast.show(lockedMsg || `${b.textContent.trim()} opens after saving.`, 'info'); return; }
+        show(b.dataset.tab);
+      };
+    });
+    show(first);
+    return show;
+  }
+
+  async function openRouteModal(host, route, faProviders, onSaved) {
+    const isNew = !route;
+    // Route access control and code belong to the host's Access Control section.
+    const accessLocked = host.can_edit !== false && Array.isArray(host.edit_sections) && host.edit_sections.length > 0 && !host.edit_sections.includes('access');
+    const isL4 = host.type === 'l4';
+    const r = route ? { ...route } : {
+      path_matcher: '', type: isL4 ? 'l4' : 'reverse_proxy', dest_scheme: 'http', dest_host: '', dest_port: '',
+      strip_prefix: '', prepend_prefix: '', websocket: false, proxy_headers: { ...DEFAULT_PROXY_HEADERS }, root_dir: '', browse_enabled: false,
+      custom_config: '', l4_matcher: 'tls', notes: '', access_override: false, access: null,
+    };
+    const generalL4 = `
+        ${l4MatcherHtml('r', r)}
+        <div class="form-row">
+          <div class="form-group"><label>Upstream host / IP</label><input type="text" id="r-dest-host" value="${esc(r.dest_host)}" required placeholder="10.0.0.5"></div>
+          <div class="form-group"><label>Upstream port</label><input type="text" id="r-dest-port" value="${esc(r.dest_port)}" required placeholder="443"></div>
+        </div>`;
+    if (isL4) {
+      const ov = openOverlay(isNew ? 'Add route' : 'Edit route', `<form id="route-form">${generalL4}
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" id="r-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">${isNew ? 'Create route' : 'Save route'}</button></div></form>`, { large: true, sticky: true });
+      ov.$('#r-cancel').onclick = ov.close;
+      bindL4Matcher(ov.el, 'r');
+      ov.$('#route-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const payload = { type: 'l4', l4_protocol: host.l4_protocol || 'tcp', dest_host: ov.$('#r-dest-host').value.trim(), dest_port: ov.$('#r-dest-port').value.trim(), custom_config: '', ...readL4Matcher(ov.el, 'r') };
+        try {
+          if (isNew) await API.post(`/api/hosts/${host.id}/routes`, payload);
+          else await API.put(`/api/routes/${r.id}`, payload);
+          Toast.show(isNew ? 'Route added (pending apply)' : 'Route saved (pending apply)', 'success');
+          ov.close();
+          if (onSaved) onSaved();
+          refreshTopbarStatus();
+        } catch (err) { Toast.show(err.message, 'error'); }
+      };
+      return;
+    }
+    const [groups, accessLists, secData, rlGlobal] = await Promise.all([
+      API.get('/api/basic-auth').catch(() => []),
+      API.get('/api/access-lists').catch(() => []),
+      API.get('/api/security').catch(() => ({ config: { policies: [] } })),
+      API.get('/api/ratelimit').catch(() => ({ zones: [] })),
+    ]);
+    const secPolicies = ((secData && secData.config) || {}).policies || [];
+    const ctx = { faProviders, groups, accessLists, secPolicies, rlGlobal };
+    const names = { fa: {}, ba: {}, sec: {}, acl: {} };
+    (faProviders || []).forEach((x) => { names.fa[x.id] = x.name; });
+    (groups || []).forEach((x) => { names.ba[x.id] = x.name; });
+    secPolicies.forEach((x) => { names.sec[x.id] = x.name; });
+    (accessLists || []).forEach((x) => { names.acl[x.id] = x.name; });
+    const hostAccess = accessOf(host);
+    // Override starts from the host's settings, so switching it on changes nothing until edited.
+    const startAccess = r.access_override && r.access ? r.access : hostAccess;
+    const html = `
+      <div class="tabs" id="route-modal-tabs">
+        <button type="button" class="tab-btn" data-tab="general">General</button>
+        <button type="button" class="tab-btn" data-tab="access">Access Control${r.access_override ? ' <span class="tab-plugin" title="This route has its own access control">&#9679;</span>' : ''}</button>
+        <button type="button" class="tab-btn" data-tab="threats">Threat Blocking</button>
+        <button type="button" class="tab-btn" data-tab="notes">Notes</button>
+        <button type="button" class="tab-btn ${isNew ? 'tab-locked' : ''}" data-tab="advanced">Advanced (Code)</button>
+      </div>
+      <form id="route-form" autocomplete="off">
+        <div class="tab-pane" data-pane="general">
+          <fieldset class="fieldset"><legend>Match</legend>
+            <div class="form-row">
+              <div class="form-group"><label>Path matcher</label><input type="text" id="r-path" value="${esc(r.path_matcher)}" placeholder="/api/*"></div>
+              <div class="form-group"><label>Route type</label>
+                <select id="r-type">${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, r.type)}${opt('static', TYPE_LABELS.static, r.type)}${opt('custom', 'Custom directives', r.type)}</select></div>
+            </div>
+          </fieldset>
+          <fieldset class="fieldset rt-section" data-type="reverse_proxy"><legend>Target</legend>
+            <div class="form-row">
+              <div class="form-group"><label>Upstream scheme</label><select id="r-dest-scheme">${opt('http', 'http', r.dest_scheme)}${opt('https', 'https', r.dest_scheme)}</select></div>
+              <div class="form-group"><label>Upstream host / IP</label><input type="text" id="r-dest-host" value="${esc(r.dest_host)}" placeholder="127.0.0.1"></div>
+              <div class="form-group"><label>Upstream port</label><input type="text" id="r-dest-port" value="${esc(r.dest_port)}" placeholder="8080"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>Strip path prefix</label><input type="text" id="r-strip" value="${esc(r.strip_prefix)}" placeholder="/api"></div>
+              <div class="form-group"><label>Prepend path prefix</label><input type="text" id="r-prepend" value="${esc(r.prepend_prefix)}"></div>
+            </div>
+            ${proxyHeadersHtml('r', r.proxy_headers, { websocket: r.websocket })}
+          </fieldset>
+          <fieldset class="fieldset rt-section" data-type="static"><legend>Target</legend>
+            <div class="form-row">
+              <div class="form-group"><label>Root directory</label><input type="text" id="r-root" value="${esc(r.root_dir)}"></div>
+              <div class="form-group"><label>&nbsp;</label><label class="toggle-label"><input type="checkbox" id="r-browse" ${checked(r.browse_enabled)}> Directory browsing</label></div>
+            </div>
+          </fieldset>
+          <fieldset class="fieldset rt-section" data-type="custom"><legend>Target</legend>
+            <div class="form-group"><label>Directives inside the handle block</label><textarea id="r-custom" class="code-input" rows="5">${esc(r.custom_config)}</textarea></div>
+          </fieldset>
+        </div>
+        <div class="tab-pane" data-pane="access">
+          ${accessLocked ? '<div class="info-banner">You can view this route\'s access control, but changing it needs permission for the host\'s Access Control section.</div>' : ''}
+          <fieldset class="plain-fieldset" ${accessLocked ? 'disabled' : ''}>
+          <fieldset class="fieldset"><legend>Where this route's access control comes from</legend>
+            <div class="radio-row">
+              <label class="toggle-label"><input type="radio" name="r-acc-src" value="inherit" ${checked(!r.access_override)}> Inherit from the host</label>
+              <label class="toggle-label"><input type="radio" name="r-acc-src" value="own" ${checked(r.access_override)}> Use access control specific to this route</label>
+            </div>
+            <p class="muted small r-acc-inherit">The host's rules apply: ${esc(accessSummary(hostAccess, names))}. Change them in the host's Access Control tab.</p>
+            <p class="muted small r-acc-own">Only the rules below apply to this route; the host's rules don't. The host's maintenance and backend-down pages still do.</p>
+          </fieldset>
+          <div class="r-acc-own">${routeAccessHtml('ra', startAccess, ctx)}</div>
+          </fieldset>
+        </div>
+        <div class="tab-pane" data-pane="threats">
+          ${accessLocked ? '<div class="info-banner">You can view this route\'s threat blocking, but changing it needs permission for the host\'s Access Control section.</div>' : ''}
+          <fieldset class="plain-fieldset" ${accessLocked ? 'disabled' : ''}>
+          <p class="muted small r-acc-inherit">Bans, CrowdSec and the country filter follow the host's Threat Blocking tab. To set them for this route only, choose "Use access control specific to this route" on the Access Control tab.</p>
+          <div class="r-acc-own" id="r-thr-own"></div>
+          ${host.type !== 'l4' ? wafFieldsetHtml('rw', r.waf, `Inherit from the host (${(WAF_MODES[(host.waf && host.waf.mode && host.waf.mode !== 'inherit') ? host.waf.mode : (state.wafGlobal || {}).mode] || 'as set there').toLowerCase()})`) : ''}
+          </fieldset>
+        </div>
+        <div class="tab-pane" data-pane="notes">
+          <fieldset class="fieldset"><legend>Notes</legend>
+          <div class="form-group"><label>Notes <span class="muted small">(also written as a comment in the route's block)</span></label>
+            <textarea id="r-notes" rows="5" placeholder="What this route is for, who owns it...">${esc(r.notes || '')}</textarea></div>
+          </fieldset>
+        </div>
+        <div class="tab-pane" data-pane="advanced"><div id="r-adv-wrap"><p class="muted">Loading...</p></div></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="r-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">${isNew ? 'Create route' : 'Save route'}</button>
+        </div>
+      </form>`;
+    const ov = openOverlay(isNew ? 'Add route' : `Edit route: ${esc(r.path_matcher || '(all paths)')}`, html, { xl: true, sticky: true });
+    const $ = ov.$;
+    // The route's own fail2ban, CrowdSec and country rules live on the Threat Blocking tab.
+    const thrOwn = $('#r-thr-own');
+    if (thrOwn) ov.$$('.ra-threats').forEach((el) => thrOwn.appendChild(el));
+    $('#r-cancel').onclick = ov.close;
+    const sync = () => ov.$$('.rt-section').forEach((sct) => sct.classList.toggle('hidden', sct.dataset.type !== $('#r-type').value));
+    $('#r-type').onchange = sync;
+    sync();
+    bindProxyHeaders(ov.el, 'r');
+    bindRouteAccess(ov.el, 'ra');
+    bindWAF(ov.el, 'rw');
+    const syncSrc = () => {
+      const own = (ov.el.querySelector('input[name="r-acc-src"]:checked') || {}).value === 'own';
+      ov.$$('.r-acc-own').forEach((el) => el.classList.toggle('hidden', !own));
+      ov.$$('.r-acc-inherit').forEach((el) => el.classList.toggle('hidden', own));
+    };
+    ov.$$('input[name="r-acc-src"]').forEach((x) => { x.onchange = syncSrc; });
+    syncSrc();
+    bindDialogTabs(ov, 'general', (tab) => {
+      if (tab === 'advanced' && !isNew) {
+        const unsaved = ov.isDirty();
+        loadHostLines(host.id, Boolean(host.can_edit !== false) && !accessLocked && !unsaved, unsaved, { wrap: $('#r-adv-wrap'), routeID: r.id });
+      }
+    }, 'Advanced (Code) opens once the route is added: fill in General, then click Create route.');
+    $('#route-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const v = (id) => ($(id)?.value || '').trim();
+      const own = (ov.el.querySelector('input[name="r-acc-src"]:checked') || {}).value === 'own';
+      const payload = {
+        path_matcher: v('#r-path'), type: v('#r-type'), dest_scheme: v('#r-dest-scheme'), dest_host: v('#r-dest-host'), dest_port: v('#r-dest-port'),
+        strip_prefix: v('#r-strip'), prepend_prefix: v('#r-prepend'), websocket: Boolean($('#r-websocket')?.checked),
+        proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
+        custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
+        forward_auth_id: null, auth_bypass_paths: '', waf: readWAF(ov.el, 'rw'),
+      };
+      try {
+        if (own) payload.access = readRouteAccess(ov.el, 'ra', startAccess);
+        else if (r.access) payload.access = r.access;
+      } catch (err) {
+        Toast.show(err.message, 'error', 7000);
+        ov.el.querySelector('.tab-btn[data-tab="access"]').click();
+        return;
+      }
+      try {
+        if (isNew) await API.post(`/api/hosts/${host.id}/routes`, payload);
+        else await API.put(`/api/routes/${r.id}`, payload);
+        Toast.show(isNew ? 'Route added (pending apply)' : 'Route saved (pending apply)', 'success');
+        ov.close();
+        if (onSaved) onSaved();
+        refreshTopbarStatus();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+  // ---------- Advanced: line-level code injection ----------
+  // The code view of a host, or (opts.routeID) of one route's block. Route blocks are
+  // read-only in the host's view: their code is edited in the route's own tab.
+  async function loadHostLines(hostID, editable, unsaved = false, opts = {}) {
+    const wrap = opts.wrap || document.getElementById('advanced-lines-wrap');
+    if (!wrap) return;
+    const routeID = opts.routeID || null;
+    const reload = () => loadHostLines(hostID, editable, false, opts);
+    const showSrc = localStorage.getItem('cmddy_line_src') === '1';
+    try {
+      const [lines, blocks] = await Promise.all([
+        API.get(routeID ? `/api/routes/${routeID}/lines` : `/api/hosts/${hostID}/lines`),
+        API.get(`/api/hosts/${hostID}/custom-blocks`).catch(() => []),
+      ]);
+      const blockByID = {};
+      (blocks || []).forEach((b) => { blockByID[b.id] = b; });
+      const gap = (idx) => (editable ? `<div class="insert-gap" data-insert="${idx}"><button type="button" class="insert-gap-btn">+ Insert custom code here</button></div>` : '');
+      const what = routeID ? 'route' : 'host';
+      let html = `${unsaved ? `<div class="info-banner warn-banner">This ${what} has unsaved changes. Save it first, then you can add or change custom code here (it is placed by line in the saved configuration).</div>` : ''}
+        <div class="adv-tools"><label class="toggle-label"><input type="checkbox" id="adv-src" ${checked(showSrc)}> Show where each line comes from (click a line)</label>
+        <span class="muted small">${routeID ? 'Route code can only be added inside this route\'s block.' : 'Custom code can only be added inside this host\'s block. Route blocks are edited in each route\'s Advanced (Code) tab.'}</span></div>
+        <div id="adv-src-info" class="src-info ${showSrc ? '' : 'hidden'}">Click a line to see which setting it comes from.</div>
+        <div class="code-lines-container ${showSrc ? 'src-mode' : ''}">`;
+      (lines || []).forEach((ln, li) => {
+        const isCustom = Boolean(ln.custom_block_id);
+        const lockedRoute = !routeID && ln.route_code;
+        const cls = (ln.is_marker ? 'code-line-row marker-line' : (isCustom ? 'code-line-row custom-line' : 'code-line-row')) + (ln.outside ? ' outside-line' : '') + (!routeID && ln.route_id ? ' route-line' : '');
+        const actions = editable && !lockedRoute && ln.is_marker && ln.content.includes('# CC_ANCHOR:') ? `
+          <span class="line-actions">
+            <button type="button" class="btn btn-secondary btn-xs btn-edit-cb" data-cbid="${ln.custom_block_id}">Edit</button>
+            <button type="button" class="btn btn-danger btn-xs btn-del-cb" data-cbid="${ln.custom_block_id}">Remove</button>
+          </span>` : '';
+        html += `<div class="${cls}" data-li="${li}"><span class="line-num">${ln.number}</span><span class="line-text">${esc(ln.content)}</span>${actions}</div>`;
+        if (!isCustom && ln.insert_index >= 0) html += gap(ln.insert_index);
+      });
+      html += '</div>';
+      if (!lines || lines.length === 0) html = '<p class="muted">Nothing generated for this host (is it disabled or missing a target?).</p>';
+      wrap.innerHTML = html;
+      const box = wrap.querySelector('.code-lines-container');
+      const info = wrap.querySelector('#adv-src-info');
+      const srcToggle = wrap.querySelector('#adv-src');
+      if (srcToggle) {
+        srcToggle.onchange = () => {
+          localStorage.setItem('cmddy_line_src', srcToggle.checked ? '1' : '0');
+          box.classList.toggle('src-mode', srcToggle.checked);
+          info.classList.toggle('hidden', !srcToggle.checked);
+          wrap.querySelectorAll('.code-line-row.src-selected').forEach((x) => x.classList.remove('src-selected'));
+        };
+        box.addEventListener('click', (e) => {
+          if (!srcToggle.checked) return;
+          const row = e.target.closest('.code-line-row');
+          if (!row || e.target.closest('button')) return;
+          const ln = lines[Number(row.dataset.li)];
+          if (!ln) return;
+          wrap.querySelectorAll('.code-line-row.src-selected').forEach((x) => x.classList.remove('src-selected'));
+          row.classList.add('src-selected');
+          const parts = String(ln.source || 'This host').split(' > ');
+          info.innerHTML = `<span class="muted small">Line ${esc(ln.number)}:</span> ${parts.map((x) => `<span class="src-crumb">${esc(x)}</span>`).join('<span class="src-sep">&rsaquo;</span>')}`;
+        });
+      }
+      if (!editable) return;
+      wrap.querySelectorAll('.insert-gap').forEach((g) => { g.onclick = () => openCustomBlockEditor(hostID, Number(g.dataset.insert), null, routeID, reload); });
+      wrap.querySelectorAll('.btn-edit-cb').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const cb = blockByID[Number(btn.dataset.cbid)];
+          if (cb) openCustomBlockEditor(hostID, cb.line_index, cb, routeID, reload);
+        };
+      });
+      wrap.querySelectorAll('.btn-del-cb').forEach((btn) => {
+        btn.onclick = async (e) => {
+          e.stopPropagation();
+          if (!await confirmAction('Remove this custom code block?')) return;
+          try {
+            await API.del(`/api/custom-blocks/${btn.dataset.cbid}`);
+            Toast.show('Custom block removed (pending apply)', 'success');
+            reload();
+            refreshTopbarStatus();
+          } catch (err) { Toast.show(err.message, 'error'); }
+        };
+      });
+    } catch (e) {
+      wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+    }
+  }
+
+  function openCustomBlockEditor(hostID, lineIndex, existing, routeID = null, reload = null) {
+    const isNew = !existing;
+    const ov = openOverlay(isNew ? `Insert custom directives (position ${lineIndex})` : `Edit custom block (${esc(existing.anchor_ref)})`, `
+      <form id="cb-form">
+        <div class="form-group"><label>Caddyfile directives</label>
+          <textarea id="cb-content" class="code-input" rows="8" required placeholder="header X-Custom-Header &quot;value&quot;&#10;encode gzip">${esc(existing ? existing.content : '')}</textarea></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cb-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">${isNew ? 'Insert block' : 'Save block'}</button>
+        </div>
+      </form>`, { large: true, sticky: true });
+    ov.$('#cb-cancel').onclick = ov.close;
+    ov.$('#cb-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const content = ov.$('#cb-content').value;
+      try {
+        if (isNew) await API.post('/api/custom-blocks', { host_id: hostID, route_id: routeID, line_index: lineIndex, content });
+        else await API.put(`/api/custom-blocks/${existing.id}`, { content });
+        Toast.show('Custom block saved (pending apply)', 'success');
+        ov.close();
+        if (reload) reload(); else loadHostLines(hostID, true);
+        refreshTopbarStatus();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+    ov.$('#cb-content').setAttribute('spellcheck', 'false');
+  }
+
+  // ========== Access Control (forward auth + basic auth groups) ==========
+  const ACC_TABS = [['forward', 'Forward auth'], ['basic', 'Basic auth'], ['ip', 'IP access lists'], ['security', 'caddy-security'], ['ratelimit', 'Rate limits']];
+  async function renderAccessControl() {
+    const main = document.getElementById('main-content');
+    const editable = canEditGlobal();
+    const tabBadge = (k) => ((k === 'security' && !state.caps.security) || (k === 'ratelimit' && !state.caps.ratelimit) ? ' <span class="tab-plugin" title="Needs a plugin">&#9679;</span>' : '');
+    main.innerHTML = `
+      <div class="tabs settings-tabs" id="acc-tabs">${ACC_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}${tabBadge(k)}</button>`).join('')}</div>
+      <div class="tab-pane" data-pane="forward"><div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Forward auth providers</h3>
+            <p class="muted">External sign-in servers (Authentik, Authelia, VoidAuth, Tinyauth, oauth2-proxy for Keycloak, Kanidm or Pocket ID...). Pick a preset when adding one. Only HTTP(S) hosts can use them.</p>
+          </div>
+          ${editable ? '<button id="btn-add-fa" class="btn btn-primary btn-sm">+ Add Provider</button>' : ''}
+        </div>
+        <div id="fa-list"><p class="muted">Loading providers...</p></div>
+      </div></div>
+      <div class="tab-pane" data-pane="basic"><div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Basic auth groups</h3>
+            <p class="muted">Reusable user groups rendered as Caddyfile snippets. Link a group to any HTTP(S) host that doesn't use another sign-in method. A group can keep its users inline or in a <span class="mono">.basicauth</span> file in the data directory.</p>
+          </div>
+          ${editable ? '<button id="btn-add-ba" class="btn btn-primary btn-sm">+ Add Group</button>' : ''}
+        </div>
+        <div id="ba-list"><p class="muted">Loading groups...</p></div>
+      </div></div>
+      <div class="tab-pane" data-pane="ip"><div class="card">
+        <div class="card-header">
+          <div>
+            <h3>IP access lists</h3>
+            <p class="muted">Reusable, ordered allow / deny rules for client addresses: static IPs and CIDR ranges, list files, the LAN, and hostnames (DNS, ${needsBadge('remote_host', state.caps.remote_host)}). Link a list to HTTP(S) hosts in their Access Control tab. The host's own LAN-only and IP matcher options still work for every host type, including L4.</p>
+          </div>
+          ${editable ? '<button id="btn-add-acl" class="btn btn-primary btn-sm">+ Add access list</button>' : ''}
+        </div>
+        <div id="acl-list"><p class="muted">Loading...</p></div>
+      </div></div>
+      <div class="tab-pane" data-pane="security"><div id="acc-sec"><div class="card"><p class="muted">Loading...</p></div></div></div>
+      <div class="tab-pane" data-pane="ratelimit"><div id="acc-rl"><div class="card"><p class="muted">Loading...</p></div></div></div>
+    `;
+    if (editable) {
+      document.getElementById('btn-add-fa').onclick = () => openForwardAuthEditModal(null, loadForwardAuthTable);
+      document.getElementById('btn-add-ba').onclick = () => openBasicAuthModal(null);
+      document.getElementById('btn-add-acl').onclick = () => openAccessListModal(null, loadAccessLists);
+    }
+    const loaded = {};
+    // Only the inline basic auth permission (no Access Control view): show just that tab.
+    const baOnly = featLevel('access') === 'none';
+    if (baOnly) main.querySelectorAll('#acc-tabs .tab-btn').forEach((bt) => bt.classList.toggle('hidden', bt.dataset.tab !== 'basic'));
+    const setTab = (tab) => {
+      if (!ACC_TABS.some(([k]) => k === tab)) tab = 'forward';
+      if (baOnly) tab = 'basic';
+      main.querySelectorAll('#acc-tabs .tab-btn').forEach((bt) => bt.classList.toggle('active', bt.dataset.tab === tab));
+      main.querySelectorAll(':scope > .tab-pane').forEach((pn) => pn.classList.toggle('active', pn.dataset.pane === tab));
+      localStorage.setItem('cmddy_access_tab', tab);
+      if (window.location.hash !== `#/access/${tab}`) window.history.replaceState(null, '', `#/access/${tab}`);
+      if (loaded[tab]) return;
+      loaded[tab] = true;
+      if (tab === 'forward') loadForwardAuthTable();
+      if (tab === 'basic') loadBasicAuthGroups();
+      if (tab === 'ip') loadAccessLists();
+      if (tab === 'security') loadSecurityPane();
+      if (tab === 'ratelimit') loadRateLimitPane();
+    };
+    main.querySelectorAll('#acc-tabs .tab-btn').forEach((bt) => { bt.onclick = () => setTab(bt.dataset.tab); });
+    setTab(state.subRoute || localStorage.getItem('cmddy_access_tab') || 'forward');
+  }
+
+  // Forward auth presets: they only pre-fill the form; every field stays editable.
+  const AUTHENTIK_HEADERS = 'X-Authentik-Username\nX-Authentik-Groups\nX-Authentik-Entitlements\nX-Authentik-Email\nX-Authentik-Name\nX-Authentik-Uid\nX-Authentik-Jwt\nX-Authentik-Meta-Jwks\nX-Authentik-Meta-Outpost\nX-Authentik-Meta-Provider\nX-Authentik-Meta-App\nX-Authentik-Meta-Version';
+  const REMOTE_HEADERS = 'Remote-User\nRemote-Groups\nRemote-Email\nRemote-Name';
+  const OAUTH2P = {
+    url: 'http://oauth2-proxy:4180', auth_path: '/oauth2/auth', trust_headers: 'X-Auth-Request-User\nX-Auth-Request-Email\nX-Auth-Request-Groups\nX-Auth-Request-Preferred-Username',
+    proxy_paths: '/oauth2/*', login_redirect: '/oauth2/sign_in?rd={scheme}://{host}{uri}', extra_config: 'header_up X-Real-IP {remote_host}',
+  };
+  const FA_PRESETS = [
+    { id: 'authentik', name: 'Authentik', url: 'http://authentik-server:9000', auth_path: '/outpost.goauthentik.io/auth/caddy', trust_headers: AUTHENTIK_HEADERS,
+      proxy_paths: '/outpost.goauthentik.io/*', extra_config: 'trusted_proxies private_ranges',
+      note: 'In Authentik, create a Proxy Provider in "Forward auth (single application)" mode, add it to an application and to the embedded outpost (or use your own outpost\'s address as the URL). The outpost path is passed straight through on every protected host.' },
+    { id: 'authelia', name: 'Authelia', url: 'http://authelia:9091', auth_path: '/api/authz/forward-auth', trust_headers: REMOTE_HEADERS,
+      note: 'For Authelia 4.38 and newer. Older versions use /api/verify?rd=https://auth.example.com/ as the verify path. Authelia must know the protected domains in access_control and session.cookies.' },
+    { id: 'voidauth', name: 'VoidAuth', url: 'http://voidauth:3000', auth_path: '/api/authz/forward-auth', trust_headers: REMOTE_HEADERS,
+      note: 'VoidAuth uses the same forward-auth endpoint style as Authelia. Check the VoidAuth docs for your version if sign-in loops: the verify path and header names are set there.' },
+    { id: 'tinyauth', name: 'Tinyauth', url: 'http://tinyauth:3000', auth_path: '/api/auth/caddy', trust_headers: 'Remote-User\nRemote-Email\nRemote-Name\nRemote-Groups',
+      note: 'Set Tinyauth\'s APP_URL to its own public address. Tinyauth can sign users in with local users or any OIDC/OAuth provider (Pocket ID, Google, GitHub...).' },
+    { id: 'pocketid', name: 'Pocket ID (through Tinyauth)', url: 'http://tinyauth:3000', auth_path: '/api/auth/caddy', trust_headers: 'Remote-User\nRemote-Email\nRemote-Name\nRemote-Groups',
+      note: 'Pocket ID is a passkey OIDC provider and has no forward-auth endpoint of its own. Run Tinyauth (or oauth2-proxy) in front and point its generic OAuth/OIDC settings at Pocket ID; this preset talks to Tinyauth.' },
+    { id: 'oauth2proxy', name: 'oauth2-proxy', ...OAUTH2P,
+      note: 'Run oauth2-proxy with --reverse-proxy=true and --set-xauthrequest=true. Visitors who are not signed in are sent to /oauth2/sign_in, which is passed straight through to oauth2-proxy.' },
+    { id: 'keycloak', name: 'Keycloak (through oauth2-proxy)', ...OAUTH2P,
+      note: 'Keycloak speaks OIDC, not forward auth. Run oauth2-proxy with --provider=keycloak-oidc and --oidc-issuer-url=https://keycloak.example.com/realms/<realm>; this preset talks to oauth2-proxy.' },
+    { id: 'kanidm', name: 'Kanidm (through oauth2-proxy)', ...OAUTH2P,
+      note: 'Kanidm is an OIDC provider. Create an OAuth2 client in Kanidm and run oauth2-proxy with --provider=oidc and --oidc-issuer-url=https://idm.example.com/oauth2/openid/<client>; this preset talks to oauth2-proxy.' },
+    { id: 'zitadel', name: 'Zitadel (through oauth2-proxy)', ...OAUTH2P,
+      note: 'Zitadel is an OIDC provider. Run oauth2-proxy with --provider=oidc pointing at your Zitadel issuer; this preset talks to oauth2-proxy.' },
+    { id: 'custom', name: 'Custom / other', url: '', auth_path: '', trust_headers: '', note: 'Fill in the fields yourself.' },
+  ];
+
+  // Which hosts use each Access Control item (count, with the host names in a tooltip).
+  async function fetchAccessUsage() {
+    try { state.accUsage = await API.get('/api/access-usage'); } catch { state.accUsage = null; }
+    return state.accUsage;
+  }
+  function usageCell(kind, key, fallback) {
+    if (!state.accUsage) return fallback === undefined ? '' : (fallback ? `${fallback} host${fallback === 1 ? '' : 's'}` : '<span class="muted">unused</span>');
+    const u = (state.accUsage[kind] || {})[String(key)] || { hosts: [], hidden: 0 };
+    const n = u.hosts.length + (u.hidden || 0);
+    if (!n) return '<span class="muted">unused</span>';
+    const tip = u.hosts.map((x) => x.name).join('\n') + (u.hidden ? `${u.hosts.length ? '\n' : ''}+ ${u.hidden} host${u.hidden === 1 ? '' : 's'} you can't see` : '');
+    return `<span class="usage-count" title="${esc(tip)}">${n} host${n === 1 ? '' : 's'}</span>`;
+  }
+
+  async function loadForwardAuthTable() {
+    const wrap = document.getElementById('fa-list');
+    if (!wrap) return;
+    try {
+      const [list, prov] = await Promise.all([API.get('/api/forward-auth'), API.get('/api/health/providers').catch(() => ({})), fetchAccessUsage()]);
+      if (!list || list.length === 0) { wrap.innerHTML = '<p class="muted">No forward auth providers configured.</p>'; return; }
+      const editable = canEditGlobal();
+      wrap.innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Name</th><th>Status</th><th>URL</th><th>Verify path</th><th>Copied headers</th><th>Used by</th><th></th></tr></thead>
+        <tbody>${list.map((p) => `
+          <tr><td><strong>${esc(p.name)}</strong>${p.preset && p.preset !== 'custom' ? ` <span class="badge badge-muted">${esc((FA_PRESETS.find((x) => x.id === p.preset) || {}).name || p.preset)}</span>` : ''}</td>
+          <td class="nowrap">${p.health_check ? healthBadge((prov || {})[p.id], true, 'Server') : '<span class="badge badge-muted" title="Health check turned off for this provider">Not checked</span>'}</td>
+          <td class="mono">${esc(p.url)}</td><td class="mono">${esc(p.auth_path)}</td>
+          <td class="mono small">${esc((p.trust_headers || '').replace(/\n/g, ', '))}${p.proxy_paths ? `<div class="muted">pass-through: ${esc(p.proxy_paths.replace(/\n/g, ', '))}</div>` : ''}</td>
+          <td class="nowrap">${usageCell('forward_auth', p.id, null)}</td>
+          <td class="nowrap">${editable ? `<button class="btn btn-secondary btn-sm btn-edit-fa" data-id="${p.id}">Edit</button>
+            <button class="btn btn-danger btn-sm btn-del-fa" data-id="${p.id}">Delete</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>`;
+      if (!editable) return;
+      list.forEach((p) => {
+        wrap.querySelector(`.btn-edit-fa[data-id="${p.id}"]`).onclick = () => openForwardAuthEditModal(p, loadForwardAuthTable);
+        wrap.querySelector(`.btn-del-fa[data-id="${p.id}"]`).onclick = async () => {
+          if (!await confirmAction(`Delete provider "${p.name}"? Hosts using it lose forward auth.`)) return;
+          try { await API.del(`/api/forward-auth/${p.id}`); Toast.show('Provider deleted', 'success'); loadForwardAuthTable(); refreshTopbarStatus(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      });
+    } catch (e) {
+      wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+    }
+  }
+
+  function openForwardAuthEditModal(provider, onSaved) {
+    const isNew = !provider;
+    const p = provider || { name: '', url: '', auth_path: '', trust_headers: '', proxy_paths: '', health_check: true, preset: '', login_redirect: '', extra_config: '' };
+    const ov = openOverlay(isNew ? 'Add forward auth provider' : 'Edit forward auth provider', `
+      <form id="fa-edit-form">
+        <div class="preset-bar" data-footer-left title="Fills in the fields; you can change all of them">
+          <label for="fa-preset-sel">${isNew ? 'Start from a preset' : 'Preset'}</label>
+          <select id="fa-preset-sel">${opt('', 'Choose a preset...', p.preset || '')}${FA_PRESETS.map((x) => opt(x.id, x.name, p.preset || '')).join('')}</select>
+        </div>
+        <div id="fa-preset-note" class="info-banner ${p.preset ? '' : 'hidden'}">${esc((FA_PRESETS.find((x) => x.id === p.preset) || {}).note || '')}</div>
+        <div class="form-group"><label>Provider name</label><input type="text" id="fa-name" value="${esc(p.name)}" required placeholder="Authelia"></div>
+        <div class="form-row">
+          <div class="form-group"><label>Auth server URL</label><input type="text" id="fa-url" value="${esc(p.url)}" required placeholder="http://authelia:9091"></div>
+          <div class="form-group"><label>Verify URI path</label><input type="text" id="fa-path" value="${esc(p.auth_path)}" placeholder="/api/authz/forward-auth"></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Headers to copy from the auth response (one per line)</label>
+            <textarea id="fa-headers" class="code-input" rows="4" placeholder="Remote-User&#10;Remote-Groups">${esc(p.trust_headers)}</textarea></div>
+          <div class="form-group"><label>Pass-through paths <span class="muted small">(sent straight to the auth server on every protected host)</span></label>
+            <textarea id="fa-proxy" class="code-input" rows="4" placeholder="/outpost.goauthentik.io/*">${esc(p.proxy_paths || '')}</textarea></div>
+        </div>
+        <details class="fa-adv" ${p.login_redirect || p.extra_config ? 'open' : ''}><summary>More options</summary>
+          <div class="form-row">
+            <div class="form-group"><label>When not signed in (401), redirect to <span class="muted small">(optional)</span></label>
+              <input type="text" id="fa-login" class="mono" value="${esc(p.login_redirect || '')}" placeholder="/oauth2/sign_in?rd={scheme}://{host}{uri}">
+              <p class="muted small">For oauth2-proxy and similar servers that answer 401 instead of redirecting. Caddy placeholders work.</p></div>
+            <div class="form-group"><label>Extra lines inside forward_auth <span class="muted small">(optional)</span></label>
+              <textarea id="fa-extra" class="code-input" rows="3" placeholder="header_up X-Forwarded-Uri {uri}&#10;trusted_proxies private_ranges">${esc(p.extra_config || '')}</textarea></div>
+          </div>
+        </details>
+        <label class="toggle-label block"><input type="checkbox" id="fa-health" ${checked(p.health_check !== false)}> Health-check this server and show a "sign-in unavailable" page while it is down</label>
+        <p class="muted small indent">Uses a TCP connect to the URL's host and port, with the timing and down-page settings from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>. Without it, visitors get Caddy's 502 error while the auth server is down.</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="fa-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">${isNew ? 'Create provider' : 'Save provider'}</button>
+        </div>
+      </form>`, { sticky: true, large: true });
+    let preset = p.preset || '';
+    ov.$('#fa-cancel').onclick = ov.close;
+    const presetSel = ov.$('#fa-preset-sel');
+    presetSel.onchange = async () => {
+      const x = FA_PRESETS.find((y) => y.id === presetSel.value);
+      if (!x) { presetSel.value = preset; return; }
+      const filled = ['#fa-url', '#fa-path', '#fa-headers', '#fa-proxy', '#fa-login', '#fa-extra'].some((id) => ov.$(id).value.trim());
+      if (filled && x.id !== preset && !await confirmAction(`Fill in the ${x.name} defaults? This replaces the URL, path, headers and options in the form.`)) { presetSel.value = preset; return; }
+      preset = x.id;
+      if (x.id !== 'custom') {
+        if (!ov.$('#fa-name').value.trim()) ov.$('#fa-name').value = x.name.replace(/ \(.*\)$/, '');
+        ov.$('#fa-url').value = x.url || '';
+        ov.$('#fa-path').value = x.auth_path || '';
+        ov.$('#fa-headers').value = x.trust_headers || '';
+        ov.$('#fa-proxy').value = x.proxy_paths || '';
+        ov.$('#fa-login').value = x.login_redirect || '';
+        ov.$('#fa-extra').value = x.extra_config || '';
+        if (x.login_redirect || x.extra_config) ov.$('.fa-adv').open = true;
+      }
+      const note = ov.$('#fa-preset-note');
+      note.textContent = `${x.note} Change the URL to where the server runs on your network.`;
+      note.classList.remove('hidden');
+    };
+    ov.$('#fa-edit-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = {
+        name: ov.$('#fa-name').value.trim(), url: ov.$('#fa-url').value.trim(),
+        auth_path: ov.$('#fa-path').value.trim(), trust_headers: ov.$('#fa-headers').value,
+        proxy_paths: ov.$('#fa-proxy').value, health_check: ov.$('#fa-health').checked, preset,
+        login_redirect: ov.$('#fa-login').value.trim(), extra_config: ov.$('#fa-extra').value,
+      };
+      try {
+        if (isNew) await API.post('/api/forward-auth', payload);
+        else await API.put(`/api/forward-auth/${p.id}`, payload);
+        Toast.show(isNew ? 'Provider saved' : 'Provider saved; hosts using it are pending apply', 'success');
+        ov.close();
+        if (onSaved) onSaved();
+        refreshTopbarStatus();
+        if (!isNew) validateSoon();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+  async function loadBasicAuthGroups() {
+    const wrap = document.getElementById('ba-list');
+    if (!wrap) return;
+    try {
+      const [bal] = await Promise.all([API.get('/api/basic-auth'), fetchAccessUsage()]);
+      const list = bal || [];
+      if (list.length === 0) { wrap.innerHTML = '<p class="muted">No basic auth groups yet.</p>'; return; }
+      const editable = canEditGlobal();
+      const inlineOnly = !editable && canInlineBA();
+      wrap.innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Group</th><th>Source</th><th>Users</th><th>Used by</th><th></th></tr></thead>
+        <tbody>${list.map((g) => {
+          const src = g.source_type === 'file'
+            ? `<span class="mono">${esc(g.file_name)}</span> ${g.file_exists ? '' : '<span class="badge badge-danger">file missing</span>'}`
+            : 'Inline';
+          const users = g.source_type === 'file' ? formatNum(g.file_users) : (g.users || []).map((u) => esc(u.username)).join(', ') || '<span class="muted">none</span>';
+          return `<tr><td><strong>${esc(g.name)}</strong></td><td>${src}</td><td>${users}</td>
+            <td class="nowrap">${usageCell('basic_auth', g.id, g.used_by || 0)}</td>
+            <td class="nowrap">${editable || (inlineOnly && g.source_type !== 'file') ? `<button class="btn btn-secondary btn-sm btn-edit-ba" data-id="${g.id}">${editable ? 'Edit' : 'Edit users'}</button>` : ''}
+              ${editable ? `<button class="btn btn-danger btn-sm btn-del-ba" data-id="${g.id}">Delete</button>` : ''}</td></tr>`;
+        }).join('')}</tbody></table></div>`;
+      list.forEach((g) => {
+        const eb = wrap.querySelector(`.btn-edit-ba[data-id="${g.id}"]`);
+        if (eb) eb.onclick = () => openBasicAuthModal(g);
+        if (!editable) return;
+        wrap.querySelector(`.btn-del-ba[data-id="${g.id}"]`).onclick = async () => {
+          const msg = g.used_by ? `"${g.name}" is used by ${g.used_by} host(s); they will lose basic auth. Delete anyway?` : `Delete group "${g.name}"?`;
+          if (!await confirmAction(msg)) return;
+          try { await API.del(`/api/basic-auth/${g.id}`); Toast.show('Group deleted', 'success'); loadBasicAuthGroups(); refreshTopbarStatus(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      });
+    } catch (e) {
+      wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+    }
+  }
+
+  async function openBasicAuthModal(group) {
+    const isNew = !group;
+    const g = group ? { ...group } : { name: '', source_type: 'inline', file_name: '', users: [] };
+    const files = await API.get('/api/basic-auth/files').catch(() => []);
+    const userRow = (u = {}) => `
+      <div class="ba-user-row">
+        <input type="text" class="ba-user" value="${esc(u.username || '')}" placeholder="username" autocomplete="off">
+        <input type="password" class="ba-pass" placeholder="${u.username ? '(unchanged)' : 'password'}" autocomplete="new-password">
+        <button type="button" class="btn btn-ghost btn-sm ba-remove" title="Remove">&times;</button>
+      </div>`;
+    const ov = openOverlay(isNew ? 'Add basic auth group' : `Edit group: ${esc(g.name)}`, `
+      <form id="ba-form" autocomplete="off">
+        <div class="form-row">
+          <div class="form-group"><label>Group name</label><input type="text" id="ba-name" value="${esc(g.name)}" required placeholder="family"></div>
+          <div class="form-group"><label>User source</label>
+            <select id="ba-source">${opt('inline', 'Inline (stored by CMDdy)', g.source_type)}${opt('file', 'External .basicauth file in the data directory', g.source_type)}</select></div>
+        </div>
+        <div id="ba-inline">
+          <label>Users <span class="muted small">(passwords are bcrypt-hashed; leave blank to keep an existing password)</span></label>
+          <div id="ba-users">${(g.users || []).map(userRow).join('')}</div>
+          <button type="button" id="ba-add-user" class="btn btn-secondary btn-sm">+ Add user</button>
+        </div>
+        <div id="ba-file" class="hidden">
+          <div class="form-group"><label>File name</label>
+            <input type="text" id="ba-filename" list="ba-file-list" value="${esc(g.file_name)}" placeholder="family.basicauth">
+            <datalist id="ba-file-list">${(files || []).map((f) => `<option value="${esc(f.name)}">${esc(f.users)} users</option>`).join('')}</datalist>
+            <p class="muted small">One <span class="mono">username password-or-bcrypt-hash</span> per line. Plain passwords are hashed when you save here. You can also edit the file directly; Caddy picks up changes on the next apply.</p>
+          </div>
+          <div class="form-group"><label>File contents</label>
+            <textarea id="ba-file-content" class="code-input" rows="8" placeholder="alice s3cret-password&#10;bob $2a$12$..."></textarea>
+            <p class="muted small" id="ba-file-status"></p>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="ba-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">${isNew ? 'Create group' : 'Save group'}</button>
+        </div>
+      </form>`, { large: true, sticky: true });
+    const $ = ov.$;
+    let loadedFile = null;
+    let fileDirty = false;
+    const bindRows = () => ov.$$('.ba-remove').forEach((b) => { b.onclick = () => b.closest('.ba-user-row').remove(); });
+    bindRows();
+    $('#ba-add-user').onclick = () => { $('#ba-users').insertAdjacentHTML('beforeend', userRow()); bindRows(); };
+    $('#ba-file-content').oninput = () => { fileDirty = true; };
+    const loadFile = async () => {
+      const name = $('#ba-filename').value.trim();
+      if (!name || name === loadedFile) return;
+      const fname = name.toLowerCase().endsWith('.basicauth') ? name : name + '.basicauth';
+      try {
+        const res = await API.get(`/api/basic-auth/files/${encodeURIComponent(fname)}`);
+        $('#ba-file-content').value = res.content || '';
+        $('#ba-file-status').textContent = res.exists ? `Loaded ${res.name}.` : `${res.name} does not exist yet; it will be created when you save.`;
+        loadedFile = name;
+        fileDirty = false;
+      } catch (e) { $('#ba-file-status').textContent = e.message; }
+    };
+    $('#ba-filename').onchange = loadFile;
+    const sync = () => {
+      const file = $('#ba-source').value === 'file';
+      $('#ba-inline').classList.toggle('hidden', file);
+      $('#ba-file').classList.toggle('hidden', !file);
+      if (file) loadFile();
+    };
+    $('#ba-source').onchange = sync;
+    sync();
+    if (!isNew && !canEditFeature('access')) {
+      // Inline basic auth permission: only the users of this group can change.
+      $('#ba-name').disabled = true;
+      $('#ba-source').disabled = true;
+      $('#ba-form').insertAdjacentHTML('afterbegin', '<p class="muted small">You can change the users and passwords of this group. Other settings need Access Control edit permission.</p>');
+    }
+    if (isNew && $('#ba-source').value === 'inline' && ov.$$('.ba-user-row').length === 0) $('#ba-add-user').click();
+    $('#ba-cancel').onclick = ov.close;
+    $('#ba-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = { name: $('#ba-name').value.trim(), source_type: $('#ba-source').value };
+      if (payload.source_type === 'file') {
+        payload.file_name = $('#ba-filename').value.trim();
+        if (!payload.file_name) { Toast.show('Enter a file name', 'error'); return; }
+        if (fileDirty || loadedFile === null) payload.file_content = $('#ba-file-content').value;
+        payload.users = [];
+      } else {
+        payload.users = Array.from(ov.$$('.ba-user-row')).map((row) => ({
+          username: row.querySelector('.ba-user').value.trim(),
+          password: row.querySelector('.ba-pass').value,
+        })).filter((u) => u.username);
+      }
+      try {
+        if (isNew) await API.post('/api/basic-auth', payload);
+        else await API.put(`/api/basic-auth/${g.id}`, payload);
+        Toast.show('Group saved (pending apply)', 'success');
+        ov.close();
+        loadBasicAuthGroups();
+        refreshTopbarStatus();
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+  }
+
+  // ========== TLS & DNS-01 ==========
+  const dnsProviderFields = {
+    '': [],
+    cloudflare: [{ key: 'api_token', label: 'Cloudflare API token', secret: true }],
+    digitalocean: [{ key: 'api_token', label: 'DigitalOcean API token', secret: true }],
+    duckdns: [{ key: 'api_token', label: 'DuckDNS token', secret: true }],
+    route53: [
+      { key: 'access_key_id', label: 'AWS access key ID', secret: false },
+      { key: 'secret_access_key', label: 'AWS secret access key', secret: true },
+      { key: 'region', label: 'AWS region (e.g. us-east-1)', secret: false },
+    ],
+    porkbun: [
+      { key: 'api_key', label: 'Porkbun API key', secret: false },
+      { key: 'api_secret_key', label: 'Porkbun secret API key', secret: true },
+    ],
+    namecheap: [
+      { key: 'user', label: 'Namecheap API username', secret: false },
+      { key: 'api_key', label: 'Namecheap API key', secret: true },
+    ],
+  };
+
+  // ========== Round 9: IP access lists, caddy-security, rate limits, request history ==========
+  const ACL_TYPES = [['ip', 'IP addresses / CIDR'], ['file', 'List file(s)'], ['lan', 'LAN / private ranges'], ['host', 'Hostname (DNS)'], ['any', 'Everyone']];
+  function aclRuleSummary(r) {
+    const t = (ACL_TYPES.find(([k]) => k === r.type) || [r.type, r.type])[1];
+    const v = r.type === 'lan' || r.type === 'any' ? '' : `: ${String(r.value || '').split('\n').slice(0, 3).join(', ')}${String(r.value || '').split('\n').length > 3 ? ' …' : ''}`;
+    return `<span class="badge ${r.action === 'deny' ? 'badge-danger' : 'badge-accent'}">${r.action === 'deny' ? 'DENY' : 'ALLOW'}</span> <span class="small">${esc(t + v)}</span>`;
+  }
+
+  async function loadAccessLists() {
+    const wrap = document.getElementById('acl-list');
+    if (!wrap) return;
+    try {
+      const [all] = await Promise.all([API.get('/api/access-lists'), fetchAccessUsage()]);
+      const list = all || [];
+      const editable = canEditGlobal();
+      if (!list.length) { wrap.innerHTML = '<p class="muted">No IP access lists yet. Create one, then pick it in a host\'s Access Control tab. Existing per-host IP rules can be converted from the host editor.</p>'; return; }
+      wrap.innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Name</th><th>Rules (checked top to bottom)</th><th>No match</th><th>Denied clients get</th><th>Hosts</th><th></th></tr></thead>
+        <tbody>${list.map((a) => `<tr>
+          <td><strong>${esc(a.name)}</strong>${a.description ? `<div class="muted small">${esc(a.description)}</div>` : ''}${a.use_client_ip ? '<div><span class="badge badge-muted" title="Matches the client IP from trusted proxies">client_ip</span></div>' : ''}</td>
+          <td><ol class="acl-rules">${a.rules.map((r) => `<li>${aclRuleSummary(r)}${r.type === 'host' && !state.caps.remote_host ? ` ${needsBadge('remote_host', false)}` : ''}</li>`).join('') || '<li class="muted">No rules</li>'}</ol></td>
+          <td>${a.default_action === 'deny' ? '<span class="badge badge-danger">deny</span>' : '<span class="badge badge-accent">allow</span>'}</td>
+          <td class="nowrap">${a.deny_action === 'abort' ? 'Connection closed' : a.deny_action === '404' ? '404 Not Found' : '403 Forbidden'}</td>
+          <td class="nowrap">${usageCell('access_list', a.id, a.host_count || 0)}</td>
+          <td class="nowrap">${editable ? `<button class="btn btn-secondary btn-sm acl-edit" data-id="${a.id}">Edit</button> <button class="btn btn-danger btn-sm acl-del" data-id="${a.id}">Delete</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>`;
+      wrap.querySelectorAll('.acl-edit').forEach((b) => { b.onclick = () => openAccessListModal(list.find((a) => String(a.id) === b.dataset.id), loadAccessLists); });
+      wrap.querySelectorAll('.acl-del').forEach((b) => {
+        b.onclick = async () => {
+          const a = list.find((x) => String(x.id) === b.dataset.id);
+          if (!await confirmAction(`Delete access list "${a.name}"?${a.host_count ? ` ${a.host_count} host(s) lose these IP rules.` : ''}`)) return;
+          try { await API.del(`/api/access-lists/${a.id}`); Toast.show('Access list deleted', 'success'); loadAccessLists(); refreshTopbarStatus(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      });
+    } catch (e) { wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+  }
+
+  function aclRuleRow(r, i) {
+    const needsHost = !state.caps.remote_host;
+    return `<div class="acl-rule" data-i="${i}">
+      <span class="acl-num">${i + 1}</span>
+      <select class="acl-action">${opt('allow', 'Allow', r.action)}${opt('deny', 'Deny', r.action)}</select>
+      <select class="acl-type">${ACL_TYPES.map(([k, l]) => `<option value="${k}" ${r.type === k ? 'selected' : ''} ${k === 'host' && needsHost && r.type !== 'host' ? 'disabled' : ''}>${esc(l)}${k === 'host' && needsHost ? ' (needs caddy-remote-host)' : ''}</option>`).join('')}</select>
+      <textarea class="acl-value code-input" rows="2" placeholder="">${esc(r.value || '')}</textarea>
+      <input type="text" class="acl-comment" placeholder="Note (optional)" value="${esc(r.comment || '')}">
+      <span class="acl-btns"><button type="button" class="btn btn-ghost btn-sm acl-up" title="Move up">&uarr;</button><button type="button" class="btn btn-ghost btn-sm acl-down" title="Move down">&darr;</button><button type="button" class="btn btn-ghost btn-sm acl-rm" title="Remove">&times;</button></span>
+    </div>`;
+  }
+
+  function openAccessListModal(list, onSaved) {
+    const isNew = !list;
+    const a = list ? JSON.parse(JSON.stringify(list)) : { name: '', description: '', rules: [{ action: 'allow', type: 'lan', value: '', comment: '' }], default_action: 'deny', deny_action: '403', use_client_ip: false };
+    const ov = openOverlay(isNew ? 'Add IP access list' : `Edit IP access list: ${esc(a.name)}`, `
+      <form id="acl-form">
+        <div class="form-row">
+          <div class="form-group"><label>Name</label><input type="text" id="acl-name" value="${esc(a.name)}" required placeholder="Office and VPN"></div>
+          <div class="form-group"><label>Description <span class="muted small">(optional)</span></label><input type="text" id="acl-desc" value="${esc(a.description || '')}"></div>
+        </div>
+        <div class="info-banner">Rules are checked from the top. The <strong>first rule that matches</strong> the client decides, so you can mix allow and deny: for example deny a bad range from a list file, then allow the LAN, then deny everyone else.</div>
+        <div id="acl-rules"></div>
+        <button type="button" class="btn btn-secondary btn-sm" id="acl-add">+ Add rule</button>
+        <div class="form-row" style="margin-top:12px">
+          <div class="form-group"><label>When no rule matches</label><select id="acl-default">${opt('allow', 'Allow the client', a.default_action)}${opt('deny', 'Deny the client', a.default_action)}</select></div>
+          <div class="form-group"><label>Denied clients get</label><select id="acl-deny">${opt('403', '403 Forbidden', a.deny_action)}${opt('404', '404 Not Found (hide the site)', a.deny_action)}${opt('abort', 'Connection closed', a.deny_action)}</select></div>
+        </div>
+        <label class="toggle-label block"><input type="checkbox" id="acl-clientip" ${checked(a.use_client_ip)}> Match the real client IP from trusted proxies (<span class="mono">client_ip</span>) instead of the connecting address</label>
+        <p class="muted small indent">Use this when Caddy sits behind Cloudflare or another proxy and <em>trusted_proxies</em> is set. Hostname rules then use the forwarded address too.</p>
+        <p class="muted small">List files hold one IP or CIDR per line (# comments allowed); relative paths are in the data directory. Hostname rules look the client address up in DNS and need a plugin ${needsBadge('remote_host', state.caps.remote_host)}.
+          Changing a list file is picked up automatically: CMDdy re-applies the configuration within a minute.</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="acl-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">${isNew ? 'Create list' : 'Save list'}</button>
+        </div>
+      </form>`, { sticky: true, large: true });
+    const box = ov.$('#acl-rules');
+    const readRules = () => Array.from(box.querySelectorAll('.acl-rule')).map((row) => ({
+      action: row.querySelector('.acl-action').value, type: row.querySelector('.acl-type').value,
+      value: row.querySelector('.acl-value').value, comment: row.querySelector('.acl-comment').value.trim(),
+    }));
+    const draw = (rules) => {
+      box.innerHTML = rules.map(aclRuleRow).join('') || '<p class="muted small">No rules: every client gets the "no match" action.</p>';
+      box.querySelectorAll('.acl-rule').forEach((row) => {
+        const i = Number(row.dataset.i);
+        const typeSel = row.querySelector('.acl-type');
+        const val = row.querySelector('.acl-value');
+        const sync = () => {
+          const t = typeSel.value;
+          val.classList.toggle('hidden', t === 'lan' || t === 'any');
+          val.placeholder = t === 'file' ? 'blocklist.txt (one file path per line)' : t === 'host' ? 'home.example.org (one hostname per line)' : '203.0.113.0/24\n198.51.100.7';
+        };
+        typeSel.onchange = sync;
+        sync();
+        row.querySelector('.acl-up').onclick = () => { const r = readRules(); if (i > 0) { [r[i - 1], r[i]] = [r[i], r[i - 1]]; draw(r); } };
+        row.querySelector('.acl-down').onclick = () => { const r = readRules(); if (i < r.length - 1) { [r[i + 1], r[i]] = [r[i], r[i + 1]]; draw(r); } };
+        row.querySelector('.acl-rm').onclick = () => { const r = readRules(); r.splice(i, 1); draw(r); };
+      });
+    };
+    draw(a.rules || []);
+    ov.$('#acl-add').onclick = () => { const r = readRules(); r.push({ action: 'allow', type: 'ip', value: '', comment: '' }); draw(r); };
+    ov.$('#acl-cancel').onclick = ov.close;
+    ov.$('#acl-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = {
+        name: ov.$('#acl-name').value.trim(), description: ov.$('#acl-desc').value.trim(), rules: readRules(),
+        default_action: ov.$('#acl-default').value, deny_action: ov.$('#acl-deny').value, use_client_ip: ov.$('#acl-clientip').checked,
+      };
+      try {
+        if (isNew) await API.post('/api/access-lists', payload);
+        else await API.put(`/api/access-lists/${a.id}`, payload);
+        Toast.show(isNew ? 'Access list created' : 'Access list saved; hosts using it are pending apply', 'success');
+        ov.close();
+        if (onSaved) onSaved();
+        refreshTopbarStatus();
+        if (!isNew) validateSoon();
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+  }
+
+  // ---------- rate limit zones ----------
+  const RL_KEYS = [['ip', 'Each client address'], ['client_ip', 'Each client IP (trusted proxies)'], ['host', 'Whole site'], ['path', 'Each path'], ['global', 'Everyone together'], ['header:Authorization', 'Each Authorization header']];
+  function zoneRow(z, i, global) {
+    const known = RL_KEYS.some(([k]) => k === (z.key || 'ip'));
+    return `<tr class="rl-zone" data-i="${i}">
+      <td><input type="text" class="rl-name" value="${esc(z.name || '')}" placeholder="api"></td>
+      <td><input type="number" class="rl-events input-xs" min="1" value="${esc(z.events || '')}" placeholder="100"></td>
+      <td>${durField(`rl-win-${global ? 'g' : 'h'}-${i}`, z.window_sec || 60, { unit: 's', placeholder: '1m', min: 1 }).replace('dur-input', 'dur-input rl-win input-sm')}</td>
+      <td><select class="rl-key">${RL_KEYS.map(([k, l]) => opt(k, l, known ? (z.key || 'ip') : '')).join('')}<option value="custom" ${known ? '' : 'selected'}>Custom placeholder…</option></select>
+        <input type="text" class="rl-key-custom mono input-sm ${known ? 'hidden' : ''}" value="${esc(known ? '' : z.key)}" placeholder="{http.request.header.X-Api-Key}"></td>
+      <td><textarea class="rl-paths code-input" rows="1" placeholder="all paths">${esc(z.paths || '')}</textarea></td>
+      <td><input type="text" class="rl-methods input-sm" value="${esc(z.methods || '')}" placeholder="all"></td>
+      ${global ? `<td class="center"><input type="checkbox" class="rl-shared" ${checked(z.shared)} title="One counter for every host instead of one per host"></td><td class="nowrap small">${z.name ? usageCell('rate_limit', 'global:' + z.name, null) : ''}</td>` : ''}
+      <td><button type="button" class="btn btn-ghost btn-sm rl-rm" title="Remove">&times;</button></td></tr>`;
+  }
+  function zonesEditorHtml(id, zones, global) {
+    return `<div class="table-wrap"><table class="rl-table" id="${id}">
+      <thead><tr><th>Name</th><th>Requests</th><th>Per</th><th>Counted for</th><th>Only these paths</th><th>Methods</th>${global ? '<th title="Share one counter across all hosts">Shared</th><th>Used by</th>' : ''}<th></th></tr></thead>
+      <tbody>${zones.map((z, i) => zoneRow(z, i, global)).join('')}</tbody></table></div>
+      <button type="button" class="btn btn-secondary btn-sm" data-add-zone="${id}">+ Add limit</button>`;
+  }
+  function readZones(root, id) {
+    const t = root.querySelector(`#${id}`);
+    if (!t) return [];
+    return Array.from(t.querySelectorAll('.rl-zone')).map((row) => {
+      const ks = row.querySelector('.rl-key').value;
+      const win = row.querySelector('.rl-win');
+      const w = parseDur(win.value, 's');
+      if (Number.isNaN(w)) throw new Error(`Rate limit "${row.querySelector('.rl-name').value}": "${win.value}" is not a duration`);
+      return {
+        name: row.querySelector('.rl-name').value.trim(), events: Number(row.querySelector('.rl-events').value) || 0, window_sec: w || 0,
+        key: ks === 'custom' ? row.querySelector('.rl-key-custom').value.trim() : ks,
+        paths: row.querySelector('.rl-paths').value, methods: row.querySelector('.rl-methods').value.trim(),
+        shared: Boolean(row.querySelector('.rl-shared') && row.querySelector('.rl-shared').checked),
+      };
+    });
+  }
+  function bindZonesEditor(root, id, global) {
+    const t = root.querySelector(`#${id}`);
+    if (!t) return;
+    const bind = () => {
+      bindDurInputs(t);
+      t.querySelectorAll('.rl-zone').forEach((row) => {
+        const ks = row.querySelector('.rl-key');
+        ks.onchange = () => row.querySelector('.rl-key-custom').classList.toggle('hidden', ks.value !== 'custom');
+        row.querySelector('.rl-rm').onclick = () => { row.remove(); };
+      });
+    };
+    root.querySelector(`[data-add-zone="${id}"]`).onclick = () => {
+      let zs = [];
+      try { zs = readZones(root, id); } catch { /* keep going */ }
+      zs.push({ name: `limit${zs.length + 1}`, events: 100, window_sec: 60, key: 'ip' });
+      t.querySelector('tbody').innerHTML = zs.map((z, i) => zoneRow(z, i, global)).join('');
+      bind();
+    };
+    bind();
+  }
+
+  async function loadRateLimitPane() {
+    const wrap = document.getElementById('acc-rl');
+    if (!wrap) return;
+    const editable = canEditGlobal();
+    let s;
+    try { [s] = await Promise.all([API.get('/api/ratelimit'), fetchAccessUsage()]); } catch (e) { wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    const ok = state.caps.ratelimit;
+    wrap.innerHTML = `<div class="card" ${needsAttr('ratelimit', ok)}>
+      <div class="card-header"><div><h3>Global rate limits ${needsBadge('ratelimit', ok)}</h3>
+        <p class="muted">Limit how many requests a client can make in a time window. Clients over a limit get <strong>429 Too Many Requests</strong>. Hosts pick "global default", their own limits, both, or none in their Access Control tab.</p></div></div>
+      ${ok ? '' : pluginMissingBanner('ratelimit', 'These options are turned off, and saved limits are left out of the Caddyfile, until Caddy is built with it.')}
+      <form id="rl-form"><fieldset class="plain-fieldset" ${editable && ok ? '' : 'disabled'}>
+        <label class="toggle-label block"><input type="checkbox" id="rl-all" ${checked(s.apply_to_all)}> Apply these limits to every HTTP host set to "global default"</label>
+        <p class="muted small indent">Off: only hosts that choose "global limits" use them.</p>
+        ${zonesEditorHtml('rl-global', s.zones || [], true)}
+        <div class="form-row" style="margin-top:12px">
+          <div class="form-group"><label>Jitter (%)</label><input type="number" id="rl-jitter" min="0" max="100" value="${esc(s.jitter_percent || 0)}">
+            <p class="muted small">Adds randomness to the Retry-After time so blocked clients don't all come back at once.</p></div>
+          <div class="form-group"><label>Clean-up interval</label>${durField('rl-sweep', s.sweep_interval_sec || 0, { unit: 's', zero: 'Caddy default (1m)', placeholder: '1m' })}</div>
+        </div>
+        ${editable && ok ? '<div class="form-actions"><button type="submit" class="btn btn-primary">Save rate limits</button></div>' : ''}
+      </fieldset></form></div>`;
+    bindZonesEditor(wrap, 'rl-global', true);
+    bindDurInputs(wrap);
+    const f = document.getElementById('rl-form');
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const payload = { apply_to_all: f.querySelector('#rl-all').checked, zones: readZones(wrap, 'rl-global'),
+          jitter_percent: Number(f.querySelector('#rl-jitter').value) || 0, sweep_interval_sec: readDur(wrap, 'rl-sweep') };
+        await API.put('/api/ratelimit', payload);
+        Toast.show('Rate limits saved; hosts are pending apply', 'success');
+        refreshTopbarStatus();
+        validateSoon();
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+  }
+
+  // ---------- caddy-security ----------
+  const SEC_DRIVERS = [['generic', 'Generic OpenID Connect'], ['google', 'Google'], ['github', 'GitHub'], ['gitlab', 'GitLab'], ['azure', 'Microsoft Entra ID (Azure)'],
+    ['okta', 'Okta'], ['discord', 'Discord'], ['facebook', 'Facebook'], ['linkedin', 'LinkedIn'], ['cognito', 'AWS Cognito'], ['nextcloud', 'Nextcloud']];
+  async function loadSecurityPane() {
+    const wrap = document.getElementById('acc-sec');
+    if (!wrap) return;
+    let data;
+    try { [data] = await Promise.all([API.get('/api/security'), fetchAccessUsage()]); } catch (e) { wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    const cfg = data.config || { portals: [], policies: [] };
+    const used = data.policy_hosts || {};
+    const admin = isAdmin();
+    const ok = state.caps.security;
+    const save = async (next, msg) => {
+      try {
+        const res = await API.put('/api/security', next);
+        Toast.show(msg || 'caddy-security saved; hosts are pending apply', 'success');
+        refreshTopbarStatus();
+        validateSoon();
+        loadSecurityPane();
+        return res;
+      } catch (err) { Toast.show(err.message, 'error', 8000); return null; }
+    };
+    wrap.innerHTML = `
+      ${ok ? '' : pluginMissingBanner('security', 'New portals and policies can be added once Caddy is built with it; hosts that use a policy answer "sign-in unavailable" (503) until then.')}
+      <div class="card" ${needsAttr('security', ok)}>
+        <div class="card-header"><div><h3>Sign-in portals ${needsBadge('security', ok)}</h3>
+          <p class="muted">A portal is the sign-in page, served on its own hostname (for example <span class="mono">auth.example.com</span>). Users sign in with local accounts or an identity provider (OIDC / OAuth: Google, GitHub, Entra ID, Keycloak, Authentik, Pocket ID...). Make sure the portal's hostname points at this Caddy.</p></div>
+          ${admin ? `<button class="btn btn-primary btn-sm" id="sec-add-portal" ${ok ? '' : `disabled ${needsAttr('security', false)}`}>+ Add portal</button>` : ''}</div>
+        ${cfg.portals.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Hostname</th><th>Sign-in with</th><th>Cookie domain</th><th>Session</th><th></th></tr></thead><tbody>
+          ${cfg.portals.map((p) => `<tr><td><strong>${esc(p.name)}</strong></td><td class="mono">${esc(p.hostname)}</td>
+            <td>${p.local_store ? '<span class="badge badge-muted">Local accounts</span> ' : ''}${(p.providers || []).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ')}</td>
+            <td class="mono">${esc(p.cookie_domain || '(portal host only)')}</td><td>${esc(durWords(p.token_lifetime_sec || 3600))}</td>
+            <td class="nowrap">${admin ? `<button class="btn btn-secondary btn-sm sec-ep" data-id="${p.id}">Edit</button> <button class="btn btn-danger btn-sm sec-dp" data-id="${p.id}">Delete</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="muted">No portals yet.</p>'}
+      </div>
+      <div class="card" ${needsAttr('security', ok)}>
+        <div class="card-header"><div><h3>Authorization policies ${ok ? '' : needsBadge('security', false)}</h3>
+          <p class="muted">A policy decides who may open a host: which roles are allowed and which portal sends them back after sign-in. Pick a policy in a host's Access Control tab under Authentication.</p></div>
+          ${admin ? `<button class="btn btn-primary btn-sm" id="sec-add-policy" ${!ok ? `disabled ${needsAttr('security', false)}` : (cfg.portals.length ? '' : 'disabled title="Add a portal first"')}>+ Add policy</button>` : ''}</div>
+        ${cfg.policies.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Portal</th><th>Allowed roles</th><th>Options</th><th>Hosts</th><th></th></tr></thead><tbody>
+          ${cfg.policies.map((p) => `<tr><td><strong>${esc(p.name)}</strong></td><td>${esc((cfg.portals.find((x) => x.id === p.portal_id) || {}).name || '(missing)')}</td>
+            <td class="mono small">${esc(p.allow_roles || 'authp/admin authp/user')}</td>
+            <td class="small">${p.validate_bearer ? 'Bearer tokens · ' : ''}${p.inject_headers ? 'User headers to backend' : ''}</td><td class="nowrap">${usageCell('security_policy', p.id, used[p.id] || 0)}</td>
+            <td class="nowrap">${admin ? `<button class="btn btn-secondary btn-sm sec-epol" data-id="${p.id}">Edit</button> <button class="btn btn-danger btn-sm sec-dpol" data-id="${p.id}">Delete</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="muted">No policies yet.</p>'}
+      </div>
+      ${admin ? `<div class="card" ${needsAttr('security', ok)}>
+        <div class="card-header"><div><h3>Local accounts ${ok ? '' : needsBadge('security', false)}</h3>
+          <p class="muted">Accounts for portals with "local accounts" on, kept in <span class="mono">${esc(data.users_file || '')}</span>. caddy-security creates a <span class="mono">webadmin</span> account with a random password the first time it starts; set a password for it here or add your own accounts. Caddy is reloaded automatically after a change.</p></div>
+          <button class="btn btn-primary btn-sm" id="sec-add-user">+ Add account</button></div>
+        <div id="sec-users"><p class="muted">Loading...</p></div>
+      </div>
+      <div class="card"><details><summary><strong>Advanced: extra lines in the global security block</strong></summary>
+        <p class="muted small">Raw caddy-security directives added at the end of the <span class="mono">security { }</span> block, for features this page doesn't cover (LDAP stores, SAML, MFA settings...).</p>
+        <textarea id="sec-extra" class="code-input" rows="5">${esc(cfg.extra || '')}</textarea>
+        <div class="form-actions"><button class="btn btn-secondary btn-sm" id="sec-extra-save">Save extra lines</button></div></details></div>` : ''}`;
+    if (!admin) return;
+    const next = () => JSON.parse(JSON.stringify(cfg));
+    document.getElementById('sec-add-portal').onclick = () => openPortalModal(null, async (p) => { const n = next(); n.portals.push(p); return save(n, 'Portal saved'); });
+    wrap.querySelectorAll('.sec-ep').forEach((b) => { b.onclick = () => openPortalModal(cfg.portals.find((p) => String(p.id) === b.dataset.id), async (p) => { const n = next(); n.portals = n.portals.map((x) => (x.id === p.id ? p : x)); return save(n, 'Portal saved'); }); });
+    wrap.querySelectorAll('.sec-dp').forEach((b) => {
+      b.onclick = async () => {
+        const id = Number(b.dataset.id);
+        const pols = cfg.policies.filter((p) => p.portal_id === id);
+        if (!await confirmAction(`Delete this portal?${pols.length ? ` Its ${pols.length} polic${pols.length === 1 ? 'y is' : 'ies are'} deleted too and the hosts using them lose sign-in.` : ''}`)) return;
+        const n = next();
+        n.portals = n.portals.filter((x) => x.id !== id);
+        n.policies = n.policies.filter((x) => x.portal_id !== id);
+        save(n, 'Portal deleted');
+      };
+    });
+    const addPol = document.getElementById('sec-add-policy');
+    if (addPol) addPol.onclick = () => openPolicyModal(null, cfg.portals, async (p) => { const n = next(); n.policies.push(p); return save(n, 'Policy saved'); });
+    wrap.querySelectorAll('.sec-epol').forEach((b) => { b.onclick = () => openPolicyModal(cfg.policies.find((p) => String(p.id) === b.dataset.id), cfg.portals, async (p) => { const n = next(); n.policies = n.policies.map((x) => (x.id === p.id ? p : x)); return save(n, 'Policy saved'); }); });
+    wrap.querySelectorAll('.sec-dpol').forEach((b) => {
+      b.onclick = async () => {
+        const id = Number(b.dataset.id);
+        if (!await confirmAction(`Delete this policy?${used[id] ? ` ${used[id]} host(s) lose sign-in protection.` : ''}`)) return;
+        const n = next();
+        n.policies = n.policies.filter((x) => x.id !== id);
+        save(n, 'Policy deleted');
+      };
+    });
+    document.getElementById('sec-extra-save').onclick = () => { const n = next(); n.extra = document.getElementById('sec-extra').value; save(n, 'Extra lines saved'); };
+    document.getElementById('sec-add-user').onclick = () => openSecUserModal(null);
+    loadSecUsers();
+  }
+
+  async function loadSecUsers() {
+    const wrap = document.getElementById('sec-users');
+    if (!wrap) return;
+    try {
+      const res = await API.get('/api/security/users');
+      const users = res.users || [];
+      if (!users.length) { wrap.innerHTML = '<p class="muted">No local accounts yet.</p>'; return; }
+      wrap.innerHTML = `<div class="table-wrap"><table><thead><tr><th>User</th><th>Email</th><th>Roles</th><th></th></tr></thead><tbody>
+        ${users.map((u) => `<tr><td><strong>${esc(u.username)}</strong></td><td>${esc(u.email)}</td><td class="mono small">${esc(u.roles.join(' '))}</td>
+          <td class="nowrap"><button class="btn btn-secondary btn-sm su-edit" data-u="${esc(u.username)}">Change</button> <button class="btn btn-danger btn-sm su-del" data-u="${esc(u.username)}">Delete</button></td></tr>`).join('')}
+      </tbody></table></div>`;
+      wrap.querySelectorAll('.su-edit').forEach((b) => { b.onclick = () => openSecUserModal(users.find((u) => u.username === b.dataset.u)); });
+      wrap.querySelectorAll('.su-del').forEach((b) => {
+        b.onclick = async () => {
+          if (!await confirmAction(`Delete local account "${b.dataset.u}"?`)) return;
+          try { const r = await API.post('/api/security/users', { username: b.dataset.u, delete: true }); Toast.show(r.reloaded ? 'Account deleted and Caddy reloaded' : 'Account deleted', 'success'); loadSecUsers(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      });
+    } catch (e) { wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+  }
+
+  function openSecUserModal(u) {
+    const isNew = !u;
+    const ov = openOverlay(isNew ? 'Add local account' : `Edit account: ${esc(u.username)}`, `
+      <form id="su-form">
+        <div class="form-row">
+          <div class="form-group"><label>User name</label><input type="text" id="su-name" value="${esc(u ? u.username : '')}" ${isNew ? '' : 'readonly'} required minlength="3"></div>
+          <div class="form-group"><label>Email</label><input type="email" id="su-email" value="${esc(u ? u.email : '')}"></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>${isNew ? 'Password' : 'New password'} <span class="muted small">(8+ characters${isNew ? '' : '; blank keeps the current one'})</span></label><input type="password" id="su-pass" autocomplete="new-password" ${isNew ? 'required minlength="8"' : ''}></div>
+          <div class="form-group"><label>Roles <span class="muted small">(space separated)</span></label><input type="text" id="su-roles" class="mono" value="${esc(u ? u.roles.join(' ') : 'authp/user')}">
+            <p class="muted small">authp/admin can manage the portal; policies allow authp/admin and authp/user by default.</p></div>
+        </div>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" id="su-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Create account' : 'Save account'}</button></div>
+      </form>`, { sticky: true });
+    ov.$('#su-cancel').onclick = ov.close;
+    ov.$('#su-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const r = await API.post('/api/security/users', { username: ov.$('#su-name').value.trim(), email: ov.$('#su-email').value.trim(), password: ov.$('#su-pass').value, roles: ov.$('#su-roles').value.split(/[\s,]+/).filter(Boolean) });
+        Toast.show(r.reloaded ? 'Account saved and Caddy reloaded' : 'Account saved. It is used the next time Caddy starts.', 'success');
+        ov.close();
+        loadSecUsers();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+  function idpRow(x, i) {
+    return `<div class="idp-row fieldset" data-i="${i}">
+      <div class="form-row">
+        <div class="form-group"><label>Name</label><input type="text" class="idp-name" value="${esc(x.name || '')}" placeholder="keycloak"></div>
+        <div class="form-group"><label>Type</label><select class="idp-driver">${SEC_DRIVERS.map(([k, l]) => opt(k, l, x.driver || 'generic')).join('')}</select></div>
+        <div class="form-group"><label>Realm <span class="muted small">(optional)</span></label><input type="text" class="idp-realm" value="${esc(x.realm || '')}" placeholder="same as type"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Client ID</label><input type="text" class="idp-cid" value="${esc(x.client_id || '')}"></div>
+        <div class="form-group"><label>Client secret</label><input type="password" class="idp-secret" value="${esc(x.client_secret || '')}" autocomplete="new-password"></div>
+        <div class="form-group"><label>Scopes</label><input type="text" class="idp-scopes" value="${esc(x.scopes || '')}" placeholder="openid email profile"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Discovery (metadata) URL <span class="muted small">(generic OIDC)</span></label><input type="text" class="idp-meta mono" value="${esc(x.metadata_url || '')}" placeholder="https://idm.example.com/.well-known/openid-configuration"></div>
+        <div class="form-group"><label>Domain / tenant <span class="muted small">(Entra ID, GitLab, Okta)</span></label><input type="text" class="idp-domain" value="${esc(x.domain_name || '')}"></div>
+      </div>
+      <div class="form-group"><label>Extra lines <span class="muted small">(optional)</span></label><textarea class="idp-extra code-input" rows="1">${esc(x.extra || '')}</textarea></div>
+      <button type="button" class="btn btn-danger btn-sm idp-rm">Remove provider</button>
+    </div>`;
+  }
+
+  function openPortalModal(portal, onSave) {
+    const isNew = !portal;
+    const p = portal ? JSON.parse(JSON.stringify(portal)) : { id: 0, name: '', hostname: '', cookie_domain: '', token_lifetime_sec: 3600, local_store: true, user_role: 'authp/user', admin_emails: '', providers: [], extra: '' };
+    const ov = openOverlay(isNew ? 'Add sign-in portal' : `Edit portal: ${esc(p.name)}`, `
+      <form id="sp-form">
+        <div class="form-row">
+          <div class="form-group"><label>Name</label><input type="text" id="sp-name" value="${esc(p.name)}" required placeholder="Main"></div>
+          <div class="form-group"><label>Portal hostname</label><input type="text" id="sp-host" value="${esc(p.hostname)}" required placeholder="auth.example.com"></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Cookie domain <span class="muted small">(share the sign-in with subdomains)</span></label><input type="text" id="sp-cookie" value="${esc(p.cookie_domain || '')}" placeholder="example.com"></div>
+          <div class="form-group"><label>Stay signed in for</label>${durField('sp-life', p.token_lifetime_sec || 3600, { unit: 's', min: 60 })}</div>
+        </div>
+        <label class="toggle-label block"><input type="checkbox" id="sp-local" ${checked(p.local_store)}> Local accounts (user name and password, managed below on this page)</label>
+        <div class="form-row">
+          <div class="form-group"><label>Role every signed-in user gets</label><input type="text" id="sp-role" class="mono" value="${esc(p.user_role || 'authp/user')}"></div>
+          <div class="form-group"><label>Admin emails <span class="muted small">(get authp/admin; one per line)</span></label><textarea id="sp-admins" class="code-input" rows="2">${esc(p.admin_emails || '')}</textarea></div>
+        </div>
+        <h4>Identity providers</h4>
+        <div id="sp-idps"></div>
+        <button type="button" class="btn btn-secondary btn-sm" id="sp-add-idp">+ Add identity provider</button>
+        <p class="muted small">Register <span class="mono">https://&lt;portal hostname&gt;/oauth2/&lt;realm&gt;/authorization-code-callback</span> as the redirect URL with the provider. Caddy checks the discovery URL when it loads the configuration, so the provider has to be reachable.</p>
+        <details ${p.extra ? 'open' : ''}><summary>Extra portal lines</summary><textarea id="sp-extra" class="code-input" rows="3" placeholder="ui {&#10;  theme basic&#10;}">${esc(p.extra || '')}</textarea></details>
+        ${!isNew ? '<p class="muted small">The signing key was generated automatically and is kept.</p>' : '<p class="muted small">A random signing key is generated when you save.</p>'}
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" id="sp-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Create portal' : 'Save portal'}</button></div>
+      </form>`, { sticky: true, large: true });
+    bindDurInputs(ov.el);
+    const box = ov.$('#sp-idps');
+    const readIdps = () => Array.from(box.querySelectorAll('.idp-row')).map((r) => ({
+      name: r.querySelector('.idp-name').value.trim(), driver: r.querySelector('.idp-driver').value, realm: r.querySelector('.idp-realm').value.trim(),
+      client_id: r.querySelector('.idp-cid').value.trim(), client_secret: r.querySelector('.idp-secret').value, scopes: r.querySelector('.idp-scopes').value.trim(),
+      metadata_url: r.querySelector('.idp-meta').value.trim(), domain_name: r.querySelector('.idp-domain').value.trim(), extra: r.querySelector('.idp-extra').value,
+    }));
+    const draw = (list) => {
+      box.innerHTML = list.map(idpRow).join('');
+      box.querySelectorAll('.idp-rm').forEach((b, i) => { b.onclick = () => { const l = readIdps(); l.splice(i, 1); draw(l); }; });
+    };
+    draw(p.providers || []);
+    ov.$('#sp-add-idp').onclick = () => { const l = readIdps(); l.push({ name: `provider${l.length + 1}`, driver: 'generic' }); draw(l); };
+    ov.$('#sp-cancel').onclick = ov.close;
+    ov.$('#sp-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const out = { ...p, name: ov.$('#sp-name').value.trim(), hostname: ov.$('#sp-host').value.trim(), cookie_domain: ov.$('#sp-cookie').value.trim(),
+          token_lifetime_sec: readDur(ov.el, 'sp-life'), local_store: ov.$('#sp-local').checked, user_role: ov.$('#sp-role').value.trim(),
+          admin_emails: ov.$('#sp-admins').value, providers: readIdps(), extra: ov.$('#sp-extra').value };
+        if (await onSave(out)) ov.close();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+  function openPolicyModal(policy, portals, onSave) {
+    const isNew = !policy;
+    const p = policy ? { ...policy } : { id: 0, name: '', portal_id: portals[0] ? portals[0].id : 0, allow_roles: 'authp/admin authp/user', validate_bearer: false, inject_headers: true, extra: '' };
+    const ov = openOverlay(isNew ? 'Add authorization policy' : `Edit policy: ${esc(p.name)}`, `
+      <form id="spol-form">
+        <div class="form-row">
+          <div class="form-group"><label>Name</label><input type="text" id="spol-name" value="${esc(p.name)}" required placeholder="Family"></div>
+          <div class="form-group"><label>Portal (where visitors sign in)</label><select id="spol-portal">${portals.map((x) => opt(x.id, `${x.name} (${x.hostname})`, p.portal_id)).join('')}</select></div>
+        </div>
+        <div class="form-group"><label>Allowed roles <span class="muted small">(space separated)</span></label><input type="text" id="spol-roles" class="mono" value="${esc(p.allow_roles || '')}" placeholder="authp/admin authp/user"></div>
+        <label class="toggle-label block"><input type="checkbox" id="spol-bearer" ${checked(p.validate_bearer)}> Also accept tokens in the Authorization: Bearer header (for apps and scripts)</label>
+        <label class="toggle-label block"><input type="checkbox" id="spol-inject" ${checked(p.inject_headers)}> Pass the signed-in user to the backend (X-Token-User-Name, X-Token-User-Email, X-Token-User-Roles)</label>
+        <details ${p.extra ? 'open' : ''}><summary>Extra policy lines</summary><textarea id="spol-extra" class="code-input" rows="3" placeholder="acl rule {&#10;  comment allow guests&#10;  match role guest&#10;  allow&#10;}">${esc(p.extra || '')}</textarea></details>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" id="spol-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Create policy' : 'Save policy'}</button></div>
+      </form>`, { sticky: true, large: true });
+    ov.$('#spol-cancel').onclick = ov.close;
+    ov.$('#spol-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const out = { ...p, name: ov.$('#spol-name').value.trim(), portal_id: Number(ov.$('#spol-portal').value), allow_roles: ov.$('#spol-roles').value.trim(),
+        validate_bearer: ov.$('#spol-bearer').checked, inject_headers: ov.$('#spol-inject').checked, extra: ov.$('#spol-extra').value };
+      if (await onSave(out)) ov.close();
+    };
+  }
+
+  // ---------- request history ----------
+  const REQ_CATS = {
+    permitted: 'Permitted', client_error: 'Client error (4xx)', server_error: 'Server error (5xx)', auth: 'Sign-in required', outage: 'Backend down page',
+    blocked_fail2ban: 'Blocked: fail2ban', blocked_crowdsec: 'Blocked: CrowdSec', blocked_lan: 'Blocked: LAN only', blocked_ip: 'Blocked: IP rule',
+    blocked_acl: 'Blocked: access list', blocked_geoip: 'Blocked: GeoIP', blocked_ratelimit: 'Blocked: rate limit', blocked_other: 'Blocked: other',
+  };
+  const reqCatLabel = (c) => REQ_CATS[c] || c;
+  function reqCatBadge(c) {
+    const cls = c === 'permitted' ? 'badge-accent' : c.startsWith('blocked_') ? 'badge-danger' : (c === 'auth' ? 'badge-muted' : 'badge-warning');
+    return `<span class="badge ${cls}">${esc(reqCatLabel(c))}</span>`;
+  }
+  function reqCatChecks(prefix, selected) {
+    const sel = new Set(selected || Object.keys(REQ_CATS));
+    return `<div class="cat-checks">${Object.keys(REQ_CATS).map((c) => `<label class="toggle-label"><input type="checkbox" class="${prefix}-cat" value="${c}" ${checked(sel.has(c))}> ${esc(reqCatLabel(c))}</label>`).join('')}</div>`;
+  }
+  const readCats = (root, prefix) => Array.from(root.querySelectorAll(`.${prefix}-cat:checked`)).map((x) => x.value);
+
+  // ========== Single sign-on for CMDdy (OIDC / SAML) ==========
+  async function loadSSOPane() {
+    const pane = document.getElementById('sso-pane');
+    if (!pane) return;
+    let d;
+    try { d = await API.get('/api/settings/sso'); } catch (e) {
+      pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    const roleSel = (name, v) => `<select data-f="${name}">${['viewer', 'editor', 'admin'].map((r) => `<option value="${r}"${v === r ? ' selected' : ''}>${r}</option>`).join('')}</select>`;
+    const provHtml = (p, i) => {
+      const saml = p.type === 'saml';
+      const maps = (p.role_mappings || []).map((m) => `${m.group} = ${m.role}`).join('\n');
+      return `<div class="card sso-prov" data-i="${i}">
+        <div class="card-header"><h3>${esc(p.name || p.id || 'New provider')} <span class="badge">${saml ? 'SAML 2.0' : 'OpenID Connect'}</span></h3>
+          <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm sso-check" ${p.id && d.providers.some((x) => x.id === p.id) ? '' : 'disabled title="Save first"'}>Test</button><button type="button" class="btn btn-danger btn-sm sso-del">Remove</button></div></div>
+        <div class="form-row">
+          <div class="form-group"><label>Button label</label><input type="text" data-f="name" value="${esc(p.name || '')}" placeholder="Company account"></div>
+          <div class="form-group"><label>ID (in URLs)</label><input type="text" data-f="id" value="${esc(p.id || '')}" placeholder="okta" pattern="[a-z0-9][a-z0-9-]*"></div>
+          <div class="form-group"><label class="toggle-label"><input type="checkbox" data-f="enabled"${p.enabled ? ' checked' : ''}> Enabled</label></div>
+        </div>
+        ${saml ? `
+        <p class="muted small">Give your identity provider CMDdy's metadata: <span class="mono">${esc(p.metadata_url || `${d.base}/api/sso/<id>/metadata`)}</span> (reply address <span class="mono">${esc(p.acs_url || `${d.base}/api/sso/<id>/acs`)}</span>).</p>
+        <div class="form-group"><label>IdP metadata URL</label><input type="url" data-f="idp_metadata_url" value="${esc(p.idp_metadata_url || '')}" placeholder="https://idp.example.com/metadata"></div>
+        <div class="form-group"><label>…or IdP metadata XML</label><textarea data-f="idp_metadata_xml" rows="3" class="mono small">${esc(p.idp_metadata_xml || '')}</textarea></div>
+        <div class="form-row"><div class="form-group"><label>Username attribute</label><input type="text" data-f="username_claim" value="${esc(p.username_claim || '')}" placeholder="NameID"></div>
+          <div class="form-group"><label>Groups attribute</label><input type="text" data-f="groups_claim" value="${esc(p.groups_claim || '')}" placeholder="groups / memberOf"></div></div>` : `
+        <p class="muted small">Register CMDdy at your provider as a web application with the redirect URI <span class="mono">${esc(p.callback_url || `${d.base}/api/sso/<id>/callback`)}</span>.</p>
+        <div class="form-group"><label>Issuer URL</label><input type="url" data-f="issuer" value="${esc(p.issuer || '')}" placeholder="https://accounts.google.com"></div>
+        <div class="form-row"><div class="form-group"><label>Client ID</label><input type="text" data-f="client_id" value="${esc(p.client_id || '')}"></div>
+          <div class="form-group"><label>Client secret</label><input type="password" data-f="client_secret" value="${esc(p.client_secret || '')}" autocomplete="new-password" placeholder="${p.has_secret ? 'unchanged' : ''}"></div></div>
+        <div class="form-row"><div class="form-group"><label>Extra scopes</label><input type="text" data-f="scopes" value="${esc(p.scopes || '')}" placeholder="profile email groups"></div>
+          <div class="form-group"><label>Username claim</label><input type="text" data-f="username_claim" value="${esc(p.username_claim || '')}" placeholder="preferred_username, then email"></div>
+          <div class="form-group"><label>Groups claim</label><input type="text" data-f="groups_claim" value="${esc(p.groups_claim || '')}" placeholder="groups"></div></div>`}
+        <div class="form-row">
+          <div class="form-group"><label class="toggle-label"><input type="checkbox" data-f="auto_create"${p.auto_create ? ' checked' : ''}> Create a CMDdy account on first sign-in</label></div>
+          <div class="form-group"><label>Role of new accounts</label>${roleSel('default_role', p.default_role || 'viewer')}</div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Only these groups may sign in <span class="muted small">(one per line; empty = everyone)</span></label><textarea data-f="allowed_groups" rows="2">${esc(p.allowed_groups || '')}</textarea></div>
+          <div class="form-group"><label>Group → role <span class="muted small">(one per line, e.g. <span class="mono">cmddy-admins = admin</span>; first match sets the role at every sign-in)</span></label><textarea data-f="role_mappings" rows="2">${esc(maps)}</textarea></div>
+        </div>
+        <div class="sso-check-out"></div>
+      </div>`;
+    };
+    let provs = d.providers.map((p) => ({ ...p }));
+    const render = () => {
+      pane.innerHTML = `<div class="card"><div class="card-header"><div><h3>Single sign-on</h3>
+          <p class="muted small">Let people sign in to CMDdy with your identity provider (OpenID Connect: Google, Microsoft Entra ID, Okta, Authentik, Keycloak...; or SAML 2.0). Accounts are matched by username. Your provider's own MFA applies. The config.yaml superuser always signs in with its password.</p></div></div>
+        <div class="form-row"><div class="form-group"><label>Public URL of CMDdy <span class="muted small">(empty = the address in the browser, now ${esc(d.base)})</span></label><input type="url" id="sso-public" value="${esc(d.public_url || '')}" placeholder="https://cmddy.example.com"></div>
+          <div class="form-group"><label class="toggle-label"><input type="checkbox" id="sso-hidepw"${d.hide_password_login ? ' checked' : ''}> Hide the password form on the sign-in page <span class="muted small">(still at /#password)</span></label></div></div></div>
+        ${provs.map(provHtml).join('')}
+        <div class="form-actions"><button type="button" class="btn btn-secondary" id="sso-add-oidc">Add OpenID Connect provider</button><button type="button" class="btn btn-secondary" id="sso-add-saml">Add SAML provider</button>
+          <button type="button" class="btn btn-primary" id="sso-save">Save single sign-on</button></div>`;
+      const collect = () => {
+        pane.querySelectorAll('.sso-prov').forEach((card) => {
+          const p = provs[Number(card.dataset.i)];
+          card.querySelectorAll('[data-f]').forEach((el) => {
+            const f = el.dataset.f;
+            if (el.type === 'checkbox') p[f] = el.checked;
+            else if (f === 'role_mappings') {
+              p.role_mappings = el.value.split('\n').map((l) => l.split('=')).filter((x) => x.length === 2 && x[0].trim()).map(([g, r]) => ({ group: g.trim(), role: r.trim().toLowerCase() }));
+            } else p[f] = el.value;
+          });
+        });
+      };
+      pane.querySelector('#sso-add-oidc').onclick = () => { collect(); provs.push({ type: 'oidc', id: '', name: '', enabled: true, default_role: 'viewer' }); render(); };
+      pane.querySelector('#sso-add-saml').onclick = () => { collect(); provs.push({ type: 'saml', id: '', name: '', enabled: true, default_role: 'viewer' }); render(); };
+      pane.querySelectorAll('.sso-del').forEach((b) => {
+        b.onclick = async () => {
+          if (!await confirmAction('Remove this provider? Click Save to make it final.')) return;
+          collect(); provs.splice(Number(b.closest('.sso-prov').dataset.i), 1); render();
+        };
+      });
+      pane.querySelectorAll('.sso-check').forEach((b) => {
+        b.onclick = async () => {
+          const card = b.closest('.sso-prov');
+          const out = card.querySelector('.sso-check-out');
+          const p = provs[Number(card.dataset.i)];
+          out.innerHTML = '<p class="muted small">Checking...</p>';
+          try {
+            const r = await API.post(`/api/settings/sso/${encodeURIComponent(p.id)}/check`, {});
+            out.innerHTML = r.ok ? `<p class="small"><span class="badge badge-accent">OK</span> ${esc(r.detail)}</p>` : `<p class="form-error">${esc(r.error)}</p>`;
+          } catch (e) { out.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+        };
+      });
+      pane.querySelector('#sso-save').onclick = async () => {
+        collect();
+        try {
+          d = await API.put('/api/settings/sso', { public_url: pane.querySelector('#sso-public').value, hide_password_login: pane.querySelector('#sso-hidepw').checked, providers: provs });
+          provs = d.providers.map((p) => ({ ...p }));
+          Toast.show('Single sign-on saved', 'success');
+          render();
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    };
+    render();
+  }
+
+  // ========== Web UI (HTTPS certificate) ==========
+  async function loadWebUIPane() {
+    const pane = document.getElementById('webui-pane');
+    if (!pane) return;
+    let t;
+    try { t = await API.get('/api/ui-tls'); } catch (e) {
+      pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    let body;
+    if (!t.https) {
+      body = `<p>The web UI is served over plain HTTP (<span class="mono">ui_tls: off</span> in config.yaml).</p>
+        <p class="muted small">Remove that line (or set it to <span class="mono">auto</span>) and restart CMDdy to serve the web UI over HTTPS with a certificate from CMDdy's own local CA, or set <span class="mono">tls_cert_file</span> and <span class="mono">tls_key_file</span> to use your own certificate.</p>`;
+    } else {
+      const names = (t.names || []).map((n) => `<span class="badge">${esc(n)}</span>`).join(' ');
+      const rows = [
+        ['Certificate', esc(t.subject || '')],
+        ['Valid for', names],
+        ['Expires', esc(formatTime(t.not_after))],
+      ];
+      if (t.mode === 'auto') rows.push(['Local CA fingerprint (SHA-256)', `<span class="mono small">${esc(t.ca_fingerprint || '')}</span>`]);
+      else rows.push(['Certificate file', `<span class="mono small">${esc(t.cert_file || '')}</span>`]);
+      body = `<p>The web UI is served over HTTPS. Plain-HTTP requests to the same port are redirected.</p>
+        <table class="table kv-table"><tbody>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</tbody></table>
+        ${t.mode === 'auto' ? `<p class="muted small">The certificate is issued by CMDdy's own local CA, made on first start in <span class="mono">data/ui-tls</span>. It covers this machine's names and addresses and is renewed automatically (also when an address changes). Browsers warn until the CA is trusted: download it, check that the fingerprint matches the one above, and add it to the trusted root authorities of the computers you use CMDdy from.</p>
+        <div class="form-actions"><a class="btn btn-primary" href="/ui-ca.crt" download="cmddy-local-ca.crt">Download local CA certificate</a></div>
+        <p class="muted small">To use your own certificate instead, set <span class="mono">tls_cert_file</span> and <span class="mono">tls_key_file</span> in config.yaml. CMDdy reloads those files when they change.</p>`
+    : '<p class="muted small">This certificate comes from <span class="mono">tls_cert_file</span> / <span class="mono">tls_key_file</span> in config.yaml and is reloaded when the files change on disk.</p>'}`;
+    }
+    pane.innerHTML = `<div class="card"><div class="card-header"><h3>Web UI connection</h3></div>${body}</div>`;
+  }
+
+  // ========== Statistics API ==========
+  const STATS_TYPE_LABELS = {
+    caddy: ['Caddy status', 'running, uptime, pending changes, host counts'],
+    traffic: ['Traffic', 'requests, open connections, bandwidth in / out / total'],
+    performance: ['Performance', 'average latency, memory, goroutines, CPU time'],
+    health: ['Backend health', 'checked backends up / down / unknown, names of down hosts'],
+    threats: ['Threat blocking', 'active bans, bans in 24 h, blocked requests, sign-in failures'],
+    requests: ['Request history (24 h)', 'total, permitted, blocked, 4xx / 5xx, average and p95 response time'],
+    certificates: ['Certificates', 'total, expiring, expired, next expiry'],
+    tunnel: ['SSH tunnel', 'state, uptime, round trip, reconnects, open connections, traffic'],
+  };
+  const statsTypeLabel = (t) => (STATS_TYPE_LABELS[t] || [t])[0];
+  const HOST_STATS_DESC = {
+    traffic: 'requests, bandwidth, last access',
+    performance: 'average latency, server errors (5xx)',
+    health: 'backend state, response time, last error',
+    requests: 'last 24 h: total, permitted, blocked, 4xx / 5xx, response times',
+    threats: 'blocked requests, sign-in failures',
+  };
+
+  async function loadStatsApiPane() {
+    const wrap = document.getElementById('statsapi-pane');
+    if (!wrap) return;
+    if (!isAdmin()) { wrap.innerHTML = '<div class="card"><p class="muted">Only admins can manage the statistics API.</p></div>'; return; }
+    let d;
+    try { d = await API.get('/api/settings/stats-api'); } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    let hosts = [];
+    try { hosts = await API.get('/api/hosts'); } catch { /* examples fall back to an id */ }
+    const base = `${window.location.origin}${d.path}`;
+    const tok = d.token_shown || '';
+    const sampleHost = (hosts || []).find((x) => x.enabled) || (hosts || [])[0];
+    const hostRef = sampleHost ? encodeURIComponent(String(sampleHost.hostnames || '').split(/[\s,]+/)[0] || sampleHost.id) : '1';
+    const url = (extra) => `${base}?token=${tok}${extra}`;
+    const examples = [
+      ['Everything (global totals and every host)', url('')],
+      ['Global only', url('&scope=global')],
+      [`One host${sampleHost ? ` (${sampleHost.name})` : ''}: by hostname, name or id`, url(`&host=${hostRef}`)],
+      ['Only performance', url('&types=performance')],
+      ['Only total bandwidth and requests', url('&scope=global&types=traffic')],
+      ['Traffic of every host, no global totals', url('&scope=hosts&types=traffic')],
+      ['Several groups', url('&scope=global&types=health,certificates,tunnel')],
+      ['Prometheus text format (same options work)', `${base}/metrics?token=${tok}`],
+    ];
+    const typeBoxes = (list, cur, cls, desc) => list.map((t) => `<label class="toggle-label block"><input type="checkbox" class="${cls}" value="${t}" ${checked(cur[t])}> ${esc(statsTypeLabel(t))} <span class="muted small">${esc(desc(t))}</span></label>`).join('');
+    wrap.innerHTML = `<div class="card">
+      <div class="card-header"><div><h3>Statistics API</h3>
+        <p class="muted">A read-only JSON address that other tools (Home Assistant, Grafana, Homepage, uptime dashboards, scripts) can poll for CMDdy's current statistics. It is protected by its own token, separate from user sign-ins, and can't change anything. The path is set with <span class="mono">stats_api_path</span> in config.yaml (now <span class="mono">${esc(d.path)}</span>).</p></div></div>
+      <label class="toggle-label block"><input type="checkbox" id="sa-enabled" ${checked(d.enabled)}> Turn on the statistics API</label>
+      <div class="form-row">
+        <div class="form-group"><h4 class="sub-head">Global statistics</h4>${typeBoxes(d.all_types, d.types || {}, 'sa-type', (t) => (STATS_TYPE_LABELS[t] || ['', ''])[1])}</div>
+        <div class="form-group"><h4 class="sub-head">Per-host statistics</h4>${typeBoxes(d.all_host_types, d.host_types || {}, 'sa-htype', (t) => HOST_STATS_DESC[t] || '')}
+          <p class="muted small">Each host can follow these, share only some, or be left out: host editor → Notes &amp; Security → Statistics API.</p></div>
+      </div>
+      <div class="form-group"><label>Only allow these addresses <span class="muted small">(optional, one IP or CIDR per line)</span></label>
+        <textarea id="sa-ips" rows="2" class="code-input" placeholder="192.168.1.20&#10;10.0.0.0/8">${esc(d.allowed_ips || '')}</textarea></div>
+      <div class="form-actions"><button type="button" class="btn btn-primary" id="sa-save">Save statistics API settings</button>
+        ${d.token_set ? '<button type="button" class="btn btn-secondary" id="sa-newtoken">Make a new token</button>' : ''}</div>
+    </div>
+    ${d.token_set ? `<div class="card"><div class="card-header"><div><h3>How to call it</h3>
+        <p class="muted">${d.enabled ? '' : '<b>The API is off</b>: turn it on above for these to work. '}Treat the token like a password: anyone with it can read these statistics. It can also be sent as a header (<span class="mono">Authorization: Bearer &lt;token&gt;</span> or <span class="mono">X-API-Token</span>) so it stays out of logs.</p></div></div>
+      <div class="form-group"><label>Token</label><div class="copy-row"><input type="text" readonly class="mono" id="sa-token" value="${esc(tok)}"><button type="button" class="btn btn-secondary btn-sm sa-copy" data-copy="${esc(tok)}">Copy</button></div></div>
+      <table class="data-table compact sa-examples"><thead><tr><th>What</th><th>URL</th><th></th></tr></thead><tbody>
+        ${examples.map(([what, u]) => `<tr><td>${esc(what)}</td><td class="mono small sa-url">${esc(u)}</td><td><button type="button" class="btn btn-ghost btn-xs sa-copy" data-copy="${esc(u)}">Copy</button></td></tr>`).join('')}
+      </tbody></table>
+      <p class="muted small">Parameters: <span class="mono">scope</span> = all (default), global or hosts · <span class="mono">host</span> = hostname, host name or id (comma-separated for several; on its own it returns just those hosts) · <span class="mono">types</span> = ${esc([...new Set([...d.all_types, ...d.all_host_types])].join(', '))} (comma-separated). Groups you turned off above are never returned.</p>
+      <p class="muted small">With a header instead of the URL token: <span class="mono">curl -H "Authorization: Bearer ${esc(tok)}" "${esc(base)}?scope=global"</span></p>
+      <p class="muted small">Prometheus scrape job: <span class="mono">- job_name: cmddy &nbsp; metrics_path: ${esc(new URL(base).pathname)}/metrics &nbsp; authorization: { credentials: ${esc(tok)} } &nbsp; static_configs: [{ targets: ['${esc(window.location.host)}'] }]</span>${window.location.protocol === 'https:' ? ' (add scheme: https)' : ''}</p>
+      <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="sa-try">Try "Global only" now</button></div>
+      <pre class="log-viewer output-pre hidden" id="sa-out"></pre>
+    </div>` : ''}`;
+    wrap.querySelectorAll('.sa-copy').forEach((b) => {
+      b.onclick = async () => {
+        try { await window.navigator.clipboard.writeText(b.dataset.copy); Toast.show('Copied', 'success'); } catch { Toast.show('Copy failed: select the text and copy it', 'error'); }
+      };
+    });
+    const pick = (cls) => Object.fromEntries([...wrap.querySelectorAll(`.${cls}`)].map((c) => [c.value, c.checked]));
+    wrap.querySelector('#sa-save').onclick = async () => {
+      try {
+        await API.put('/api/settings/stats-api', { enabled: wrap.querySelector('#sa-enabled').checked, types: pick('sa-type'), host_types: pick('sa-htype'), allowed_ips: wrap.querySelector('#sa-ips').value });
+        Toast.show('Statistics API settings saved', 'success');
+        loadStatsApiPane();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+    const nt = wrap.querySelector('#sa-newtoken');
+    if (nt) {
+      nt.onclick = async () => {
+        if (!await confirmAction('Make a new token? The current one stops working, so update every tool that uses it.')) return;
+        try { await API.post('/api/settings/stats-api/token', {}); Toast.show('New token made', 'success'); loadStatsApiPane(); } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    }
+    const tr = wrap.querySelector('#sa-try');
+    if (tr) {
+      tr.onclick = async () => {
+        const out = wrap.querySelector('#sa-out');
+        out.classList.remove('hidden');
+        out.textContent = 'Loading...';
+        try {
+          const res = await fetch(`${d.path}?scope=global`, { headers: { Authorization: `Bearer ${tok}` }, credentials: 'omit' });
+          out.textContent = `HTTP ${res.status}\n${await res.text()}`;
+        } catch (err) { out.textContent = err.message; }
+      };
+    }
+  }
+
+  // ========== Public status page ==========
+  async function loadStatusPagePane() {
+    const wrap = document.getElementById('statuspage-pane');
+    if (!wrap) return;
+    if (!isAdmin()) { wrap.innerHTML = '<div class="card"><p class="muted">Only admins can manage the status page.</p></div>'; return; }
+    let sp; let hosts = []; let health = {};
+    try {
+      [sp, hosts, health] = await Promise.all([API.get('/api/settings/status-page'), API.get('/api/hosts'), API.get('/api/health').catch(() => ({}))]);
+    } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    const chosen = new Set((sp.host_ids || []).map(Number));
+    const httpHosts = (hosts || []).filter((x) => x.type !== 'l4');
+    const local = `${window.location.origin}/status`;
+    wrap.innerHTML = `<div class="card">
+      <div class="card-header"><div><h3>Public status page</h3>
+        <p class="muted">A read-only page showing whether your services are up, under maintenance or having an outage, with uptime for the last 24 hours and 7 days. It shows only the names you choose: no hostnames, addresses or error details. CMDdy rewrites it every 30 seconds as a plain file, so Caddy can serve it on its own hostname without exposing CMDdy.</p></div></div>
+      <label class="toggle-label block"><input type="checkbox" id="sp-enabled" ${checked(sp.enabled)}> Turn on the status page</label>
+      <div class="form-row">
+        <div class="form-group"><label>Title</label><input type="text" id="sp-title" value="${esc(sp.title)}" maxlength="200"></div>
+        <div class="form-group"><label>Publish on hostname <span class="muted small">(optional; Caddy serves it there after Apply)</span></label><input type="text" id="sp-hostname" value="${esc(sp.hostname || '')}" placeholder="status.example.com"></div>
+      </div>
+      <div class="form-group"><label>Intro text <span class="muted small">(optional)</span></label><textarea id="sp-intro" rows="2" maxlength="2000">${esc(sp.intro || '')}</textarea></div>
+      <label class="toggle-label block"><input type="checkbox" id="sp-uptime" ${checked(sp.show_uptime)}> Show uptime percentages</label>
+      <label class="toggle-label block"><input type="checkbox" id="sp-latency" ${checked(sp.show_latency)}> Show response times</label>
+      <h4 class="sub-head">Services shown</h4>
+      <p class="muted small">Tick the hosts to list, and give them a public name if the host's own name shouldn't be shown. With nothing ticked, every enabled host with a health check is listed.</p>
+      <div class="table-wrap"><table><thead><tr><th></th><th>Host</th><th>Public name</th><th>Health check</th></tr></thead><tbody>
+        ${httpHosts.map((x) => `<tr><td><input type="checkbox" class="sp-host" value="${x.id}" ${chosen.has(x.id) ? 'checked' : ''}></td><td>${esc(x.name)}${x.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
+          <td><input type="text" class="sp-name" data-id="${x.id}" value="${esc((sp.names || {})[x.id] || '')}" placeholder="${esc(x.name)}" maxlength="100"></td>
+          <td class="small">${health && health[x.id] && health[x.id].state !== 'off' ? esc(health[x.id].state) : '<span class="muted">off: shows Operational unless disabled</span>'}</td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="form-actions"><button type="button" class="btn btn-primary" id="sp-save">Save status page</button>
+        <a class="btn btn-secondary" href="/status" target="_blank" rel="noopener" id="sp-preview">Open preview</a></div>
+      <p class="muted small">Preview: <span class="mono">${esc(local)}</span> (also <span class="mono">/status.json</span>). ${sp.enabled && sp.hostname ? `Public address: <span class="mono">https://${esc(sp.hostname)}/</span>.` : 'Set a hostname to publish it through Caddy; point its DNS at this server (or the SSH tunnel\'s public server).'}</p>
+    </div>`;
+    document.getElementById('sp-save').onclick = async () => {
+      const names = {};
+      wrap.querySelectorAll('.sp-name').forEach((i) => { if (i.value.trim()) names[i.dataset.id] = i.value.trim(); });
+      const body = {
+        enabled: document.getElementById('sp-enabled').checked,
+        title: document.getElementById('sp-title').value.trim(),
+        intro: document.getElementById('sp-intro').value.trim(),
+        hostname: document.getElementById('sp-hostname').value.trim(),
+        show_uptime: document.getElementById('sp-uptime').checked,
+        show_latency: document.getElementById('sp-latency').checked,
+        host_ids: [...wrap.querySelectorAll('.sp-host')].filter((c) => c.checked).map((c) => Number(c.value)),
+        names,
+      };
+      try {
+        await API.put('/api/settings/status-page', body);
+        Toast.show(body.hostname && body.enabled ? 'Status page saved. Apply to publish it on its hostname.' : 'Status page saved', 'success');
+        refreshTopbarStatus();
+        loadStatusPagePane();
+      } catch (e) { Toast.show(e.message, 'error'); }
+    };
+  }
+
+  // ========== SSH tunnel ==========
+  const TUNNEL_STATES = {
+    off: ['Off', 'badge-muted'], connecting: ['Connecting', 'badge-warning'], connected: ['Connected', 'badge-accent'],
+    retrying: ['Reconnecting', 'badge-warning'], forwarding_refused: ['Port forwarding refused', 'badge-danger'], error: ['Error', 'badge-danger'],
+    waiting_for_caddy: ['Waiting for Caddy', 'badge-warning'],
+  };
+
+  function tunnelFwdRow(f) {
+    return `<tr class="tn-fwd">
+      <td><input type="text" class="tn-bind" value="${esc(f.remote_bind ?? '0.0.0.0')}" placeholder="0.0.0.0"></td>
+      <td><input type="number" class="tn-rport" min="1" max="65535" value="${esc(f.remote_port || '')}"></td>
+      <td><input type="number" class="tn-lport" min="1" max="65535" value="${esc(f.local_port || '')}"></td>
+      <td><input type="text" class="tn-note" value="${esc(f.note || '')}" placeholder="e.g. HTTPS"></td>
+      <td><button type="button" class="btn btn-ghost btn-sm tn-del" title="Remove">&times;</button></td></tr>`;
+  }
+
+  // Long-term tunnel history: tiles and charts like a host's statistics.
+  function renderTunnelHistory(box, h, all) {
+    const b = h.buckets || [];
+    const t = h.total || {};
+    const res = h.res;
+    const per = (STAT_RANGES.find((r) => r[0] === h.range) || [])[2] || '';
+    const hasChecks = b.some((x) => x.checks_ok + x.checks_failed > 0);
+    const hasTime = b.some((x) => x.up_sec + x.down_sec > 0);
+    const peak = b.reduce((m, x) => Math.max(m, x.bytes_in + x.bytes_out), 0);
+    const downSec = t.down_sec || 0;
+    box.innerHTML = `
+      <div class="stats-grid st-tiles">
+        <div class="stat-card"><div class="stat-label">Bandwidth</div><div class="stat-value">${formatBytes((t.bytes_in || 0) + (t.bytes_out || 0))}</div><div class="stat-sub">Received ${formatBytes(t.bytes_in || 0)} · sent ${formatBytes(t.bytes_out || 0)} · peak ${formatBytes(peak)} ${esc(per)}</div></div>
+        <div class="stat-card"><div class="stat-label">Connections</div><div class="stat-value">${formatNum(t.conns || 0)}</div><div class="stat-sub">through ${all ? 'all forwarded ports' : `port ${esc(h.port)}`}</div></div>
+        ${all ? `<div class="stat-card"><div class="stat-label">Round trip</div><div class="stat-value">${t.checks_ok ? formatMs(t.rtt_avg_ms) : '–'}</div><div class="stat-sub">${t.checks_ok ? `average · slowest ${formatMs(t.rtt_max_ms)} · ${formatNum(t.checks_failed || 0)} failed of ${formatNum((t.checks_ok || 0) + (t.checks_failed || 0))}` : 'no checks in this period'}</div></div>
+        <div class="stat-card"><div class="stat-label">Connected</div><div class="stat-value">${t.uptime === null || t.uptime === undefined ? '–' : esc(pct(t.uptime))}</div><div class="stat-sub">${hasTime ? `down ${esc(durText(downSec))} while switched on` : 'the tunnel was off in this period'}</div></div>` : ''}
+      </div>
+      ${(t.bytes_in || t.bytes_out || t.conns || hasChecks || hasTime) ? '' : '<div class="info-banner">Nothing recorded for this period yet. History is collected from now on while the tunnel runs.</div>'}
+      <div class="st-charts">
+        <div class="st-chart"><h4>Bandwidth <span class="muted small">${esc(per)}</span></h4>${timeChart('tch-bw', b, res, [
+          { key: 'bytes_out', label: 'Sent', color: CH.blue, type: 'bar', stack: true },
+          { key: 'bytes_in', label: 'Received', color: CH.aqua, type: 'bar', stack: true }], formatBytes, { title: 'Bandwidth' })}</div>
+        <div class="st-chart"><h4>Connections <span class="muted small">${esc(per)}</span></h4>${timeChart('tch-conn', b, res, [
+          { key: 'conns', label: 'Connections', color: CH.blue, type: 'bar' }], formatNum, { title: 'Connections' })}</div>
+        ${all ? `<div class="st-chart"><h4>Round trip <span class="muted small">average ${esc(per)}</span></h4>${hasChecks ? timeChart('tch-rtt', b, res, [
+          { value: (x) => (x.checks_ok ? x.rtt_avg_ms : null), label: 'Average', color: CH.blue, type: 'line' }], (v) => (v ? formatMs(v) : '0'), { title: 'Round trip' }) : '<p class="muted small">No round-trip checks in this period.</p>'}</div>
+        <div class="st-chart"><h4>Connected <span class="muted small">share of the time it was on ${esc(per)}</span></h4>${hasTime ? timeChart('tch-up', b, res, [
+          { value: (x) => x.uptime, label: 'Connected', color: CH.good, type: 'line' }], (v) => `${Math.round(v)}%`, { title: 'Connected', max: 100, height: 130 }) : '<p class="muted small">The tunnel was off in this period.</p>'}</div>` : ''}
+      </div>
+      <p class="muted small">Received = visitors to Caddy, sent = Caddy to visitors. Times are in your browser's time zone.${all ? '' : ' Round trip and connected time are kept for the whole tunnel (All ports).'}</p>`;
+    bindTimeChart(box, 'tch-bw', b, res, [{ key: 'bytes_out', label: 'Sent', color: CH.blue }, { key: 'bytes_in', label: 'Received', color: CH.aqua }], formatBytes);
+    bindTimeChart(box, 'tch-conn', b, res, [{ key: 'conns', label: 'Connections', color: CH.blue }], formatNum);
+    if (all && hasChecks) bindTimeChart(box, 'tch-rtt', b, res, [{ value: (x) => (x.checks_ok ? x.rtt_avg_ms : null), label: 'Average', color: CH.blue, fmt: formatMs }, { value: (x) => (x.checks_ok ? x.rtt_max_ms : null), label: 'Slowest', color: CH.ink, fmt: formatMs }, { key: 'checks_failed', label: 'Failed checks', color: CH.crit, fmt: formatNum }], formatMs);
+    if (all && hasTime) bindTimeChart(box, 'tch-up', b, res, [{ value: (x) => x.uptime, label: 'Connected', color: CH.good, fmt: pct }, { value: (x) => x.down_sec, label: 'Down', color: CH.crit, fmt: (v) => durText(v) }], pct);
+  }
+
+  // The server-side check of which addresses the forwarded ports listen on.
+  function tunnelPreflightHtml(pf) {
+    if (!pf) return '';
+    const code = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
+    const items = (pf.items || []).map((it) => `<li>${it.ok ? '<span class="badge badge-accent">ok</span>' : '<span class="badge badge-warning">problem</span>'}
+      Port <span class="mono">${esc(it.port)}</span>${it.check ? ' (tunnel check, loopback only)' : ''}: asked for <span class="mono">${esc(it.bind)}</span>, listening on <span class="mono">${esc((it.found || []).join(', ') || 'nothing')}</span>${it.problem ? `<div class="small tn-pf-problem">${esc(it.problem)}</div>` : ''}</li>`).join('');
+    const fixes = (pf.fixes || []).length ? `<p class="small"><strong>Recommended fixes</strong></p><ol class="small tn-fixes">${pf.fixes.map((f) => `<li>${code(f)}</li>`).join('')}</ol>` : '';
+    const via = pf.tool ? ` <span class="muted">(via ${esc(pf.tool)})</span>` : '';
+    switch (pf.state) {
+      case 'running':
+        return '<p class="muted small">Server check: looking at which ports the server listens on…</p>';
+      case 'warning':
+        return `<div class="pending-banner tn-preflight"><div><strong>The server isn't listening as expected.</strong>${via}</div>
+          <ul class="small tn-pf-items">${items}</ul>${fixes}
+          <p class="small muted">Health checks start once this passes. It is checked again every minute, and the tunnel reconnects every 5 minutes while it fails, so a fixed server is picked up.</p></div>`;
+      case 'unavailable':
+        return `<div class="tn-preflight muted small"><p>${esc(pf.note || '')}</p>${fixes}</div>`;
+      default:
+        return `<details class="tn-preflight small" data-k="preflight"><summary>Server check passed${via}: every forwarded port listens as asked.</summary><ul class="tn-pf-items">${items}</ul></details>`;
+    }
+  }
+
+  function tunnelStatusHtml(st, s) {
+    const [label, cls] = TUNNEL_STATES[st.state] || [st.state, 'badge-muted'];
+    const up = st.state === 'connected' && st.since ? relTime(st.since).replace(/ ago$/, '') : '';
+    const probes = st.probes || [];
+    const okMs = probes.map((p) => (p.ok ? p.ms : NaN));
+    const lost = probes.filter((p) => !p.ok).length;
+    const last = probes.length ? probes[probes.length - 1] : null;
+    const fails = (st.failures || []).slice().reverse();
+    return `
+      <div class="tn-status-head"><span class="badge ${cls}">${esc(label)}</span>
+        ${st.client ? `<span class="muted small">Client: ${esc(st.client)} <span class="mono">${esc(st.client_path || '')}</span>${st.pid ? ` · PID ${st.pid}` : ''}</span>` : ''}</div>
+      ${st.hint ? `<div class="pending-banner">${esc(st.hint)}</div>` : ''}
+      ${st.last_error && st.state !== 'connected' ? `<p class="form-error">${esc(st.last_error)}</p>` : ''}
+      ${st.state === 'connected' ? tunnelPreflightHtml(st.preflight) : ''}
+      <div class="stats-grid tn-stats">
+        <div class="stat-card"><div class="stat-label">Connected for</div><div class="stat-value">${esc(up || '–')}</div><div class="stat-sub">${st.connect_ms ? `Connected in ${fmtMs(st.connect_ms)}` : 'Not connected'}</div></div>
+        <div class="stat-card"><div class="stat-label">Reconnects</div><div class="stat-value">${formatNum(st.restarts || 0)}</div><div class="stat-sub">${fails.length ? `Last drop ${esc(relTime(fails[0].time))}` : 'No drops recorded'}</div></div>
+        <div class="stat-card"><div class="stat-label">Round trip through the tunnel</div><div class="stat-value">${st.probe_avg_ms ? fmtMs(st.probe_avg_ms) : '–'}</div><div class="stat-sub">${st.probe_p95_ms ? `95th percentile ${fmtMs(st.probe_p95_ms)}` : (!s.probe ? 'Checks are off' : (st.state === 'connected' && !(st.preflight && st.preflight.checks) ? 'Waiting for the server check' : 'Waiting for the first check'))}</div></div>
+        <div class="stat-card"><div class="stat-label">Failed checks</div><div class="stat-value">${probes.length ? `${(st.probe_loss_pct || 0).toFixed(1)}%` : '–'}</div><div class="stat-sub">${lost} of the last ${probes.length}${last ? ` · last ${last.ok ? 'ok' : 'failed'}` : ''}</div></div>
+      </div>
+      ${probes.length > 1 ? `<div class="tn-chart" title="Round trip of each check over the last ${probes.length} checks (gaps are failed checks)">
+        <div class="muted small">Round trip per check (${esc(fmtMs(Math.max(0, ...okMs.filter(Number.isFinite))))} max)</div>
+        ${sparkline(okMs.map((v) => (Number.isFinite(v) ? v : 0)), { width: 600, height: 48 })}</div>` : ''}
+      ${st.client === 'built-in' ? `<div class="stats-grid tn-stats">
+        <div class="stat-card"><div class="stat-label">Open connections</div><div class="stat-value">${formatNum(st.active_conns || 0)}</div><div class="stat-sub">${formatNum(st.total_conns || 0)} since connecting</div></div>
+        <div class="stat-card"><div class="stat-label">Traffic through the tunnel</div><div class="stat-value">${esc(fmtBytes((st.bytes_in || 0) + (st.bytes_out || 0)))}</div><div class="stat-sub">In ${esc(fmtBytes(st.bytes_in || 0))} · out ${esc(fmtBytes(st.bytes_out || 0))} · since start</div></div>
+        <div class="stat-card"><div class="stat-label">Throughput now</div><div class="stat-value">${esc(fmtBytes(Math.round((st.rate_in || 0) + (st.rate_out || 0))))}/s</div><div class="stat-sub">In ${esc(fmtBytes(Math.round(st.rate_in || 0)))}/s · out ${esc(fmtBytes(Math.round(st.rate_out || 0)))}/s</div></div>
+        <div class="stat-card"><div class="stat-label">SSH keep-alive round trip</div><div class="stat-value">${st.keepalive_ms ? fmtMs(st.keepalive_ms) : '–'}</div><div class="stat-sub">Time for the server to answer</div></div>
+        <div class="stat-card"><div class="stat-label">Visitor addresses</div><div class="stat-value">${!st.passing_ips ? 'Off' : (st.ip_ports || []).length ? 'Passed' : 'Not yet'}</div><div class="stat-sub">${!st.passing_ips ? 'Caddy sees 127.0.0.1' : (st.ip_ports || []).length ? `Ports ${esc((st.ip_ports || []).join(', '))}${st.last_client_ip ? ` · last ${esc(st.last_client_ip)}` : ''}` : 'Apply the configuration so Caddy accepts them'}</div></div>
+      </div>` : ''}
+      ${st.client === 'built-in' && (st.ports || []).length ? `<table class="data-table compact tn-ports"><thead><tr><th>Port</th><th>To Caddy</th><th>Connections</th><th>Received</th><th>Sent</th><th>Now</th></tr></thead><tbody>
+        ${st.ports.map((p) => `<tr><td class="mono">${esc(p.remote_bind)}:${esc(p.remote_port)}${p.note ? ` <span class="muted">${esc(p.note)}</span>` : ''}</td><td class="mono">127.0.0.1:${esc(p.local_port)}</td><td>${formatNum(p.active)} open · ${formatNum(p.conns)} total</td><td>${esc(fmtBytes(p.bytes_in))}</td><td>${esc(fmtBytes(p.bytes_out))}</td><td>${esc(fmtBytes(Math.round((p.rate_in || 0) + (p.rate_out || 0))))}/s</td></tr>`).join('')}</tbody></table>
+        <p class="muted small">Received = visitors to Caddy, sent = Caddy to visitors, since CMDdy started. "Now" is the rate over the last 5 seconds.</p>` : ''}
+      ${st.state === 'connected' ? `<p class="muted small">Checks: ${st.probe_via ? esc(st.probe_via) : 'off'}${st.probe_via && st.preflight && !st.preflight.checks ? ' (waiting for the server check)' : ''}${st.caddy_checked && !String(st.caddy_checked).startsWith('0001') ? ` · Caddy through the tunnel: ${st.caddy_ok ? '<span class="badge badge-accent">answers</span>' : `<span class="badge badge-danger" title="${esc(st.caddy_error || '')}">not answering</span>`}` : ''}</p>` : ''}
+      ${st.state === 'connected' && (st.cipher || st.socket) ? `<p class="muted small">${st.cipher ? `Cipher: <span class="mono">${esc(st.cipher)}</span> (${esc(st.cipher_why || '')})` : esc(st.cipher_why || '')}${st.socket ? ` · ${esc(st.socket)}` : ''}${st.latency_alert ? ' · <span class="badge badge-warning">slow round trip</span>' : ''}</p>` : ''}
+      <p class="muted small">Forwarding: ${(st.forwards || []).length ? (st.forwards || []).map((f) => `<span class="mono">${esc(f)}</span>`).join(', ') : 'nothing'}</p>
+      ${fails.length ? `<h4 class="sub-head">Recent drops</h4><table class="data-table compact"><thead><tr><th>When</th><th>Ran for</th><th>Reason</th></tr></thead><tbody>
+        ${fails.slice(0, 15).map((f) => `<tr><td>${esc(formatTime(f.time))}</td><td>${esc(fmtDuration(f.ran_sec))}</td><td>${esc(f.reason)}</td></tr>`).join('')}</tbody></table>` : ''}`;
+  }
+
+  function fmtDuration(sec) {
+    sec = Math.round(Number(sec) || 0);
+    if (sec < 60) return `${sec}s`;
+    if (sec < 3600) return `${Math.floor(sec / 60)}m ${sec % 60}s`;
+    if (sec < 86400) return `${Math.floor(sec / 3600)}h ${Math.floor((sec % 3600) / 60)}m`;
+    return `${Math.floor(sec / 86400)}d ${Math.floor((sec % 86400) / 3600)}h`;
+  }
+
+  async function loadTunnelPane() {
+    const wrap = document.getElementById('tunnel-pane');
+    if (!wrap) return;
+    let d;
+    try { d = await API.get('/api/settings/tunnel'); } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    const s = d.settings || {};
+    const admin = isAdmin();
+    wrap.innerHTML = `<div class="card">
+      <div class="card-header"><div><h3>SSH tunnel</h3>
+        <p class="muted">For a proxy without a public IP address: CMDdy logs in to a remote server with SSH and asks it to listen on the ports below. Connections the remote server receives come down the tunnel to Caddy here. The remote server only needs SSH with port forwarding allowed. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded.</p></div></div>
+      <fieldset class="plain-fieldset" ${admin ? '' : 'disabled'} id="tn-form">
+        <div class="tn-switch-row">
+          <label class="switch"><input type="checkbox" id="tn-enabled" ${checked(s.enabled)} ${admin ? '' : 'disabled'}><span class="slider"></span></label>
+          <div><strong id="tn-switch-label">${s.enabled ? 'SSH tunnel on' : 'SSH tunnel off'}</strong>
+            <div class="muted small">${s.enabled ? 'Connects once Caddy is listening on the forwarded ports, and reconnects when it drops.' : 'Nothing is connected. Switching on uses the settings below.'}</div></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Remote host</label><input type="text" id="tn-host" value="${esc(s.host || '')}" placeholder="vps.example.com" autocomplete="off"></div>
+          <div class="form-group"><label>SSH port</label><input type="number" id="tn-port" min="1" max="65535" value="${esc(s.port || 22)}"></div>
+          <div class="form-group"><label>User name</label><input type="text" id="tn-user" value="${esc(s.user || '')}" autocomplete="off"></div>
+        </div>
+        <div class="form-group"><label>SSH client</label>
+          <label class="toggle-label block"><input type="radio" name="tn-client" value="builtin" ${s.client !== 'system' ? 'checked' : ''}> Built-in (recommended): Caddy sees each visitor's real IP address</label>
+          <label class="toggle-label block"><input type="radio" name="tn-client" value="system" ${s.client === 'system' ? 'checked' : ''}> System SSH (OpenSSH, or plink.exe on Windows): visitors appear as 127.0.0.1</label></div>
+        <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass each visitor's IP address to Caddy</label>
+        <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>
+        <div class="form-group"><label>Sign in with</label>
+          <label class="toggle-label"><input type="radio" name="tn-auth" value="key" ${s.auth !== 'password' ? 'checked' : ''}> SSH key (recommended)</label>
+          <label class="toggle-label"><input type="radio" name="tn-auth" value="password" ${s.auth === 'password' ? 'checked' : ''}> Password</label></div>
+        <div class="tn-key-fields">
+          <div class="form-group"><label>Private key file</label><input type="text" id="tn-keyfile" value="${esc(s.key_file || '')}" placeholder="${esc(d.key_dir || '')}/id_tunnel" autocomplete="off">
+            <p class="muted small">A path on this machine, or paste the key below and it is saved to <span class="mono">${esc(d.key_dir || '')}</span> (readable only by CMDdy's user). The key must not have a passphrase. The built-in client takes OpenSSH or PEM keys; plink.exe needs a PuTTY <span class="mono">.ppk</span> key (PuTTYgen converts between them).</p></div>
+          <div class="form-group"><label>Or paste a private key</label><textarea id="tn-keytext" rows="3" class="mono" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" autocomplete="off" spellcheck="false"></textarea></div>
+        </div>
+        <div class="tn-pw-fields">
+          <div class="form-group"><label>Password</label><input type="password" id="tn-password" value="${esc(s.password || '')}" autocomplete="new-password">
+            <p class="muted small">Passwords are discouraged: they are stored in the database, and plink.exe passes them on its command line where other programs on this machine can see them. Use a key where you can.</p></div>
+        </div>
+        <h4 class="sub-head">Ports to forward</h4>
+        <p class="muted small">The remote server listens on <b>bind address : remote port</b> and sends each connection to <b>local port</b> on this machine. Use 0.0.0.0 to listen on every interface of the remote server (needs <span class="mono">GatewayPorts clientspecified</span> in its sshd_config); 127.0.0.1 only accepts connections made on the remote server itself. Remote ports below 1024 need a root login.</p>
+        <table class="data-table compact tn-fwds"><thead><tr><th>Remote bind address</th><th>Remote port</th><th>Local port (Caddy)</th><th>Note</th><th></th></tr></thead>
+          <tbody id="tn-fwd-body">${(s.forwards || []).map(tunnelFwdRow).join('')}</tbody></table>
+        <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="tn-add">Add port</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="tn-suggest" title="Add the ports your enabled hosts listen on">Add the ports my hosts use</button></div>
+        <h4 class="sub-head">Keeping it alive</h4>
+        <div class="form-row">
+          <div class="form-group"><label>SSH keep-alive every (seconds)</label><input type="number" id="tn-ka" min="5" value="${esc(s.keepalive_sec || 15)}"><p class="muted small">The connection is dropped and made again after 3 missed replies.</p></div>
+          <div class="form-group"><label>Wait before reconnecting (seconds)</label><input type="number" id="tn-retry" min="1" value="${esc(s.retry_sec || 5)}"><p class="muted small">Doubles after each failure, up to 2 minutes.</p></div>
+        </div>
+        <p class="muted small">The built-in client also sets TCP keep-alives on its connection, and on Linux a timeout for unacknowledged data, so a dead link is noticed at the network level within about 3 keep-alive intervals.</p>
+        <h4 class="sub-head">Speed and alerts</h4>
+        <div class="form-row">
+          <div class="form-group"><label>Encryption cipher</label><select id="tn-cipher">
+            ${[['auto', 'Automatic (AES-GCM with AES hardware, otherwise ChaCha20)'], ['aes128-gcm@openssh.com', 'AES-128-GCM'], ['aes256-gcm@openssh.com', 'AES-256-GCM'], ['chacha20-poly1305@openssh.com', 'ChaCha20-Poly1305'], ['aes128-ctr', 'AES-128-CTR (older servers)']].map(([k, l]) => `<option value="${k}" ${(s.cipher || 'auto') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+          </select><p class="muted small">AES-GCM is fastest on PCs and servers with AES instructions; ChaCha20 is 2-3× faster on CPUs without them, such as the Raspberry Pi 4. The other ciphers stay allowed as fallbacks. OpenSSH uses this order too; plink keeps its own.</p></div>
+          <div class="form-group"><label>Alert when the round trip stays above (ms)</label><input type="number" id="tn-lat-alert" min="0" value="${esc(s.latency_alert_ms || 0)}"><p class="muted small">0 = off. Sends a notification (SSH tunnel event) after 5 checks in a row above it, and again when it is back under for 5 checks.</p></div>
+        </div>
+        <label class="toggle-label block"><input type="checkbox" id="tn-probe" ${checked(s.probe)}> Check the tunnel with a round trip through it</label>
+        <div class="form-row tn-probe-fields">
+          <div class="form-group"><label>Check every (seconds)</label><input type="number" id="tn-probe-sec" min="5" value="${esc(s.probe_sec || 30)}"></div>
+          <div class="form-group"><label>Reconnect after failed checks in a row</label><input type="number" id="tn-probe-fail" min="1" value="${esc(s.probe_failures || 3)}"></div>
+          <div class="form-group"><label>Tunnel check port (server loopback)</label><input type="number" id="tn-check-port" min="1" max="65535" value="${esc(s.check_port || 37583)}"></div>
+        </div>
+        <p class="muted small">Checks never leave the tunnel. Each connection also opens a forward on the tunnel check port (37583 unless changed) on the server's own loopback (127.0.0.1, not reachable from the internet) that leads to a small echo service here. A check sends random bytes into the tunnel to that port; the server hands them back down the tunnel, they are echoed, and they return the same way. That measures the full round trip in both directions, and too many failures in a row reconnect the tunnel. A second check asks Caddy, also through the tunnel, whether it answers on the forwarded HTTPS (or HTTP) port. The server needs AllowTcpForwarding yes (the default); with "remote" only the SSH keep-alives watch the connection. When the tunnel connects, CMDdy first runs a short check on the server (ss, or netstat, /proc or lsof when ss is missing) to see that each forwarded port listens where it should; the health checks start once that passes, and a warning with fixes shows if it doesn't.</p>
+        <div class="form-group"><label>Server host key</label><div class="mono small">${s.host_key || d.known_host ? esc(s.host_key || d.known_host) : '<span class="muted">Not known yet: the key is remembered on the first connection, and a changed key stops the tunnel.</span>'}</div></div>
+        <div class="info-banner tn-ip-warn">Without passing the visitor's address, visitors that come through the tunnel reach Caddy from 127.0.0.1, so IP rules, country blocking, fail2ban and CrowdSec can't see their real address.</div>
+        <p class="muted small">While the tunnel is on, "LAN only" rules don't treat 127.0.0.1 as the LAN. Only TCP is forwarded: HTTP/3 (UDP) and UDP hosts don't work through the tunnel.</p>
+        <p class="muted small">SSH client: ${esc(d.client_hint || '')}.</p>
+        ${admin ? `<div class="form-actions"><button type="button" class="btn btn-primary" id="tn-save">Save tunnel settings</button>
+          <button type="button" class="btn btn-secondary" id="tn-restart">Reconnect now</button>
+          ${s.host_key || d.known_host ? '<button type="button" class="btn btn-secondary" id="tn-forget">Forget host key</button>' : ''}</div>` : ''}
+      </fieldset></div>
+      <div class="card"><div class="card-header"><div><h3>Tunnel status</h3><p class="muted">Updated every 5 seconds.</p></div></div>
+        <div id="tn-status">${tunnelStatusHtml(d.status || {}, s)}</div></div>
+      <div class="card"><div class="card-header"><div><h3>Tunnel history</h3><p class="muted">Traffic, connections, round trip and connected time, kept and condensed like the hosts' statistics. Traffic is counted by the built-in client.</p></div></div>
+        <div class="tn-hist-bar"><div class="tabs" id="tn-ranges">${STAT_RANGES.map(([k, l]) => `<button type="button" class="tab-btn" data-range="${k}">${esc(l)}</button>`).join('')}</div>
+          <label class="small">Port <select id="tn-hist-port"><option value="all">All ports</option>${(s.forwards || []).map((f) => `<option value="${esc(f.remote_port)}">${esc(f.remote_port)}${f.note ? ` (${esc(f.note)})` : ''}</option>`).join('')}</select></label></div>
+        <div id="tn-hist"><p class="muted">Loading...</p></div></div>
+      <div class="card"><div class="card-header"><div><h3>Tunnel log</h3><p class="muted">Output of the SSH client (passwords are hidden).</p></div></div>
+        <pre class="log-viewer" id="tn-log"></pre></div>`;
+    const logEl = wrap.querySelector('#tn-log');
+    const showLog = (st) => {
+      const atEnd = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 20;
+      logEl.textContent = (st.logs || []).map((l) => `${formatTime(l.time)}  ${l.text}`).join('\n') || 'Nothing yet.';
+      if (atEnd) logEl.scrollTop = logEl.scrollHeight;
+    };
+    showLog(d.status || {});
+    const syncAuth = () => {
+      const pw = (wrap.querySelector('input[name="tn-auth"]:checked') || {}).value === 'password';
+      wrap.querySelector('.tn-key-fields').classList.toggle('hidden', pw);
+      wrap.querySelector('.tn-pw-fields').classList.toggle('hidden', !pw);
+      wrap.querySelector('.tn-probe-fields').classList.toggle('hidden', !wrap.querySelector('#tn-probe').checked);
+      const sys = (wrap.querySelector('input[name="tn-client"]:checked') || {}).value === 'system';
+      wrap.querySelectorAll('.tn-builtin-only').forEach((el) => el.classList.toggle('hidden', sys));
+      wrap.querySelector('.tn-ip-warn').classList.toggle('hidden', !sys && wrap.querySelector('#tn-passip').checked);
+    };
+    wrap.querySelectorAll('input[name="tn-client"]').forEach((r) => { r.onchange = syncAuth; });
+    wrap.querySelector('#tn-passip').onchange = syncAuth;
+    wrap.querySelectorAll('input[name="tn-auth"]').forEach((r) => { r.onchange = syncAuth; });
+    wrap.querySelector('#tn-probe').onchange = syncAuth;
+    syncAuth();
+    const body = wrap.querySelector('#tn-fwd-body');
+    const bindDel = () => body.querySelectorAll('.tn-del').forEach((b) => { b.onclick = () => b.closest('tr').remove(); });
+    bindDel();
+    const addFwd = (f) => { body.insertAdjacentHTML('beforeend', tunnelFwdRow(f)); bindDel(); };
+    const listed = () => [...body.querySelectorAll('.tn-fwd')].map((tr) => Number(tr.querySelector('.tn-lport').value));
+    if (admin) {
+      wrap.querySelector('#tn-add').onclick = () => addFwd({ remote_bind: '0.0.0.0' });
+      wrap.querySelector('#tn-suggest').onclick = async () => {
+        let hosts = [];
+        try { hosts = await API.get('/api/hosts'); } catch (e) { Toast.show(e.message, 'error'); return; }
+        const ports = new Set();
+        (hosts || []).filter((h) => h.enabled).forEach((h) => {
+          if (h.type === 'l4') { if (h.l4_protocol === 'udp') return; } else {
+            if (h.port_80) ports.add(80);
+            if (h.port_443) ports.add(443);
+          }
+          String(h.custom_ports || '').split(/[\s,]+/).map((p) => Number(p.replace(/^[a-z+]+:/i, ''))).filter((n) => n > 0 && n < 65536).forEach((n) => ports.add(n));
+        });
+        const have = new Set(listed());
+        const mp = mainPorts();
+        const local = (p) => (p === 80 ? mp.http : p === 443 ? mp.https : p);
+        const add = [...ports].filter((p) => !have.has(local(p)) && p !== d.admin_port).sort((a, b) => a - b);
+        add.forEach((p) => addFwd({ remote_bind: '0.0.0.0', remote_port: p, local_port: local(p), note: p === 80 ? 'HTTP' : p === 443 ? 'HTTPS' : '' }));
+        Toast.show(add.length ? `Added ${add.length} port${add.length === 1 ? '' : 's'}` : 'Every port your hosts use is already listed', 'success');
+      };
+      wrap.querySelector('#tn-save').onclick = async () => {
+        const forwards = [...body.querySelectorAll('.tn-fwd')].map((tr) => ({
+          remote_bind: tr.querySelector('.tn-bind').value.trim(), remote_port: Number(tr.querySelector('.tn-rport').value) || 0,
+          local_port: Number(tr.querySelector('.tn-lport').value) || 0, note: tr.querySelector('.tn-note').value.trim(),
+        })).filter((f) => f.remote_port || f.local_port);
+        const v = (id) => wrap.querySelector(id).value;
+        try {
+          await API.put('/api/settings/tunnel', {
+            enabled: wrap.querySelector('#tn-enabled').checked, host: v('#tn-host').trim(), port: Number(v('#tn-port')) || 22, user: v('#tn-user').trim(),
+            client: (wrap.querySelector('input[name="tn-client"]:checked') || {}).value || 'builtin', pass_client_ip: wrap.querySelector('#tn-passip').checked,
+            auth: (wrap.querySelector('input[name="tn-auth"]:checked') || {}).value || 'key', key_file: v('#tn-keyfile').trim(), key_text: v('#tn-keytext'),
+            password: v('#tn-password'), host_key: s.host_key || '', forwards, keepalive_sec: Number(v('#tn-ka')) || 15, cipher: v('#tn-cipher') || 'auto', latency_alert_ms: Math.max(0, Number(v('#tn-lat-alert')) || 0), retry_sec: Number(v('#tn-retry')) || 5,
+            probe: wrap.querySelector('#tn-probe').checked, probe_sec: Number(v('#tn-probe-sec')) || 30, check_port: Number(v('#tn-check-port')) || 37583, probe_failures: Number(v('#tn-probe-fail')) || 3,
+          });
+          Toast.show('Tunnel settings saved', 'success');
+          refreshTopbarStatus();
+          loadTunnelPane();
+        } catch (err) { Toast.show(err.message, 'error'); }
+      };
+      wrap.querySelector('#tn-enabled').onchange = async (e) => {
+        const on = e.target.checked;
+        try {
+          await API.post('/api/settings/tunnel/enabled', { enabled: on });
+          Toast.show(on ? 'SSH tunnel on: it connects once Caddy is ready' : 'SSH tunnel off', 'success');
+          refreshTopbarStatus();
+          loadTunnelPane();
+        } catch (err) { e.target.checked = !on; Toast.show(err.message, 'error'); }
+      };
+      wrap.querySelector('#tn-restart').onclick = async () => {
+        try { await API.post('/api/settings/tunnel/restart', {}); Toast.show('Reconnecting the tunnel', 'success'); } catch (err) { Toast.show(err.message, 'error'); }
+      };
+      const fg = wrap.querySelector('#tn-forget');
+      if (fg) {
+        fg.onclick = async () => {
+          if (!await confirmAction('Forget the server\'s host key? The next connection trusts whatever key the server presents.')) return;
+          try { await API.post('/api/settings/tunnel/forget-hostkey', {}); Toast.show('Host key forgotten', 'success'); loadTunnelPane(); } catch (err) { Toast.show(err.message, 'error'); }
+        };
+      }
+    }
+    // History charts: their own box, reloaded every 30 s (not with the 5 s status).
+    let histRange = 'day';
+    const loadHist = async () => {
+      const box = wrap.querySelector('#tn-hist');
+      if (!box) return;
+      wrap.querySelectorAll('#tn-ranges .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.range === histRange));
+      const port = wrap.querySelector('#tn-hist-port').value;
+      let h;
+      try { h = await API.get(`/api/settings/tunnel/history?range=${histRange}&port=${encodeURIComponent(port)}`); } catch (e) { box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+      renderTunnelHistory(box, h, port === 'all');
+    };
+    wrap.querySelectorAll('#tn-ranges .tab-btn').forEach((b) => { b.onclick = () => { histRange = b.dataset.range; loadHist(); }; });
+    wrap.querySelector('#tn-hist-port').onchange = loadHist;
+    loadHist();
+    if (state.tunnelTimer) clearInterval(state.tunnelTimer);
+    let ticks = 0;
+    state.tunnelTimer = setInterval(async () => {
+      const el = document.getElementById('tn-status');
+      if (!el || !el.closest('.tab-pane.active')) { clearInterval(state.tunnelTimer); state.tunnelTimer = null; return; }
+      ticks++;
+      if (ticks % 6 === 0 && (histRange === 'hour' || histRange === 'day')) loadHist();
+      try {
+        const st = await API.get('/api/settings/tunnel/status');
+        // Keep fold-outs the reader opened open across refreshes.
+        const open = [...el.querySelectorAll('details[data-k]')].filter((x) => x.open).map((x) => x.dataset.k);
+        el.innerHTML = tunnelStatusHtml(st, s);
+        open.forEach((k) => { const x = el.querySelector(`details[data-k="${k}"]`); if (x) x.open = true; });
+        showLog(st);
+      } catch { /* keep the last status */ }
+    }, 5000);
+  }
+
+  async function loadReqlogPane(editable) {
+    const wrap = document.getElementById('reqlog-pane');
+    if (!wrap) return;
+    let st;
+    try { st = await API.get('/api/requests/settings'); } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    const s = st.settings || {};
+    const admin = isAdmin();
+    wrap.innerHTML = `<div class="card">
+      <div class="card-header"><div><h3>Request history</h3>
+        <p class="muted">CMDdy reads Caddy's access log and keeps each request (host, path, status, response time, client, upstream, and whether it was permitted or blocked and by what) in its own database, so the main database stays small. Browse it on the <a href="#/requests">Requests</a> page.</p></div></div>
+      ${st.error ? `<p class="form-error">${esc(st.error)}</p>` : `<p class="muted small">Database: <span class="mono">${esc(st.path || '')}</span> · ${Number(st.rows || 0).toLocaleString()} requests · ${fmtBytes(st.bytes || 0)}${st.oldest ? ` · oldest ${esc(formatTime(new Date(st.oldest).toISOString()))}` : ''}. Change the location with <span class="mono">requests_db_path</span> in config.yaml.</p>`}
+      <fieldset class="plain-fieldset" ${admin ? '' : 'disabled'}>
+        <label class="toggle-label block"><input type="checkbox" id="rq-enabled" ${checked(s.enabled)}> Record requests</label>
+        <div class="form-row">
+          <div class="form-group"><label>Keep requests for</label>${durField('rq-keep', s.retention_sec || 2592000, { unit: 'd', min: 3600 })}</div>
+          <div class="form-group"><label>At most (rows)</label><input type="number" id="rq-max" min="0" value="${esc(s.max_rows ?? 2000000)}"><p class="muted small">0 = no limit. The oldest rows go first.</p></div>
+        </div>
+        <label class="toggle-label block"><input type="checkbox" id="rq-query" ${checked(s.store_query)}> Keep query strings (they can contain tokens)</label>
+        <label class="toggle-label block"><input type="checkbox" id="rq-ua" ${checked(s.store_user_agent)}> Keep user agent and referrer</label>
+        <div class="form-group"><label>Record these outcomes <span class="muted small">(hosts can choose their own on their Monitoring tab)</span></label>${reqCatChecks('rq', s.categories)}</div>
+        ${admin ? `<div class="form-actions"><button type="button" class="btn btn-primary" id="rq-save">Save request history settings</button>
+          <button type="button" class="btn btn-danger" id="rq-clear">Delete all recorded requests</button></div>` : ''}
+      </fieldset></div>`;
+    bindDurInputs(wrap);
+    if (!admin) return;
+    document.getElementById('rq-save').onclick = async () => {
+      try {
+        await API.put('/api/requests/settings', { enabled: wrap.querySelector('#rq-enabled').checked, retention_sec: readDur(wrap, 'rq-keep'),
+          max_rows: Number(wrap.querySelector('#rq-max').value) || 0, store_query: wrap.querySelector('#rq-query').checked,
+          store_user_agent: wrap.querySelector('#rq-ua').checked, categories: readCats(wrap, 'rq') });
+        Toast.show('Request history settings saved', 'success');
+        loadReqlogPane(editable);
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+    document.getElementById('rq-clear').onclick = async () => {
+      if (!await confirmAction('Delete every recorded request? This cannot be undone.')) return;
+      try { const r = await API.del('/api/requests'); Toast.show(`Deleted ${r.deleted} requests`, 'success'); loadReqlogPane(editable); } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return `${n} B`;
+    const u = ['KB', 'MB', 'GB', 'TB'];
+    let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+    return `${n.toFixed(n < 10 ? 1 : 0)} ${u[i]}`;
+  }
+  const fmtMs = (v) => { const n = Number(v) || 0; return n >= 1000 ? `${(n / 1000).toFixed(2)} s` : `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`; };
+
+  const REQ_RANGES = [['900', '15 min'], ['3600', '1 hour'], ['21600', '6 hours'], ['86400', '24 hours'], ['604800', '7 days'], ['2592000', '30 days'], ['0', 'All'], ['custom', 'Custom…']];
+  const REQ_OUTCOMES = [['', 'All outcomes'], ['permitted', 'Permitted'], ['blocked', 'Blocked (any)'], ['auth', 'Sign-in required'], ['errors', 'Errors (4xx/5xx)'], ['outage', 'Backend down page'],
+    ...Object.keys(REQ_CATS).filter((c) => c.startsWith('blocked_')).map((c) => [c, reqCatLabel(c)])];
+
+  function reqQuery(f, extra = {}) {
+    const q = new window.URLSearchParams();
+    const now = Date.now();
+    if (f.range === 'custom') {
+      if (f.from) q.set('from', String(new Date(f.from).getTime()));
+      if (f.to) q.set('to', String(new Date(f.to).getTime()));
+    } else if (Number(f.range) > 0) q.set('from', String(now - Number(f.range) * 1000));
+    if (f.host) q.set('host', f.host);
+    if (f.outcome === 'blocked') q.set('blocked', '1');
+    else if (f.outcome === 'errors') q.set('cat', 'client_error,server_error');
+    else if (f.outcome) q.set('cat', f.outcome);
+    for (const k of ['status', 'method', 'ip', 'country', 'path', 'user', 'q', 'min_ms', 'sort']) if (f[k]) q.set(k, f[k]);
+    for (const [k, v] of Object.entries(extra)) q.set(k, String(v));
+    return q.toString();
+  }
+
+  async function renderRequests() {
+    const main = document.getElementById('main-content');
+    const hosts = await API.get('/api/hosts').catch(() => []);
+    const httpHosts = (hosts || []).filter((h) => h.type !== 'l4');
+    const saved = (() => { try { return JSON.parse(localStorage.getItem('cmddy_req_filter') || '{}'); } catch { return {}; } })();
+    const f = { range: '86400', host: '', outcome: '', status: '', method: '', ip: '', country: '', path: '', user: '', q: '', min_ms: '', sort: '', from: '', to: '', ...saved };
+    if (state.subRoute && /^\d+$/.test(state.subRoute)) f.host = state.subRoute;
+    let offset = 0;
+    const limit = 100;
+    main.innerHTML = `
+      <div class="card">
+        <form id="rq-filters" class="rq-filters">
+          <div class="form-group"><label>Time</label><select id="rf-range">${REQ_RANGES.map(([k, l]) => opt(k, l, f.range)).join('')}</select></div>
+          <div class="form-group rf-custom ${f.range === 'custom' ? '' : 'hidden'}"><label>From</label><input type="datetime-local" id="rf-from" value="${esc(f.from)}"></div>
+          <div class="form-group rf-custom ${f.range === 'custom' ? '' : 'hidden'}"><label>To</label><input type="datetime-local" id="rf-to" value="${esc(f.to)}"></div>
+          <div class="form-group"><label>Host</label><select id="rf-host">${opt('', 'All hosts', f.host)}${httpHosts.map((h) => opt(h.id, h.name, f.host)).join('')}</select></div>
+          <div class="form-group"><label>Outcome</label><select id="rf-outcome">${REQ_OUTCOMES.map(([k, l]) => opt(k, l, f.outcome)).join('')}</select></div>
+          <div class="form-group"><label>Status</label><input type="text" id="rf-status" class="input-xs" value="${esc(f.status)}" placeholder="404, 5xx, 400-499"></div>
+          <div class="form-group"><label>Method</label><select id="rf-method">${['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => opt(m, m || 'Any', f.method)).join('')}</select></div>
+          <div class="form-group"><label>Client IP</label><input type="text" id="rf-ip" value="${esc(f.ip)}" placeholder="1.2.3.4 or 10.0.0.0/8"></div>
+          <div class="form-group"><label>Country</label><input type="text" id="rf-country" class="input-xs" maxlength="2" value="${esc(f.country)}" placeholder="CA"></div>
+          <div class="form-group"><label>Path</label><input type="text" id="rf-path" value="${esc(f.path)}" placeholder="/api/* or part of a path"></div>
+          <div class="form-group"><label>User</label><input type="text" id="rf-user" value="${esc(f.user)}"></div>
+          <div class="form-group"><label>Slower than (ms)</label><input type="number" id="rf-minms" class="input-xs" min="0" value="${esc(f.min_ms)}"></div>
+          <div class="form-group rf-q"><label>Search anything</label><input type="search" id="rf-q" value="${esc(f.q)}" placeholder="user agent, referrer, upstream, reason..."></div>
+          <div class="form-group"><label>Sort</label><select id="rf-sort">${opt('', 'Newest first', f.sort)}${opt('ts', 'Oldest first', f.sort)}${opt('-duration', 'Slowest first', f.sort)}${opt('status', 'Status', f.sort)}</select></div>
+          <div class="btn-row rf-btns"><button type="submit" class="btn btn-primary btn-sm">Search</button><button type="button" class="btn btn-secondary btn-sm" id="rf-reset">Reset</button>
+            <a class="btn btn-secondary btn-sm" id="rf-csv" href="#">Export CSV</a><a class="btn btn-secondary btn-sm" id="rf-json" href="#">Export JSON</a>
+            ${isAdmin() ? '<a class="btn btn-ghost btn-sm" href="#/monitoring/reqlog">Retention settings</a>' : ''}</div>
+        </form>
+      </div>
+      <div id="rq-summary"></div>
+      <div class="card"><div id="rq-table"><p class="muted">Loading...</p></div></div>`;
+    const $f = (id) => document.getElementById(id);
+    const read = () => {
+      Object.assign(f, { range: $f('rf-range').value, from: $f('rf-from').value, to: $f('rf-to').value, host: $f('rf-host').value, outcome: $f('rf-outcome').value,
+        status: $f('rf-status').value.trim(), method: $f('rf-method').value, ip: $f('rf-ip').value.trim(), country: $f('rf-country').value.trim().toUpperCase(),
+        path: $f('rf-path').value.trim(), user: $f('rf-user').value.trim(), min_ms: $f('rf-minms').value, q: $f('rf-q').value.trim(), sort: $f('rf-sort').value });
+      localStorage.setItem('cmddy_req_filter', JSON.stringify(f));
+    };
+    const setExport = () => {
+      $f('rf-csv').href = `/api/requests/export?${reqQuery(f)}`;
+      $f('rf-json').href = `/api/requests/export?${reqQuery(f, { format: 'json' })}`;
+    };
+    const loadSummary = async () => {
+      const box = $f('rq-summary');
+      if (!box) return;
+      try {
+        const s = await API.get(`/api/requests/summary?${reqQuery(f)}`);
+        const blocked = (s.categories || []).filter((c) => c.key.startsWith('blocked_')).reduce((a, c) => a + c.count, 0);
+        const errs = (s.categories || []).filter((c) => ['client_error', 'server_error', 'outage'].includes(c.key)).reduce((a, c) => a + c.count, 0);
+        const res = s.bucket_sec >= 86400 ? 'd' : s.bucket_sec >= 3600 ? 'h' : 'm';
+        const buckets = (s.buckets || []).map((b) => ({ t: b.ts, ...b.by_group }));
+        const series = [
+          { key: 'permitted', label: 'Permitted', color: CH.blue, type: 'bar', stack: true },
+          { key: 'auth', label: 'Sign-in required', color: CH.aqua, type: 'bar', stack: true },
+          { key: 'error', label: 'Errors', color: CH.warn, type: 'bar', stack: true },
+          { key: 'blocked', label: 'Blocked', color: CH.crit, type: 'bar', stack: true },
+        ];
+        const topList = (title, list, key, fmt) => `<div class="rq-top"><h4>${title}</h4>${(list || []).length ? `<ul>${list.map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}">${fmt ? fmt(c.key) : esc(c.key)}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
+        box.innerHTML = `<div class="card">
+          <div class="stat-tiles">
+            <div class="stat-tile"><span class="muted small">Requests</span><strong>${Number(s.total).toLocaleString()}</strong></div>
+            <div class="stat-tile"><span class="muted small">Blocked</span><strong>${blocked.toLocaleString()}</strong><span class="muted small">${s.total ? pct((blocked / s.total) * 100) : '0%'}</span></div>
+            <div class="stat-tile"><span class="muted small">Errors</span><strong>${errs.toLocaleString()}</strong><span class="muted small">${s.total ? pct((errs / s.total) * 100) : '0%'}</span></div>
+            <div class="stat-tile"><span class="muted small">Average response</span><strong>${fmtMs(s.avg_ms)}</strong></div>
+            <div class="stat-tile"><span class="muted small">95th percentile</span><strong>${fmtMs(s.p95_ms)}</strong></div>
+          </div>
+          ${s.total ? timeChart('rq-chart', buckets, res, series, (v) => Number(v).toLocaleString(), { title: 'Requests over time by outcome' }) : '<p class="muted">No requests match these filters.</p>'}
+          ${s.total ? `<div class="rq-tops">
+            ${topList('Outcomes', s.categories, 'outcome', (k) => reqCatLabel(k))}
+            ${topList('Hosts', s.hosts, 'hostname')}
+            ${topList('Client IPs', s.ips, 'ip')}
+            ${topList('Paths', s.paths, 'path')}
+            ${topList('Status', s.statuses, 'status')}
+            ${(s.countries || []).length ? topList('Countries', s.countries, 'country') : ''}
+            ${(s.users || []).length ? topList('Users', s.users, 'user') : ''}
+          </div>` : ''}</div>`;
+        if (s.total) bindTimeChart(box, 'rq-chart', buckets, res, series, (v) => Number(v).toLocaleString());
+        box.querySelectorAll('.rq-pick').forEach((b) => {
+          b.onclick = () => {
+            const k = b.dataset.k;
+            const v = b.dataset.v;
+            if (k === 'outcome') $f('rf-outcome').value = v;
+            else if (k === 'hostname') { const h = httpHosts.find((x) => (x.hostnames || '').toLowerCase().split(/[\s,]+/).includes(v)); if (h) $f('rf-host').value = String(h.id); else $f('rf-q').value = v; }
+            else if (k === 'ip') $f('rf-ip').value = v;
+            else if (k === 'path') $f('rf-path').value = v;
+            else if (k === 'status') $f('rf-status').value = v;
+            else if (k === 'country') $f('rf-country').value = v;
+            else if (k === 'user') $f('rf-user').value = v;
+            offset = 0;
+            read(); setExport(); loadAll();
+          };
+        });
+      } catch (e) { box.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; }
+    };
+    const loadTable = async () => {
+      const box = $f('rq-table');
+      if (!box) return;
+      try {
+        const r = await API.get(`/api/requests?${reqQuery(f, { limit, offset })}`);
+        const rows = r.rows || [];
+        if (!rows.length) { box.innerHTML = '<p class="muted">No requests recorded for these filters yet. Requests appear a few seconds after Caddy serves them.</p>'; return; }
+        box.innerHTML = `<div class="table-wrap"><table class="rq-table-el">
+          <thead><tr><th>Time</th><th>Host</th><th>Request</th><th>Status</th><th>Time taken</th><th>Client</th><th>User</th><th>Outcome</th></tr></thead>
+          <tbody>${rows.map((e) => `<tr class="rq-row" data-id="${e.id}">
+            <td class="nowrap small">${esc(new Date(e.ts).toLocaleString())}</td>
+            <td class="small">${esc(e.host)}</td>
+            <td class="mono small rq-path"><strong>${esc(e.method)}</strong> ${esc(e.path)}${e.query ? `<span class="muted">?${esc(e.query.length > 40 ? `${e.query.slice(0, 40)}…` : e.query)}</span>` : ''}</td>
+            <td>${e.status || '<span class="muted" title="Connection closed">–</span>'}</td>
+            <td class="nowrap">${fmtMs(e.duration_ms)}</td>
+            <td class="mono small">${esc(e.ip)}${e.country ? ` <span class="badge badge-muted">${esc(e.country)}</span>` : ''}</td>
+            <td class="small">${esc(e.user || '')}</td>
+            <td>${reqCatBadge(e.category)}${e.reason && e.reason !== e.category ? `<div class="muted small">${esc(e.reason)}</div>` : ''}</td></tr>`).join('')}
+          </tbody></table></div>
+          <div class="pager"><span class="muted small">${(offset + 1).toLocaleString()}–${(offset + rows.length).toLocaleString()} of ${Number(r.total).toLocaleString()}</span>
+            <button class="btn btn-secondary btn-sm" id="rq-prev" ${offset === 0 ? 'disabled' : ''}>Previous</button>
+            <button class="btn btn-secondary btn-sm" id="rq-next" ${offset + rows.length >= r.total ? 'disabled' : ''}>Next</button></div>`;
+        box.querySelectorAll('.rq-row').forEach((tr) => { tr.onclick = () => openRequestDetail(rows.find((x) => String(x.id) === tr.dataset.id)); });
+        $f('rq-prev').onclick = () => { offset = Math.max(0, offset - limit); loadTable(); };
+        $f('rq-next').onclick = () => { offset += limit; loadTable(); };
+      } catch (e) { box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+    };
+    const loadAll = () => { loadSummary(); loadTable(); };
+    $f('rf-range').onchange = () => document.querySelectorAll('.rf-custom').forEach((x) => x.classList.toggle('hidden', $f('rf-range').value !== 'custom'));
+    $f('rq-filters').onsubmit = (e) => { e.preventDefault(); offset = 0; read(); setExport(); loadAll(); };
+    $f('rf-reset').onclick = () => { localStorage.removeItem('cmddy_req_filter'); state.subRoute = ''; renderRequests(); };
+    setExport();
+    loadAll();
+    startPageTimer('requests', () => { if (offset === 0) loadAll(); });
+  }
+
+  function openRequestDetail(e) {
+    if (!e) return;
+    const row = (k, v) => (v === '' || v === null || v === undefined ? '' : `<tr><th>${k}</th><td class="mono">${esc(String(v))}</td></tr>`);
+    const ov = openOverlay('Request details', `
+      <div class="table-wrap"><table class="kv-table">
+        ${row('Time', new Date(e.ts).toLocaleString())}${row('Host', e.host)}${row('Method', e.method)}${row('Path', e.path)}${row('Query', e.query)}
+        ${row('Protocol', e.proto)}${row('Status', e.status || 'connection closed')}${row('Time taken', fmtMs(e.duration_ms))}
+        ${row('Upstream', e.upstream)}${e.upstream ? row('Upstream time', fmtMs(e.upstream_ms)) : ''}${row('Response size', fmtBytes(e.size))}${row('Request body', e.bytes_in ? fmtBytes(e.bytes_in) : '')}
+        ${row('Client IP', e.ip)}${row('Country', e.country)}${row('User', e.user)}${row('User agent', e.user_agent)}${row('Referrer', e.referer)}
+        <tr><th>Outcome</th><td>${reqCatBadge(e.category)} ${esc(e.reason || '')}</td></tr>
+      </table></div>
+      <div class="modal-footer">
+        ${e.host_id ? '<button type="button" class="btn btn-secondary" id="rd-host">Same host</button>' : ''}
+        <button type="button" class="btn btn-secondary" id="rd-ip">Same client IP</button>
+        <button type="button" class="btn btn-primary" id="rd-close">Close</button>
+      </div>`, { large: true });
+    ov.$('#rd-close').onclick = ov.close;
+    const refilter = (patch) => {
+      let f = {};
+      try { f = JSON.parse(localStorage.getItem('cmddy_req_filter') || '{}'); } catch { /* none */ }
+      localStorage.setItem('cmddy_req_filter', JSON.stringify({ ...f, ...patch }));
+      ov.close();
+      state.subRoute = '';
+      renderRequests();
+    };
+    ov.$('#rd-ip').onclick = () => refilter({ ip: e.ip });
+    if (ov.$('#rd-host')) ov.$('#rd-host').onclick = () => refilter({ host: String(e.host_id) });
+  }
+
+  // ---------- Build Center: plugins CMDdy supports ----------
+  const SUPPORTED_PLUGINS = [
+    { key: 'l4', path: 'github.com/mholt/caddy-l4', label: 'caddy-l4', desc: 'Layer 4 TCP/UDP hosts and protocol matchers (SSH, RDP, WireGuard...)' },
+    { key: 'geoip', path: 'github.com/porech/caddy-maxmind-geolocation', label: 'MaxMind GeoIP', desc: 'Country allow / block filters on hosts' },
+    { key: 'fail2ban', path: 'github.com/Javex/caddy-fail2ban@main', label: 'fail2ban', desc: 'Ban IPs that keep failing (built-in ban engine or your own fail2ban)' },
+    { key: 'crowdsec', path: 'github.com/hslatman/caddy-crowdsec-bouncer/http', label: 'CrowdSec (HTTP)', desc: 'Block HTTP clients with CrowdSec decisions' },
+    { key: 'crowdsec_l4', path: 'github.com/hslatman/caddy-crowdsec-bouncer/layer4', label: 'CrowdSec (Layer 4)', desc: 'Block TCP/UDP clients on L4 hosts (needs caddy-l4)' },
+    { key: 'security', path: 'github.com/greenpau/caddy-security', label: 'caddy-security', desc: 'Sign-in portals (local accounts, OIDC/OAuth) and authorization policies' },
+    { key: 'ratelimit', path: 'github.com/mholt/caddy-ratelimit', label: 'caddy-ratelimit', desc: 'Global and per-host rate limits (429 Too Many Requests)' },
+    { key: 'waf', path: 'github.com/corazawaf/coraza-caddy/v2', label: 'Coraza WAF', desc: 'Web application firewall with the OWASP Core Rule Set' },
+    { key: 'remote_host', path: 'github.com/muety/caddy-remote-host', label: 'caddy-remote-host', desc: 'Hostname (DNS) rules in IP access lists' },
+    { key: 'dns:cloudflare', path: 'github.com/caddy-dns/cloudflare', label: 'Cloudflare DNS', desc: 'DNS-01 challenges and wildcard certificates' },
+    { key: 'dns:route53', path: 'github.com/caddy-dns/route53', label: 'Route 53 DNS', desc: 'DNS-01 challenges via AWS Route 53' },
+    { key: 'dns:digitalocean', path: 'github.com/caddy-dns/digitalocean', label: 'DigitalOcean DNS', desc: 'DNS-01 challenges via DigitalOcean' },
+    { key: 'dns:duckdns', path: 'github.com/caddy-dns/duckdns', label: 'DuckDNS', desc: 'DNS-01 challenges via DuckDNS' },
+    { key: 'dns:porkbun', path: 'github.com/caddy-dns/porkbun', label: 'Porkbun DNS', desc: 'DNS-01 challenges via Porkbun' },
+    { key: 'dns:namecheap', path: 'github.com/caddy-dns/namecheap', label: 'Namecheap DNS', desc: 'DNS-01 challenges via Namecheap' },
+  ];
+  function pluginInBinary(key) {
+    if (key.startsWith('dns:')) return Array.isArray(state.caps.dns_providers) && state.caps.dns_providers.includes(key.slice(4));
+    return Boolean(state.caps[key]);
+  }
+  async function loadSupportedPlugins() {
+    const wrap = document.getElementById('supported-plugins');
+    if (!wrap) return;
+    const editable = canEditGlobal();
+    let list = [];
+    try { list = (await API.get('/api/plugins')) || []; } catch { /* none */ }
+    const added = new Map(list.map((p) => [modBase(p.module_path), p]));
+    wrap.innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>Include</th><th>Plugin</th><th>Enables</th><th>Current Caddy</th></tr></thead>
+      <tbody>${SUPPORTED_PLUGINS.map((q) => {
+        const inList = added.has(modBase(q.path));
+        const inBin = pluginInBinary(q.key);
+        return `<tr><td class="center"><input type="checkbox" class="sp-chk" data-path="${esc(q.path)}" ${checked(inList)} ${editable ? '' : 'disabled'}></td>
+          <td><strong>${esc(q.label)}</strong><div class="muted mono small">${esc(q.path.split('@')[0])}</div></td><td class="small">${esc(q.desc)}</td>
+          <td>${inBin ? '<span class="badge badge-accent">in this binary</span>' : '<span class="badge badge-muted">not installed</span>'}</td></tr>`;
+      }).join('')}</tbody></table></div>
+      <p class="muted small">Ticked plugins are in the next build. Every feature works without them: options that need a plugin are shown greyed out with its name until a Caddy with it is running.</p>
+      ${editable ? `<div class="btn-row sp-quick">
+        <button type="button" class="btn btn-secondary btn-sm" id="sp-all-features" title="caddy-l4, GeoIP, fail2ban, CrowdSec, caddy-security, rate limits, remote host, and the DNS provider set on the TLS page">Select all feature plugins</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="sp-all" title="Also every DNS provider; makes a bigger binary">Select everything (all DNS providers)</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="sp-none">Clear these</button>
+        <span class="muted small" id="sp-quick-msg"></span></div>` : ''}`;
+    // Quick picks: add (or remove) many supported plugins at once.
+    const bulk = async (want, btn) => {
+      const msg = wrap.querySelector('#sp-quick-msg');
+      wrap.querySelectorAll('.sp-quick button, .sp-chk').forEach((b) => { b.disabled = true; });
+      let addedN = 0;
+      let removedN = 0;
+      const errs = [];
+      for (const q of SUPPORTED_PLUGINS) {
+        const ex = added.get(modBase(q.path));
+        try {
+          if (want(q) && !ex) {
+            const [p, v] = q.path.split('@');
+            await API.post('/api/plugins', { module_path: p, version: v || '' });
+            addedN++;
+          } else if (!want(q) && ex && btn === 'none') {
+            await API.del(`/api/plugins/${ex.id}`);
+            removedN++;
+          }
+        } catch (err) { errs.push(`${q.label}: ${err.message}`); }
+      }
+      if (errs.length) Toast.show(errs.join('; '), 'error');
+      else Toast.show(btn === 'none' ? `Removed ${removedN} plugin${removedN === 1 ? '' : 's'} from the build list` : `Added ${addedN} plugin${addedN === 1 ? '' : 's'} to the build list`, 'success');
+      if (msg) msg.textContent = '';
+      await loadSupportedPlugins();
+      loadPluginsList();
+    };
+    if (editable) {
+      wrap.querySelector('#sp-all-features').onclick = async () => {
+        let dns = '';
+        try { dns = ((await API.get('/api/tls')) || {}).dns_provider || ''; } catch { /* no access to TLS settings */ }
+        bulk((q) => !q.key.startsWith('dns:') || q.key === `dns:${dns}`, 'features');
+      };
+      wrap.querySelector('#sp-all').onclick = () => bulk(() => true, 'all');
+      wrap.querySelector('#sp-none').onclick = () => bulk(() => false, 'none');
+    }
+    wrap.querySelectorAll('.sp-chk').forEach((c) => {
+      c.onchange = async () => {
+        const path = c.dataset.path;
+        try {
+          if (c.checked) {
+            const [p, v] = path.split('@');
+            await API.post('/api/plugins', { module_path: p, version: v || '' });
+          } else {
+            const ex = added.get(modBase(path));
+            if (ex) await API.del(`/api/plugins/${ex.id}`);
+          }
+          loadPluginsList();
+        } catch (err) { Toast.show(err.message, 'error'); c.checked = !c.checked; }
+      };
+    });
+  }
+
+  async function renderTLS() {
+    const main = pageRoot('tls');
+    main.innerHTML = '<div class="card"><p class="muted">Loading TLS configuration...</p></div>';
+    try {
+      const tc = await API.get('/api/tls');
+      let creds = {};
+      try { creds = tc.dns_credentials ? JSON.parse(tc.dns_credentials) : {}; } catch {}
+      const editable = canEditFeature('tls');
+      main.innerHTML = `
+        <div class="card">
+          <div class="card-header"><div><h3>Global TLS, ACME &amp; DNS-01</h3>
+            <p class="muted">Used by every host whose certificate source is "Automatic". Per-host TLS versions, HSTS and HTTPS redirects are in each host's TLS &amp; HTTPS tab.</p></div></div>
+          <form id="tls-form"><fieldset ${editable ? '' : 'disabled'} class="plain-fieldset">
+            <div class="form-row">
+              <div class="form-group"><label>ACME registration email</label><input type="email" id="tls-email" value="${esc(tc.acme_email)}" placeholder="admin@example.com"></div>
+              <div class="form-group"><label>Certificate authority</label>
+                <select id="tls-ca">${opt('local', 'None: local certificates only', tc.cert_authority)}${opt('production', "Let's Encrypt (production)", tc.cert_authority)}${opt('staging', "Let's Encrypt (staging)", tc.cert_authority)}${opt('zerossl', 'ZeroSSL', tc.cert_authority)}</select></div>
+            </div>
+            <div class="form-group tls-le-only"><label>Let's Encrypt certificate lifetime</label>
+              <select id="tls-profile">${opt('', 'Classic: 90 days (default)', tc.acme_profile || '')}${opt('tlsserver', 'TLS server profile (Let\'s Encrypt\'s newer default)', tc.acme_profile || '')}${opt('shortlived', 'Short-lived: about 6 days', tc.acme_profile || '')}</select>
+              <p class="muted small">Shorter certificates limit the damage if a key leaks. Caddy renews them automatically (a 6-day certificate after about 4 days), so Caddy must be running and able to reach Let's Encrypt. Short-lived certificates have no OCSP or CRL entries. Needs Caddy 2.10 or newer.</p></div>
+            <div id="tls-acme-state"></div>
+            <div class="form-group"><label>DNS-01 challenge provider</label>
+              <select id="tls-dns-provider">
+                ${opt('', 'None (HTTP-01 / TLS-ALPN-01)', tc.dns_provider || '')}
+                ${[['cloudflare', 'Cloudflare'], ['route53', 'AWS Route 53'], ['digitalocean', 'DigitalOcean'], ['porkbun', 'Porkbun'], ['duckdns', 'DuckDNS'], ['namecheap', 'Namecheap']].map(([k, l]) => (hasDNSModule(k) || tc.dns_provider === k
+                  ? `<option value="${k}" ${tc.dns_provider === k ? 'selected' : ''} ${hasDNSModule(k) ? '' : needsAttr(`dns:${k}`, false)}>${esc(l)}${hasDNSModule(k) ? '' : ` (needs caddy-dns/${k})`}</option>`
+                  : `<option value="${k}" disabled ${needsAttr(`dns:${k}`, false)}>${esc(l)} (needs caddy-dns/${k})</option>`)).join('')}
+              </select>
+              <p class="muted small">Providers whose caddy-dns plugin is not in the running Caddy are greyed out. Add them in the Build Center.</p>
+              ${tc.dns_provider && !hasDNSModule(tc.dns_provider) ? pluginMissingBanner(`dns:${tc.dns_provider}`, 'DNS-01 and wildcard certificates fail until Caddy is built with it.') : ''}</div>
+            <div id="tls-dns-creds"></div>
+            ${editable ? '<button type="submit" class="btn btn-primary">Save TLS configuration</button>' : ''}
+          </fieldset></form>
+        </div>`;
+      const renderCredFields = () => {
+        const fields = dnsProviderFields[document.getElementById('tls-dns-provider').value] || [];
+        document.getElementById('tls-dns-creds').innerHTML = fields.length === 0 ? '' : `<div class="form-row">${fields.map((f) => `
+          <div class="form-group"><label>${esc(f.label)}</label>
+          <input type="${f.secret ? 'password' : 'text'}" class="dns-cred-input" data-key="${esc(f.key)}" value="${esc(creds[f.key] || '')}" autocomplete="off"></div>`).join('')}</div>`;
+      };
+      // Public certificates need an ACME email (or a DNS-01 provider); without one Caddy
+      // only uses its local CA, so an instance not yet on the internet makes no requests.
+      const acmeState = () => {
+        const le = ['production', 'staging'].includes(document.getElementById('tls-ca').value);
+        document.querySelectorAll('.tls-le-only').forEach((el) => el.classList.toggle('hidden', !le));
+        const email = document.getElementById('tls-email').value.trim();
+        const ca = document.getElementById('tls-ca').value;
+        const dns = document.getElementById('tls-dns-provider').value;
+        const on = ca !== 'local' && (email || dns);
+        document.getElementById('tls-acme-state').innerHTML = on
+          ? `<p class="muted small"><span class="badge badge-accent">Public certificates on</span> Hosts set to Automatic get certificates from ${esc(document.getElementById('tls-ca').selectedOptions[0].textContent)}. The hostnames must reach this Caddy from the internet${dns ? ' (or pass the DNS-01 challenge)' : ' on ports 80 and 443'}.</p>`
+          : `<p class="muted small"><span class="badge badge-muted">Public certificates off</span> ${ca === 'local' ? 'The certificate authority is set to none.' : 'No ACME email or DNS-01 provider is set.'} Caddy won't contact Let's Encrypt or ZeroSSL: hosts set to Automatic use certificates from Caddy's local CA (browsers warn until you trust it). Enter an email and pick an authority when the instance is reachable from the internet.</p>`;
+      };
+      ['tls-email', 'tls-ca', 'tls-dns-provider'].forEach((id) => document.getElementById(id).addEventListener('input', acmeState));
+      document.getElementById('tls-ca').addEventListener('change', acmeState);
+      document.getElementById('tls-dns-provider').onchange = () => { renderCredFields(); acmeState(); };
+      renderCredFields();
+      acmeState();
+      if (!editable) return;
+      document.getElementById('tls-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const newCreds = {};
+        document.querySelectorAll('.dns-cred-input').forEach((inp) => { if (inp.value.trim()) newCreds[inp.dataset.key] = inp.value.trim(); });
+        try {
+          await API.put('/api/tls', {
+            acme_email: document.getElementById('tls-email').value.trim(),
+            cert_authority: document.getElementById('tls-ca').value,
+            dns_provider: document.getElementById('tls-dns-provider').value,
+            dns_credentials: JSON.stringify(newCreds),
+            acme_profile: document.getElementById('tls-profile').value,
+          });
+          Toast.show('TLS configuration saved (pending apply)', 'success');
+          refreshTopbarStatus();
+        } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    } catch (e) {
+      main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+    }
+  }
+
+  function statsInfoText(info) {
+    const r = (info && info.rows) || {};
+    return `Stored: ${formatNum(r.m || 0)} minute, ${formatNum(r.h || 0)} hour, ${formatNum(r.d || 0)} day and ${formatNum(r.w || 0)} week rows${info && info.oldest ? `, oldest ${formatTime(info.oldest)}` : ''}. Database size ${formatBytes((info && info.db_bytes) || 0)}.`;
+  }
+
+  function geoStatusHtml(geo) {
+    if (!geo || !geo.exists) {
+      return `<div class="pending-banner">No country database found at <span class="mono">${esc((geo && geo.path) || '')}</span>. Hosts with a country filter can't be applied until you download one.</div>`;
+    }
+    return `<div class="info-banner">&#10003; Country database ready: <span class="mono">${esc(geo.path)}</span> (${esc(formatBytes(geo.size))}, updated ${esc(relTime(geo.modified))})</div>`;
+  }
+
+  // ========== Global Settings ==========
+  async function renderSettings(opts = {}) {
+    const main = pageRoot('settings');
+    main.innerHTML = '<div class="card"><p class="muted">Loading settings...</p></div>';
+    let gs;
+    try { gs = await API.get('/api/settings'); } catch (e) {
+      main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    const editable = canEditFeature('settings');
+    const action = gs.unknown_host_action || 'none';
+    const [bins, ts, geo, hs, sh] = await Promise.all([
+      API.get('/api/caddy/binaries').catch(() => ({ binaries: [], selected: '', yaml_bin: '' })),
+      API.get('/api/threat/settings').catch(() => ({})),
+      API.get('/api/geoip/status').catch(() => ({ exists: false })),
+      API.get('/api/health/settings').catch(() => ({})),
+      API.get('/api/stats/history/settings').catch(() => ({ settings: {}, info: { rows: {} } })),
+    ]);
+    const f2bOk = state.caps.fail2ban;
+    const csOk = state.caps.crowdsec || state.caps.crowdsec_l4;
+    const geoOk = state.caps.geoip;
+    const SAVE_TABS = ['caddy', 'requests', 'threats', 'health', 'stats', 'geoip'];
+    const SET_TABS = [['caddy', 'Caddy'], ['requests', 'Requests'], ['threats', 'Threats'], ['health', 'Health'], ['stats', 'Stats'], ['geoip', 'GeoIP'], ['tunnel', 'SSH tunnel'], ['statsapi', 'Statistics API'], ['status', 'Status page'], ['notify', 'Notifications'], ['reqlog', 'Request history'], ['history', 'History &amp; backup'], ['webui', 'Web UI']].concat(isAdmin() ? [['sso', 'Single sign-on']] : []);
+    main.innerHTML = `
+      <div class="tabs settings-tabs" id="settings-tabs">${SET_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
+      <form id="settings-form"><fieldset ${editable ? '' : 'disabled'} class="plain-fieldset">
+        <div class="tab-pane" data-pane="caddy">
+        <div class="card">
+          <div class="card-header"><div><h3>Caddy process</h3>
+            <p class="muted">These take effect immediately and don't need an apply.</p></div></div>
+          <div class="form-row bin-row">
+            <div class="form-group"><label>Caddy binary</label>
+              <select id="gs-binary" ${isAdmin() ? '' : 'disabled'}>
+                ${opt('', `config.yaml caddy_bin (${(bins.yaml_bin || '').split(/[\\/]/).pop()})`, bins.selected || '')}
+                ${(bins.binaries || []).map((b) => opt(b.name, binaryLabel(b), bins.selected)).join('')}
+              </select>
+              <p class="muted small mono" id="gs-binary-current">In use: ${esc(bins.current || '')}</p></div>
+            ${isAdmin() ? '<div class="form-group bin-btn"><label>&nbsp;</label><button type="button" id="gs-binary-apply" class="btn btn-secondary">Use selected binary</button></div>' : ''}
+          </div>
+          <label class="toggle-label block"><input type="checkbox" id="gs-autostart" ${checked(gs.auto_start_caddy)}> Start Caddy automatically when CMDdy starts</label>
+          <p class="muted small indent">Runs the last applied configuration, so unapplied edits stay pending.</p>
+          <label class="toggle-label block"><input type="checkbox" id="gs-autorestart" ${checked(gs.auto_restart_caddy)}> Restart Caddy automatically if it crashes</label>
+          <div class="form-row gs-restart-opts">
+            <div class="form-group"><label>Restart attempts before giving up (0 = unlimited)</label>
+              <input type="number" id="gs-restart-max" min="0" max="100" value="${esc(gs.restart_max_attempts ?? 5)}"></div>
+            <div class="form-group"><label>Delay before the first restart</label>
+              ${durField('gs-restart-delay', gs.restart_delay_seconds || 5, { min: 1, max: 600, placeholder: '5s' })}</div>
+          </div>
+          <p class="muted small gs-restart-opts">Each further attempt waits a little longer (up to 6× the delay). The count resets once Caddy has run for 2 minutes, and when you start Caddy by hand.</p>
+        </div>
+        <div class="card">
+          <div class="card-header"><div><h3>Listening ports</h3>
+            <p class="muted">The ports Caddy serves hosts on. Hosts' HTTP and HTTPS port checkboxes use these. Leave empty for the default. Changing them needs an apply.</p></div></div>
+          <div class="form-row">
+            <div class="form-group"><label for="gs-http-port">HTTP port</label>
+              <input type="number" id="gs-http-port" min="1" max="65535" value="${gs.http_port || ''}" placeholder="${mainPorts().defHttp}"></div>
+            <div class="form-group"><label for="gs-https-port">HTTPS port</label>
+              <input type="number" id="gs-https-port" min="1" max="65535" value="${gs.https_port || ''}" placeholder="${mainPorts().defHttps}"></div>
+          </div>
+          <p class="muted small">Public certificates from Let's Encrypt and ZeroSSL need the internet to reach Caddy on 80 or 443 (or the DNS-01 challenge). With other ports, forward 80 and 443 on your router or firewall to these ports.</p>
+        </div>
+        <div class="card">
+          <div class="card-header"><div><h3>Applying changes</h3></div></div>
+          <label class="toggle-label block"><input type="checkbox" id="gs-review" ${checked(localStorage.getItem('cmddy_review_apply') !== '0')}> Show the changes and check them with Caddy before applying</label>
+          <p class="muted small indent">Saved in this browser only. Turn it off to apply straight away.</p>
+        </div>
+        </div>
+        <div class="tab-pane" data-pane="requests">
+
+        <div class="card">
+          <div class="card-header"><div><h3>HTTPS upgrade</h3></div></div>
+          <label class="toggle-label block"><input type="checkbox" id="gs-force-https" ${checked(gs.global_force_https)}> Force every HTTP(S) host to upgrade from HTTP to HTTPS</label>
+          <p class="muted small indent">Overrides the per-host setting. Hosts with TLS turned off are left on HTTP. Port ${mainPorts().http} redirects to ${mainPorts().https}; custom ports redirect to HTTPS on the same port.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div><h3>Unknown hosts</h3>
+            <p class="muted">What clients get when they request a hostname that no host matches.</p></div></div>
+          <div class="radio-col">
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="none" ${checked(action === 'none')}> Caddy default (empty response)</label>
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="404" ${checked(action === '404')}> 404 Not Found page</label>
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="redirect" ${checked(action === 'redirect')}> Redirect to a custom destination</label>
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="444" ${checked(action === '444')}> No response (close the connection, like nginx 444)</label>
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="html" ${checked(action === 'html')}> Custom HTML page</label>
+          </div>
+          <div class="form-group gs-redirect"><label>Redirect destination</label>
+            <input type="url" id="gs-redirect-url" value="${esc(gs.unknown_host_redirect_url)}" placeholder="https://example.com"></div>
+          <div class="form-group gs-html"><label>Custom HTML (served with status 404)</label>
+            <textarea id="gs-html" class="code-input" rows="8" placeholder="<!doctype html><h1>Nothing here</h1>">${esc(gs.unknown_host_html)}</textarea></div>
+          <p class="muted small">Applies to plain HTTP on every port Caddy serves. For HTTPS, unknown names have no certificate, so clients see a TLS error before any response.</p>
+        </div>
+
+        </div>
+        <div class="tab-pane" data-pane="threats">
+        <div class="card" id="gs-threat-card">
+          <div class="card-header"><div><h3>fail2ban rules ${needsBadge('fail2ban', f2bOk)}</h3>
+            <p class="muted">CMDdy reads Caddy's access logs and bans IPs that fail too often on hosts with fail2ban turned on (host Threat Blocking tab). Banned IPs are dropped by Caddy within a second.</p></div>
+            </div>
+          <fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>
+          <label class="toggle-label block"><input type="checkbox" id="ts-engine" ${checked(ts.engine_enabled !== false)}> Ban IPs automatically using these rules</label>
+          ${policyFieldsHtml('tp', ts.policy)}
+          <div class="form-row">
+            <div class="form-group"><label>A ban applies to</label>
+              <select id="ts-scope">${opt('all', 'All fail2ban hosts', ts.ban_scope || 'all')}${opt('host', 'Only the host where it failed', ts.ban_scope)}</select></div>
+            <div class="form-group"><label>Repeat offenders: longest ban</label>
+              ${durField('ts-maxban', ts.max_ban_time || 0, { unit: 'm', zero: 'no doubling', max: 31536000, placeholder: '0 = no doubling' })}
+              <p class="muted small">Each new ban of the same IP doubles the ban length up to this limit.</p></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Never ban these IPs or ranges (one per line)</label>
+              <textarea id="ts-ignore" rows="3" class="lines-input code-input" placeholder="198.51.100.4&#10;203.0.113.0/24">${esc(ts.ignore_ips || '')}</textarea>
+              <label class="toggle-label block"><input type="checkbox" id="ts-ignore-lan" ${checked(ts.ignore_lan !== false)}> Never ban LAN / private addresses</label></div>
+            <div class="form-group"><label>External fail2ban ban file <span class="muted small">(optional)</span></label>
+              <input type="text" id="gs-f2b-file" value="${esc(gs.fail2ban_file || '')}" placeholder="fail2ban/banned-ips (relative to the data directory)">
+              <p class="muted small">Only if you also run a separate fail2ban server: IPs it writes to this file (one per line, <span class="mono">banfile_path</span> of its caddy-banfile action) are dropped too. Hosts can override it.</p></div>
+          </div>
+          </fieldset>
+        </div>
+
+        <div class="card" id="gs-cs-card">
+          <div class="card-header"><div><h3>CrowdSec connection ${needsBadge('crowdsec', csOk)}</h3>
+            <p class="muted">Hosts with CrowdSec turned on block clients that have a ban decision in your CrowdSec Local API.</p></div>
+            ${csOk ? '<button type="button" id="cs-test" class="btn btn-secondary btn-sm">Test connection</button>' : ''}</div>
+          <fieldset class="plain-fieldset" ${csOk ? '' : `disabled ${needsAttr('crowdsec', false)}`}>
+          <div class="form-row">
+            <div class="form-group"><label>Local API URL</label>
+              <input type="text" id="gs-cs-url" value="${esc(gs.crowdsec_api_url || '')}" placeholder="http://127.0.0.1:8080"></div>
+            <div class="form-group"><label>Bouncer API key <span class="muted small">(cscli bouncers add caddy)</span></label>
+              <input type="password" id="gs-cs-key" value="${esc(gs.crowdsec_api_key || '')}" autocomplete="new-password" placeholder="required to enable CrowdSec"></div>
+            <div class="form-group"><label>Decision pull interval</label>
+              <input type="text" id="gs-cs-ticker" value="${esc(gs.crowdsec_ticker_interval || '')}" placeholder="60s"></div>
+          </div>
+          <p class="muted small">To list, add and remove decisions from here, also add a machine login: <span class="mono">cscli machines add cmddy --password &lt;password&gt;</span> (the bouncer key can only read).</p>
+          <div class="form-row">
+            <div class="form-group"><label>Machine ID</label>
+              <input type="text" id="ts-cs-machine" value="${esc(ts.crowdsec_machine_id || '')}" placeholder="cmddy" autocomplete="off"></div>
+            <div class="form-group"><label>Machine password</label>
+              <input type="password" id="ts-cs-pass" value="${esc(ts.crowdsec_machine_password || '')}" autocomplete="new-password"></div>
+            <div class="form-group"><label>Default length for bans made here</label>
+              <select id="ts-cs-dur">${CS_DURATIONS.map(([v, l]) => opt(v, l, ts.crowdsec_ban_duration || '4h')).join('')}</select></div>
+          </div>
+          <div class="form-group"><label>Never block these IPs or ranges with CrowdSec (one per line)</label>
+            <textarea id="ts-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ts.crowdsec_ignore_ips || '')}</textarea>
+            <p class="muted small">Applies to every CrowdSec host. Hosts can add more.</p></div>
+          <div id="cs-test-out"></div>
+          </fieldset>
+        </div>
+
+        </div>
+        <div class="tab-pane" data-pane="health">
+        <div class="card">
+          <div class="card-header"><div><h3>Backend health checks</h3>
+            <p class="muted">Defaults for every host with a backend. Each host can override them in its Health tab.</p></div>
+            <a class="btn btn-secondary btn-sm" href="/api/health/preview" target="_blank" rel="noopener">Preview down page</a></div>
+          <div class="form-row">
+            <div class="form-group"><label>Default check</label>
+              <select id="hs-mode">${opt('tcp', 'TCP connect to the backend port', hs.mode)}${opt('ping', 'Ping the backend host', hs.mode)}${opt('http', 'HTTP(S) request', hs.mode)}${opt('off', 'Off (only hosts that turn it on)', hs.mode)}</select></div>
+            <div class="form-group"><label>Check every</label>${durField('hs-interval', hs.interval_sec, { min: 5, max: 86400, placeholder: '30s' })}</div>
+            <div class="form-group"><label>Timeout</label>${durField('hs-timeout', hs.timeout_sec, { min: 1, max: 600, placeholder: '5s' })}</div>
+            <div class="form-group"><label>Failed checks before "down"</label><input type="number" id="hs-fails" min="1" max="20" value="${esc(hs.fail_threshold)}"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>HTTP checks: path</label><input type="text" id="hs-path" value="${esc(hs.http_path)}" placeholder="/"></div>
+            <div class="form-group"><label>Expected status</label><input type="text" id="hs-status" value="${esc(hs.expect_status)}" placeholder="200-399"></div>
+            <div class="form-group"><label>Response must contain <span class="muted small">(optional)</span></label><input type="text" id="hs-body" value="${esc(hs.expect_body || '')}" placeholder="ok"></div>
+          </div>
+          <label class="toggle-label block"><input type="checkbox" id="hs-page" ${checked(hs.down_page)}> Show a "backend down" page (HTTP 503) instead of Caddy's error</label>
+          <div class="form-row">
+            <div class="form-group"><label>After the backend is down for</label>${durField('hs-after', hs.down_after_sec, { zero: 'straight away', max: 86400, placeholder: '2m' })}</div>
+            <div class="form-group"><label>Page heading</label><input type="text" id="hs-title" value="${esc(hs.page_title)}"></div>
+            <div class="form-group"><label>Page auto-refresh</label>${durField('hs-retry', hs.retry_after_sec, { zero: 'off', max: 3600, placeholder: '30s' })}</div>
+            <div class="form-group"><label>Reload Caddy automatically when a down page needs it</label>
+              <select id="hs-autoapply">${opt('idle', 'Yes, when there are no other unapplied changes', hs.auto_apply || 'idle')}${opt('always', 'Yes, always (also applies other saved changes)', hs.auto_apply)}${opt('never', 'No, I apply myself', hs.auto_apply)}</select></div>
+          </div>
+          <div class="form-group"><label>Page message <span class="muted small">({host} = host name, {since} = when it went down)</span></label>
+            <input type="text" id="hs-msg" value="${esc(hs.page_message)}"></div>
+          <div class="form-group"><label>Custom page HTML <span class="muted small">(optional; replaces the built-in page)</span></label>
+            <textarea id="hs-html" rows="3" class="code-input" placeholder="<!doctype html>...">${esc(hs.page_html || '')}</textarea></div>
+          <p class="muted small">Forward-auth (sign-in) servers with health checks turned on use these timings too, and show a "sign-in unavailable" page with the same look while they are down.</p>
+        </div>
+        </div>
+        <div class="tab-pane" data-pane="stats">
+
+        <div class="card">
+          <div class="card-header"><div><h3>Statistics history</h3>
+            <p class="muted">Per-host traffic and health history. Recent periods keep full detail; older ones are condensed (minutes into hours, hours into days, days into weeks). Totals are never lost.</p></div>
+            ${editable ? '<button type="button" id="sh-condense" class="btn btn-secondary btn-sm">Condense now</button>' : ''}</div>
+          <div class="form-row">
+            <div class="form-group"><label>Keep minute detail for</label>${durField('sh-min', (sh.settings.keep_minutes_hours || 0) * 3600, { unit: 'h', min: 3600, max: 336 * 3600, placeholder: '1h' })}</div>
+            <div class="form-group"><label>Keep hour detail for</label>${durField('sh-hour', (sh.settings.keep_hours_days || 0) * 86400, { unit: 'd', min: 86400, max: 365 * 86400, placeholder: '1d' })}</div>
+            <div class="form-group"><label>Keep day detail for</label>${durField('sh-day', (sh.settings.keep_days_days || 0) * 86400, { unit: 'd', min: 86400, max: 3650 * 86400, placeholder: '90d' })}</div>
+            <div class="form-group"><label>Delete weeks older than</label>${durField('sh-week', (sh.settings.keep_weeks_days || 0) * 86400, { unit: 'd', zero: 'never', max: 36500 * 86400, placeholder: '730d' })}</div>
+          </div>
+          <label class="toggle-label block"><input type="checkbox" id="sh-auto" ${checked(sh.settings.auto_condense)}> Condense automatically every hour</label>
+          <p class="muted small" id="sh-info">${statsInfoText(sh.info)}</p>
+        </div>
+
+        </div>
+        <div class="tab-pane" data-pane="geoip">
+        <div class="card">
+          <div class="card-header"><div><h3>GeoIP database ${needsBadge('geoip', geoOk)}</h3>
+            <p class="muted">Country database used by host GeoIP filters.</p></div></div>
+          <fieldset class="plain-fieldset" ${geoOk ? '' : `disabled ${needsAttr('geoip', false)}`}>
+          <div id="geo-status">${geoStatusHtml(geo)}</div>
+          <div class="form-group"><label>Database path</label>
+            <input type="text" id="gs-geoip" value="${esc(gs.geoip_db_path)}" placeholder="blank = geoip folder in the data directory">
+            <p class="muted small">Relative paths are inside the data directory. Leave blank to use the database downloaded below.</p></div>
+          <div class="btn-row">
+            <button type="button" id="geo-dl-dbip" class="btn btn-primary btn-sm">Download free DB-IP Lite database</button>
+            <span class="muted small">No account needed (CC BY 4.0, updated monthly).</span>
+          </div>
+          <h4 class="sub-head">Or use MaxMind GeoLite2</h4>
+          <div class="form-row">
+            <div class="form-group"><label>MaxMind account ID</label><input type="text" id="ts-mm-id" value="${esc(ts.maxmind_account_id || '')}" autocomplete="off"></div>
+            <div class="form-group"><label>License key</label><input type="password" id="ts-mm-key" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password"></div>
+            <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="geo-dl-mm" class="btn btn-secondary">Download GeoLite2</button></div>
+          </div>
+          <p class="muted small">Free account at maxmind.com → GeoIP / GeoLite → Manage license keys.</p>
+          <p class="muted small geo-attrib">Attribution: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Country data is approximate.</p>
+          </fieldset>
+        </div>
+        </div>
+        <div class="tab-pane" data-pane="status"><div id="statuspage-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
+        <div class="tab-pane" data-pane="statsapi"><div id="statsapi-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
+        <div class="tab-pane" data-pane="tunnel"><div id="tunnel-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
+        <div class="tab-pane" data-pane="notify"><div id="notify-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
+        <div class="tab-pane" data-pane="reqlog"><div id="reqlog-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
+        <div class="tab-pane" data-pane="history"><div id="history-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
+        <div class="tab-pane" data-pane="webui"><div id="webui-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
+        <div class="tab-pane" data-pane="sso"><div id="sso-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
+        ${editable ? '<div class="form-actions" id="settings-save-row"><button type="submit" class="btn btn-primary">Save settings</button><span class="muted small">Saves the settings on this tab.</span></div>' : ''}
+      </fieldset></form>`;
+    const setTab = (tab) => {
+      if (!SET_TABS.some(([k]) => k === tab)) tab = 'caddy';
+      main.querySelectorAll('#settings-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      main.querySelectorAll('#settings-form > fieldset > .tab-pane').forEach((pn) => pn.classList.toggle('active', pn.dataset.pane === tab));
+      const sr = document.getElementById('settings-save-row');
+      if (sr) sr.classList.toggle('hidden', !SAVE_TABS.includes(tab));
+      if (!opts.tab) {
+        localStorage.setItem('cmddy_settings_tab', tab);
+        if (window.location.hash !== `#/settings/${tab}`) window.history.replaceState(null, '', `#/settings/${tab}`);
+      }
+      if (tab === 'notify') loadNotifyPane(editable);
+      if (tab === 'history') loadHistoryPane(editable);
+      if (tab === 'reqlog') loadReqlogPane(editable);
+      if (tab === 'tunnel') loadTunnelPane();
+      if (tab === 'statsapi') loadStatsApiPane();
+      if (tab === 'status') loadStatusPagePane();
+      if (tab === 'webui') loadWebUIPane();
+      if (tab === 'sso') loadSSOPane();
+    };
+    main.querySelectorAll('#settings-tabs .tab-btn').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+    if (opts.tab) document.getElementById('settings-tabs').classList.add('hidden');
+    setTab(opts.tab || state.subRoute || localStorage.getItem('cmddy_settings_tab') || 'caddy');
+    bindDurInputs(main);
+    document.getElementById('gs-review').onchange = (e) => localStorage.setItem('cmddy_review_apply', e.target.checked ? '1' : '0');
+    const sync = () => {
+      const v = (document.querySelector('input[name="gs-unknown"]:checked') || {}).value;
+      document.querySelector('.gs-redirect').classList.toggle('hidden', v !== 'redirect');
+      document.querySelector('.gs-html').classList.toggle('hidden', v !== 'html');
+    };
+    document.querySelectorAll('input[name="gs-unknown"]').forEach((r) => { r.onchange = sync; });
+    sync();
+    const binBtn = document.getElementById('gs-binary-apply');
+    if (binBtn) {
+      binBtn.onclick = async () => {
+        const name = document.getElementById('gs-binary').value;
+        const running = state.lastStatus && state.lastStatus.running;
+        if (running && !await confirmAction('Switch binary and restart Caddy now? Sites are briefly unavailable during the restart.')) return;
+        binBtn.disabled = true;
+        if (await switchBinary(name, true)) renderSettings(opts);
+        binBtn.disabled = false;
+      };
+    }
+    const syncRestart = () => document.querySelectorAll('.gs-restart-opts').forEach((el) => el.classList.toggle('hidden', !document.getElementById('gs-autorestart').checked));
+    document.getElementById('gs-autorestart').onchange = syncRestart;
+    syncRestart();
+    if (!editable) return;
+    const readThreat = () => ({
+      engine_enabled: document.getElementById('ts-engine').checked,
+      policy: readPolicy(main, 'tp'),
+      ban_scope: document.getElementById('ts-scope').value,
+      max_ban_time: readDur(main, 'ts-maxban'),
+      ignore_ips: document.getElementById('ts-ignore').value.trim(),
+      ignore_lan: document.getElementById('ts-ignore-lan').checked,
+      crowdsec_machine_id: document.getElementById('ts-cs-machine').value.trim(),
+      crowdsec_machine_password: document.getElementById('ts-cs-pass').value,
+      crowdsec_ignore_ips: document.getElementById('ts-cs-ignore').value.trim(),
+      crowdsec_ban_duration: document.getElementById('ts-cs-dur').value,
+      maxmind_account_id: document.getElementById('ts-mm-id').value.trim(),
+      maxmind_license_key: document.getElementById('ts-mm-key').value.trim(),
+    });
+    const geoDownload = async (btn, source) => {
+      btn.disabled = true;
+      const label = btn.textContent;
+      btn.textContent = 'Downloading...';
+      try {
+        if (source === 'maxmind') await API.put('/api/threat/settings', readThreat());
+        const st = await API.post('/api/geoip/download', { source });
+        document.getElementById('geo-status').innerHTML = geoStatusHtml(st);
+        const gp = document.getElementById('gs-geoip');
+        const cur = await API.get('/api/settings').catch(() => null);
+        if (cur) gp.value = cur.geoip_db_path || '';
+        state.caps.geoip_db = st;
+        Toast.show('GeoIP database downloaded. Apply to use it.', 'success');
+        refreshTopbarStatus();
+      } catch (err) { Toast.show(err.message, 'error', 9000); }
+      btn.disabled = false;
+      btn.textContent = label;
+    };
+    const num = (id) => Number(document.getElementById(id).value) || 0;
+    const val = (id) => document.getElementById(id).value;
+    const readHealthSettings = () => ({
+      mode: val('hs-mode'), interval_sec: readDur(main, 'hs-interval', { blank: 30 }), timeout_sec: readDur(main, 'hs-timeout', { blank: 5 }), fail_threshold: num('hs-fails'),
+      http_path: val('hs-path').trim() || '/', expect_status: val('hs-status').trim(), expect_body: val('hs-body').trim(),
+      down_page: document.getElementById('hs-page').checked, down_after_sec: readDur(main, 'hs-after'),
+      page_title: val('hs-title').trim(), page_message: val('hs-msg').trim(), page_html: val('hs-html'), retry_after_sec: readDur(main, 'hs-retry'), auto_apply: val('hs-autoapply'),
+    });
+    const readHistorySettings = () => ({
+      keep_minutes_hours: Math.max(1, Math.round(readDur(main, 'sh-min', { blank: 3600 }) / 3600)),
+      keep_hours_days: Math.max(1, Math.round(readDur(main, 'sh-hour', { blank: 86400 }) / 86400)),
+      keep_days_days: Math.max(1, Math.round(readDur(main, 'sh-day', { blank: 86400 }) / 86400)),
+      keep_weeks_days: Math.round(readDur(main, 'sh-week') / 86400),
+      auto_condense: document.getElementById('sh-auto').checked,
+    });
+    document.getElementById('sh-condense').onclick = async (e) => {
+      const btn = e.target;
+      btn.disabled = true;
+      try {
+        await API.put('/api/stats/history/settings', readHistorySettings());
+        const r = await API.post('/api/stats/history/condense', { vacuum: true });
+        const x = r.result || {};
+        document.getElementById('sh-info').textContent = statsInfoText(r.info);
+        Toast.show(`Condensed ${formatNum(x.minutes_to_hours)} minute, ${formatNum(x.hours_to_days)} hour and ${formatNum(x.days_to_weeks)} day rows; deleted ${formatNum(x.weeks_deleted)} old rows`, 'success', 7000);
+      } catch (err) { Toast.show(err.message, 'error'); }
+      btn.disabled = false;
+    };
+    document.getElementById('geo-dl-dbip').onclick = (e) => geoDownload(e.target, 'dbip');
+    document.getElementById('geo-dl-mm').onclick = (e) => geoDownload(e.target, 'maxmind');
+    const csTest = document.getElementById('cs-test');
+    if (csTest) csTest.onclick = async () => {
+      const out = document.getElementById('cs-test-out');
+      out.innerHTML = '<p class="muted small">Testing (save first if you changed the URL or keys)...</p>';
+      const sum = await API.get('/api/threat/summary?refresh=1').catch((err) => ({ crowdsec: { error: err.message } }));
+      const cs = sum.crowdsec || {};
+      out.innerHTML = !cs.configured ? '<p class="form-error">Add the Local API URL and bouncer key, then save.</p>'
+        : `<p class="small">${cs.bouncer_ok ? '<span class="badge badge-accent">Bouncer key OK</span>' : '<span class="badge badge-danger">Bouncer key failed</span>'}
+           ${cs.can_manage ? (cs.machine_ok ? `<span class="badge badge-accent">Machine login OK</span> ${esc(cs.decisions)} active decisions` : '<span class="badge badge-danger">Machine login failed</span>') : '<span class="badge badge-muted">No machine login</span>'}
+           ${cs.error ? `<span class="form-error">${esc(cs.error)}</span>` : ''}</p>`;
+    };
+    document.getElementById('settings-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = {
+        global_force_https: document.getElementById('gs-force-https').checked,
+        unknown_host_action: (document.querySelector('input[name="gs-unknown"]:checked') || {}).value || 'none',
+        unknown_host_redirect_url: document.getElementById('gs-redirect-url').value.trim(),
+        unknown_host_html: document.getElementById('gs-html').value,
+        geoip_db_path: document.getElementById('gs-geoip').value.trim(),
+        fail2ban_file: document.getElementById('gs-f2b-file').value.trim(),
+        crowdsec_api_url: document.getElementById('gs-cs-url').value.trim(),
+        crowdsec_api_key: document.getElementById('gs-cs-key').value.trim(),
+        crowdsec_ticker_interval: document.getElementById('gs-cs-ticker').value.trim(),
+        auto_start_caddy: document.getElementById('gs-autostart').checked,
+        http_port: Number(document.getElementById('gs-http-port').value) || 0,
+        https_port: Number(document.getElementById('gs-https-port').value) || 0,
+        auto_restart_caddy: document.getElementById('gs-autorestart').checked,
+        restart_max_attempts: Number(document.getElementById('gs-restart-max').value) || 0,
+        restart_delay_seconds: 5,
+      };
+      try {
+        payload.restart_delay_seconds = readDur(main, 'gs-restart-delay', { blank: 5 });
+        const threatIn = readThreat();
+        const healthIn = readHealthSettings();
+        const histIn = readHistorySettings();
+        await API.put('/api/settings', payload);
+        await API.put('/api/threat/settings', threatIn);
+        await API.put('/api/health/settings', healthIn);
+        await API.put('/api/stats/history/settings', histIn);
+        Toast.show('Settings saved', 'success');
+        refreshTopbarStatus();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+
+
+  // ========== Notifications (Global Settings tab) ==========
+  const NOTIFY_LABELS = {
+    backend_down: 'A backend goes down', backend_up: 'A backend comes back up',
+    auth_down: 'A sign-in (forward auth) server goes down', auth_up: 'A sign-in server comes back up',
+    cert_expiry: 'A certificate is close to expiry and not renewed', new_ban: 'New fail2ban bans (sent as a digest)',
+    caddy_crash: 'Caddy crashes or stops restarting', apply_failed: 'Applying the configuration fails', caddyfile_changed: 'The Caddyfile was changed outside CMDdy', tunnel: 'The SSH tunnel drops, reconnects or is refused',
+    error_spike: 'A host suddenly returns many server errors (5xx)', maintenance: 'A host goes into or out of maintenance',
+  };
+  const CHANNEL_TYPES = { webhook: 'Webhook (JSON POST)', ntfy: 'ntfy', discord: 'Discord webhook', email: 'Email (SMTP)' };
+
+  function channelHtml(c, i, kinds) {
+    const t = c.type;
+    const f = (key, label, ph, type = 'text', extra = '') => `<div class="form-group"><label>${label}</label><input type="${type}" class="nc-${key}" value="${esc(c[key] ?? '')}" placeholder="${esc(ph)}" ${extra}></div>`;
+    let body = '';
+    if (t === 'webhook') body = `<div class="form-row">${f('url', 'URL', 'https://example.com/hooks/caddy')}${f('token', 'Authorization header <span class="muted small">(optional)</span>', 'Bearer abc123', 'password', 'autocomplete="new-password"')}</div>
+      <p class="muted small">Sends <span class="mono">{"kind","title","message","time","source"}</span> as JSON. Works with Home Assistant, n8n, Gotify proxies, Slack-compatible relays and similar.</p>`;
+    if (t === 'ntfy') body = `<div class="form-row">${f('url', 'Topic URL', 'https://ntfy.sh/my-caddy-alerts')}${f('token', 'Access token <span class="muted small">(optional)</span>', 'tk_...', 'password', 'autocomplete="new-password"')}</div>`;
+    if (t === 'discord') body = `<div class="form-row">${f('url', 'Webhook URL', 'https://discord.com/api/webhooks/...')}</div>
+      <p class="muted small">Discord channel settings → Integrations → Webhooks → New webhook → Copy URL.</p>`;
+    if (t === 'email') body = `<div class="form-row">${f('smtp_host', 'SMTP server', 'smtp.example.com')}${f('smtp_port', 'Port', '587', 'number', 'min="1" max="65535"')}
+        <div class="form-group"><label>Security</label><select class="nc-security">${opt('starttls', 'STARTTLS (usually 587)', c.security || 'starttls')}${opt('tls', 'TLS (usually 465)', c.security)}${opt('none', 'None (LAN relay only)', c.security)}</select></div></div>
+      <div class="form-row">${f('username', 'Username <span class="muted small">(optional)</span>', 'alerts@example.com', 'text', 'autocomplete="off"')}${f('password', 'Password', '', 'password', 'autocomplete="new-password"')}</div>
+      <div class="form-row">${f('from', 'From', 'CMDdy <alerts@example.com>')}${f('to', 'To <span class="muted small">(comma separated)</span>', 'me@example.com')}</div>`;
+    const evs = c.events || [];
+    return `<div class="channel-card" data-i="${i}">
+      <div class="channel-head">
+        <label class="toggle-label"><input type="checkbox" class="nc-enabled" ${checked(c.enabled)}> <strong>${esc(CHANNEL_TYPES[t] || t)}</strong></label>
+        <input type="text" class="nc-name input-sm" value="${esc(c.name || '')}" placeholder="Name">
+        <span class="channel-btns"><button type="button" class="btn btn-secondary btn-sm nc-test">Send test</button><button type="button" class="btn btn-danger btn-sm nc-del">Remove</button></span>
+      </div>
+      ${body}
+      <details class="nc-events-box"><summary class="small">Events for this channel: ${evs.length ? esc(evs.length + ' selected') : 'all turned-on events'}</summary>
+        <div class="check-grid">${kinds.map((k) => `<label class="toggle-label small"><input type="checkbox" class="nc-ev" value="${k}" ${checked(evs.includes(k))}> ${esc(NOTIFY_LABELS[k] || k)}</label>`).join('')}</div>
+        <p class="muted small">Leave all unticked to receive every event that is turned on above.</p>
+      </details>
+      <div class="nc-test-out small"></div>
+    </div>`;
+  }
+
+  function readChannel(card, prev) {
+    const v = (k) => (card.querySelector(`.nc-${k}`)?.value ?? '').trim();
+    return {
+      ...prev,
+      name: v('name') || prev.name, enabled: Boolean(card.querySelector('.nc-enabled')?.checked),
+      url: v('url'), token: card.querySelector('.nc-token') ? card.querySelector('.nc-token').value : (prev.token || ''),
+      smtp_host: v('smtp_host'), smtp_port: Number(v('smtp_port')) || 0, security: v('security') || prev.security || '',
+      username: v('username'), password: card.querySelector('.nc-password') ? card.querySelector('.nc-password').value : (prev.password || ''),
+      from: v('from'), to: v('to'),
+      events: [...card.querySelectorAll('.nc-ev:checked')].map((x) => x.value),
+    };
+  }
+
+  async function loadNotifyPane(editable) {
+    const pane = document.getElementById('notify-pane');
+    if (!pane || pane.dataset.loaded) return;
+    let data;
+    try { data = await API.get('/api/notify'); } catch (e) { pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    pane.dataset.loaded = '1';
+    const ns = data.settings;
+    const kinds = data.kinds || Object.keys(NOTIFY_LABELS);
+    let channels = (ns.channels || []).map((c) => ({ ...c }));
+    const render = () => {
+      pane.innerHTML = `
+        <div class="card">
+          <div class="card-header"><div><h3>When to notify</h3>
+            <p class="muted">Messages go to every enabled channel below. Repeats of the same event (same host or certificate) are held back for the repeat window.</p></div></div>
+          <div class="check-grid">${kinds.map((k) => `<label class="toggle-label"><input type="checkbox" class="nt-ev" value="${k}" ${checked(ns.events && ns.events[k])}> ${esc(NOTIFY_LABELS[k] || k)}</label>`).join('')}</div>
+          <div class="form-row">
+            <div class="form-group"><label>Warn about certificates expiring within (days)</label><input type="number" id="nt-certdays" min="1" max="90" value="${esc(ns.cert_days)}"></div>
+            <div class="form-group"><label>Repeat window</label>${durField('nt-repeat', ns.repeat_seconds, { zero: 'send every time', max: 86400 * 7, placeholder: '15m' })}</div>
+            <div class="form-group"><label>Collect new bans for</label>${durField('nt-digest', ns.ban_digest_seconds, { min: 10, max: 86400, placeholder: '5m' })}</div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label>Server-error spike: at least this many 5xx in 5 minutes</label><input type="number" id="nt-spike-n" min="1" max="100000" value="${esc(ns.spike_errors)}"></div>
+            <div class="form-group"><label>...and at least this share of the host's requests (%)</label><input type="number" id="nt-spike-pct" min="1" max="100" value="${esc(ns.spike_percent)}"></div>
+          </div>
+          <p class="muted small">"Back up" messages always follow a "down" message. Certificates are checked twice a day, server-error spikes every minute.</p>
+        </div>
+        <div class="card">
+          <div class="card-header"><div><h3>Channels</h3><p class="muted">Where notifications are sent. Use "Send test" to check a channel before saving.</p></div>
+            ${editable ? `<div class="btn-row">${Object.entries(CHANNEL_TYPES).map(([k, l]) => `<button type="button" class="btn btn-secondary btn-sm nt-add" data-type="${k}">+ ${esc(l)}</button>`).join('')}</div>` : ''}</div>
+          <div id="nt-channels">${channels.length ? channels.map((c, i) => channelHtml(c, i, kinds)).join('') : '<p class="muted">No channels yet. Add one with the buttons above.</p>'}</div>
+          ${editable ? '<div class="form-actions"><button type="button" id="nt-save" class="btn btn-primary">Save notifications</button></div>' : ''}
+        </div>
+        ${(data.recent || []).length ? `<div class="card"><div class="card-header"><h3>Recently sent</h3></div><div class="table-wrap"><table>
+          <thead><tr><th>Time</th><th>Event</th><th>Channel</th><th>Result</th></tr></thead>
+          <tbody>${data.recent.map((r) => `<tr><td class="nowrap small">${esc(formatTime(r.time))}</td><td>${esc(r.title)}</td><td>${esc(r.channel)}</td>
+            <td>${r.error ? `<span class="form-error small">${esc(r.error)}</span>` : '<span class="badge badge-accent">Sent</span>'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+      bindDurInputs(pane);
+      const sync = () => { pane.querySelectorAll('.channel-card').forEach((card) => { const i = Number(card.dataset.i); channels[i] = readChannel(card, channels[i]); }); };
+      pane.querySelectorAll('.nt-add').forEach((b) => {
+        b.onclick = () => {
+          sync();
+          channels.push({ id: `ch${Date.now()}`, type: b.dataset.type, name: CHANNEL_TYPES[b.dataset.type], enabled: true, events: [] });
+          const evState = {};
+          pane.querySelectorAll('.nt-ev').forEach((x) => { evState[x.value] = x.checked; });
+          ns.events = evState;
+          render();
+        };
+      });
+      pane.querySelectorAll('.channel-card').forEach((card) => {
+        const i = Number(card.dataset.i);
+        card.querySelector('.nc-del').onclick = () => { sync(); channels.splice(i, 1); render(); };
+        card.querySelector('.nc-test').onclick = async (e) => {
+          const out = card.querySelector('.nc-test-out');
+          e.target.disabled = true;
+          out.innerHTML = '<span class="muted">Sending...</span>';
+          try { await API.post('/api/notify/test', readChannel(card, channels[i])); out.innerHTML = '<span class="badge badge-accent">Test message sent</span>'; } catch (err) { out.innerHTML = `<span class="form-error">${esc(err.message)}</span>`; }
+          e.target.disabled = false;
+        };
+      });
+      const save = document.getElementById('nt-save');
+      if (save) save.onclick = async () => {
+        sync();
+        const events = {};
+        pane.querySelectorAll('.nt-ev').forEach((x) => { events[x.value] = x.checked; });
+        try {
+          const body = { channels, events, cert_days: Number(document.getElementById('nt-certdays').value) || 14,
+            repeat_seconds: readDur(pane, 'nt-repeat'), ban_digest_seconds: readDur(pane, 'nt-digest', { blank: 300 }),
+            spike_errors: Number(document.getElementById('nt-spike-n').value) || 20, spike_percent: Number(document.getElementById('nt-spike-pct').value) || 10 };
+          const saved = await API.put('/api/notify', body);
+          Object.assign(ns, saved);
+          channels = (saved.channels || []).map((c) => ({ ...c }));
+          Toast.show('Notification settings saved', 'success');
+          render();
+        } catch (err) { Toast.show(err.message, 'error', 7000); }
+      };
+    };
+    render();
+  }
+
+  // ========== Config history & backup (Global Settings tab) ==========
+  async function loadHistoryPane(editable) {
+    const pane = document.getElementById('history-pane');
+    if (!pane) return;
+    let data;
+    try { data = await API.get('/api/snapshots'); } catch (e) { pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    const list = data.snapshots || [];
+    pane.innerHTML = `
+      <div class="card">
+        <div class="card-header"><div><h3>Configuration history</h3>
+          <p class="muted">Every successful Apply saves the Caddyfile and all host, route, auth and global settings (the last ${esc(data.keep)} are kept). Restoring brings the settings back as unapplied changes, so you can review them before applying. The current state is saved first, so a restore can be undone too.</p></div>
+          ${editable ? '<button type="button" id="hist-snap" class="btn btn-secondary btn-sm">Save snapshot now</button>' : ''}</div>
+        ${list.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>Saved</th><th>What</th><th>By</th><th>Hosts</th><th></th></tr></thead>
+          <tbody>${list.map((x) => `<tr data-name="${esc(x.name)}">
+            <td class="nowrap" title="${esc(x.name)}">${esc(formatTime(x.time))}<div class="muted small">${esc(relTime(x.time))}</div></td>
+            <td>${esc(x.note || '')} ${x.current ? '<span class="badge badge-accent">Running now</span>' : ''} ${x.has_db ? '' : '<span class="badge badge-muted" title="Only the Caddyfile was saved">Caddyfile only</span>'}</td>
+            <td>${esc(x.by || '')}</td><td>${esc(x.hosts ?? '')}</td>
+            <td class="nowrap"><button type="button" class="btn btn-secondary btn-sm hist-view">View changes</button>
+              ${isAdmin() && x.has_db ? '<button type="button" class="btn btn-warning btn-sm hist-restore">Restore</button>' : ''}
+              ${editable ? '<button type="button" class="btn btn-ghost btn-sm hist-del" title="Delete this snapshot">&#10005;</button>' : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="muted">No snapshots yet. One is saved the next time you apply.</p>'}
+      </div>
+      ${isAdmin() ? `<div class="card">
+        <div class="card-header"><div><h3>Full backup</h3>
+          <p class="muted">One zip with the database (hosts, users, settings, statistics), config.yaml, the applied Caddyfile, basic auth and ban files and Caddy's certificates. Caddy binaries and build folders are left out.</p></div></div>
+        <div class="checkbox-row">
+          <label class="toggle-label"><input type="checkbox" id="bk-history"> Include configuration history</label>
+          <label class="toggle-label"><input type="checkbox" id="bk-geoip"> Include the GeoIP database</label>
+          <button type="button" id="bk-go" class="btn btn-primary btn-sm">Download full backup</button>
+        </div>
+        <p class="muted small">To restore on a new machine: stop CMDdy, unzip, copy the files in <span class="mono">data/</span> into the data directory and config.yaml next to the program, then start it.</p>
+      </div>` : ''}`;
+    const snap = document.getElementById('hist-snap');
+    if (snap) snap.onclick = async () => {
+      const note = await promptText('Note for this snapshot (optional)', '', { title: 'Save snapshot', ok: 'Save snapshot' });
+      if (note === null) return;
+      try { await API.post('/api/snapshots', { note }); Toast.show('Snapshot saved', 'success'); loadHistoryPane(editable); } catch (e) { Toast.show(e.message, 'error'); }
+    };
+    pane.querySelectorAll('tr[data-name]').forEach((tr) => {
+      const name = tr.dataset.name;
+      const x = list.find((y) => y.name === name);
+      tr.querySelector('.hist-view').onclick = async () => {
+        try {
+          const d = await API.get(`/api/snapshots/${encodeURIComponent(name)}`);
+          const ov = openOverlay(`Snapshot ${esc(formatTime(x.time))}`, `
+            <p class="muted">Changes from this snapshot to the Caddyfile running now (<span class="diff-count-add">+${formatNum(d.diff.added)}</span> / <span class="diff-count-del">&minus;${formatNum(d.diff.removed)}</span>). Lines marked &minus; are in the snapshot only.</p>
+            ${diffHtml(d.diff, { empty: 'Same as the running Caddyfile.' })}
+            ${d.redacted ? '<p class="muted small">Credentials in this snapshot are shown as [redacted]; restoring it puts the real values back.</p>' : ''}
+            <details><summary>Full Caddyfile of this snapshot</summary><pre class="log-viewer output-pre">${esc(d.caddyfile)}</pre></details>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" id="sv-dl">Download Caddyfile</button><button type="button" class="btn btn-primary" id="sv-close">Close</button></div>`, { xl: true });
+          ov.$('#sv-close').onclick = ov.close;
+          ov.$('#sv-dl').onclick = () => {
+            const url = URL.createObjectURL(new window.Blob([d.caddyfile], { type: 'text/plain' }));
+            const a = document.createElement('a'); a.href = url; a.download = `Caddyfile-${name}`; document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+          };
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
+      const rs = tr.querySelector('.hist-restore');
+      if (rs) rs.onclick = async () => {
+        if (!await confirmAction(`Restore the hosts, routes, auth and global settings from ${formatTime(x.time)}?\n\nThe current state is saved as a snapshot first. Nothing changes in Caddy until you review and apply. Users, bans and statistics are not touched.`)) return;
+        rs.disabled = true;
+        try {
+          await API.post(`/api/snapshots/${encodeURIComponent(name)}/restore`);
+          Toast.show('Settings restored. Review and apply them to use them.', 'success', 7000);
+          refreshTopbarStatus();
+          loadHistoryPane(editable);
+          applyConfig(null);
+        } catch (e) { Toast.show(e.message, 'error', 8000); rs.disabled = false; }
+      };
+      const del = tr.querySelector('.hist-del');
+      if (del) del.onclick = async () => {
+        if (!await confirmAction('Delete this snapshot?')) return;
+        try { await API.del(`/api/snapshots/${encodeURIComponent(name)}`); loadHistoryPane(editable); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    });
+    const bk = document.getElementById('bk-go');
+    if (bk) bk.onclick = async () => {
+      bk.disabled = true;
+      const label = bk.textContent;
+      bk.textContent = 'Preparing...';
+      try {
+        await API.download(`/api/backup?history=${document.getElementById('bk-history').checked ? 1 : 0}&geoip=${document.getElementById('bk-geoip').checked ? 1 : 0}`, 'cmddy-backup.zip');
+      } catch (e) { Toast.show(e.message, 'error'); }
+      bk.disabled = false;
+      bk.textContent = label;
+    };
+  }
+
+  // ========== Logs page ==========
+  let logsPageES = null;
+  function closeLogsPageStream() {
+    if (logsPageES) { logsPageES.close(); logsPageES = null; }
+  }
+  function parseLogLine(line) {
+    const c = line.content || '';
+    const o = { time: line.time, stream: line.stream, raw: c, level: line.stream === 'stderr' ? 'info' : 'info', logger: '', msg: c, host: '', kind: 'caddy' };
+    if (c.startsWith('[supervisor]')) { o.kind = 'supervisor'; o.level = line.stream === 'stderr' ? 'warn' : 'info'; return o; }
+    if (c[0] === '{') {
+      try {
+        const j = JSON.parse(c);
+        o.level = j.level || 'info';
+        o.logger = j.logger || '';
+        o.msg = j.msg || '';
+        if (j.request) {
+          o.host = (j.request.host || '').replace(/:\d+$/, '');
+          o.msg = `${j.request.method || ''} ${j.request.uri || ''} → ${j.status ?? ''}${j.request.remote_ip ? ` from ${j.request.remote_ip}` : ''}`;
+          if (j.status >= 500) o.level = o.level === 'info' ? 'error' : o.level;
+          else if (j.status >= 400 && o.level === 'info') o.level = 'warn';
+        } else if (j.error) o.msg += `: ${j.error}`;
+        if (o.logger.startsWith('http.log.access')) o.kind = 'access';
+        else if (o.logger === 'admin.api') o.kind = 'admin';
+        if (j.upstream || (j.request && j.request.host === undefined && j.host)) o.host = o.host || j.host || '';
+        if (!o.host && j.request === undefined && typeof j.host === 'string') o.host = j.host;
+      } catch { /* plain text */ }
+    } else if (/\berror\b/i.test(c)) o.level = 'error';
+    return o;
+  }
+  const LEVEL_RANK = { debug: 0, info: 1, warn: 2, error: 3, fatal: 4, panic: 4 };
+
+  async function renderLogs() {
+    const main = document.getElementById('main-content');
+    const hosts = await API.get('/api/hosts').catch(() => []);
+    const names = new Set();
+    (hosts || []).forEach((h) => String(h.hostnames || '').split(/[\s,]+/).filter(Boolean).forEach((n) => names.add(n.replace(/^https?:\/\//, '').replace(/[:/].*$/, '').toLowerCase())));
+    main.innerHTML = `
+      <div class="card">
+        <div class="card-header"><div><h3>Caddy logs</h3>
+          <p class="muted">The last 5,000 lines from Caddy and the supervisor, live. Filters apply as you type; Download saves what is shown.</p></div>
+          <div class="btn-row"><label class="toggle-label"><input type="checkbox" id="lg-live" checked> Live</label>
+            <label class="toggle-label"><input type="checkbox" id="lg-scroll" checked> Auto-scroll</label>
+            <button type="button" id="lg-dl" class="btn btn-secondary btn-sm">Download</button></div></div>
+        <div class="form-row logs-filters">
+          <div class="form-group"><label>Host</label><select id="lg-host">${opt('', 'All hosts', '')}${[...names].sort().map((n) => opt(n, n, '')).join('')}</select></div>
+          <div class="form-group"><label>Lowest level</label><select id="lg-level">${opt('debug', 'Everything', 'info')}${opt('info', 'Info and above', 'info')}${opt('warn', 'Warnings and errors', 'info')}${opt('error', 'Errors only', 'info')}</select></div>
+          <div class="form-group"><label>Type</label><select id="lg-kind">${opt('', 'All', 'noadmin')}${opt('noadmin', 'All but admin API chatter', 'noadmin')}${opt('access', 'Access log (requests)', 'noadmin')}${opt('caddy', 'Caddy messages', 'noadmin')}${opt('supervisor', 'Supervisor', 'noadmin')}</select></div>
+          <div class="form-group lg-text"><label>Contains</label><input type="search" id="lg-text" placeholder="text, IP, path or /regex/"></div>
+        </div>
+        <p class="muted small" id="lg-count"></p>
+        <div id="lg-view" class="log-viewer logs-page-viewer"></div>
+      </div>`;
+    let lines = [];
+    const view = document.getElementById('lg-view');
+    const $v = (id) => document.getElementById(id);
+    const matcher = () => {
+      const host = $v('lg-host').value;
+      const min = LEVEL_RANK[$v('lg-level').value] ?? 1;
+      const kind = $v('lg-kind').value;
+      const raw = $v('lg-text').value.trim();
+      let re = null;
+      if (/^\/.+\/[a-z]*$/.test(raw)) { try { const i = raw.lastIndexOf('/'); re = new RegExp(raw.slice(1, i), raw.slice(i + 1) || 'i'); } catch { re = null; } }
+      const text = raw.toLowerCase();
+      return (o) => {
+        if (host && o.host !== host && !o.raw.includes(`"${host}`)) return false;
+        if ((LEVEL_RANK[o.level] ?? 1) < min) return false;
+        if (kind === 'noadmin' && o.kind === 'admin') return false;
+        if (kind && kind !== 'noadmin' && o.kind !== kind) return false;
+        if (re) return re.test(o.raw);
+        if (text && !o.raw.toLowerCase().includes(text) && !o.msg.toLowerCase().includes(text)) return false;
+        return true;
+      };
+    };
+    const rowHtml = (o) => {
+      const t = o.time ? new Date(o.time).toLocaleString() : '';
+      const lv = o.level === 'fatal' || o.level === 'panic' ? 'error' : o.level;
+      return `<div class="log-line log-lv-${esc(lv)}" title="${esc(o.raw)}"><span class="log-time">${esc(t)}</span><span class="log-level">${esc(o.level.toUpperCase())}</span>${o.host ? `<span class="log-host">${esc(o.host)}</span>` : ''}<span class="log-msg">${esc(o.logger ? `${o.logger}: ` : '')}${esc(o.msg)}</span></div>`;
+    };
+    const redraw = () => {
+      const m = matcher();
+      const shown = lines.filter(m);
+      view.innerHTML = shown.slice(-2000).map(rowHtml).join('') || '<p class="muted">No lines match.</p>';
+      $v('lg-count').textContent = `${formatNum(shown.length)} of ${formatNum(lines.length)} lines${shown.length > 2000 ? ' (showing the newest 2,000; Download has all)' : ''}`;
+      if ($v('lg-scroll').checked) view.scrollTop = view.scrollHeight;
+    };
+    ['lg-host', 'lg-level', 'lg-kind'].forEach((id) => { $v(id).onchange = redraw; });
+    let tmr = null;
+    $v('lg-text').oninput = () => { window.clearTimeout(tmr); tmr = setTimeout(redraw, 200); };
+    $v('lg-dl').onclick = () => {
+      const m = matcher();
+      const txt = lines.filter(m).map((o) => `${o.time || ''} ${o.stream} ${o.raw}`).join('\n');
+      const url = URL.createObjectURL(new window.Blob([txt + '\n'], { type: 'text/plain' }));
+      const a = document.createElement('a'); a.href = url; a.download = `caddy-logs-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    };
+    try { lines = ((await API.get('/api/caddy/logs?last=5000')) || []).map(parseLogLine); } catch (e) { view.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+    redraw();
+    const startLive = () => {
+      closeLogsPageStream();
+      logsPageES = new EventSource('/api/caddy/logs/stream');
+      let pending = [];
+      let flushT = null;
+      logsPageES.onmessage = (evt) => {
+        try { pending.push(parseLogLine(JSON.parse(evt.data))); } catch { return; }
+        if (flushT) return;
+        flushT = setTimeout(() => {
+          flushT = null;
+          if (!view.isConnected) return;
+          const m = matcher();
+          lines.push(...pending);
+          if (lines.length > 5000) lines = lines.slice(-5000);
+          const add = pending.filter(m);
+          pending = [];
+          if (!add.length) return;
+          const empty = view.querySelector('p.muted');
+          if (empty) empty.remove();
+          view.insertAdjacentHTML('beforeend', add.map(rowHtml).join(''));
+          while (view.childElementCount > 2000) view.firstElementChild.remove();
+          $v('lg-count').textContent = `${formatNum(lines.filter(m).length)} of ${formatNum(lines.length)} lines`;
+          if ($v('lg-scroll').checked) view.scrollTop = view.scrollHeight;
+        }, 300);
+      };
+    };
+    $v('lg-live').onchange = (e) => { if (e.target.checked) startLive(); else closeLogsPageStream(); };
+    startLive();
+  }
+
+  // ========== Plugin gating ==========
+  const PLUGIN_HINTS = {
+    l4: 'github.com/mholt/caddy-l4',
+    geoip: 'github.com/porech/caddy-maxmind-geolocation',
+    fail2ban: 'github.com/Javex/caddy-fail2ban',
+    crowdsec: 'github.com/hslatman/caddy-crowdsec-bouncer/http',
+    crowdsec_l4: 'github.com/hslatman/caddy-crowdsec-bouncer/layer4',
+    security: 'github.com/greenpau/caddy-security',
+    ratelimit: 'github.com/mholt/caddy-ratelimit',
+    remote_host: 'github.com/muety/caddy-remote-host',
+    waf: 'github.com/corazawaf/coraza-caddy/v2',
+  };
+  function pluginName(key) {
+    if (key.startsWith('dns:')) return `github.com/caddy-dns/${key.slice(4)}`;
+    return (state.caps.plugin_hints || {})[key] || PLUGIN_HINTS[key] || key;
+  }
+  // Short plugin name for badges and option labels: caddy-l4, caddy-security, caddy-dns/cloudflare.
+  function pluginShort(key) {
+    const parts = pluginName(key).replace(/^github\.com\//, '').split('/');
+    return parts[0] === 'caddy-dns' ? parts.join('/') : parts.slice(1).join('/') || parts[0];
+  }
+  // The one way a missing plugin is reported: a "Needs <plugin>" badge (the full module path
+  // and what to do are in its tooltip), what happens meanwhile, and a link to the Build Center.
+  function pluginMissingBanner(key, effect) {
+    return `<div class="pending-banner plugin-banner">${needsBadge(key, false)} <span>${effect}</span> <a href="#/build">Build Center</a></div>`;
+  }
+  function pluginTip(key) {
+    return `Needs the ${pluginName(key)} plugin in Caddy. Add it in the Build Center and build Caddy to use this.`;
+  }
+  // title attribute for a control that needs a plugin (empty when the plugin is present).
+  function needsAttr(key, have) { return have ? '' : `title="${esc(pluginTip(key))}"`; }
+  function needsBadge(key, have) {
+    return have ? '<span class="badge badge-accent">plugin available</span>'
+      : `<span class="badge badge-warning plugin-missing" title="${esc(pluginTip(key))}">Needs ${esc(pluginShort(key))}</span>`;
+  }
+  // Is a plugin feature available? crowdsec counts the HTTP or the layer-4 bouncer.
+  function capOk(key) {
+    if (key === 'crowdsec') return Boolean(state.caps.crowdsec || state.caps.crowdsec_l4);
+    return Boolean(state.caps[key]);
+  }
+  // Attributes for a fieldset whose options need a plugin: disabled while the plugin is
+  // missing, unless the feature is already in use (so it can still be turned off).
+  function pluginGate(key, inUse) {
+    return capOk(key) || inUse ? '' : `disabled ${needsAttr(key, false)}`;
+  }
+  // " Needs <plugin>" badge after a label, only when the plugin is missing.
+  function needsInline(key) { return capOk(key) ? '' : ` ${needsBadge(key, false)}`; }
+  function hasDNSModule(name) {
+    if (!name) return true;
+    const list = state.caps.dns_providers;
+    return !Array.isArray(list) || list.includes(name);
+  }
+
+  // ========== Threat blocking helpers ==========
+  function durText(sec) {
+    let s = Math.max(0, Math.round(Number(sec) || 0));
+    if (s === 0) return '0s';
+    const parts = [];
+    for (const [u, n] of [['d', 86400], ['h', 3600], ['m', 60], ['s', 1]]) {
+      if (s >= n) { parts.push(`${Math.floor(s / n)}${u}`); s %= n; }
+      if (parts.length === 2) break;
+    }
+    return parts.join(' ');
+  }
+  function timeLeft(iso) {
+    if (!iso) return '<span class="badge badge-danger">Permanent</span>';
+    const left = (new Date(iso).getTime() - Date.now()) / 1000;
+    if (left <= 0) return '<span class="muted">expired</span>';
+    return `<span title="${esc(formatTime(iso))}">${esc(durText(left))} left</span>`;
+  }
+  const BAN_DURATIONS = [['900', '15 minutes'], ['3600', '1 hour'], ['21600', '6 hours'], ['86400', '1 day'], ['604800', '7 days'], ['2592000', '30 days'], ['0', 'Permanent']];
+  const CS_DURATIONS = [['1h', '1 hour'], ['4h', '4 hours'], ['24h', '1 day'], ['168h', '7 days'], ['720h', '30 days']];
+
+  function banStatus(b) {
+    if (b.unbanned_at) return `<span class="badge badge-muted" title="${esc(formatTime(b.unbanned_at))}">Lifted${b.unbanned_by ? ` by ${esc(b.unbanned_by)}` : ''}</span>`;
+    if (b.expires_at && new Date(b.expires_at).getTime() <= Date.now()) return '<span class="badge badge-muted">Expired</span>';
+    return timeLeft(b.expires_at);
+  }
+
+  function bansTableHtml(bans, opts = {}) {
+    if (!bans.length) return `<p class="muted">${esc(opts.empty || 'No active bans.')}</p>`;
+    return `<div class="table-wrap"><table class="bans-table">
+      <thead><tr><th>IP address</th>${opts.hideHost ? '' : '<th>Applies to</th>'}<th>Reason</th><th>Banned</th><th>Ban length</th><th>Status</th><th></th></tr></thead>
+      <tbody>${bans.map((b) => {
+        const active = !b.unbanned_at && (!b.expires_at || new Date(b.expires_at).getTime() > Date.now());
+        const len = b.expires_at ? durText((new Date(b.expires_at) - new Date(b.created_at)) / 1000) : 'permanent';
+        return `<tr data-ban="${b.id}">
+          <td class="mono">${esc(b.ip)}</td>
+          ${opts.hideHost ? '' : `<td>${b.host_id ? esc(b.host_name || `host #${b.host_id}`) : '<span class="badge badge-info">All hosts</span>'}</td>`}
+          <td class="small">${esc(b.reason)} ${b.source === 'manual' ? '<span class="badge badge-muted">manual</span>' : ''}</td>
+          <td class="small nowrap" title="${esc(formatTime(b.created_at))}">${esc(relTime(b.created_at))}</td>
+          <td class="small">${esc(len)}</td>
+          <td class="small nowrap">${banStatus(b)}</td>
+          <td class="nowrap">${active && (opts.canEdit || canUnban()) ? '<button type="button" class="btn btn-secondary btn-sm btn-unban">Unban</button>' : ''}</td>
+        </tr>`;
+      }).join('')}</tbody></table></div>`;
+  }
+  function bindBansTable(root, bans, reload) {
+    root.querySelectorAll('.btn-unban').forEach((btn) => {
+      btn.onclick = async () => {
+        const id = Number(btn.closest('tr').dataset.ban);
+        const b = bans.find((x) => x.id === id);
+        btn.disabled = true;
+        try {
+          await API.post('/api/threat/unban', { id });
+          Toast.show(`Unbanned ${b ? b.ip : ''}. Caddy picks this up within a second.`, 'success');
+          reload();
+        } catch (e) { Toast.show(e.message, 'error'); btn.disabled = false; }
+      };
+    });
+  }
+  function banFormHtml(prefix, hosts, fixedHostID) {
+    return `<div class="ban-form form-row">
+      <div class="form-group"><label>IP address to ban</label><input type="text" id="${prefix}-ip" class="mono" placeholder="203.0.113.7"></div>
+      ${fixedHostID === undefined ? `<div class="form-group"><label>Applies to</label><select id="${prefix}-host">
+        ${opt('0', 'All hosts', '0')}${hosts.filter((h) => h.type !== 'l4').map((h) => opt(String(h.id), h.name, '')).join('')}</select></div>` : ''}
+      <div class="form-group"><label>Ban for</label><select id="${prefix}-dur">${BAN_DURATIONS.map(([v, l]) => opt(v, l, '86400')).join('')}</select></div>
+      <div class="form-group"><label>Reason (optional)</label><input type="text" id="${prefix}-reason" placeholder="manual ban"></div>
+      <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="${prefix}-go" class="btn btn-danger">Ban IP</button></div>
+    </div>`;
+  }
+  function bindBanForm(root, prefix, fixedHostID, reload) {
+    const $ = (s) => root.querySelector(s);
+    const go = $(`#${prefix}-go`);
+    if (!go) return;
+    go.onclick = async () => {
+      const ip = $(`#${prefix}-ip`).value.trim();
+      if (!ip) { Toast.show('Enter an IP address', 'error'); return; }
+      go.disabled = true;
+      try {
+        await API.post('/api/threat/bans', {
+          ip, host_id: fixedHostID !== undefined ? fixedHostID : Number($(`#${prefix}-host`).value),
+          duration: Number($(`#${prefix}-dur`).value), reason: $(`#${prefix}-reason`).value.trim(),
+        });
+        Toast.show(`${ip} banned`, 'success');
+        $(`#${prefix}-ip`).value = '';
+        $(`#${prefix}-reason`).value = '';
+        reload();
+      } catch (e) { Toast.show(e.message, 'error', 7000); }
+      go.disabled = false;
+    };
+  }
+
+  function policyFieldsHtml(prefix, p) {
+    const pol = p || {};
+    return `<div class="form-row">
+        <div class="form-group"><label>Allowed failures</label>
+          <input type="number" id="${prefix}-retry" min="1" max="1000" value="${esc(pol.max_retry || 5)}">
+          <p class="muted small">Failures from one IP before it is banned.</p></div>
+        <div class="form-group"><label>Counting window</label>
+          ${durField(`${prefix}-find`, pol.find_time || 600, { unit: 'm', min: 60, max: 604800, placeholder: '10m' })}
+          <p class="muted small">Failures older than this are forgotten.</p></div>
+        <div class="form-group"><label>Ban length</label>
+          ${durField(`${prefix}-ban`, pol.ban_time ?? 3600, { unit: 'm', zero: 'permanent', max: 31536000, placeholder: '1h' })}
+          <p class="muted small">0 bans permanently.</p></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Status codes that count as a failure (one per line)</label>
+          <textarea id="${prefix}-codes" rows="3" class="lines-input code-input" placeholder="401&#10;403&#10;4xx">${esc(pol.status_codes ?? '401\n403')}</textarea>
+          <p class="muted small">401/403 catch failed logins. <span class="mono">4xx</span> counts every client error (also 404 scans).</p></div>
+        <div class="form-group"><label>Paths that count as a failure (one per line, optional)</label>
+          <textarea id="${prefix}-paths" rows="3" class="lines-input code-input" placeholder="/wp-login.php&#10;/.env&#10;/admin/*">${esc(pol.paths || '')}</textarea>
+          <p class="muted small">Any request to these counts, whatever the response. <span class="mono">*</span> is a wildcard.</p></div>
+      </div>`;
+  }
+  function readPolicy(root, prefix) {
+    const v = (s) => root.querySelector(`#${prefix}-${s}`).value;
+    return {
+      max_retry: Number(v('retry')) || 5,
+      find_time: readDur(root, `${prefix}-find`, { blank: 600 }),
+      ban_time: readDur(root, `${prefix}-ban`, { blank: 0 }),
+      status_codes: v('codes').trim(),
+      paths: v('paths').trim(),
+    };
+  }
+
+  // ========== Threat Blocking page ==========
+  async function renderThreats() {
+    const main = pageRoot('threats');
+    const canEditAll = canEditFeature('threats');
+    const editable = canEditAnyHost();
+    const f2bOk = state.caps.fail2ban;
+    const csOk = state.caps.crowdsec || state.caps.crowdsec_l4;
+    const tHosts = (await API.get('/api/hosts').catch(() => [])).filter((h) => h.type !== 'l4');
+    main.innerHTML = `
+      <div class="stats-grid" id="thr-tiles"></div>
+      <div class="card" id="thr-test-card">
+        <div class="card-header"><div><h3>Why was this blocked?</h3>
+          <p class="muted">Pick a host and enter a client IP (and optionally a path and country) to see, rule by rule, whether the request gets through: bans, CrowdSec, IP and LAN rules, GeoIP, the backend down page, sign-in and routes. Uses the saved settings.</p></div></div>
+        <div class="form-row"><div class="form-group"><label>Host</label><select id="thr-t-host">${tHosts.map((h) => opt(h.id, `${h.name} (${String(h.hostnames || '').split(/[\s,]+/)[0] || 'no hostname'})`, '')).join('')}</select></div></div>
+        ${tHosts.length ? requestTesterHtml('thr-t') : '<p class="muted">No HTTP hosts yet.</p>'}
+      </div>
+      <div class="card" id="thr-f2b-card">
+        <div class="card-header"><div><h3>fail2ban bans ${needsBadge('fail2ban', f2bOk)}</h3>
+          <p class="muted">CMDdy watches Caddy's access logs and bans IPs that fail too often on hosts with fail2ban turned on. Rules and whitelists are below (and per host).</p></div>
+          <div class="btn-row">
+            <label class="toggle-label"><input type="checkbox" id="thr-history"> Show lifted and expired bans</label>
+            <button type="button" id="thr-refresh" class="btn btn-secondary btn-sm">Refresh</button>
+          </div></div>
+        ${editable ? `<fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>${banFormHtml('thr-ban', [], undefined)}</fieldset>` : ''}
+        <div id="thr-bans"><p class="muted">Loading...</p></div>
+      </div>
+      <div class="card" id="thr-watch-card">
+        <div class="card-header"><div><h3>Watching</h3>
+          <p class="muted">IPs with recent failures that have not reached the limit yet.</p></div></div>
+        <div id="thr-watch"><p class="muted">Loading...</p></div>
+      </div>
+      <div class="card" id="thr-cs-card" ${csOk ? '' : needsAttr('crowdsec', false)}>
+        <div class="card-header"><div><h3>CrowdSec decisions ${needsBadge('crowdsec', csOk)}</h3>
+          <p class="muted" id="thr-cs-status">Checking CrowdSec...</p></div>
+          <button type="button" id="thr-cs-refresh" class="btn btn-secondary btn-sm">Refresh</button></div>
+        <fieldset class="plain-fieldset" id="thr-cs-tools" ${csOk ? '' : 'disabled'}>
+          <div class="form-row">
+            <div class="form-group"><label>Look up an IP</label><input type="text" id="thr-cs-lookup-ip" class="mono" placeholder="203.0.113.7"></div>
+            <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="thr-cs-lookup" class="btn btn-secondary">Check</button></div>
+          </div>
+          <div id="thr-cs-lookup-res"></div>
+          ${editable ? `<div class="form-row">
+            <div class="form-group"><label>Ban an IP or range in CrowdSec</label><input type="text" id="thr-cs-ban-ip" class="mono" placeholder="203.0.113.7 or 203.0.113.0/24"></div>
+            <div class="form-group"><label>For</label><select id="thr-cs-ban-dur">${CS_DURATIONS.map(([v, l]) => opt(v, l, '4h')).join('')}</select></div>
+            <div class="form-group"><label>Reason</label><input type="text" id="thr-cs-ban-reason" placeholder="manual ban"></div>
+            <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="thr-cs-ban" class="btn btn-danger">Ban</button></div>
+          </div>` : ''}
+        </fieldset>
+        <div id="thr-cs-list"></div>
+      </div>
+      <div class="card" id="thr-waf-card"><p class="muted">Loading the firewall...</p></div>`;
+    loadWAFCard(canEditAll);
+    bindRequestTester(main, 'thr-t', () => Number((document.getElementById('thr-t-host') || {}).value) || 0);
+
+    let hosts = [];
+    const $ = (id) => document.getElementById(id);
+    const loadBans = async () => {
+      const [bans, sum, hl] = await Promise.all([
+        API.get(`/api/threat/bans${$('thr-history').checked ? '?history=1' : ''}`).catch((e) => { Toast.show(e.message, 'error'); return []; }),
+        API.get('/api/threat/summary').catch(() => null),
+        hosts.length ? Promise.resolve(hosts) : API.get('/api/hosts').catch(() => []),
+      ]);
+      if (state.currentRoute !== 'threats') return;
+      hosts = hl || [];
+      const hostSel = $('thr-ban-host');
+      if (hostSel && hostSel.options.length <= 1) {
+        hosts.filter((h) => h.type !== 'l4' && h.can_edit !== false).forEach((h) => hostSel.add(new window.Option(h.name, String(h.id))));
+        if (!canEditAll) hostSel.remove(0);
+      }
+      const el = $('thr-bans');
+      el.innerHTML = bansTableHtml(bans, { canEdit: editable, empty: $('thr-history').checked ? 'No bans recorded yet.' : 'No active bans.' });
+      bindBansTable(el, bans, loadBans);
+      if (sum) {
+        const f = sum.fail2ban || {};
+        const cs = sum.crowdsec || {};
+        $('thr-tiles').innerHTML = threatTilesHtml(sum);
+        const watch = (f.watching || []);
+        $('thr-watch').innerHTML = watch.length ? `<div class="table-wrap"><table><thead><tr><th>IP address</th><th>Host</th><th>Failures</th></tr></thead><tbody>
+          ${watch.map((w) => `<tr><td class="mono">${esc(w.ip)}</td><td>${esc((sum.host_names || {})[w.host_id] || `#${w.host_id}`)}</td><td>${esc(w.failures)} of ${esc(w.max_retry)}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted">Nobody is close to a ban right now.</p>';
+        csStatusLine(cs);
+      }
+    };
+    const csStatusLine = (cs) => {
+      const s = $('thr-cs-status');
+      if (!s) return;
+      if (!cs.configured) { s.innerHTML = 'Not set up. Add the Local API URL and bouncer key on the <a href="#/threats/crowdsec">CrowdSec tab</a>.'; return; }
+      const parts = [cs.bouncer_ok ? '<span class="badge badge-accent">Local API reachable</span>' : '<span class="badge badge-danger">Local API unreachable</span>'];
+      if (cs.machine_ok) parts.push(`<strong>${esc(cs.decisions)}</strong> active local decisions`);
+      else parts.push('Listing, banning and unbanning need a CrowdSec machine login (CrowdSec tab).');
+      if (cs.error) parts.push(`<span class="form-error">${esc(cs.error)}</span>`);
+      s.innerHTML = parts.join(' · ');
+    };
+    const loadCS = async () => {
+      if (!csOk) { $('thr-cs-list').innerHTML = ''; return; }
+      const el = $('thr-cs-list');
+      el.innerHTML = '<p class="muted">Loading decisions...</p>';
+      const sum = await API.get('/api/threat/summary?refresh=1').catch(() => null);
+      if (sum) csStatusLine(sum.crowdsec || {});
+      if (!sum || !sum.crowdsec || !sum.crowdsec.machine_ok) { el.innerHTML = ''; return; }
+      try {
+        const list = await API.get('/api/threat/crowdsec/decisions');
+        el.innerHTML = list.length ? `<div class="table-wrap"><table class="bans-table"><thead><tr><th>Value</th><th>Scenario</th><th>Origin</th><th>Type</th><th>Time left</th><th></th></tr></thead><tbody>
+          ${list.map((d) => `<tr data-id="${d.id}"><td class="mono">${esc(d.value)} <span class="muted small">${esc(d.scope)}</span>${d.country ? ` <span class="badge badge-muted">${esc(d.country)}</span>` : ''}</td>
+            <td class="small">${esc(d.scenario)}</td><td class="small">${esc(d.origin)}</td><td class="small">${esc(d.type)}</td><td class="small">${esc(d.duration)}</td>
+            <td>${editable || canUnban() ? '<button type="button" class="btn btn-secondary btn-sm btn-cs-del">Remove</button>' : ''}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted">No active local decisions. (Community blocklist entries are not listed.)</p>';
+        el.querySelectorAll('.btn-cs-del').forEach((b) => {
+          b.onclick = async () => {
+            b.disabled = true;
+            try { await API.post('/api/threat/crowdsec/unban', { id: Number(b.closest('tr').dataset.id) }); Toast.show('Decision removed', 'success'); loadCS(); } catch (e) { Toast.show(e.message, 'error'); b.disabled = false; }
+          };
+        });
+      } catch (e) { el.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+    };
+
+    $('thr-history').onchange = loadBans;
+    $('thr-refresh').onclick = loadBans;
+    $('thr-cs-refresh').onclick = loadCS;
+    bindBanForm(main, 'thr-ban', undefined, loadBans);
+    $('thr-cs-lookup').onclick = async () => {
+      const ip = $('thr-cs-lookup-ip').value.trim();
+      const out = $('thr-cs-lookup-res');
+      try {
+        const r = await API.get(`/api/threat/crowdsec/lookup?ip=${encodeURIComponent(ip)}`);
+        out.innerHTML = r.decisions.length
+          ? `<div class="pending-banner"><strong>${esc(ip)}</strong> is blocked by CrowdSec: ${r.decisions.map((d) => `${esc(d.scenario || d.origin)} (${esc(d.duration)} left)`).join(', ')}
+             ${editable || canUnban() ? '<button type="button" class="btn btn-secondary btn-sm" id="thr-cs-unban-ip">Unban this IP</button>' : ''}</div>`
+          : `<div class="info-banner"><strong>${esc(ip)}</strong> has no CrowdSec ban decision.${r.whitelisted ? ' It is on the CrowdSec whitelist.' : ''}</div>`;
+        const ub = document.getElementById('thr-cs-unban-ip');
+        if (ub) ub.onclick = async () => {
+          try { const res = await API.post('/api/threat/crowdsec/unban', { ip }); Toast.show(`Removed ${res.deleted} decision(s) for ${ip}`, 'success'); out.innerHTML = ''; loadCS(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      } catch (e) { out.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+    };
+    const csBan = document.getElementById('thr-cs-ban');
+    if (csBan) csBan.onclick = async () => {
+      const ip = $('thr-cs-ban-ip').value.trim();
+      if (!ip) { Toast.show('Enter an IP or range', 'error'); return; }
+      try {
+        await API.post('/api/threat/crowdsec/ban', { ip, duration: $('thr-cs-ban-dur').value, reason: $('thr-cs-ban-reason').value.trim() });
+        Toast.show(`${ip} banned in CrowdSec`, 'success');
+        $('thr-cs-ban-ip').value = '';
+        loadCS();
+      } catch (e) { Toast.show(e.message, 'error', 7000); }
+    };
+    await loadBans();
+    loadCS();
+    startPageTimer('threats', () => { if (!anyOverlayOpen()) loadBans(); });
+  }
+
+  function threatTilesHtml(sum) {
+    const f = sum.fail2ban || {};
+    const cs = sum.crowdsec || {};
+    return `
+      <div class="stat-card"><div class="stat-label">Active bans</div><div class="stat-value">${formatNum(f.active_bans || 0)}</div>
+        <div class="stat-sub">${f.permanent_bans ? `${formatNum(f.permanent_bans)} permanent · ` : ''}${formatNum(sum.hosts_fail2ban || 0)} host(s) protected</div></div>
+      <div class="stat-card"><div class="stat-label">Bans in the last 24h</div><div class="stat-value">${formatNum(f.bans_last_24h || 0)}</div>
+        <div class="stat-sub">${formatNum(f.failures_total || 0)} failed requests counted</div></div>
+      <div class="stat-card"><div class="stat-label">Requests from banned IPs</div><div class="stat-value">${formatNum(f.blocked_total || 0)}</div>
+        <div class="stat-sub">Dropped since ${esc(relTime(f.since))}</div></div>
+      <div class="stat-card"><div class="stat-label">CrowdSec</div><div class="stat-value">${cs.machine_ok ? formatNum(cs.decisions || 0) : (cs.configured ? (cs.bouncer_ok ? 'On' : 'Offline') : 'Off')}</div>
+        <div class="stat-sub">${cs.machine_ok ? 'active local decisions' : (cs.configured ? (cs.bouncer_ok ? 'Local API reachable' : 'Local API unreachable') : 'not set up')} · ${formatNum(sum.hosts_crowdsec || 0)} host(s)</div></div>`;
+  }
+
+  // Dashboard summary card.
+  async function loadDashThreats() {
+    const el = document.getElementById('dash-threats');
+    if (!el) return;
+    const sum = await API.get('/api/threat/summary').catch(() => null);
+    if (!sum || state.currentRoute !== 'dashboard') return;
+    const f = sum.fail2ban || {};
+    const names = sum.host_names || {};
+    const byHost = Object.entries(f.blocked_by_host || {}).map(([id, n]) => ({ name: names[id] || `#${id}`, n })).sort((a, b) => b.n - a.n).slice(0, 5);
+    const top = (f.top_ips || []).slice(0, 5);
+    const scen = ((sum.crowdsec || {}).by_scenario || []).slice(0, 5);
+    const list = (title, rows, empty) => `<div class="top-card"><h4>${esc(title)}</h4>${rows.length ? `<ul class="thr-ul">${rows.join('')}</ul>` : `<p class="muted small">${esc(empty)}</p>`}</div>`;
+    el.innerHTML = `
+      <div class="stats-grid">${threatTilesHtml(sum)}</div>
+      <div class="top-grid">
+        ${list('Recent bans', (sum.recent_bans || []).slice(0, 5).map((b) => `<li><span class="mono">${esc(b.ip)}</span> <span class="muted small">${esc(b.host_id ? (b.host_name || names[b.host_id] || '') : 'all hosts')} · ${esc(relTime(b.created_at))}</span></li>`), 'No bans yet.')}
+        ${list('Blocked requests by host', byHost.map((x) => `<li>${esc(x.name)} <strong>${formatNum(x.n)}</strong></li>`), 'Nothing blocked since start.')}
+        ${list('Most banned IPs (24h)', top.map((x) => `<li><span class="mono">${esc(x.ip)}</span> <strong>${formatNum(x.bans)}</strong> ban(s)</li>`), 'No bans in the last day.')}
+        ${scen.length ? list('CrowdSec decisions by scenario', scen.map((x) => `<li>${esc(x.key)} <strong>${formatNum(x.count)}</strong></li>`), '') : ''}
+      </div>`;
+  }
+
+  // ========== Host statistics & health ==========
+  // Chart colours (dark theme): series blue; 4xx/5xx and uptime use the status palette.
+  const CH = {
+    blue: '#338ced', aqua: '#00a888', warn: '#f18a59', crit: '#dc3c3d', good: '#0aac23',
+    grid: '#303030', axis: '#474747', ink: '#9c9c9c',
+  };
+  const STAT_RANGES = [['hour', 'Last hour', 'per minute'], ['day', 'Last 24 hours', 'per hour'], ['quarter', 'Last 3 months', 'per day'], ['years', 'Last 2 years', 'per week']];
+
+  function bucketLabel(t, res, long) {
+    const d = new Date(t);
+    const two = (n) => String(n).padStart(2, '0');
+    const hm = `${two(d.getHours())}:${two(d.getMinutes())}`;
+    const md = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    if (res === 's') return `${hm}:${two(d.getSeconds())}`;
+    if (res === 'm') return hm;
+    if (res === 'h') return long ? `${md} ${hm}` : hm;
+    if (res === 'd') return long ? d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : md;
+    return long ? `Week of ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : d.toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
+  }
+
+  function niceMax(v) {
+    if (v <= 0) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    for (const m of [1, 2, 2.5, 5, 10]) if (v <= m * p) return m * p;
+    return 10 * p;
+  }
+
+  // One-axis SVG chart: bars and/or lines over time buckets, with a hover tooltip.
+  // series: [{ key|value(b), label, color, type: 'bar'|'line', stack? }]
+  function timeChart(id, buckets, res, series, fmt, opts = {}) {
+    const W = 760, H = opts.height || 170, L = 54, R = 10, T = 10, B = 24;
+    const pw = W - L - R, ph = H - T - B;
+    const n = buckets.length;
+    const val = (s, b) => (s.value ? s.value(b) : b[s.key]);
+    let max = opts.max || 0;
+    if (!opts.max) {
+      buckets.forEach((b) => {
+        let stack = 0;
+        series.forEach((s) => {
+          const v = Number(val(s, b)) || 0;
+          if (s.type === 'bar' && s.stack) stack += v; else max = Math.max(max, v);
+        });
+        max = Math.max(max, stack);
+      });
+      max = niceMax(max);
+    }
+    const y = (v) => T + ph - (Math.max(0, v) / max) * ph;
+    const step = pw / n;
+    const bw = Math.max(1, step - (step > 6 ? 2 : 0.5));
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+      const v = max * f;
+      return `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="${f === 0 ? CH.axis : CH.grid}" stroke-width="1"/>
+        <text x="${L - 6}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end" class="ch-tick">${esc(fmt(v))}</text>`;
+    }).join('');
+    const every = Math.max(1, Math.ceil(n / 7));
+    const xt = buckets.map((b, i) => (i % every === 0 ? `<text x="${(L + step * i + step / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="ch-tick">${esc(bucketLabel(b.t, res))}</text>` : '')).join('');
+    let bars = '';
+    const barSeries = series.filter((s) => s.type === 'bar');
+    buckets.forEach((b, i) => {
+      let base = 0;
+      barSeries.forEach((s, si) => {
+        const v = Number(val(s, b)) || 0;
+        if (v <= 0) return;
+        const y0 = y(base + v), y1 = y(base);
+        const h = Math.max(1, y1 - y0 - (base > 0 ? 1 : 0));
+        const r = si === barSeries.length - 1 || !s.stack ? Math.min(2, bw / 2) : 0;
+        bars += `<path d="${roundTop(L + step * i + (step - bw) / 2, y1 - (base > 0 ? 1 : 0) - h, bw, h, r)}" fill="${s.color}"/>`;
+        if (s.stack) base += v;
+      });
+    });
+    const lines = series.filter((s) => s.type === 'line').map((s) => {
+      let d = '';
+      let pen = false;
+      buckets.forEach((b, i) => {
+        const raw = val(s, b);
+        if (raw === null || raw === undefined || (s.skipZero && !raw)) { pen = false; return; }
+        d += `${pen ? 'L' : 'M'}${(L + step * i + step / 2).toFixed(1)},${y(Number(raw)).toFixed(1)}`;
+        pen = true;
+      });
+      return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }).join('');
+    const hits = buckets.map((b, i) => `<rect class="ch-hit" data-i="${i}" x="${(L + step * i).toFixed(1)}" y="${T}" width="${step.toFixed(2)}" height="${ph}" fill="transparent"/>`).join('');
+    const legend = series.length > 1 ? `<div class="ch-legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')}</div>` : '';
+    return `<div class="ch-wrap" id="${id}">${legend}
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="ch-svg" role="img" aria-label="${esc(opts.title || '')}">
+        ${grid}${xt}${bars}${lines}<line class="ch-cross" x1="0" x2="0" y1="${T}" y2="${T + ph}" stroke="${CH.ink}" stroke-width="1" visibility="hidden"/>${hits}
+      </svg><div class="ch-tip hidden"></div></div>`;
+  }
+  function roundTop(x, y, w, h, r) {
+    if (r <= 0 || h < r) return `M${x},${y}h${w}v${h}h${-w}z`;
+    return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}z`;
+  }
+  function bindTimeChart(root, id, buckets, res, series, fmt) {
+    const wrap = root.querySelector(`#${id}`);
+    if (!wrap) return;
+    const tip = wrap.querySelector('.ch-tip');
+    const cross = wrap.querySelector('.ch-cross');
+    const svg = wrap.querySelector('svg');
+    const val = (s, b) => (s.value ? s.value(b) : b[s.key]);
+    wrap.querySelectorAll('.ch-hit').forEach((r) => {
+      r.addEventListener('mouseenter', () => {
+        const b = buckets[Number(r.dataset.i)];
+        const x = Number(r.getAttribute('x')) + Number(r.getAttribute('width')) / 2;
+        cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('visibility', 'visible');
+        tip.innerHTML = `<div class="ch-tip-t">${esc(bucketLabel(b.t, res, true))}</div>${series.map((s) => {
+          const v = val(s, b);
+          return `<div><i style="background:${s.color}"></i>${esc(s.label)} <strong>${v === null || v === undefined ? '–' : esc((s.fmt || fmt)(v))}</strong></div>`;
+        }).join('')}`;
+        tip.classList.remove('hidden');
+        const box = svg.getBoundingClientRect();
+        const px = (x / 760) * box.width;
+        tip.style.left = `${Math.min(Math.max(px + 12, 0), box.width - 190)}px`;
+      });
+    });
+    svg.addEventListener('mouseleave', () => { tip.classList.add('hidden'); cross.setAttribute('visibility', 'hidden'); });
+  }
+
+  const pct = (v) => `${(Math.round(Number(v) * 10) / 10).toFixed(Number(v) >= 99.95 || Number(v) === 0 ? 0 : 1)}%`;
+  function healthBadge(st, withText = true, noun = 'Backend') {
+    if (!st || st.state === 'off' || !st.state) return withText ? '<span class="badge badge-muted" title="Health checks are off for this host">No health check</span>' : '';
+    const map = { up: ['badge-accent', `${noun} up`], down: ['badge-danger', `${noun} down`], unknown: ['badge-muted', 'Checking…'] };
+    let [cls, label] = map[st.state] || map.unknown;
+    if (st.state === 'unknown' && st.failures > 0) { cls = 'badge-warning'; label = `Failing (${st.failures} check${st.failures === 1 ? '' : 's'})`; }
+    const tip = `${st.mode.toUpperCase()} ${st.target}${st.last_error ? ` · ${st.last_error}` : ''}${st.last_check ? ` · checked ${relTime(st.last_check)}` : ''}`;
+    const page = st.page_shown ? (st.page_applied ? ' · down page shown' : ' · down page needs Apply') : '';
+    return `<span class="badge ${st.page_shown && !st.page_applied ? 'badge-warning' : cls} health-badge" title="${esc(tip)}${st.page_shown && !st.page_applied ? ' · Apply the configuration so Caddy can serve the down page.' : ''}">${st.state === 'down' ? '&#9888; ' : ''}${label}${page}</span>`;
+  }
+
+  async function openHostStats(host) {
+    const ov = openOverlay(`Statistics: ${esc(host.name)}`, `
+      <div class="tabs" id="st-ranges">${STAT_RANGES.map(([k, l]) => `<button type="button" class="tab-btn" data-range="${k}">${esc(l)}</button>`).join('')}</div>
+      <div id="st-body"><p class="muted">Loading...</p></div>`, { xl: true });
+    let current = 'day';
+    let timer = null;
+    const load = async () => {
+      ov.$$('#st-ranges .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.range === current));
+      let d;
+      try { d = await API.get(`/api/hosts/${host.id}/stats?range=${current}`); } catch (e) {
+        ov.$('#st-body').innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return;
+      }
+      if (!ov.el.isConnected) return;
+      renderStatsBody(ov, host, d, load);
+    };
+    ov.$$('#st-ranges .tab-btn').forEach((b) => { b.onclick = () => { current = b.dataset.range; load(); }; });
+    await load();
+    timer = setInterval(() => { if (!ov.el.isConnected) { clearInterval(timer); return; } if (current === 'hour' || current === 'day') load(); }, 30000);
+  }
+
+  function renderStatsBody(ov, host, d, reload) {
+    const t = d.total || {};
+    const b = d.buckets || [];
+    const res = d.res;
+    const per = (STAT_RANGES.find((r) => r[0] === d.range) || [])[2] || '';
+    const errs = (t.s4xx || 0) + (t.s5xx || 0);
+    const errRate = t.requests ? (errs * 100) / t.requests : 0;
+    const st = d.health || {};
+    const hasHealth = b.some((x) => x.hc_ok + x.hc_fail > 0);
+    const peak = b.reduce((m, x) => Math.max(m, x.requests), 0);
+    const events = d.events || [];
+    // Downtime in range from the outage events.
+    const from = b.length ? new Date(b[0].t).getTime() : Date.now();
+    let downMs = 0;
+    const evAsc = [...events].reverse();
+    let downStart = null;
+    evAsc.forEach((e) => {
+      const ts = Math.max(new Date(e.time).getTime(), from);
+      if (e.state === 'down' && downStart === null) downStart = ts;
+      if (e.state === 'up' && downStart !== null) { downMs += ts - downStart; downStart = null; }
+    });
+    if (downStart !== null) downMs += Date.now() - downStart;
+    const outages = events.filter((e) => e.state === 'down' && new Date(e.time).getTime() >= from).length + (events.length && events[events.length - 1].state === 'down' && new Date(events[events.length - 1].time).getTime() < from ? 1 : 0);
+
+    ov.$('#st-body').innerHTML = `
+      <div class="st-head">
+        <div>${healthBadge(st)} ${st.state && st.state !== 'off' ? `<span class="muted small">${esc(st.mode.toUpperCase())} ${esc(st.target)} · every ${esc(durText(st.interval_sec))}${st.last_ms ? ` · ${esc(formatMs(st.last_ms))}` : ''}${st.since ? ` · since ${esc(relTime(st.since))}` : ''}</span>` : ''}
+          ${st.last_error ? `<div class="form-error small">${esc(st.last_error)}</div>` : ''}</div>
+        <div class="btn-row">
+          ${st.state && st.state !== 'off' ? '<button type="button" id="st-check" class="btn btn-secondary btn-sm">Check backend now</button>' : ''}
+          ${d.can_edit ? '<button type="button" id="st-clear" class="btn btn-ghost btn-sm" title="Delete this host\'s stored history">Clear history</button>' : ''}
+        </div>
+      </div>
+      <div class="stats-grid st-tiles">
+        <div class="stat-card"><div class="stat-label">Requests</div><div class="stat-value">${formatNum(t.requests || 0)}</div><div class="stat-sub">peak ${formatNum(peak)} ${esc(per)}${t.down_reqs ? ` · ${formatNum(t.down_reqs)} during outages` : ''}</div></div>
+        <div class="stat-card"><div class="stat-label">Errors</div><div class="stat-value">${esc(pct(errRate))}</div><div class="stat-sub">${formatNum(t.s4xx || 0)} client (4xx) · ${formatNum(t.s5xx || 0)} server (5xx)</div></div>
+        <div class="stat-card"><div class="stat-label">Bandwidth</div><div class="stat-value">${formatBytes((t.bytes_out || 0) + (t.bytes_in || 0))}</div><div class="stat-sub">Out ${formatBytes(t.bytes_out)} · In ${formatBytes(t.bytes_in)}</div></div>
+        <div class="stat-card"><div class="stat-label">Response time</div><div class="stat-value">${formatMs(t.avg_ms || 0)}</div><div class="stat-sub">average · slowest ${formatMs(t.max_ms || 0)}</div></div>
+        <div class="stat-card"><div class="stat-label">Backend uptime</div><div class="stat-value">${t.uptime === null || t.uptime === undefined ? '–' : esc(pct(t.uptime))}</div>
+          <div class="stat-sub">${hasHealth ? `${outages} outage(s) · down ${esc(durText(downMs / 1000))}${t.hc_avg_ms ? ` · check ${esc(formatMs(t.hc_avg_ms))}` : ''}` : 'no health checks in this period'}</div></div>
+      </div>
+      ${t.requests || hasHealth ? '' : '<div class="info-banner">No traffic recorded for this period yet. History is collected from now on while CMDdy runs.</div>'}
+      <div class="st-charts">
+        <div class="st-chart"><h4>Requests <span class="muted small">${esc(per)}</span></h4>${timeChart('ch-req', b, res, [
+          { value: (x) => x.requests - (x.down_reqs || 0), label: 'Served', color: CH.blue, type: 'bar', stack: true },
+          { key: 'down_reqs', label: 'During backend outage', color: CH.ink, type: 'bar', stack: true }], formatNum, { title: 'Requests' })}</div>
+        <div class="st-chart"><h4>Errors <span class="muted small">${esc(per)}</span></h4>${timeChart('ch-err', b, res, [
+          { key: 's4xx', label: '4xx client errors', color: CH.warn, type: 'bar', stack: true },
+          { key: 's5xx', label: '5xx server errors', color: CH.crit, type: 'bar', stack: true }], formatNum, { title: 'Errors' })}</div>
+        <div class="st-chart"><h4>Bandwidth <span class="muted small">${esc(per)}</span></h4>${timeChart('ch-bw', b, res, [
+          { key: 'bytes_out', label: 'Sent', color: CH.blue, type: 'bar', stack: true },
+          { key: 'bytes_in', label: 'Received', color: CH.aqua, type: 'bar', stack: true }], formatBytes, { title: 'Bandwidth' })}</div>
+        <div class="st-chart"><h4>Response time <span class="muted small">average ${esc(per)}</span></h4>${timeChart('ch-lat', b, res, [
+          { value: (x) => (x.requests ? x.avg_ms : null), label: 'Average', color: CH.blue, type: 'line' }], (v) => (v ? formatMs(v) : '0'), { title: 'Response time' })}</div>
+        <div class="st-chart"><h4>Backend uptime <span class="muted small">share of passing health checks ${esc(per)}</span></h4>${hasHealth ? timeChart('ch-up', b, res, [
+          { value: (x) => x.uptime, label: 'Uptime', color: CH.good, type: 'line' }], (v) => `${Math.round(v)}%`, { title: 'Uptime', max: 100, height: 130 }) : '<p class="muted small">Turn on a health check for this host (Health tab in the host editor) to track uptime.</p>'}</div>
+      </div>
+      <div class="st-lists">
+        <div class="top-card"><h4>Backend outages</h4>${events.length ? `<ul class="thr-ul">${events.slice(0, 15).map((e) => `<li><span>${e.state === 'down' ? '<span class="badge badge-danger">Down</span>' : '<span class="badge badge-accent">Up</span>'} <span class="small">${esc(e.detail || '')}</span></span><span class="muted small" title="${esc(formatTime(e.time))}">${esc(formatTime(e.time))}</span></li>`).join('')}</ul>` : '<p class="muted small">No outages recorded in this period.</p>'}</div>
+        <div class="top-card"><h4>Recent Caddy errors <span class="muted small">since start or last clear</span>${d.can_edit ? ' <button type="button" id="st-clear-err" class="btn btn-ghost btn-sm">Clear errors</button>' : ''}</h4>${(d.errors || []).length ? `<ul class="thr-ul">${d.errors.slice(0, 12).map((e) => `<li><span class="small"><span class="badge badge-danger">${esc(e.status || 'err')}</span> ${esc(e.message)}${e.count > 1 ? ` <span class="badge badge-muted">×${e.count}</span>` : ''}<br><span class="muted mono">${esc(e.method || '')} ${esc(e.uri || '')}</span></span><span class="muted small">${esc(relTime(e.time))}</span></li>`).join('')}</ul>` : '<p class="muted small">No errors logged.</p>'}</div>
+        <div class="top-card"><h4>Top server error paths <span class="muted small">5xx, since start</span></h4>${(d.err_paths || []).length ? `<ul class="thr-ul">${d.err_paths.map((p) => `<li><span class="mono small">${esc(p.path)}</span><span><span class="badge ${p.status >= 500 ? 'badge-danger' : 'badge-warning'}">${esc(p.status)}</span> <strong>${formatNum(p.count)}</strong></span></li>`).join('')}</ul>` : '<p class="muted small">No server errors (5xx).</p>'}</div>
+      </div>
+      <p class="muted small">While a backend is down, its failed requests are counted as "during outage" rather than as errors. Times are shown in your browser's time zone. Older history is condensed into hours, days and weeks (Monitoring → Statistics).</p>`;
+
+    const charts = [
+      ['ch-req', [{ value: (x) => x.requests - (x.down_reqs || 0), label: 'Served', color: CH.blue }, { key: 'down_reqs', label: 'During outage', color: CH.ink }], formatNum],
+      ['ch-err', [{ key: 's4xx', label: '4xx', color: CH.warn }, { key: 's5xx', label: '5xx', color: CH.crit }], formatNum],
+      ['ch-bw', [{ key: 'bytes_out', label: 'Sent', color: CH.blue }, { key: 'bytes_in', label: 'Received', color: CH.aqua }], formatBytes],
+      ['ch-lat', [{ value: (x) => (x.requests ? x.avg_ms : null), label: 'Average', color: CH.blue }, { value: (x) => (x.requests ? x.max_ms : null), label: 'Slowest', color: CH.ink }], formatMs],
+      ['ch-up', [{ value: (x) => x.uptime, label: 'Uptime', color: CH.good, fmt: pct }, { value: (x) => (x.hc_ok ? x.hc_avg_ms : null), label: 'Check time', color: CH.blue, fmt: formatMs }, { value: (x) => x.hc_fail, label: 'Failed checks', color: CH.crit, fmt: formatNum }], pct],
+    ];
+    charts.forEach(([id, s, f]) => bindTimeChart(ov.el, id, b, res, s, f));
+    const chk = ov.$('#st-check');
+    if (chk) chk.onclick = async () => {
+      chk.disabled = true;
+      try { const s = await API.post(`/api/hosts/${host.id}/health/check`); Toast.show(s.state === 'up' ? 'Backend is up' : `Backend is ${s.state}: ${s.last_error || ''}`, s.state === 'up' ? 'success' : 'error', 6000); reload(); } catch (e) { Toast.show(e.message, 'error'); }
+      chk.disabled = false;
+    };
+    const ce = ov.$('#st-clear-err');
+    if (ce) ce.onclick = async () => {
+      try { await API.post(`/api/hosts/${host.id}/errors/clear`); Toast.show('Error list cleared', 'success'); reload(); } catch (e) { Toast.show(e.message, 'error'); }
+    };
+    const clr = ov.$('#st-clear');
+    if (clr) clr.onclick = async () => {
+      if (!await confirmAction(`Delete all stored statistics for ${host.name}? This cannot be undone.`)) return;
+      try { await API.del(`/api/hosts/${host.id}/stats`); Toast.show('History cleared', 'success'); reload(); } catch (e) { Toast.show(e.message, 'error'); }
+    };
+  }
+
+  // Host editor: Health tab.
+  function healthTabHtml(h, gsH) {
+    const hh = h.health || {};
+    const g = gsH || {};
+    const gMode = { off: 'off', tcp: 'TCP connect', ping: 'ping', http: 'HTTP(S) request' }[g.mode] || g.mode;
+    const ga = (v) => `data-global="${esc(v)}"`;
+    return `<fieldset class="fieldset"><legend>Backend health check</legend>
+      <p class="muted">CMDdy checks that this host's backend answers and records the results in the host's statistics. Blank fields use the global defaults from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>; each field says where its value comes from.</p>
+      <div class="form-row">
+        <div class="form-group"><label>Check type</label>
+          <select id="hh-mode" ${ga(gMode)}>
+            ${opt('', `Global default (${gMode})`, hh.mode || '')}
+            ${opt('tcp', 'TCP connect to the backend port', hh.mode)}
+            ${opt('ping', 'Ping the backend host', hh.mode)}
+            ${opt('http', 'HTTP(S) request', hh.mode)}
+            ${opt('off', 'Off', hh.mode)}
+          </select></div>
+        <div class="form-group"><label>Target <span class="muted small">(blank = this host's upstream)</span></label>
+          <input type="text" id="hh-target" value="${esc(hh.target || '')}" placeholder="10.0.0.5:8096, https://app.lan/health or /health"></div>
+      </div>
+      <div class="form-row hh-http">
+        <div class="form-group"><label>Expected status</label>
+          <input type="text" id="hh-status" value="${esc(hh.expect_status || '')}" placeholder="${esc(g.expect_status || '200-399')}" ${ga(g.expect_status || '200-399')}></div>
+        <div class="form-group"><label>Response must contain</label>
+          <input type="text" id="hh-body" value="${esc(hh.expect_body || '')}" placeholder="${esc(g.expect_body || 'ok')}" ${ga(g.expect_body || 'anything')}></div>
+        <div class="form-group"><label>&nbsp;</label>
+          <label class="toggle-label"><input type="checkbox" id="hh-insecure" ${checked(hh.skip_tls_verify)}> Accept self-signed HTTPS</label></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Check every</label>
+          ${durField('hh-interval', hh.interval_sec || null, { placeholder: durStr(g.interval_sec || 30), min: 5, max: 86400, attrs: ga(durStr(g.interval_sec || 30)) })}</div>
+        <div class="form-group"><label>Timeout</label>
+          ${durField('hh-timeout', hh.timeout_sec || null, { placeholder: durStr(g.timeout_sec || 5), min: 1, max: 600, attrs: ga(durStr(g.timeout_sec || 5)) })}</div>
+      </div>
+      </fieldset>
+      <fieldset class="fieldset http-only">
+        <legend>"Backend down" page</legend>
+        <div class="form-row">
+          <div class="form-group"><label>Show the page</label>
+            <select id="hh-page" ${ga(g.down_page ? 'on' : 'off')}>${opt('', `Global default (${g.down_page ? 'on' : 'off'})`, hh.down_page || '')}${opt('on', 'On', hh.down_page)}${opt('off', 'Off', hh.down_page)}</select></div>
+          <div class="form-group"><label>After the backend is down for</label>
+            ${durField('hh-after', hh.down_after_sec > 0 ? hh.down_after_sec : null, { placeholder: durStr(g.down_after_sec ?? 120), max: 86400, attrs: ga(durStr(g.down_after_sec ?? 120)) })}</div>
+        </div>
+        <p class="muted small">While the backend is down, visitors get this page (HTTP 503) instead of a Caddy error. It switches back as soon as a check passes, without reloading Caddy. Changing the on/off setting needs an apply.</p>
+      </fieldset>
+      ${h.id ? `<div class="btn-row"><span id="hh-status-now">${healthBadge(null, false)}</span><button type="button" id="hh-check" class="btn btn-secondary btn-sm">Check now</button><span class="muted small">Uses the saved settings.</span></div>` : ''}`;
+  }
+  function readHealthTab(root) {
+    const v = (id) => (root.querySelector(id)?.value || '').trim();
+    return {
+      mode: v('#hh-mode'), target: v('#hh-target'), expect_status: v('#hh-status'), expect_body: v('#hh-body'),
+      skip_tls_verify: Boolean(root.querySelector('#hh-insecure')?.checked),
+      interval_sec: readDur(root, 'hh-interval'), timeout_sec: readDur(root, 'hh-timeout'),
+      down_page: v('#hh-page'), down_after_sec: readDur(root, 'hh-after'),
+    };
+  }
+
+  // ========== Host export / import ==========
+  // ========== Import from a Caddyfile or Nginx Proxy Manager ==========
+  function openMigrationImport() {
+    const ov = openOverlay('Import from another proxy', `
+      <p class="muted">Bring existing sites over from a <strong>Caddyfile</strong> or <strong>Nginx Proxy Manager</strong>. You see every host before anything is saved. Imported hosts start disabled so you can check them, then enable them and Apply. Nothing in the source is changed.</p>
+      <div class="form-row">
+        <div class="form-group"><label>Import from</label>
+          <select id="mi-kind"><option value="caddyfile">Caddyfile</option><option value="npm">Nginx Proxy Manager</option></select></div>
+        <div class="form-group"><label>File <span class="muted small" id="mi-file-hint">(a Caddyfile)</span></label><input type="file" id="mi-file"></div>
+      </div>
+      <div class="form-group"><label>Or paste it</label><textarea id="mi-text" rows="8" class="code-input" placeholder="app.example.com {&#10;	reverse_proxy 192.168.1.20:8080&#10;}"></textarea></div>
+      <div class="form-actions"><button type="button" class="btn btn-primary" id="mi-preview">Preview</button></div>
+      <div id="mi-out"></div>`, { large: true });
+    const $ = (s) => ov.el.querySelector(s);
+    let fileB64 = '';
+    const hint = () => {
+      const npm = $('#mi-kind').value === 'npm';
+      $('#mi-file-hint').textContent = npm ? '(NPM\'s data/database.sqlite, or JSON from its API)' : '(a Caddyfile)';
+      $('#mi-text').placeholder = npm ? 'Paste the JSON from GET /api/nginx/proxy-hosts?expand=access_list,certificate, or choose database.sqlite above (it brings access lists and their users too).' : 'app.example.com {\n\treverse_proxy 192.168.1.20:8080\n}';
+    };
+    $('#mi-kind').onchange = hint;
+    $('#mi-file').onchange = async () => {
+      const f = $('#mi-file').files[0];
+      fileB64 = '';
+      if (!f) return;
+      if (f.size > 20 * 1024 * 1024) { Toast.show('That file is larger than 20 MB', 'error'); return; }
+      const buf = new Uint8Array(await f.arrayBuffer());
+      if (/\.(sqlite|db)$/i.test(f.name) || (buf.length > 15 && String.fromCharCode(...buf.slice(0, 15)) === 'SQLite format 3')) $('#mi-kind').value = 'npm';
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      fileB64 = window.btoa(bin);
+      hint();
+    };
+    const body = () => ({ kind: $('#mi-kind').value, content: fileB64 ? '' : $('#mi-text').value, content_b64: fileB64 });
+    $('#mi-preview').onclick = async () => {
+      const out = $('#mi-out');
+      out.innerHTML = '<p class="muted">Reading...</p>';
+      let d;
+      try { d = await API.post('/api/import/preview', body()); } catch (e) { out.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+      const list = d.candidates || [];
+      const okIdx = list.map((c, i) => (c.conflict || c.error ? -1 : i)).filter((i) => i >= 0);
+      out.innerHTML = `${(d.warnings || []).map((w) => `<p class="muted small">${esc(w)}</p>`).join('')}
+        <p><strong>${list.length}</strong> host${list.length === 1 ? '' : 's'} found, ${okIdx.length} can be imported.</p>
+        <div class="table-wrap"><table><thead><tr><th><input type="checkbox" id="mi-all" checked title="Select all"></th><th>Host</th><th>Becomes</th><th>Notes</th></tr></thead><tbody>
+        ${list.map((c, i) => {
+          const h = c.host;
+          const l4ports = (h.listeners || []).map((l) => l.port).join(',') || h.custom_ports;
+          const l4ups = (h.upstreams || []).map((u) => `${u.host}:${u.port}`).join(', ') || `${h.dest_host}:${h.dest_port}`;
+          const dest = h.type === 'reverse_proxy' ? `${h.dest_scheme}://${h.dest_host}:${h.dest_port}` : (h.type === 'static' ? h.root_dir : (h.type === 'l4' ? `${h.l4_protocol} ${l4ports} → ${l4ups}` : 'custom directives'));
+          const extras = [c.access_list && `IP access list "${c.access_list.name}"`, c.basic_auth && `basic auth group "${c.basic_auth.name}"`,
+            h.lan_only && 'LAN only', h.ip_match_type && `IP filter (${h.ip_match_not ? 'block' : 'allow'})`, h.load_balance && h.load_balance.policy && `load balancing: ${h.load_balance.policy}`].filter(Boolean);
+          const bad = c.conflict || c.error;
+          return `<tr class="${bad ? 'row-down' : ''}"><td>${bad ? '' : `<input type="checkbox" class="mi-sel" value="${i}" checked>`}</td>
+            <td><strong>${esc(h.name)}</strong><div class="mono small">${esc(String(h.hostnames || '').split('\n').join(', '))}</div></td>
+            <td><span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span> <span class="mono small">${esc(dest)}</span>${extras.length ? `<div class="small muted">+ ${extras.map(esc).join(', ')}</div>` : ''}${(c.routes || []).length ? `<div class="small muted">+ ${c.routes.length} path route${c.routes.length === 1 ? '' : 's'}: ${esc(c.routes.map((r) => r.path_matcher).join(', '))}</div>` : ''}</td>
+            <td class="small">${bad ? `<span class="form-error">${esc(bad)}</span>` : ''}${(c.notes || []).map((n) => `<div class="muted">${esc(n)}</div>`).join('')}</td></tr>`;
+        }).join('')}
+        </tbody></table></div>
+        <label class="toggle-label block"><input type="checkbox" id="mi-enable"> Enable the imported hosts right away <span class="muted small">(otherwise they start disabled)</span></label>
+        <div class="form-actions"><button type="button" class="btn btn-primary" id="mi-apply" ${okIdx.length ? '' : 'disabled'}>Import selected hosts</button></div>`;
+      $('#mi-all').onchange = (e) => ov.el.querySelectorAll('.mi-sel').forEach((c) => { c.checked = e.target.checked; });
+      $('#mi-apply').onclick = async () => {
+        const selected = [...ov.el.querySelectorAll('.mi-sel')].filter((c) => c.checked).map((c) => Number(c.value));
+        if (!selected.length) { Toast.show('Select at least one host', 'info'); return; }
+        try {
+          const r = await API.post('/api/import/apply', { ...body(), selected, enable: $('#mi-enable').checked });
+          Toast.show(`Imported ${r.created.length} host${r.created.length === 1 ? '' : 's'}${r.skipped.length ? `, skipped ${r.skipped.length}` : ''} (pending apply)`, r.skipped.length ? 'info' : 'success', 8000);
+          if (r.skipped.length) showOutput('Skipped hosts', r.skipped.join('\n'));
+          ov.close();
+          afterHostChange();
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    };
+  }
+
+  function importHostFiles() {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.multiple = true;
+    inp.onchange = async () => {
+      const files = Array.from(inp.files || []);
+      let ok = 0;
+      const notes = [];
+      for (const f of files) {
+        try {
+          const data = JSON.parse(await f.text());
+          const res = await API.post('/api/hosts/import', data);
+          for (const r of res.imported || []) {
+            ok++;
+            (r.warnings || []).forEach((w) => notes.push(`${r.host.name}: ${w}`));
+          }
+        } catch (e) {
+          Toast.show(`${f.name}: ${e instanceof SyntaxError ? 'not a valid JSON file' : e.message}`, 'error', 8000);
+        }
+      }
+      if (ok) {
+        Toast.show(`Imported ${ok} host(s) (pending apply)`, 'success');
+        if (notes.length) showOutput('Import notes', notes.join('\n'));
+        afterHostChange();
+      }
+    };
+    inp.click();
+  }
+
+  // ========== Certificate Center ==========
+  const CERT_STATUS = {
+    valid: ['badge-accent', 'Valid'],
+    expiring: ['badge-warning', 'Renewing soon'],
+    expired: ['badge-danger', 'Expired'],
+  };
+  const WILD_STATUS = {
+    issued: ['badge-accent', 'Issued'],
+    pending: ['badge-warning', 'Waiting for apply / issue'],
+    needs_dns: ['badge-danger', 'Needs a DNS-01 provider'],
+    disabled: ['badge-muted', 'Disabled'],
+  };
+
+  function daysLeftText(c) {
+    const ms = new Date(c.not_after).getTime() - Date.now();
+    const hours = Math.round(ms / 3600000);
+    if (ms < 0) return `expired ${Math.max(1, Math.round(-ms / 86400000))} day(s) ago`;
+    if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'} left${c.internal ? ' (short-lived, renewed automatically)' : ''}`;
+    return `${Math.floor(ms / 86400000)} days left`;
+  }
+
+  async function renderCerts() {
+    const main = pageRoot('certs');
+    main.innerHTML = '<div class="card"><p class="muted">Reading Caddy\'s certificate storage...</p></div>';
+    let data;
+    try { data = await API.get('/api/certs'); } catch (e) {
+      main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    const editor = canEditFeature('certs');
+    const admin = isAdmin();
+    const list = data.certificates || [];
+    const wild = data.wildcards || [];
+    const st = data.storage || {};
+    const counts = { valid: 0, expiring: 0, expired: 0 };
+    list.forEach((c) => { counts[c.status] = (counts[c.status] || 0) + 1; });
+
+    main.innerHTML = `
+      <div class="card" id="certs-inuse-card">
+        <div class="card-header">
+          <div><h3>Certificates in use</h3>
+            <p class="muted">What Caddy serves for each enabled HTTPS host right now. Checked every 10 minutes: if Caddy still serves an older certificate than a renewed one, or a host's certificate file was replaced, CMDdy reloads Caddy. A certificate that is close to expiry and isn't being renewed sends a notification.</p></div>
+          ${editor ? '<button id="btn-certs-check" class="btn btn-secondary btn-sm">Check now</button>' : ''}
+        </div>
+        <div id="certs-inuse"><p class="muted">Loading...</p></div>
+      </div>
+      <div class="card" id="certs-storage-card">
+        <div class="card-header">
+          <div><h3>Certificate storage</h3>
+            <p class="muted small mono">${esc(st.dir || '')} <span class="badge badge-muted">${esc(st.source || '')}</span>${st.exists ? '' : ' <span class="badge badge-warning">not created yet</span>'}</p></div>
+          <div class="btn-row">
+            <span class="badge badge-accent">${counts.valid} valid</span>
+            ${counts.expiring ? `<span class="badge badge-warning">${counts.expiring} renewing soon</span>` : ''}
+            ${counts.expired ? `<span class="badge badge-danger">${counts.expired} expired</span>` : ''}
+            <button id="btn-certs-refresh" class="btn btn-secondary btn-sm">Refresh</button>
+          </div>
+        </div>
+        <p class="muted small">Caddy obtains and renews these automatically (renewal starts in the last third of a certificate's life). Caddy keeps them in the <span class="mono">caddy</span> folder inside the CMDdy data directory, so the whole setup moves with that folder.</p>
+        ${editor ? `<form id="storage-form" class="form-row inline-form" style="margin-top:8px">
+          <div class="form-group"><label>Storage folder override <span class="muted small">(blank = data directory; changing it makes Caddy obtain new certificates)</span></label>
+            <input type="text" id="cert-storage-dir" value="${esc(data.storage_dir_setting || '')}" placeholder="${esc(st.source === 'global settings' ? '' : st.dir || '')}"></div>
+          <div><button type="submit" class="btn btn-secondary">Save</button></div>
+        </form>` : ''}
+      </div>
+
+      <div class="card" id="certs-wild-card">
+        <div class="card-header">
+          <div><h3>Wildcard certificates</h3>
+            <p class="muted">One <span class="mono">*.domain</span> certificate, issued with the DNS-01 challenge, shared by every host that is a direct subdomain (e.g. <span class="mono">app.example.com</span> under <span class="mono">*.example.com</span>). Needs a DNS provider on the <a href="#/certs/acme">ACME &amp; DNS-01 tab</a> and its caddy-dns plugin in your build.</p></div>
+        </div>
+        ${!data.dns_provider ? '<div class="pending-banner">No DNS-01 provider is configured yet, so wildcard certificates can\'t be issued. Set one on the TLS, ACME &amp; DNS-01 page.</div>' : ''}
+        ${editor ? `<form id="wild-form" class="form-row inline-form">
+          <div class="form-group"><label>Domain</label><input type="text" id="wild-domain" required placeholder="example.com (gives *.example.com)"></div>
+          <div class="form-group"><label>Notes (optional)</label><input type="text" id="wild-notes" placeholder="What it's for"></div>
+          <div ${data.dns_provider && !hasDNSModule(data.dns_provider) ? needsAttr(`dns:${data.dns_provider}`, false) : ''}><button type="submit" class="btn btn-primary" ${data.dns_provider && !hasDNSModule(data.dns_provider) ? 'disabled' : ''}>Add wildcard certificate</button></div>
+        </form>` : ''}
+        ${wild.length === 0 ? '<p class="muted">No wildcard certificates yet.</p>' : `<div class="table-wrap"><table>
+          <thead><tr><th>Certificate</th><th>Status</th><th>Hosts using it</th><th>Expires</th><th></th></tr></thead>
+          <tbody>${wild.map((w) => {
+            const [cls, label] = WILD_STATUS[w.status] || ['badge-muted', w.status];
+            return `<tr>
+              <td><span class="mono">*.${esc(w.domain)}</span>${w.notes ? `<div class="muted small">${esc(w.notes)}</div>` : ''}</td>
+              <td><span class="badge ${cls}">${esc(label)}</span></td>
+              <td>${(w.hosts || []).length ? w.hosts.slice(0, 4).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') + (w.hosts.length > 4 ? ` <button type="button" class="badge badge-muted badge-btn wild-more" data-id="${w.id}" title="Show all ${w.hosts.length} hosts">+${w.hosts.length - 4} more</button>` : '') : '<span class="muted small">none yet</span>'}</td>
+              <td class="nowrap">${esc(w.expires || '')}</td>
+              <td class="nowrap">${editor ? `<button class="btn btn-secondary btn-sm wild-toggle" data-id="${w.id}" data-enabled="${w.enabled ? '1' : '0'}" data-notes="${esc(w.notes || '')}">${w.enabled ? 'Disable' : 'Enable'}</button>
+                <button class="btn btn-danger btn-sm wild-del" data-id="${w.id}" data-domain="${esc(w.domain)}">Remove</button>` : ''}</td>
+            </tr>`;
+          }).join('')}</tbody></table></div>`}
+        <p class="muted small" style="margin-top:8px">Changes here are pending until you apply. Subdomains without their own host get a 404 from the wildcard block.</p>
+      </div>
+
+      <div class="card" id="certs-list-card">
+        <div class="card-header">
+          <div><h3>Certificates in storage</h3><p class="muted">${admin ? 'Every certificate in Caddy\'s storage.' : 'Certificates for the hosts you can see.'}</p></div>
+          <input type="search" id="certs-filter" class="input-sm" placeholder="Filter by name, issuer or host...">
+        </div>
+        ${list.length === 0 ? `<p class="muted">No certificates in storage yet. Caddy obtains them when a host with automatic HTTPS is applied and its DNS points here.</p>` : `<div class="table-wrap"><table class="certs-table">
+          <thead><tr><th>Certificate</th><th>Issuer</th><th>Status</th><th>Expires</th><th>Hosts</th><th></th></tr></thead>
+          <tbody>${list.map((c) => {
+            const [cls, label] = CERT_STATUS[c.status] || ['badge-muted', c.status || 'unknown'];
+            const others = (c.names || []).filter((n) => n !== c.subject);
+            const search = [c.subject, ...(c.names || []), c.issuer_name, ...(c.hosts || []).map((x) => x.name)].join(' ').toLowerCase();
+            return `<tr class="cert-row" data-search="${esc(search)}">
+              <td><span class="mono">${esc(c.subject)}</span>${c.wildcard ? ' <span class="badge badge-info">wildcard</span>' : ''}${c.staging ? ' <span class="badge badge-warning">staging</span>' : ''}
+                ${others.length ? `<div class="muted small mono">+ ${others.map(esc).join(', ')}</div>` : ''}
+                ${c.error ? `<div class="form-error small">${esc(c.error)}</div>` : ''}</td>
+              <td>${esc(c.issuer_name)}<div class="muted small">${esc(c.key_type || '')}</div></td>
+              <td><span class="badge ${cls}">${esc(label)}</span></td>
+              <td class="nowrap">${c.not_after ? `${esc(formatTime(c.not_after))}<div class="muted small">${daysLeftText(c)}</div>` : ''}</td>
+              <td>${(c.hosts || []).length ? c.hosts.slice(0, 4).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') + (c.hosts.length > 4 ? ` <button type="button" class="badge badge-muted badge-btn cert-more" data-id="${esc(c.id)}" title="Show all ${c.hosts.length} hosts">+${c.hosts.length - 4} more</button>` : '') : '<span class="muted small">no host</span>'}</td>
+              <td class="nowrap">
+                <button class="btn btn-secondary btn-sm cert-info" data-id="${esc(c.id)}">Details</button>
+                <div class="dropdown-inline">
+                  <button class="btn btn-secondary btn-sm cert-dl" data-id="${esc(c.id)}" data-part="cert" title="Certificate chain (PEM)">Export .crt</button>
+                  ${data.can_export_keys && c.has_key ? `<button class="btn btn-secondary btn-sm cert-dl" data-id="${esc(c.id)}" data-part="key" title="Private key (PEM)">.key</button>
+                  <button class="btn btn-secondary btn-sm cert-dl" data-id="${esc(c.id)}" data-part="pem" title="Chain + private key in one PEM file">.pem</button>` : ''}
+                </div>
+                ${admin ? `<button class="btn btn-warning btn-sm cert-renew" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}">Re-issue</button>` : ''}
+              </td>
+            </tr>`;
+          }).join('')}</tbody></table></div>`}
+      </div>
+
+      <div class="card" id="certs-ca-card">
+        <div class="card-header"><div><h3>Caddy local CA</h3>
+          <p class="muted">Signs certificates for hosts using "Internal CA". Install its root on your devices to trust them.</p></div>
+          ${data.authority && data.authority.available ? '<button id="btn-ca-root" class="btn btn-secondary btn-sm">Export root certificate</button>' : ''}</div>
+        ${data.authority && data.authority.available
+          ? `<p><span class="mono">${esc(data.authority.subject)}</span> <span class="muted small">valid until ${esc(formatTime(data.authority.not_after))}</span></p>`
+          : '<p class="muted">Not created yet. Caddy creates it the first time a host uses the internal CA.</p>'}
+      </div>`;
+
+    const INUSE_STATUS = { ok: ['badge-accent', 'OK'], renew_due: ['badge-muted', 'Renewing soon'], failing: ['badge-warning', 'Not renewing'], expired: ['badge-danger', 'Expired'] };
+    const drawInUse = (d) => {
+      const box = document.getElementById('certs-inuse');
+      if (!box) return;
+      const rows = (d && d.certs) || [];
+      if (!rows.length) {
+        box.innerHTML = `<p class="muted">${d && d.checked_at && !String(d.checked_at).startsWith('0001') ? 'No HTTPS certificates are in use.' : 'Not checked yet (the first check runs 2 minutes after start). Use Check now.'}</p>`;
+        return;
+      }
+      const lifetime = (h) => (h >= 48 ? `${Math.round(h / 24)} days` : `${h} hours`);
+      box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Hostnames</th><th>Status</th><th>Issuer</th><th>Expires</th><th>Lifetime</th><th>Renewal</th></tr></thead><tbody>
+        ${rows.map((c) => { const [cls, label] = INUSE_STATUS[c.status] || ['badge-muted', c.status]; return `<tr>
+          <td>${c.hostnames.map((n) => `<span class="mono">${esc(n)}</span>`).join(', ')}<div class="muted small">${esc((c.hosts || []).join(', '))}</div></td>
+          <td><span class="badge ${cls}">${esc(label)}</span></td>
+          <td class="small">${esc(c.issuer || '')}</td>
+          <td class="nowrap">${esc(formatTime(c.not_after))}</td>
+          <td class="nowrap">${esc(lifetime(c.lifetime_hours))}</td>
+          <td class="small">${c.auto_renews ? 'Automatic (Caddy)' : `Certificate file${c.file ? `: <span class="mono">${esc(c.file)}</span>` : ''}; reloaded when replaced`}</td></tr>`; }).join('')}
+        </tbody></table></div><p class="muted small">Last checked ${esc(formatTime(d.checked_at))}.</p>`;
+    };
+    API.get('/api/certs/in-use').then(drawInUse).catch(() => drawInUse(null));
+    const chk = document.getElementById('btn-certs-check');
+    if (chk) chk.onclick = async () => {
+      chk.disabled = true;
+      try { drawInUse(await API.post('/api/certs/check')); Toast.show('Certificates checked', 'success'); } catch (e) { Toast.show(e.message, 'error'); }
+      chk.disabled = false;
+    };
+    document.getElementById('btn-certs-refresh').onclick = renderCerts;
+    const filter = document.getElementById('certs-filter');
+    if (filter) {
+      filter.oninput = () => {
+        const q = filter.value.trim().toLowerCase();
+        document.querySelectorAll('.cert-row').forEach((r) => r.classList.toggle('hidden', Boolean(q) && !r.dataset.search.includes(q)));
+      };
+    }
+    const byId = Object.fromEntries(list.map((c) => [c.id, c]));
+    main.querySelectorAll('.cert-more').forEach((b) => {
+      b.onclick = () => { const d = [...main.querySelectorAll('.cert-info')].find((x) => x.dataset.id === b.dataset.id); if (d) d.click(); };
+    });
+    // Certificate details dialog. hosts overrides the certificate's own host list (the
+    // wildcard table passes the hosts covered by the wildcard).
+    const certDetails = (c, hosts) => {
+      const hl = hosts || c.hosts || [];
+      const ov = openOverlay(`Certificate: ${c.subject}`, `
+          <div class="kv-grid">
+            <span>Names</span><span class="mono">${(c.names || []).map(esc).join('<br>')}</span>
+            ${c.issuer_name || c.issuer ? `<span>Issuer</span><span>${esc(c.issuer_name || '')} <span class="muted small mono">(${esc(c.issuer || '')})</span></span>` : ''}
+            ${c.not_before ? `<span>Valid from</span><span>${esc(formatTime(c.not_before))}</span>` : ''}
+            ${c.not_after ? `<span>Valid until</span><span>${esc(formatTime(c.not_after))} (${esc(daysLeftText(c))})</span>` : (c.expires ? `<span>Expires</span><span>${esc(c.expires)}</span>` : '')}
+            ${c.status_label ? `<span>Status</span><span>${c.status_label}</span>` : ''}
+            ${c.serial ? `<span>Key</span><span>${esc(c.key_type || '')}${c.has_key ? '' : ' <span class="badge badge-warning">no key in storage</span>'}</span>
+            <span>Serial</span><span class="mono small">${esc(c.serial)}</span>
+            <span>SHA-256</span><span class="mono small wrap-any">${esc((c.fingerprint || '').replace(/(..)(?!$)/g, '$1:'))}</span>
+            <span>Chain</span><span>${c.chain_length} certificate${c.chain_length === 1 ? '' : 's'}</span>` : ''}
+            <span>Hosts${hl.length ? ` (${hl.length})` : ''}</span><span class="badge-list">${hl.map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') || '<span class="muted">none</span>'}</span>
+            ${c.id ? `<span>Stored in</span><span class="mono small wrap-any">${esc(`${st.dir}/certificates/${c.id}`)}</span>` : '<span>Stored in</span><span class="muted">Not in storage yet (Caddy obtains it after the next apply)</span>'}
+          </div>
+          <div class="modal-footer"><button type="button" class="btn btn-secondary" id="ci-close">Close</button></div>`);
+      ov.$('#ci-close').onclick = ov.close;
+    };
+    main.querySelectorAll('.cert-info').forEach((b) => {
+      b.onclick = () => certDetails(byId[b.dataset.id]);
+    });
+    main.querySelectorAll('.wild-more').forEach((b) => {
+      b.onclick = () => {
+        const w = wild.find((x) => String(x.id) === b.dataset.id);
+        if (!w) return;
+        const subj = `*.${w.domain}`.toLowerCase();
+        const stored = list.find((c) => String(c.subject || '').toLowerCase() === subj) || list.find((c) => (c.names || []).some((n) => String(n).toLowerCase() === subj));
+        const [cls, label] = WILD_STATUS[w.status] || ['badge-muted', w.status];
+        certDetails(stored || { subject: `*.${w.domain}`, names: [`*.${w.domain}`], expires: w.expires, status_label: `<span class="badge ${cls}">${esc(label)}</span>` }, w.hosts || []);
+      };
+    });
+    main.querySelectorAll('.cert-dl').forEach((b) => {
+      b.onclick = async () => {
+        const c = byId[b.dataset.id];
+        const ext = { cert: 'crt', key: 'key', pem: 'pem' }[b.dataset.part];
+        if (b.dataset.part !== 'cert' && !await confirmAction('This file contains the private key. Keep it secret. Download it?')) return;
+        try { await API.download(`/api/certs/download?id=${encodeURIComponent(c.id)}&part=${b.dataset.part}`, `${c.name}.${ext}`); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    });
+    main.querySelectorAll('.cert-renew').forEach((b) => {
+      b.onclick = async () => {
+        const running = state.lastStatus && state.lastStatus.running;
+        if (!await confirmAction(`Re-issue ${b.dataset.subject}? The current certificate is moved to data/cert-backups${running ? ' and Caddy restarts to obtain a new one (sites are briefly unavailable)' : ''}. Watch Let's Encrypt rate limits.`)) return;
+        b.disabled = true;
+        try {
+          const res = await API.post('/api/certs/renew', { id: b.dataset.id, restart: true });
+          Toast.show(res.restarted ? 'Old certificate backed up; Caddy restarted and is obtaining a new one.' : 'Old certificate backed up. Caddy obtains a new one when it next starts.', 'success', 8000);
+          setTimeout(renderCerts, 1500);
+        } catch (e) { Toast.show(e.message, 'error', 9000); b.disabled = false; }
+      };
+    });
+    const caBtn = document.getElementById('btn-ca-root');
+    if (caBtn) caBtn.onclick = async () => { try { await API.download('/api/certs/ca-root', 'caddy-local-root.crt'); } catch (e) { Toast.show(e.message, 'error'); } };
+
+    const wf = document.getElementById('wild-form');
+    if (wf) {
+      wf.onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await API.post('/api/wildcards', { domain: document.getElementById('wild-domain').value.trim(), notes: document.getElementById('wild-notes').value.trim(), enabled: true });
+          Toast.show('Wildcard certificate added (pending apply)', 'success');
+          refreshTopbarStatus();
+          renderCerts();
+        } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    }
+    main.querySelectorAll('.wild-toggle').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await API.put(`/api/wildcards/${b.dataset.id}`, { enabled: b.dataset.enabled !== '1', notes: b.dataset.notes });
+          refreshTopbarStatus();
+          renderCerts();
+        } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    });
+    main.querySelectorAll('.wild-del').forEach((b) => {
+      b.onclick = async () => {
+        if (!await confirmAction(`Remove the wildcard certificate *.${b.dataset.domain}? Hosts under it go back to their own certificates after the next apply. The certificate itself stays in storage.`)) return;
+        try { await API.del(`/api/wildcards/${b.dataset.id}`); refreshTopbarStatus(); renderCerts(); } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    });
+    const sf = document.getElementById('storage-form');
+    if (sf) {
+      sf.onsubmit = async (e) => {
+        e.preventDefault();
+        const dir = document.getElementById('cert-storage-dir').value.trim();
+        if (!await confirmAction(dir ? `Use ${dir} as Caddy's certificate storage? Caddy will obtain new certificates there after the next apply (existing ones stay where they are).` : 'Go back to Caddy\'s default storage folder?')) return;
+        try {
+          await API.put('/api/settings', { storage_dir: dir });
+          Toast.show('Storage folder saved (pending apply)', 'success');
+          refreshTopbarStatus();
+          renderCerts();
+        } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    }
+  }
+
+  // ========== Country picker (GeoIP) ==========
+  const COUNTRY_DATA = 'AD:Andorra|AE:United Arab Emirates|AF:Afghanistan|AG:Antigua & Barbuda|AI:Anguilla|AL:Albania|AM:Armenia|AO:Angola|AQ:Antarctica|AR:Argentina|AS:American Samoa|AT:Austria|AU:Australia|AW:Aruba|AX:Åland Islands|AZ:Azerbaijan|BA:Bosnia & Herzegovina|BB:Barbados|BD:Bangladesh|BE:Belgium|BF:Burkina Faso|BG:Bulgaria|BH:Bahrain|BI:Burundi|BJ:Benin|BL:St. Barthélemy|BM:Bermuda|BN:Brunei|BO:Bolivia|BQ:Caribbean Netherlands|BR:Brazil|BS:Bahamas|BT:Bhutan|BV:Bouvet Island|BW:Botswana|BY:Belarus|BZ:Belize|CA:Canada|CC:Cocos (Keeling) Islands|CD:Congo - Kinshasa|CF:Central African Republic|CG:Congo - Brazzaville|CH:Switzerland|CI:Côte d’Ivoire|CK:Cook Islands|CL:Chile|CM:Cameroon|CN:China|CO:Colombia|CR:Costa Rica|CU:Cuba|CV:Cape Verde|CW:Curaçao|CX:Christmas Island|CY:Cyprus|CZ:Czechia|DE:Germany|DJ:Djibouti|DK:Denmark|DM:Dominica|DO:Dominican Republic|DZ:Algeria|EC:Ecuador|EE:Estonia|EG:Egypt|EH:Western Sahara|ER:Eritrea|ES:Spain|ET:Ethiopia|FI:Finland|FJ:Fiji|FK:Falkland Islands|FM:Micronesia|FO:Faroe Islands|FR:France|GA:Gabon|GB:United Kingdom|GD:Grenada|GE:Georgia|GF:French Guiana|GG:Guernsey|GH:Ghana|GI:Gibraltar|GL:Greenland|GM:Gambia|GN:Guinea|GP:Guadeloupe|GQ:Equatorial Guinea|GR:Greece|GS:South Georgia & South Sandwich Islands|GT:Guatemala|GU:Guam|GW:Guinea-Bissau|GY:Guyana|HK:Hong Kong SAR China|HM:Heard & McDonald Islands|HN:Honduras|HR:Croatia|HT:Haiti|HU:Hungary|ID:Indonesia|IE:Ireland|IL:Israel|IM:Isle of Man|IN:India|IO:British Indian Ocean Territory|IQ:Iraq|IR:Iran|IS:Iceland|IT:Italy|JE:Jersey|JM:Jamaica|JO:Jordan|JP:Japan|KE:Kenya|KG:Kyrgyzstan|KH:Cambodia|KI:Kiribati|KM:Comoros|KN:St. Kitts & Nevis|KP:North Korea|KR:South Korea|KW:Kuwait|KY:Cayman Islands|KZ:Kazakhstan|LA:Laos|LB:Lebanon|LC:St. Lucia|LI:Liechtenstein|LK:Sri Lanka|LR:Liberia|LS:Lesotho|LT:Lithuania|LU:Luxembourg|LV:Latvia|LY:Libya|MA:Morocco|MC:Monaco|MD:Moldova|ME:Montenegro|MF:St. Martin|MG:Madagascar|MH:Marshall Islands|MK:North Macedonia|ML:Mali|MM:Myanmar (Burma)|MN:Mongolia|MO:Macao SAR China|MP:Northern Mariana Islands|MQ:Martinique|MR:Mauritania|MS:Montserrat|MT:Malta|MU:Mauritius|MV:Maldives|MW:Malawi|MX:Mexico|MY:Malaysia|MZ:Mozambique|NA:Namibia|NC:New Caledonia|NE:Niger|NF:Norfolk Island|NG:Nigeria|NI:Nicaragua|NL:Netherlands|NO:Norway|NP:Nepal|NR:Nauru|NU:Niue|NZ:New Zealand|OM:Oman|PA:Panama|PE:Peru|PF:French Polynesia|PG:Papua New Guinea|PH:Philippines|PK:Pakistan|PL:Poland|PM:St. Pierre & Miquelon|PN:Pitcairn Islands|PR:Puerto Rico|PS:Palestinian Territories|PT:Portugal|PW:Palau|PY:Paraguay|QA:Qatar|RE:Réunion|RO:Romania|RS:Serbia|RU:Russia|RW:Rwanda|SA:Saudi Arabia|SB:Solomon Islands|SC:Seychelles|SD:Sudan|SE:Sweden|SG:Singapore|SH:St. Helena|SI:Slovenia|SJ:Svalbard & Jan Mayen|SK:Slovakia|SL:Sierra Leone|SM:San Marino|SN:Senegal|SO:Somalia|SR:Suriname|SS:South Sudan|ST:São Tomé & Príncipe|SV:El Salvador|SX:Sint Maarten|SY:Syria|SZ:Eswatini|TC:Turks & Caicos Islands|TD:Chad|TF:French Southern Territories|TG:Togo|TH:Thailand|TJ:Tajikistan|TK:Tokelau|TL:Timor-Leste|TM:Turkmenistan|TN:Tunisia|TO:Tonga|TR:Türkiye|TT:Trinidad & Tobago|TV:Tuvalu|TW:Taiwan|TZ:Tanzania|UA:Ukraine|UG:Uganda|UM:U.S. Outlying Islands|US:United States|UY:Uruguay|UZ:Uzbekistan|VA:Vatican City|VC:St. Vincent & Grenadines|VE:Venezuela|VG:British Virgin Islands|VI:U.S. Virgin Islands|VN:Vietnam|VU:Vanuatu|WF:Wallis & Futuna|WS:Samoa|YE:Yemen|YT:Mayotte|ZA:South Africa|ZM:Zambia|ZW:Zimbabwe';
+  let regionNames = null;
+  try { regionNames = new Intl.DisplayNames([navigator.language || 'en'], { type: 'region' }); } catch { /* English names only */ }
+  const COUNTRIES = COUNTRY_DATA.split('|').map((e) => {
+    const [code, name] = e.split(':');
+    let label = name;
+    try { label = (regionNames && regionNames.of(code)) || name; } catch { /* keep English */ }
+    return { code, name: label, en: name };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  const countryName = (code) => (COUNTRIES.find((c) => c.code === code) || { name: code }).name;
+  const flagOf = (code) => (/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map((ch) => 0x1F1E6 + ch.charCodeAt(0) - 65)) : '');
+
+  function countryPickerHtml(id, value) {
+    const sel = String(value || '').toUpperCase().split(/[\s,]+/).filter(Boolean);
+    // Keep codes that are not in the list (e.g. typed by hand earlier) so saving doesn't drop them.
+    const list = COUNTRIES.concat(sel.filter((c) => !COUNTRIES.some((x) => x.code === c)).map((c) => ({ code: c, name: c, en: c })));
+    return `<div class="country-picker" id="${id}-picker">
+      <input type="hidden" id="${id}" value="${esc(sel.join(','))}">
+      <div class="cp-anchor">
+      <button type="button" class="cp-toggle input-like"><span class="cp-summary"></span><span class="cp-caret">&#9662;</span></button>
+      <div class="cp-panel hidden">
+        <input type="search" class="cp-search" placeholder="Search by country name or code (e.g. Canada or CA)" autocomplete="off">
+        <div class="cp-tools"><span class="muted small cp-count"></span><button type="button" class="btn btn-ghost btn-xs cp-clear">Clear all</button></div>
+        <div class="cp-list" role="listbox" aria-multiselectable="true">${list.map((c) => `
+          <label class="cp-item" data-code="${c.code}" data-search="${esc(`${c.code} ${c.name} ${c.en}`.toLowerCase())}">
+            <input type="checkbox" value="${c.code}" ${sel.includes(c.code) ? 'checked' : ''}>
+            <span class="cp-flag">${flagOf(c.code)}</span><span class="cp-name">${esc(c.name)}</span><span class="cp-code mono">${c.code}</span>
+          </label>`).join('')}
+        </div>
+      </div>
+      </div>
+      <div class="cp-chips"></div>
+    </div>`;
+  }
+
+  function bindCountryPicker(root, id) {
+    const wrap = root.querySelector(`#${id}-picker`);
+    if (!wrap) return;
+    const hidden = wrap.querySelector(`#${id}`);
+    const panel = wrap.querySelector('.cp-panel');
+    const search = wrap.querySelector('.cp-search');
+    const boxes = [...wrap.querySelectorAll('.cp-item input')];
+    const refresh = () => {
+      const sel = boxes.filter((b) => b.checked).map((b) => b.value);
+      hidden.value = sel.join(',');
+      wrap.querySelector('.cp-summary').textContent = sel.length === 0 ? 'Select countries...'
+        : (sel.length <= 3 ? sel.map(countryName).join(', ') : `${sel.length} countries selected`);
+      wrap.querySelector('.cp-count').textContent = `${sel.length} selected`;
+      wrap.querySelector('.cp-chips').innerHTML = sel.map((c) => `<span class="chip" title="${esc(countryName(c))}">${flagOf(c)} ${esc(c)} <button type="button" class="chip-x" data-code="${c}" aria-label="Remove ${esc(countryName(c))}">&times;</button></span>`).join('');
+      wrap.querySelectorAll('.chip-x').forEach((x) => {
+        x.onclick = () => { const b = boxes.find((bx) => bx.value === x.dataset.code); if (b) { b.checked = false; refresh(); } };
+      });
+    };
+    const filter = () => {
+      const q = search.value.trim().toLowerCase();
+      wrap.querySelectorAll('.cp-item').forEach((it) => {
+        const exact = q.length === 2 && it.dataset.code.toLowerCase() === q;
+        it.classList.toggle('hidden', Boolean(q) && !exact && !it.dataset.search.includes(q));
+      });
+    };
+    const open = (on) => {
+      panel.classList.toggle('hidden', !on);
+      wrap.classList.toggle('open', on);
+      if (on) { search.focus(); }
+    };
+    wrap.querySelector('.cp-toggle').onclick = () => open(panel.classList.contains('hidden'));
+    search.oninput = filter;
+    search.onkeydown = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); open(false); }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const first = wrap.querySelector('.cp-item:not(.hidden) input');
+        if (first) { first.checked = !first.checked; refresh(); search.select(); }
+      }
+    };
+    boxes.forEach((b) => { b.onchange = refresh; });
+    wrap.querySelector('.cp-clear').onclick = () => { boxes.forEach((b) => { b.checked = false; }); refresh(); };
+    document.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target)) open(false); });
+    refresh();
+  }
+
+  // Multi-value fields are edited one entry per line (older comma-separated values are converted).
+  const toLines = (s, splitSpaces = false) => String(s || '').split(splitSpaces ? /[\s,]+/ : /[\r\n,]+/).map((t) => t.trim()).filter(Boolean).join('\n');
+  const tagsOf = (s) => String(s || '').split(/[\r\n,]+/).map((t) => t.trim()).filter(Boolean);
+
+  // ========== Build Center ==========
+  const modBase = (p) => String(p || '').split('@')[0].toLowerCase();
+
+  async function renderPlugins() {
+    const main = document.getElementById('main-content');
+    const editable = canEditGlobal();
+    const caps = state.caps;
+    const capBadge = (on, label) => `<span class="badge ${on ? 'badge-accent' : 'badge-muted'}">${label}: ${on ? 'available' : 'not installed'}</span>`;
+    main.innerHTML = `
+      ${state.buildOnly ? `<div class="card setup-card">
+        <h3>Build Caddy to get started</h3>
+        <p>No Caddy executable was found (<span class="mono">${esc(caps.caddy_bin || 'caddy')}</span>), so the other pages are hidden until one exists.
+          Pick any plugins below (or none, for a standard Caddy) and press <strong>Build Caddy</strong>. Go and xcaddy are downloaded into <span class="mono">data/build</span> if they are missing.
+          The new binary is used straight away and Caddy starts automatically.</p>
+        ${isAdmin() ? '' : '<p class="form-error">Ask an admin to build Caddy.</p>'}
+      </div>` : ''}
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Current Caddy binary</h3>
+            <p class="muted mono small">${esc(caps.caddy_bin || '')}${state.buildOnly ? ' <span class="badge badge-danger">not found</span>' : ''}</p>
+          </div>
+          <div class="btn-row">
+            ${capBadge(caps.l4, 'caddy-l4')}
+            ${capBadge(caps.geoip, 'GeoIP')}
+            ${capBadge(caps.fail2ban, 'fail2ban')}
+            ${capBadge(caps.crowdsec, 'CrowdSec')}
+            ${capBadge(caps.security, 'caddy-security')}
+            ${capBadge(caps.ratelimit, 'rate limit')}
+            ${capBadge(caps.remote_host, 'remote-host')}
+            ${capBadge(caps.waf, 'Coraza WAF')}
+            <button id="btn-refresh-caps" class="btn btn-secondary btn-sm">Re-check</button>
+          </div>
+        </div>
+        ${caps.error && !state.buildOnly ? `<p class="form-error">${esc(caps.error)}</p>` : ''}
+      </div>
+
+      ${editable ? `<div class="card">
+        <div class="card-header"><div><h3>Build tools</h3>
+          <p class="muted">Paths from config.yaml (<span class="mono">go_bin</span>, <span class="mono">xcaddy_bin</span>) win, then the data directory, PATH and the usual install folders. If Go is missing (or is a standalone go binary without its Go installation), a self-contained Go for this OS is downloaded into <span class="mono">data/build/go</span>; a missing xcaddy is installed into <span class="mono">data/build/tools</span>. Builds keep all caches and temp files in <span class="mono">data/build</span>.</p></div>
+          ${isAdmin() ? '<button id="btn-clean-build" class="btn btn-secondary btn-sm">Clean up build files</button>' : ''}</div>
+        <div id="toolchain" class="muted">Checking for Go and xcaddy...</div>
+      </div>` : ''}
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Plugin modules (xcaddy)</h3>
+            <p class="muted">Add Go modules, then build a custom Caddy. Builds are saved in <span class="mono">data/bin</span> as <span class="mono">caddy_&lt;plugins&gt;_&lt;date-time&gt;</span>.</p>
+          </div>
+          ${isAdmin() ? `<div class="btn-row">
+            <label class="toggle-label" title="Delete the module cache, build cache and temp files after the build"><input type="checkbox" id="chk-build-cleanup" ${checked(localStorage.getItem('cmddy_build_cleanup') !== '0')}> Clean up build files afterwards</label>
+            <button id="btn-build-caddy" class="btn btn-primary btn-sm">Build Caddy</button>
+          </div>` : ''}
+        </div>
+        <h4>Plugins CMDdy supports</h4>
+        <div id="supported-plugins"><p class="muted">Loading...</p></div>
+        ${editable ? `
+          <h4>Other modules</h4>
+          <form id="plugin-add-form" class="form-row inline-form">
+            <div class="form-group"><label>Go module path</label><input type="text" id="plug-module" required placeholder="github.com/caddy-dns/cloudflare"></div>
+            <div class="form-group"><label>Version (optional)</label><input type="text" id="plug-version" placeholder="latest"></div>
+            <div><button type="submit" class="btn btn-secondary">Add module</button></div>
+          </form>` : ''}
+        <div id="plugins-list"><p class="muted">Loading plugins...</p></div>
+        <pre id="build-output" class="log-viewer hidden build-output"></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><div><h3>Built Caddy binaries</h3>
+          <p class="muted">Pick which one runs here or in Settings > Caddy.</p></div></div>
+        <div id="binaries-list"><p class="muted">Loading...</p></div>
+      </div>
+
+      <div class="card ${state.buildOnly ? 'hidden' : ''}">
+        <div class="card-header"><h3>Modules in the current binary</h3>
+          <input type="search" id="modules-filter" class="input-sm" placeholder="Filter modules..."></div>
+        <div id="modules-list" class="modules-list mono muted">Loading...</div>
+      </div>`;
+
+    document.getElementById('btn-refresh-caps').onclick = async () => { await loadCapabilities(); renderPlugins(); };
+    const addPlugin = async (path, version = '') => {
+      try {
+        let v = version;
+        if (!v && path.includes('@')) [path, v] = path.split('@');
+        await API.post('/api/plugins', { module_path: path, version: v });
+        Toast.show('Module added. Build Caddy to include it.', 'success');
+        loadPluginsList();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+    if (editable) {
+      document.getElementById('plugin-add-form').onsubmit = (e) => {
+        e.preventDefault();
+        addPlugin(document.getElementById('plug-module').value.trim(), document.getElementById('plug-version').value.trim());
+        document.getElementById('plug-module').value = '';
+        document.getElementById('plug-version').value = '';
+      };
+    }
+    if (isAdmin()) {
+      const cleanupChk = document.getElementById('chk-build-cleanup');
+      cleanupChk.onchange = () => localStorage.setItem('cmddy_build_cleanup', cleanupChk.checked ? '1' : '0');
+      document.getElementById('btn-build-caddy').onclick = async () => {
+        const btn = document.getElementById('btn-build-caddy');
+        const outEl = document.getElementById('build-output');
+        btn.disabled = true;
+        btn.textContent = 'Building (this can take several minutes)...';
+        outEl.classList.remove('hidden');
+        outEl.textContent = 'Preparing the Go toolchain and running xcaddy. The first build may also download Go (about 75 MB)...\n';
+        try {
+          const res = await API.post('/api/plugins/build', { cleanup: cleanupChk.checked });
+          outEl.textContent = res.output || 'Build completed.';
+          outEl.scrollTop = outEl.scrollHeight;
+          loadBinaries();
+          loadToolchain();
+          if (res.activated) {
+            Toast.show(`Caddy built and in use (${res.name}). Starting Caddy...`, 'success', 8000);
+            refreshTopbarStatus();
+          } else {
+            Toast.show('Caddy built', 'success');
+            promptUseBinary(res.name, res.running);
+          }
+        } catch (err) {
+          outEl.textContent = (err.data && err.data.output) || err.message;
+          outEl.scrollTop = outEl.scrollHeight;
+          Toast.show(err.message, 'error', 8000);
+          loadToolchain();
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Build Caddy';
+        }
+      };
+      if (state.subRoute === 'autobuild') {
+        // Opened from "Build Caddy with the missing plugins": start right away.
+        window.history.replaceState(null, '', '#/build');
+        state.subRoute = '';
+        setTimeout(() => document.getElementById('btn-build-caddy').click(), 300);
+      }
+      document.getElementById('btn-clean-build').onclick = async (e) => {
+        const b = e.target;
+        b.disabled = true;
+        try {
+          const res = await API.post('/api/plugins/clean', {});
+          const outEl = document.getElementById('build-output');
+          outEl.classList.remove('hidden');
+          outEl.textContent = res.output || 'Nothing to clean.';
+          Toast.show('Build files cleaned up', 'success');
+        } catch (err) { Toast.show(err.message, 'error'); }
+        b.disabled = false;
+      };
+    }
+    document.getElementById('modules-filter').oninput = (e) => {
+      const q = e.target.value.toLowerCase();
+      document.querySelectorAll('#modules-list > div').forEach((d) => d.classList.toggle('hidden', !d.textContent.toLowerCase().includes(q)));
+    };
+    loadPluginsList();
+    loadInstalledModules();
+    loadBinaries();
+    if (editable) loadToolchain();
+  }
+
+  function binaryLabel(b) {
+    return `${b.name}${b.plugins && b.plugins.length ? ` (${b.plugins.join(', ')})` : ' (standard)'}`;
+  }
+
+  // Switch Caddy to a build ("" = config.yaml caddy_bin); restarts Caddy when it is running.
+  async function switchBinary(name, restart = true) {
+    try {
+      const res = await API.put('/api/caddy/binary', { name, restart });
+      Toast.show(res.restarted ? 'Switched binary and restarted Caddy' : 'Binary switched. It is used the next time Caddy starts.', 'success', 6000);
+      await loadCapabilities();
+      refreshTopbarStatus();
+      return true;
+    } catch (err) {
+      Toast.show(err.message, 'error', 9000);
+      if (err.data && err.data.output) showOutput('Caddy output', err.data.output);
+      return false;
+    }
+  }
+
+  function promptUseBinary(name, running) {
+    if (!name) return;
+    const ov = openOverlay('Build finished', `
+      <p>The new binary <span class="mono">${esc(name)}</span> is ready in <span class="mono">data/bin</span>.</p>
+      <p class="muted" style="margin-top:8px">${running ? 'Switch to it now? Caddy is checked against your current configuration and then restarted (a few seconds of downtime). If it fails, the current binary is kept.' : 'Switch to it now? It will be used the next time Caddy starts.'}</p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="ub-later">Later</button>
+        <button type="button" class="btn btn-primary" id="ub-now">${running ? 'Use it and restart Caddy' : 'Use it'}</button>
+      </div>`, { sticky: true });
+    ov.$('#ub-later').onclick = ov.close;
+    ov.$('#ub-now').onclick = async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = 'Switching...';
+      const ok = await switchBinary(name, true);
+      ov.close();
+      if (ok && state.currentRoute === 'build') renderPlugins();
+    };
+  }
+
+  async function loadBinaries() {
+    const wrap = document.getElementById('binaries-list');
+    if (!wrap) return;
+    try {
+      const res = await API.get('/api/caddy/binaries');
+      const list = res.binaries || [];
+      const admin = isAdmin();
+      const inUse = (p) => p === res.current;
+      const rows = [{ name: '', label: 'config.yaml caddy_bin', path: res.yaml_bin, plugins: null, built_at: null, size: null }]
+        .concat(list.map((b) => ({ ...b, label: b.name })));
+      wrap.innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Binary</th><th>Plugins</th><th>Built</th><th>Size</th><th></th></tr></thead>
+        <tbody>${rows.map((b) => `<tr>
+          <td><span class="mono">${esc(b.label)}</span>${b.name === '' && res.yaml_bin_found === false ? ' <span class="badge badge-danger">not found</span>' : (inUse(b.path) ? ' <span class="badge badge-accent">in use</span>' : '')}
+            ${b.name === '' ? `<div class="muted small mono">${esc(b.path)}</div>` : ''}</td>
+          <td>${b.plugins === null ? '<span class="muted">as configured</span>' : (b.plugins.length ? b.plugins.map((p) => `<span class="badge badge-muted">${esc(p)}</span>`).join(' ') : '<span class="muted">standard</span>')}</td>
+          <td class="nowrap">${b.built_at ? esc(formatTime(b.built_at)) : ''}</td>
+          <td class="nowrap">${b.size ? formatBytes(b.size) : ''}</td>
+          <td class="nowrap">${admin && !inUse(b.path) ? `<button class="btn btn-primary btn-sm bin-use" data-name="${esc(b.name)}">Use</button>
+            ${b.name ? `<button class="btn btn-danger btn-sm bin-del" data-name="${esc(b.name)}">Delete</button>` : ''}` : ''}</td>
+        </tr>`).join('')}</tbody></table></div>
+        ${list.length === 0 ? '<p class="muted small" style="margin-top:8px">No custom builds yet.</p>' : ''}`;
+      wrap.querySelectorAll('.bin-use').forEach((b) => {
+        b.onclick = async () => {
+          const running = state.lastStatus && state.lastStatus.running;
+          if (running && !await confirmAction('Switch binary and restart Caddy now? Sites are briefly unavailable during the restart.')) return;
+          b.disabled = true;
+          if (await switchBinary(b.dataset.name, true)) renderPlugins();
+          b.disabled = false;
+        };
+      });
+      wrap.querySelectorAll('.bin-del').forEach((b) => {
+        b.onclick = async () => {
+          if (!await confirmAction(`Delete ${b.dataset.name}?`)) return;
+          try { await API.del(`/api/caddy/binaries/${encodeURIComponent(b.dataset.name)}`); Toast.show('Binary deleted', 'success'); loadBinaries(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      });
+    } catch (e) {
+      wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+    }
+  }
+
+  async function loadToolchain() {
+    const el = document.getElementById('toolchain');
+    if (!el) return;
+    try {
+      const tc = await API.get('/api/plugins/toolchain');
+      el.innerHTML = `
+        <div class="kv-grid">
+          <span>Go</span><span>${tc.go_bin ? `<span class="mono">${esc(tc.go_bin)}</span> <span class="badge badge-muted">${esc(tc.go_source)}</span>` : `<span class="badge badge-warning">${esc(tc.go_source || 'not found')}</span>`}
+            ${tc.go_version ? `<div class="muted small">${esc(tc.go_version)}</div>` : ''}</span>
+          <span>xcaddy</span><span>${tc.xcaddy_bin ? `<span class="mono">${esc(tc.xcaddy_bin)}</span> <span class="badge badge-muted">${esc(tc.xcaddy_source)}</span>` : '<span class="badge badge-danger">not found</span>'}</span>
+          <span>Builds for</span><span><span class="mono">${esc(tc.target || '')}</span> <span class="muted small">(the OS and CPU CMDdy runs on)</span></span>
+        </div>
+        ${tc.note ? `<p class="pending-banner" style="margin-top:10px">${esc(tc.note)}</p>` : ''}
+        ${tc.problem ? `<p class="form-error" style="margin-top:10px">${esc(tc.problem)}</p>` : ''}`;
+      const btn = document.getElementById('btn-build-caddy');
+      if (btn && !tc.ready) { btn.disabled = true; btn.title = tc.problem || 'Go not found'; }
+    } catch (e) {
+      el.textContent = e.message;
+    }
+  }
+
+  async function loadPluginsList() {
+    const wrap = document.getElementById('plugins-list');
+    if (!wrap) return;
+    try {
+      const list = (await API.get('/api/plugins')) || [];
+      loadSupportedPlugins();
+      if (list.length === 0) { wrap.innerHTML = '<p class="muted">No plugin modules added yet. Building now gives a standard Caddy.</p>'; return; }
+      const editable = canEditGlobal();
+      wrap.innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Module path</th><th>Version</th><th>Added</th><th></th></tr></thead>
+        <tbody>${list.map((p) => `<tr><td class="mono">${esc(p.module_path)}</td><td class="mono">${esc(p.version || 'latest')}</td>
+          <td>${esc(formatTime(p.created_at))}</td><td>${editable ? `<button class="btn btn-danger btn-sm btn-del-plug" data-id="${p.id}">Remove</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>`;
+      wrap.querySelectorAll('.btn-del-plug').forEach((b) => {
+        b.onclick = async () => {
+          try { await API.del(`/api/plugins/${b.dataset.id}`); Toast.show('Module removed', 'success'); loadPluginsList(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      });
+    } catch (e) {
+      wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+    }
+  }
+
+  async function loadInstalledModules() {
+    const wrap = document.getElementById('modules-list');
+    if (!wrap) return;
+    try {
+      const mods = await API.get('/api/plugins/modules');
+      if (!mods || mods.length === 0) { wrap.textContent = 'Could not inspect the Caddy binary (check caddy_bin in config.yaml).'; return; }
+      wrap.innerHTML = mods.map((m) => `<div>${esc(m)}</div>`).join('');
+    } catch {
+      wrap.textContent = 'Failed to list modules.';
+    }
+  }
+
+  // ========== Users (admin) ==========
+  // ========== Users, groups & permissions ==========
+  const FEATURE_LABELS = {
+    dashboard: 'Dashboard', hosts: 'Sites & Routes', access: 'Access Control', threats: 'Threat Blocking', tls: 'ACME & DNS-01 (Certificates & TLS)',
+    certs: 'Certificates (Certificates & TLS)', settings: 'Settings, Monitoring and threat-blocking options', build: 'Build Center', logs: 'Logs', requests: 'Request History',
+    audit: 'Audit Log', caddy: 'Start / stop / apply Caddy',
+  };
+  const SECTION_LABELS = { general: 'General', routes: 'Routes', tls: 'Certificates & TLS', l4: 'L4 Matching', access: 'Access Control & Threat Blocking', health: 'Monitoring', org: 'Notes & Tags' };
+  const FLAG_LABELS = {
+    unban: 'Unblock only: remove fail2ban and CrowdSec bans (without other Threat Blocking edits)',
+    basic_auth_inline: 'Edit the users of inline basic auth groups (not file-based groups, and nothing else in Access Control)',
+  };
+
+  async function renderUsers() {
+    const main = document.getElementById('main-content');
+    main.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Users</h3>
+            <p class="muted">A user's <strong>role</strong> sets the starting point (admins can do everything, editors can change everything except users, viewers can look). Groups and the user's own settings then raise or lower each area, add special permissions, and grant host tags. Hosts with a security tag are only visible to non-admins with a permission for that tag.</p>
+          </div>
+          <button id="btn-add-user" class="btn btn-primary btn-sm">+ Add User</button>
+        </div>
+        <div id="users-list"><p class="muted">Loading users...</p></div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Groups</h3>
+            <p class="muted">Give several users the same permissions. When a user is in more than one group the highest level wins; a level set on the user wins over their groups.</p>
+          </div>
+          <button id="btn-add-group" class="btn btn-primary btn-sm">+ Add Group</button>
+        </div>
+        <div id="groups-list"><p class="muted">Loading groups...</p></div>
+      </div>`;
+    document.getElementById('btn-add-user').onclick = () => openUserModal(null);
+    document.getElementById('btn-add-group').onclick = () => openGroupModal(null);
+    loadUsersList();
+  }
+
+  function tagBadges(list) {
+    return (list || []).map((p) => `<span class="badge ${p.permission === 'edit' ? 'badge-warning' : 'badge-muted'}">${esc(p.tag === '*' ? 'all tags' : '#' + p.tag)}: ${esc(p.permission)}${p.permission === 'edit' && p.sections && p.sections.length ? ` (${esc(p.sections.map((s) => SECTION_LABELS[s] || s).join(', '))})` : ''}</span>`).join(' ');
+  }
+  function permSummary(u, groups) {
+    if (u.role === 'admin') return '<span class="muted">Everything</span>';
+    const a = u.access || {};
+    const parts = [];
+    const gn = (a.groups || []).map((id) => (groups.find((g) => g.id === id) || {}).name).filter(Boolean);
+    if (gn.length) parts.push(`<span class="muted small">Groups:</span> ${gn.map((n) => `<span class="badge badge-accent">${esc(n)}</span>`).join(' ')}`);
+    const feats = Object.entries(a.features || {});
+    if (feats.length) parts.push(`<span class="muted small">Areas:</span> ${feats.map(([f, l]) => `<span class="badge badge-muted">${esc(FEATURE_LABELS[f] || f)}: ${esc(l)}</span>`).join(' ')}`);
+    if ((a.flags || []).length) parts.push(a.flags.map((f) => `<span class="badge badge-warning">${f === 'unban' ? 'Unblock only' : 'Inline basic auth'}</span>`).join(' '));
+    const perms = u.permissions || [];
+    parts.push(perms.length ? tagBadges(perms) : `<span class="muted">${u.role === 'editor' ? 'Untagged hosts (edit)' : 'Untagged hosts (view)'}</span>`);
+    return parts.join('<br>');
+  }
+
+  async function loadUsersList() {
+    const wrap = document.getElementById('users-list');
+    if (!wrap) return;
+    try {
+      const [users, gr, tfa] = await Promise.all([API.get('/api/users'), API.get('/api/groups').catch(() => ({ groups: [] })), API.get('/api/users/2fa').catch(() => ({}))]);
+      const groups = gr.groups || [];
+      const has2fa = (u) => Boolean((tfa || {})[String(u.username).toLowerCase()]);
+      state.userGroups = groups;
+      wrap.innerHTML = `<div class="table-wrap"><table>
+        <thead><tr><th>Username</th><th>Role</th><th>Permissions</th><th>Source</th><th></th></tr></thead>
+        <tbody>${(users || []).map((u) => `<tr>
+          <td><strong>${esc(u.username)}</strong>${has2fa(u) ? ' <span class="badge badge-accent" title="Signs in with an authenticator code">2FA</span>' : ''}</td>
+          <td><span class="badge ${u.role === 'admin' ? 'badge-accent' : 'badge-muted'}">${esc(u.role)}</span></td>
+          <td>${permSummary(u, groups)}</td>
+          <td>${u.is_super ? '<span class="badge badge-warning">config.yaml superuser</span>' : 'Database'}</td>
+          <td class="nowrap">${has2fa(u) ? `<button class="btn btn-secondary btn-sm btn-reset-2fa" data-u="${esc(u.username)}" title="Removes this user's authenticator device (for a lost phone, or your own device)">Remove 2FA device</button> ` : ''}${u.is_super ? '<span class="muted">Managed in config.yaml</span>' : `
+            <button class="btn btn-secondary btn-sm btn-edit-user" data-id="${u.id}">Edit</button>
+            <button class="btn btn-danger btn-sm btn-del-user" data-id="${u.id}">Delete</button>`}</td></tr>`).join('')}
+        </tbody></table></div>`;
+      wrap.querySelectorAll('.btn-reset-2fa').forEach((b) => {
+        b.onclick = async () => {
+          const self = state.user && b.dataset.u.toLowerCase() === String(state.user.username).toLowerCase();
+          if (!await confirmAction(self ? 'Remove your own authenticator device? You will sign in with only your password until you set it up again.' : `Remove the authenticator device of "${b.dataset.u}"? They can sign in with only their password until they set it up again.`)) return;
+          try { await API.del(`/api/users/2fa?username=${encodeURIComponent(b.dataset.u)}`); Toast.show('Two-factor device removed', 'success'); loadUsersList(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      });
+      (users || []).filter((u) => !u.is_super).forEach((u) => {
+        wrap.querySelector(`.btn-edit-user[data-id="${u.id}"]`).onclick = () => openUserModal(u);
+        wrap.querySelector(`.btn-del-user[data-id="${u.id}"]`).onclick = async () => {
+          if (!await confirmAction(`Delete user "${u.username}"?`)) return;
+          try { await API.del(`/api/users/${u.id}`); Toast.show('User deleted', 'success'); loadUsersList(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+      });
+      const gw = document.getElementById('groups-list');
+      if (gw) {
+        gw.innerHTML = groups.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>Group</th><th>Members</th><th>Areas</th><th>Host tags</th><th></th></tr></thead>
+          <tbody>${groups.map((g) => `<tr>
+            <td><strong>${esc(g.name)}</strong>${g.description ? `<div class="muted small">${esc(g.description)}</div>` : ''}</td>
+            <td class="small">${g.members.map((id) => esc((users.find((x) => x.id === id) || {}).username || `#${id}`)).join(', ') || '<span class="muted">None</span>'}</td>
+            <td>${Object.entries(g.features || {}).map(([f, l]) => `<span class="badge badge-muted">${esc(FEATURE_LABELS[f] || f)}: ${esc(l)}</span>`).join(' ')}
+              ${(g.flags || []).map((f) => `<span class="badge badge-warning">${f === 'unban' ? 'Unblock only' : 'Inline basic auth'}</span>`).join(' ')}</td>
+            <td>${tagBadges(g.tags)}</td>
+            <td class="nowrap"><button class="btn btn-secondary btn-sm g-edit" data-id="${g.id}">Edit</button> <button class="btn btn-danger btn-sm g-del" data-id="${g.id}">Delete</button></td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted">No groups yet.</p>';
+        gw.querySelectorAll('.g-edit').forEach((b) => { b.onclick = () => openGroupModal(groups.find((g) => String(g.id) === b.dataset.id), users); });
+        gw.querySelectorAll('.g-del').forEach((b) => {
+          b.onclick = async () => {
+            if (!await confirmAction('Delete this group? Its members lose the permissions it gave them.')) return;
+            try { await API.del(`/api/groups/${b.dataset.id}`); Toast.show('Group deleted', 'success'); loadUsersList(); } catch (e) { Toast.show(e.message, 'error'); }
+          };
+        });
+      }
+    } catch (e) {
+      wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+    }
+  }
+
+  // Feature level grid: "" = inherit (role / groups), none, view, edit.
+  function featureGridHtml(prefix, features, inheritLabel) {
+    return `<div class="feat-grid">${Object.keys(FEATURE_LABELS).map((f) => `<label>${esc(FEATURE_LABELS[f])}</label>
+      <select class="${prefix}-feat" data-f="${f}">${opt('', inheritLabel, (features || {})[f] || '')}${opt('none', 'No access', (features || {})[f])}${opt('view', 'View', (features || {})[f])}${opt('edit', 'View and edit', (features || {})[f])}</select>`).join('')}</div>`;
+  }
+  function readFeatures(root, prefix) {
+    const out = {};
+    root.querySelectorAll(`.${prefix}-feat`).forEach((s) => { if (s.value) out[s.dataset.f] = s.value; });
+    return out;
+  }
+  function flagsHtml(prefix, flags) {
+    return Object.entries(FLAG_LABELS).map(([k, l]) => `<label class="toggle-label block"><input type="checkbox" class="${prefix}-flag" value="${k}" ${checked((flags || []).includes(k))}> ${esc(l)}</label>`).join('');
+  }
+  const readFlags = (root, prefix) => Array.from(root.querySelectorAll(`.${prefix}-flag:checked`)).map((x) => x.value);
+  function tagPermRow(p = { tag: '', permission: 'view', sections: [] }) {
+    const all = !p.sections || p.sections.length === 0;
+    return `<div class="perm-row perm-row-wide">
+      <input type="text" class="perm-tag" list="perm-tag-list" value="${esc(p.tag)}" placeholder="tag, * for all, or untagged">
+      <select class="perm-level">${opt('view', 'View', p.permission)}${opt('edit', 'Edit', p.permission)}</select>
+      <button type="button" class="btn btn-ghost btn-sm perm-remove" title="Remove">&times;</button>
+      <div class="perm-sections ${p.permission === 'edit' ? '' : 'hidden'}"><span class="muted small">Can change:</span>
+        <label class="toggle-label"><input type="checkbox" class="perm-sec-all" ${checked(all)}> Everything</label>
+        ${Object.entries(SECTION_LABELS).map(([k, l]) => `<label class="toggle-label perm-sec-one ${all ? 'hidden' : ''}"><input type="checkbox" class="perm-sec" value="${k}" ${checked(all || p.sections.includes(k))}> ${esc(l)}</label>`).join('')}
+      </div>
+    </div>`;
+  }
+  function bindTagPerms(root, addBtn, box) {
+    const bind = () => {
+      root.querySelectorAll('.perm-row').forEach((row) => {
+        row.querySelector('.perm-remove').onclick = () => row.remove();
+        const lvl = row.querySelector('.perm-level');
+        lvl.onchange = () => row.querySelector('.perm-sections').classList.toggle('hidden', lvl.value !== 'edit');
+        const allBox = row.querySelector('.perm-sec-all');
+        allBox.onchange = () => row.querySelectorAll('.perm-sec-one').forEach((x) => x.classList.toggle('hidden', allBox.checked));
+      });
+    };
+    bind();
+    addBtn.onclick = () => { box.insertAdjacentHTML('beforeend', tagPermRow()); bind(); };
+  }
+  function readTagPerms(root) {
+    return Array.from(root.querySelectorAll('.perm-row')).map((row) => {
+      const permission = row.querySelector('.perm-level').value;
+      const all = row.querySelector('.perm-sec-all').checked;
+      return {
+        tag: row.querySelector('.perm-tag').value.trim(), permission,
+        sections: permission === 'edit' && !all ? Array.from(row.querySelectorAll('.perm-sec:checked')).map((x) => x.value) : [],
+      };
+    }).filter((p) => p.tag);
+  }
+
+  async function openUserModal(user) {
+    const isNew = !user;
+    const u = user || { username: '', role: 'viewer', permissions: [], access: {} };
+    const a = u.access || {};
+    const [tags, gr] = await Promise.all([API.get('/api/security-tags').catch(() => []), API.get('/api/groups').catch(() => ({ groups: [] }))]);
+    const groups = gr.groups || [];
+    const ov = openOverlay(isNew ? 'Add user' : `Edit user: ${esc(u.username)}`, `
+      <form id="user-form" autocomplete="off">
+        <div class="form-row">
+          <div class="form-group"><label>Username</label><input type="text" id="u-name" value="${esc(u.username)}" required></div>
+          <div class="form-group"><label>${isNew ? 'Password' : 'New password (blank keeps the current one)'}</label>
+            <input type="password" id="u-pass" ${isNew ? 'required' : ''} autocomplete="new-password"></div>
+        </div>
+        <div class="form-group"><label>Role</label>
+          <select id="u-role">${opt('admin', 'Admin (everything, including users)', u.role)}${opt('editor', 'Editor (can change everything except users)', u.role)}${opt('viewer', 'Viewer (can look; edits hosts only where a tag allows)', u.role)}</select></div>
+        <div id="u-perms-wrap">
+          ${groups.length ? `<div class="form-group"><label>Groups</label><div class="cat-checks">${groups.map((g) => `<label class="toggle-label"><input type="checkbox" class="u-group" value="${g.id}" ${checked((a.groups || []).includes(g.id))}> ${esc(g.name)}</label>`).join('')}</div></div>` : ''}
+          <details class="fieldset" ${Object.keys(a.features || {}).length ? 'open' : ''}><summary><strong>Areas of the app</strong> <span class="muted small">(leave on "From role / groups" for the default)</span></summary>
+            ${featureGridHtml('u', a.features, 'From role / groups')}
+          </details>
+          <fieldset class="fieldset"><legend>Special permissions</legend>${flagsHtml('u', a.flags)}</fieldset>
+          <fieldset class="fieldset"><legend>Hosts by security tag</legend>
+            <p class="muted small">Leave empty for the role's default. <span class="mono">*</span> means every tag; <span class="mono">untagged</span> means hosts without a tag. An edit permission can be limited to some parts of the host (the rest stays read-only).</p>
+            <div id="u-perms">${(u.permissions || []).map(tagPermRow).join('')}</div>
+            <datalist id="perm-tag-list"><option value="*"><option value="untagged">${(tags || []).map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
+            <button type="button" id="u-add-perm" class="btn btn-secondary btn-sm">+ Add host permission</button>
+          </fieldset>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="u-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">${isNew ? 'Create user' : 'Save user'}</button>
+        </div>
+      </form>`, { large: true, sticky: true });
+    const $ = ov.$;
+    bindTagPerms(ov.el, $('#u-add-perm'), $('#u-perms'));
+    const syncRole = () => $('#u-perms-wrap').classList.toggle('hidden', $('#u-role').value === 'admin');
+    $('#u-role').onchange = syncRole;
+    syncRole();
+    $('#u-cancel').onclick = ov.close;
+    $('#user-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const role = $('#u-role').value;
+      const permissions = role === 'admin' ? [] : readTagPerms(ov.el);
+      const access = role === 'admin' ? { features: {}, flags: [], groups: [] } : {
+        features: readFeatures(ov.el, 'u'), flags: readFlags(ov.el, 'u'),
+        groups: Array.from(ov.$$('.u-group:checked')).map((x) => Number(x.value)),
+      };
+      const payload = { username: $('#u-name').value.trim(), password: $('#u-pass').value, role, permissions, access };
+      try {
+        if (isNew) await API.post('/api/users', payload);
+        else await API.put(`/api/users/${u.id}`, payload);
+        Toast.show('User saved', 'success');
+        ov.close();
+        loadUsersList();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+  async function openGroupModal(group, usersIn) {
+    const isNew = !group;
+    const g = group || { name: '', description: '', features: {}, flags: [], tags: [], members: [] };
+    const [users, tags] = await Promise.all([usersIn ? Promise.resolve(usersIn) : API.get('/api/users').catch(() => []), API.get('/api/security-tags').catch(() => [])]);
+    const members = (users || []).filter((u) => !u.is_super && u.role !== 'admin');
+    const ov = openOverlay(isNew ? 'Add group' : `Edit group: ${esc(g.name)}`, `
+      <form id="group-form">
+        <div class="form-row">
+          <div class="form-group"><label>Name</label><input type="text" id="g-name" value="${esc(g.name)}" required placeholder="Media team"></div>
+          <div class="form-group"><label>Description</label><input type="text" id="g-desc" value="${esc(g.description || '')}"></div>
+        </div>
+        <div class="form-group"><label>Members</label>${members.length ? `<div class="cat-checks">${members.map((u) => `<label class="toggle-label"><input type="checkbox" class="g-member" value="${u.id}" ${checked(g.members.includes(u.id))}> ${esc(u.username)} <span class="muted small">(${esc(u.role)})</span></label>`).join('')}</div>` : '<p class="muted small">No non-admin users yet.</p>'}</div>
+        <fieldset class="fieldset"><legend>Areas of the app</legend>${featureGridHtml('g', g.features, 'Not set (member\'s role decides)')}</fieldset>
+        <fieldset class="fieldset"><legend>Special permissions</legend>${flagsHtml('g', g.flags)}</fieldset>
+        <fieldset class="fieldset"><legend>Hosts by security tag</legend>
+          <div id="g-perms">${(g.tags || []).map(tagPermRow).join('')}</div>
+          <datalist id="perm-tag-list"><option value="*"><option value="untagged">${(tags || []).map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
+          <button type="button" id="g-add-perm" class="btn btn-secondary btn-sm">+ Add host permission</button>
+        </fieldset>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" id="g-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Create group' : 'Save group'}</button></div>
+      </form>`, { large: true, sticky: true });
+    bindTagPerms(ov.el, ov.$('#g-add-perm'), ov.$('#g-perms'));
+    ov.$('#g-cancel').onclick = ov.close;
+    ov.$('#group-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = { name: ov.$('#g-name').value.trim(), description: ov.$('#g-desc').value.trim(), features: readFeatures(ov.el, 'g'),
+        flags: readFlags(ov.el, 'g'), tags: readTagPerms(ov.el), members: Array.from(ov.$$('.g-member:checked')).map((x) => Number(x.value)) };
+      try {
+        if (isNew) await API.post('/api/groups', payload);
+        else await API.put(`/api/groups/${g.id}`, payload);
+        Toast.show('Group saved', 'success');
+        ov.close();
+        loadUsersList();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+  // ========== Audit Log ==========
+  async function renderAudit() {
+    const main = document.getElementById('main-content');
+    main.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div><h3>Audit trail</h3><p class="muted">Persistent log of user and system actions.</p></div>
+          <div class="btn-row">
+            <span id="audit-page-info" class="muted"></span>
+            <button id="audit-prev" class="btn btn-secondary btn-sm">Prev</button>
+            <button id="audit-next" class="btn btn-secondary btn-sm">Next</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Details</th></tr></thead>
+          <tbody id="audit-body"><tr><td colspan="4" class="muted">Loading...</td></tr></tbody>
+        </table></div>
+      </div>`;
+    document.getElementById('audit-prev').onclick = () => { state.auditOffset = Math.max(0, state.auditOffset - state.auditLimit); loadAuditPage(); };
+    document.getElementById('audit-next').onclick = () => { state.auditOffset += state.auditLimit; loadAuditPage(); };
+    state.auditOffset = 0;
+    loadAuditPage();
+  }
+
+  async function loadAuditPage() {
+    try {
+      const res = await API.get(`/api/audit?offset=${state.auditOffset}&limit=${state.auditLimit}`);
+      const logs = res.logs || [];
+      const total = res.total || 0;
+      const tbody = document.getElementById('audit-body');
+      if (!tbody) return;
+      tbody.innerHTML = logs.length === 0 ? '<tr><td colspan="4" class="muted">No audit entries.</td></tr>' : logs.map((l) => `
+        <tr><td class="muted nowrap">${esc(formatTime(l.created_at))}</td>
+        <td><span class="badge ${l.username === 'system' ? 'badge-muted' : 'badge-accent'}">${esc(l.username)}</span></td>
+        <td class="mono">${esc(l.action)}</td><td>${esc(l.details)}</td></tr>`).join('');
+      const start = total === 0 ? 0 : state.auditOffset + 1;
+      const end = Math.min(total, state.auditOffset + logs.length);
+      document.getElementById('audit-page-info').textContent = `${start}-${end} of ${total}`;
+      document.getElementById('audit-prev').disabled = state.auditOffset <= 0;
+      document.getElementById('audit-next').disabled = state.auditOffset + state.auditLimit >= total;
+    } catch (e) {
+      Toast.show(e.message, 'error');
+    }
+  }
+
+  // ========== Bootstrapping ==========
+
+  // ========== Help: markdown viewer ==========
+  // Documents come from /help-files/ (README.md, CHANGES.md and docs/). Links between
+  // them stay inside the viewer, so every document has its own address:
+  // #/help/docs/getting-started.md#a-heading.
+  const HELP_HOME = 'docs/index.md';
+  const helpCache = {};
+  function helpResolve(base, href) {
+    const dir = base.includes('/') ? base.slice(0, base.lastIndexOf('/') + 1) : '';
+    const out = [];
+    (href.startsWith('/') ? href.slice(1) : dir + href).split('/').forEach((seg) => {
+      if (seg === '..') out.pop(); else if (seg !== '.' && seg !== '') out.push(seg);
+    });
+    return out.join('/');
+  }
+  function slugify(t) { return t.toLowerCase().replace(/<[^>]+>/g, '').replace(/[^\w\- ]+/g, '').trim().replace(/ /g, '-'); }
+
+  // A small, safe Markdown renderer: everything is escaped first, so documents can't add
+  // HTML or scripts. Covers headings, paragraphs, lists (nested), code blocks, quotes,
+  // tables, links, images, emphasis, inline code and rules.
+  function renderMarkdown(md, file) {
+    const link = (href) => {
+      if (/^(https?:|mailto:)/i.test(href)) return { url: href, ext: true };
+      if (href.startsWith('#')) return { url: `#/help/${file}${href}` };
+      const [p, frag] = href.split('#');
+      const target = helpResolve(file, p);
+      if (/\.md$/i.test(target)) return { url: `#/help/${target}${frag ? `#${frag}` : ''}` };
+      return { url: `/help-files/${target}`, ext: true };
+    };
+    const inline = (t) => {
+      const codes = [];
+      let h = esc(t).replace(/`([^`]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+      h = h.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (m, alt, src, title) => {
+        const u = link(src.replace(/&amp;/g, '&'));
+        return `<img src="${esc(u.url)}" alt="${alt}" ${title ? `title="${title}"` : ''} loading="lazy">`;
+      });
+      h = h.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, txt, href) => {
+        const u = link(href.replace(/&amp;/g, '&'));
+        return `<a href="${esc(u.url)}"${u.ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${txt}</a>`;
+      });
+      h = h.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (m, pre, u) => `${pre}<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+      h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^\w*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>').replace(/(^|\W)_([^_\s][^_]*)_(?=\W|$)/g, '$1<em>$2</em>');
+      return h.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${esc(codes[Number(i)])}</code>`);
+    };
+    const src = md.replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let i = 0;
+    const isTableSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+    const cells = (l) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+    const listRe = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+    const parseList = (indent) => {
+      const first = src[i].match(listRe);
+      const ordered = /\d/.test(first[2]);
+      const items = [];
+      while (i < src.length) {
+        const m = src[i].match(listRe);
+        if (!m || m[1].length < indent) break;
+        if (m[1].length > indent) { items[items.length - 1].sub.push(parseList(m[1].length)); continue; }
+        if (/\d/.test(m[2]) !== ordered) break;
+        const item = { text: m[3], sub: [] };
+        items.push(item);
+        i++;
+        while (i < src.length && src[i].trim() && !listRe.test(src[i]) && /^\s+/.test(src[i])) { item.text += ` ${src[i].trim()}`; i++; }
+        if (i < src.length && !src[i].trim() && i + 1 < src.length && (src[i + 1].match(listRe) || [])[1]?.length >= indent) i++;
+      }
+      const tag = ordered ? 'ol' : 'ul';
+      return `<${tag}>${items.map((it) => `<li>${inline(it.text)}${it.sub.join('')}</li>`).join('')}</${tag}>`;
+    };
+    while (i < src.length) {
+      const l = src[i];
+      if (!l.trim()) { i++; continue; }
+      const fence = l.match(/^\s*(```|~~~)\s*([\w+-]*)/);
+      if (fence) {
+        const body = [];
+        i++;
+        while (i < src.length && !src[i].trim().startsWith(fence[1])) { body.push(src[i]); i++; }
+        i++;
+        out.push(`<pre class="md-code"><code${fence[2] ? ` data-lang="${esc(fence[2])}"` : ''}>${esc(body.join('\n'))}</code></pre>`);
+        continue;
+      }
+      const hm = l.match(/^(#{1,6})\s+(.*?)\s*#*$/);
+      if (hm) {
+        const n = hm[1].length;
+        out.push(`<h${n} id="${esc(slugify(hm[2]))}">${inline(hm[2])}</h${n}>`);
+        i++;
+        continue;
+      }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push('<hr>'); i++; continue; }
+      if (/^\s*>/.test(l)) {
+        const body = [];
+        while (i < src.length && /^\s*>/.test(src[i])) { body.push(src[i].replace(/^\s*>\s?/, '')); i++; }
+        let inner = renderMarkdown(body.join('\n'), file);
+        let cls = 'md-quote';
+        inner = inner.replace(/^<p><strong>(Note|Tip|Warning|Important)<\/strong>:?\s*/i, (m, k) => { cls += ` md-${k.toLowerCase()}`; return `<p><strong>${k}:</strong> `; });
+        out.push(`<blockquote class="${cls}">${inner}</blockquote>`);
+        continue;
+      }
+      if (l.includes('|') && i + 1 < src.length && isTableSep(src[i + 1])) {
+        const head = cells(l);
+        i += 2;
+        const rows = [];
+        while (i < src.length && src[i].includes('|') && src[i].trim()) { rows.push(cells(src[i])); i++; }
+        out.push(`<div class="table-wrap"><table class="md-table"><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+        continue;
+      }
+      if (listRe.test(l)) { out.push(parseList(l.match(listRe)[1].length)); continue; }
+      const para = [];
+      while (i < src.length && src[i].trim() && !/^(#{1,6}\s|\s*```|\s*~~~|\s*>)/.test(src[i]) && !listRe.test(src[i]) && !(src[i].includes('|') && i + 1 < src.length && isTableSep(src[i + 1]))) { para.push(src[i].trim()); i++; }
+      out.push(`<p>${inline(para.join(' '))}</p>`);
+    }
+    return out.join('\n');
+  }
+
+  async function helpFetch(file) {
+    if (helpCache[file] !== undefined) return helpCache[file];
+    const r = await fetch(`/help-files/${file}`, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error(`${file} was not found`);
+    helpCache[file] = await r.text();
+    return helpCache[file];
+  }
+
+  async function renderHelp() {
+    const main = document.getElementById('main-content');
+    const [path, frag] = (state.subRoute || HELP_HOME).split('#');
+    const file = /\.md$/i.test(path) ? path : HELP_HOME;
+    main.innerHTML = `<div class="help-page">
+      <div class="help-bar">
+        <a class="btn btn-secondary btn-sm" href="#/help/${HELP_HOME}">Contents</a>
+        <button type="button" class="btn btn-secondary btn-sm" id="help-back" title="Back">&#8592; Back</button>
+        <span class="mono small muted help-path">${esc(file)}</span>
+        <input type="search" id="help-search" class="input-sm" placeholder="Search the help...">
+      </div>
+      <div class="help-results hidden" id="help-results"></div>
+      <article class="card help-doc" id="help-doc"><p class="muted">Loading...</p></article></div>`;
+    main.querySelector('#help-back').onclick = () => window.history.back();
+    const doc = main.querySelector('#help-doc');
+    try {
+      doc.innerHTML = renderMarkdown(await helpFetch(file), file);
+      const t = doc.querySelector('h1');
+      if (t) document.getElementById('page-title').textContent = `Help: ${t.textContent}`;
+      if (frag) { const el = document.getElementById(frag); if (el) el.scrollIntoView(); }
+    } catch (e) {
+      doc.innerHTML = `<p class="form-error">${esc(e.message)}</p><p><a href="#/help/${HELP_HOME}">Back to the contents</a></p>`;
+    }
+    // Same-document anchors scroll without reloading the page.
+    doc.addEventListener('click', (e) => {
+      const a = e.target.closest('a[href^="#/help/"]');
+      if (!a) return;
+      const [p, f] = a.getAttribute('href').slice(7).split('#');
+      if (p === file && f) { e.preventDefault(); window.history.replaceState(null, '', a.getAttribute('href')); const el = document.getElementById(f); if (el) el.scrollIntoView({ behavior: 'smooth' }); }
+    });
+    const search = main.querySelector('#help-search');
+    const results = main.querySelector('#help-results');
+    let timer;
+    search.oninput = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const q = search.value.trim().toLowerCase();
+        if (q.length < 2) { results.classList.add('hidden'); return; }
+        const index = await helpFetch(HELP_HOME).catch(() => '');
+        const files = [...new Set([HELP_HOME, 'README.md', ...[...index.matchAll(/\]\(([^)#\s]+\.md)/g)].map((m) => helpResolve(HELP_HOME, m[1]))])];
+        const hits = [];
+        await Promise.all(files.map(async (f) => {
+          const txt = await helpFetch(f).catch(() => '');
+          const idx = txt.toLowerCase().indexOf(q);
+          if (idx < 0) return;
+          const title = (txt.match(/^#\s+(.*)$/m) || [null, f])[1];
+          let heading = '';
+          txt.slice(0, idx).split('\n').forEach((ln) => { const m = ln.match(/^#{2,4}\s+(.*)$/); if (m) heading = m[1]; });
+          const snip = txt.slice(Math.max(0, idx - 80), idx + 120)
+            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/```\w*|[*`|>]|^#+\s*/gm, ' ').replace(/\s+/g, ' ').trim();
+          hits.push({ f, title, heading, snip });
+        }));
+        results.classList.remove('hidden');
+        results.innerHTML = hits.length ? hits.map((h) => `<a class="help-hit" href="#/help/${esc(h.f)}${h.heading ? `#${esc(slugify(h.heading))}` : ''}"><strong>${esc(h.title)}</strong>${h.heading ? ` <span class="muted">› ${esc(h.heading)}</span>` : ''}<div class="small muted">…${esc(h.snip)}…</div></a>`).join('')
+          : '<p class="muted small">Nothing found.</p>';
+      }, 200);
+    };
+  }
+
+  // ========== Input rules ==========
+  // Stricter input for fields with a known shape: ports are whole numbers 1-65535, host
+  // names and addresses can't contain spaces, IP lists hold one IP or CIDR per line.
+  // Characters that can never be valid are dropped as they are typed; anything else that
+  // is wrong is marked, explained in the field's tooltip, and stops the save.
+  const IPV4 = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}';
+  const ipRe = new RegExp(`^(?:${IPV4}(?:/(?:3[0-2]|[12]?\\d))?|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%[\\w.]+)?(?:/(?:12[0-8]|1[01]\\d|\\d?\\d))?)$`);
+  const hostRe = /^(?:\[[0-9A-Fa-f:.%\w]+\]|[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*|\{[\w.-]+\})$/;
+  const validPort = (v) => /^\d{1,5}$/.test(v) && Number(v) >= 1 && Number(v) <= 65535;
+  const lines = (v) => String(v).split(/\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+  const INPUT_RULES = [
+    { sel: '.ep-pt, #r-dest-port, #tn-port, #tn-check-port, input[type="number"][id$="port"]', strip: /[^0-9]/g, max: 5,
+      check: (v) => (!v || validPort(v) ? '' : 'Enter a port number from 1 to 65535') },
+    { sel: '.ep-host, #tn-host, #sp-hostname', strip: /[\s,/]/g,
+      check: (v) => (!v || hostRe.test(v) || ipRe.test(v) ? '' : 'Enter one host name or IP address (letters, digits, dots and dashes)') },
+    { sel: '#r-dest-host', strip: /\s/g,
+      check: (v) => (!v || v.split(',').every((x) => { const [hh, pp] = x.startsWith('[') ? [x.slice(0, x.indexOf(']') + 1), x.slice(x.indexOf(']') + 2)] : (x.split(':').length === 2 ? x.split(':') : [x, '']); return hostRe.test(hh) && (!pp || validPort(pp)); }) ? '' : 'Host names or IPs, comma separated, each with an optional :port') },
+    { sel: '#h-hostnames',
+      check: (v) => { const bad = lines(v).find((x) => /\s|,/.test(x.replace(/^\s+|\s+$/g, '')) || !/^(?:https?:\/\/)?[A-Za-z0-9*_.:\-[\]{}]+(?:\/\S*)?$/.test(x)); return bad ? `Not a host name: "${bad}" (one per line, no spaces)` : ''; } },
+    { sel: '#wild-domain', strip: /[\s/]/g,
+      check: (v) => (!v || /^(?!\*\.)[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(v) ? '' : 'Enter the domain only, e.g. example.com (it becomes *.example.com)') },
+    { sel: '[id$="-l4-sni"], [id$="-l4-httphost"]',
+      check: (v) => (!v || v.split(',').map((x) => x.trim()).every((x) => /^(?:\*\.)?[A-Za-z0-9_.-]+$/.test(x)) ? '' : 'Host names, comma separated (wildcards like *.example.com allowed)') },
+    { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"]',
+      check: (v) => { const bad = lines(v).find((x) => !ipRe.test(x)); return bad ? `Not an IP address or CIDR range: "${bad}"` : ''; } },
+    { sel: '[id$="-ip-values"]',
+      check: (v, el) => {
+        const type = el.closest('form, .tab-pane, fieldset')?.querySelector('[id$="-ip-type"]');
+        if (!type || type.value !== 'remote_ip') return '';
+        const bad = String(v).split(/[\s,]+/).filter(Boolean).find((x) => !ipRe.test(x) && x !== 'private_ranges');
+        return bad ? `Not an IP address or CIDR range: "${bad}"` : '';
+      } },
+    { sel: '#tls-email, #su-email, #wz-email, input[type="email"]', strip: /\s/g,
+      check: (v) => (!v || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? '' : 'Enter an email address') },
+    { sel: '#fa-url, #gs-cs-url, #gs-redirect-url', strip: /\s/g,
+      check: (v) => (!v || /^https?:\/\/[^\s/]+/.test(v) ? '' : 'Enter a full URL starting with http:// or https://') },
+  ];
+  function ruleFor(el) { return INPUT_RULES.find((r) => el.matches && el.matches(r.sel)); }
+  function checkInput(el) {
+    const r = ruleFor(el);
+    if (!r) return true;
+    const msg = el.disabled ? '' : r.check(el.value.trim(), el);
+    el.setCustomValidity(msg);
+    el.classList.toggle('input-invalid', Boolean(msg));
+    if (msg) el.title = msg; else if (el.dataset.ruleTitle !== undefined) el.title = el.dataset.ruleTitle;
+    return !msg;
+  }
+  function prepareInputs(root) {
+    root.querySelectorAll('input, textarea').forEach((el) => {
+      if (el.dataset.ruled) return;
+      const r = ruleFor(el);
+      if (!r) return;
+      el.dataset.ruled = '1';
+      el.dataset.ruleTitle = el.title || '';
+      if (r.max && el.type !== 'number') el.maxLength = r.max;
+      if (r.strip === INPUT_RULES[0].strip) { el.inputMode = 'numeric'; if (el.type === 'number') { el.min = el.min || '1'; el.max = el.max || '65535'; el.step = '1'; } }
+      el.spellcheck = false;
+      el.autocapitalize = 'off';
+      if (el.value) checkInput(el);
+    });
+  }
+  function initInputRules() {
+    document.addEventListener('input', (e) => {
+      const el = e.target;
+      const r = ruleFor(el);
+      if (!r) return;
+      if (r.strip && el.type !== 'number') {
+        const pos = el.selectionStart;
+        const v = el.value.replace(r.strip, '');
+        if (v !== el.value) { const cut = el.value.length - v.length; el.value = v; try { el.setSelectionRange(pos - cut, pos - cut); } catch { /* not a text field */ } }
+      }
+      checkInput(el);
+    }, true);
+    document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('[id$="-ip-type"]')) { const f = e.target.closest('form, .tab-pane, fieldset'); if (f) f.querySelectorAll('[id$="-ip-values"]').forEach(checkInput); } }, true);
+    // A save inside a form or dialog with a wrong field is stopped before it runs.
+    const guard = (e) => {
+      const t = e.target.closest ? e.target.closest('button[type="submit"], .btn-primary') : null;
+      const scope = e.type === 'submit' ? e.target : (t && (t.closest('form') || t.closest('.modal') || t.closest('.card')));
+      if (!scope) return;
+      prepareInputs(scope);
+      const bad = [...scope.querySelectorAll('input, textarea')].filter((el) => ruleFor(el) && !checkInput(el));
+      if (!bad.length) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const el = bad[0];
+      const label = el.closest('.form-group')?.querySelector('label')?.textContent.trim() || el.getAttribute('aria-label') || el.placeholder || 'a field';
+      Toast.show(`Fix ${label.replace(/\s+/g, ' ').slice(0, 60)}: ${el.validationMessage}`, 'error', 6000);
+      if (el.offsetParent) { el.focus(); el.reportValidity(); }
+    };
+    document.addEventListener('click', guard, true);
+    document.addEventListener('submit', guard, true);
+    let pending = false;
+    new window.MutationObserver(() => {
+      if (pending) return;
+      pending = true;
+      setTimeout(() => { pending = false; prepareInputs(document); }, 150);
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    initInputRules();
+    await setLanguage(pickLanguage(), false);
+    const ll = document.getElementById('login-lang');
+    if (ll) { ll.innerHTML = languageSelectHtml('login-lang-select'); bindLanguageSelect('login-lang-select'); }
+    document.getElementById('sidebar-toggle').onclick = () => setSidebarOpen(!document.getElementById('sidebar').classList.contains('open'));
+    document.getElementById('sidebar-backdrop').onclick = () => setSidebarOpen(false);
+    document.getElementById('sidebar-collapse').onclick = () => setSidebarCollapsed(!document.getElementById('app-shell').classList.contains('sidebar-collapsed'));
+    setSidebarCollapsed(localStorage.getItem('cmddy_sidebar_collapsed') === '1');
+    document.getElementById('sc-apply').onclick = (e) => applyConfig(e.target);
+    document.getElementById('sc-start').onclick = async (e) => {
+      const b = e.target;
+      b.disabled = true;
+      try { await API.post('/api/caddy/start'); Toast.show('Caddy started', 'success'); } catch (err) {
+        Toast.show(err.message, 'error', 8000);
+        if (err.data && err.data.output) showOutput('Caddy output', err.data.output);
+      }
+      b.disabled = false;
+      refreshTopbarStatus();
+    };
+    window.addEventListener('hashchange', () => { if (state.user) navigate(window.location.hash); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && state.user) refreshTopbarStatus(); });
+
+    const pend = document.getElementById('topbar-pending');
+    if (pend) pend.onclick = (e) => applyConfig(e.target);
+
+    document.getElementById('login-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('login-error');
+      errEl.classList.add('hidden');
+      try {
+        const codeGroup = document.getElementById('login-code-group');
+        const res = await API.post('/api/login', {
+          username: document.getElementById('login-username').value.trim(),
+          password: document.getElementById('login-password').value,
+          code: codeGroup.classList.contains('hidden') ? '' : document.getElementById('login-code').value.trim(),
+        });
+        codeGroup.classList.add('hidden');
+        document.getElementById('login-code').value = '';
+        await showApp(res.user);
+      } catch (err) {
+        if (err.data && err.data.totp_required) {
+          const g = document.getElementById('login-code-group');
+          const first = g.classList.contains('hidden');
+          g.classList.remove('hidden');
+          document.getElementById('login-code').focus();
+          if (first) return; // first step: just ask for the code
+        }
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    };
+    document.getElementById('btn-account').onclick = () => { window.location.hash = '#/account'; };
+
+    const logout = async () => {
+      try { await API.post('/api/logout'); } catch {}
+      showLogin();
+    };
+    document.getElementById('btn-logout').onclick = logout;
+    document.getElementById('btn-logout-side').onclick = logout;
+
+    try {
+      const me = await API.get('/api/me');
+      await showApp(me);
+    } catch {
+      showLogin();
+    }
+  });
+})();

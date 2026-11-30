@@ -1,0 +1,60 @@
+# Routes
+
+A **route** is a path inside a host that is handled differently from the rest of the host, for example
+`/api/*` going to a different backend, or `/files/*` served from a folder. Routes are listed on a host's
+**Routes** tab.
+
+## Route types
+
+| Type | Use |
+| --- | --- |
+| **Reverse proxy** | Send matching paths to another backend. Optional strip prefix or prepend prefix. |
+| **Static** | Serve matching paths from a folder. |
+| **Custom** | Your own Caddyfile lines for the matching paths. |
+| **Layer 4** | For L4 hosts: a matcher that sends some connections to another upstream ([Layer 4](layer4.md)). |
+
+## Path matchers
+
+The path uses Caddy's path matcher syntax:
+
+| Pattern | Matches |
+| --- | --- |
+| `/api/*` | `/api/` and everything under it |
+| `/login` | exactly `/login` |
+| `*.php` | any path ending in `.php` |
+
+Each route becomes a `handle` (or `handle_path` when the prefix is stripped) block in the generated Caddyfile.
+Routes are written before the host's main handler, in list order.
+
+## Inheriting from the host
+
+A route inherits its host's **Access Control** and **Threat Blocking** unless you give it its own. Choose
+**Use access control specific to this route** on the route's Access Control tab to set different rules, for example to make
+`/admin/*` LAN only while the rest of the site is public. The firewall (WAF) can also be set per route.
+
+## Disabling a route
+
+A disabled route stays saved but is left out of the Caddyfile. This is handy for trying a change without losing
+it.
+
+## Example
+
+A host `app.example.com` that sends everything to `10.0.0.5:3000`, except the API:
+
+```caddyfile
+app.example.com {
+	handle_path /api/* {
+		reverse_proxy http://10.0.0.6:8080
+	}
+	handle {
+		reverse_proxy http://10.0.0.5:3000
+	}
+}
+```
+
+In CMDdy: a reverse-proxy host for `app.example.com` with upstream `10.0.0.5:3000`, and a reverse-proxy route
+for `/api/*` to `10.0.0.6:8080` with **strip prefix** on.
+
+## Related
+
+- [Sites and hosts](sites-and-hosts.md) · [Access control](access-control.md) · [Templates](templates.md)

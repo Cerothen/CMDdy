@@ -1,0 +1,11 @@
+#!/bin/sh
+# prerm for cmddy: stops the service before removal (an upgrade restarts it in postinst).
+set -e
+if [ -d /run/systemd/system ]; then
+	if [ "$1" = "remove" ]; then
+		systemctl disable --now cmddy.service >/dev/null 2>&1 || true
+	else
+		systemctl stop cmddy.service >/dev/null 2>&1 || true
+	fi
+fi
+exit 0
