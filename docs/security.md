@@ -26,7 +26,10 @@ This page describes how it protects itself and what you should do. For advice ab
 - Passwords are stored as **bcrypt** hashes. The first-start password is printed once and never stored in clear.
 - **Lockout** after repeated failed sign-ins, and sign-in takes the same time whether or not a user exists.
 - **Two-factor sign-in** (TOTP) and **passkeys**, and **single sign-on** with OIDC or SAML
-  ([Users and permissions](users-permissions.md)).
+  ([Users and permissions](users-permissions.md)). Single sign-on is off until an admin adds and enables a
+  provider. The protocol work is done by maintained libraries: OpenID Connect by
+  [go-oidc](https://github.com/coreos/go-oidc) and [x/oauth2](https://pkg.go.dev/golang.org/x/oauth2), SAML by
+  [crewjam/saml](https://github.com/crewjam/saml), passkeys by [go-webauthn](https://github.com/go-webauthn/webauthn).
 - Sign-in tokens and API tokens are stored only as **SHA-256 hashes**, so a copy of the database holds no usable
   sign-ins. Changing a password or deleting a user signs them out everywhere; a role change applies on their next
   click.
@@ -41,6 +44,13 @@ This page describes how it protects itself and what you should do. For advice ab
 
 ## Secrets
 
+- **Encrypted at rest.** DNS provider credentials and the stored settings that contain client secrets, tokens
+  and passwords (single sign-on, caddy-security, notifications, SSH tunnel, statistics API) are encrypted in the
+  database with AES-256-GCM. The key is a random value in `secret.key` next to the database (`0600`). This
+  keeps those values out of copies of the database file. It does not help against someone who can read the
+  whole data folder, because the key is there too. Back up `secret.key` with the database: without it the
+  encrypted values cannot be read and must be entered again. Full backups include it.
+- Caddy needs the real values, so the generated Caddyfile still contains them; it is written `0600`.
 - Credentials in the generated Caddyfile (DNS tokens, CrowdSec and other API keys, OAuth client secrets,
   signing keys, password hashes) are shown as `[redacted]` in diffs, history, validation output, and in exports
   by anyone who is not an admin.
