@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func TestAutoCAAndListener(t *testing.T) {
 		}
 	}
 	st, _ := os.Stat(filepath.Join(dir, "ui-tls", "ca.key"))
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // Windows has no Unix modes
 		t.Fatalf("ca.key mode %v", st.Mode())
 	}
 	inf := m.Info()
