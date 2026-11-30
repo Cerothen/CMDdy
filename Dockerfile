@@ -20,7 +20,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}"
 
 FROM ${CADDY_IMAGE} AS caddy
 
-FROM alpine:3.22
+FROM alpine:3.24
 RUN apk add --no-cache ca-certificates tzdata su-exec \
 	&& addgroup -S -g 1000 cmddy \
 	&& adduser -S -D -H -u 1000 -G cmddy -h /data -s /sbin/nologin -g "CMDdy service" cmddy
