@@ -322,6 +322,11 @@ func (h *Handler) handleFullBackup(w http.ResponseWriter, r *http.Request) {
 		addFile(p, "data/"+rel)
 		return nil
 	})
+	// The key for encrypted settings sits next to the database; without it the
+	// restored database cannot decrypt DNS credentials and other stored secrets.
+	if rel, err := filepath.Rel(h.dataDir, h.db.KeyPath()); err != nil || strings.HasPrefix(rel, "..") {
+		addFile(h.db.KeyPath(), "data/"+filepath.Base(h.db.KeyPath()))
+	}
 	// Certificate storage outside the data directory.
 	if rel, err := filepath.Rel(h.dataDir, storage); err != nil || strings.HasPrefix(rel, "..") {
 		_ = filepath.WalkDir(storage, func(p string, d fs.DirEntry, err error) error {
