@@ -21,6 +21,12 @@ on:
       tag:
         description: "Tag to publish (needs docs/releases/<tag>.md or uses generated notes); empty = dry run"
         required: false
+  # release-main.yml calls this with stable: true when main is updated.
+  workflow_call:
+    inputs:
+      stable:
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,6 +39,8 @@ jobs:
     outputs:
       tag: ${{ steps.p.outputs.tag }}
       publish: ${{ steps.p.outputs.publish }}
+      run: ${{ steps.p.outputs.run }}
+      notes: ${{ steps.p.outputs.notes }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -40,9 +48,24 @@ jobs:
       - id: p
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          STABLE: ${{ inputs.stable }}
         run: |
-          tag=""; publish=false
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+          tag=""; publish=false; run=true
+          newest="$(ls docs/releases/v*.md 2>/dev/null | sort -V -r | head -n 1)"
+          if [ "$STABLE" = "true" ]; then
+            # main was updated: release the version of the newest notes without its pre-release
+            # suffix (v0.1.0-beta.2 -> v0.1.0), once.
+            if [ -n "$newest" ]; then
+              t="$(basename "$newest" .md)"; t="${t%%-*}"
+              if git rev-parse -q --verify "refs/tags/$t" >/dev/null; then
+                echo "::notice::$t is already released; nothing to do"; run=false
+              else
+                tag="$t"; publish=true
+              fi
+            else
+              echo "::notice::no release notes in docs/releases; nothing to do"; run=false
+            fi
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"; publish=true
           elif [ -n "$INPUT_TAG" ]; then
             tag="$INPUT_TAG"; publish=true
@@ -58,6 +81,12 @@ jobs:
             echo "::error::invalid tag $tag"; exit 1
           fi
           [ -z "$tag" ] && tag="v0.0.0-dev.${GITHUB_RUN_NUMBER}"
+          # Notes: docs/releases/<tag>.md, else (stable release) the newest notes of that version.
+          notes=""
+          if [ -f "docs/releases/${tag}.md" ]; then notes="docs/releases/${tag}.md"
+          elif [ "$STABLE" = "true" ] && [ -n "$newest" ]; then notes="$newest"; fi
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "Release ${tag} (publish: ${publish})" >> "$GITHUB_STEP_SUMMARY"
@@ -65,6 +94,7 @@ jobs:
   build:
     name: Binaries and packages
     needs: plan
+    if: needs.plan.outputs.run == 'true'
     env:
       TAG: ${{ needs.plan.outputs.tag }}
     runs-on: ubuntu-latest
@@ -126,6 +156,7 @@ jobs:
           - { farch: x86_64, goarch: amd64, runner: ubuntu-latest }
           - { farch: aarch64, goarch: arm64, runner: ubuntu-24.04-arm }
     needs: plan
+    if: needs.plan.outputs.run == 'true'
     env:
       TAG: ${{ needs.plan.outputs.tag }}
     runs-on: ${{ matrix.runner }}
@@ -158,6 +189,7 @@ jobs:
     if: needs.plan.outputs.publish == 'true'
     env:
       TAG: ${{ needs.plan.outputs.tag }}
+      NOTES: ${{ needs.plan.outputs.notes }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -174,11 +206,11 @@ jobs:
           # Creates the tag on this commit when it does not exist yet (dev push with new notes).
           args=(--title "CMDdy ${TAG}" --target "$GITHUB_SHA")
           [[ "$TAG" == *-* ]] && args+=(--prerelease)
-          if [ -f "docs/releases/${TAG}.md" ]; then args+=(--notes-file "docs/releases/${TAG}.md"); else args+=(--generate-notes); fi
+          if [ -n "$NOTES" ]; then args+=(--notes-file "$NOTES"); else args+=(--generate-notes); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             # The release was made in the GitHub UI (which created the tag): attach the files and notes.
             gh release upload "$TAG" dist/* --clobber
-            [ -f "docs/releases/${TAG}.md" ] && gh release edit "$TAG" --notes-file "docs/releases/${TAG}.md"
+            [ -n "$NOTES" ] && gh release edit "$TAG" --notes-file "$NOTES"
             [[ "$TAG" == *-* ]] && gh release edit "$TAG" --prerelease
           else
             gh release create "$TAG" "${args[@]}" dist/*
@@ -187,6 +219,7 @@ jobs:
   docker:
     name: Docker image (GitHub Packages)
     needs: plan
+    if: needs.plan.outputs.run == 'true'
     env:
       TAG: ${{ needs.plan.outputs.tag }}
     runs-on: ubuntu-latest
