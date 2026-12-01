@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -151,19 +152,29 @@ func (m *Manager) DeleteBuiltBinary(name string) error {
 // (Go toolchain if missing, module cache, build cache, temp files) lives in BuildDir;
 // with cleanup the caches and temp files are deleted afterwards.
 func (m *Manager) Build(modules []string, cleanup bool) (BuildResult, error) {
-	var out bytes.Buffer
+	return m.BuildLive(modules, cleanup, nil)
+}
+
+// BuildLive is Build that also copies the build log to live as it is written,
+// so callers can show progress while xcaddy runs.
+func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (BuildResult, error) {
+	var buf bytes.Buffer
+	var out io.Writer = &buf
+	if live != nil {
+		out = io.MultiWriter(&buf, live)
+	}
 	res := BuildResult{}
 
 	for _, d := range []string{m.BuildDir(), filepath.Join(m.BuildDir(), "tmp"), m.BinDir()} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
-			res.Output = out.String()
+			res.Output = buf.String()
 			return res, fmt.Errorf("create %s: %w", d, err)
 		}
 	}
 
-	goBin, goRoot, err := m.ensureGo(&out)
+	goBin, goRoot, err := m.ensureGo(out)
 	if err != nil {
-		res.Output = out.String()
+		res.Output = buf.String()
 		return res, fmt.Errorf("prepare Go toolchain: %w", err)
 	}
 	env := m.goEnv(goRoot)
@@ -180,18 +191,18 @@ func (m *Manager) Build(modules []string, cleanup bool) (BuildResult, error) {
 				path, ver = mod[:at], mod[at+1:]
 			}
 			if err := ValidateModule(path, ver); err != nil {
-				res.Output = out.String()
+				res.Output = buf.String()
 				return res, err
 			}
 			args = append(args, "--with", mod)
 		}
 	}
 
-	xcBin, err := m.ensureXcaddy(&out, goBin, env)
+	xcBin, err := m.ensureXcaddy(out, goBin, env)
 	var cmd *exec.Cmd
 	xcaddyDesc := xcBin
 	if err != nil {
-		fmt.Fprintf(&out, "%v\nFalling back to go run %s\n", err, xcaddyModule)
+		fmt.Fprintf(out, "%v\nFalling back to go run %s\n", err, xcaddyModule)
 		xcaddyDesc = "go run " + xcaddyModule
 		cmd = exec.Command(goBin, append([]string{"run", xcaddyModule}, args...)...)
 	} else {
@@ -199,32 +210,32 @@ func (m *Manager) Build(modules []string, cleanup bool) (BuildResult, error) {
 	}
 	cmd.Dir = filepath.Join(m.BuildDir(), "tmp")
 	cmd.Env = env
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	cmd.Stdout = out
+	cmd.Stderr = out
 
-	fmt.Fprintf(&out, "Go:      %s\nGOROOT:  %s\nxcaddy:  %s\nTarget:  %s\nWorkdir: %s\nOutput:  %s\n\n", goBin, goRoot, xcaddyDesc, TargetPlatform(), m.BuildDir(), target)
+	fmt.Fprintf(out, "Go:      %s\nGOROOT:  %s\nxcaddy:  %s\nTarget:  %s\nWorkdir: %s\nOutput:  %s\n\n", goBin, goRoot, xcaddyDesc, TargetPlatform(), m.BuildDir(), target)
 	err = cmd.Run()
 
 	if cleanup {
-		m.cleanBuildFiles(&out, goBin, env)
+		m.cleanBuildFiles(out, goBin, env)
 	}
 	if err != nil {
 		_ = os.Remove(target)
-		res.Output = out.String()
+		res.Output = buf.String()
 		return res, fmt.Errorf("xcaddy build failed: %w", err)
 	}
 	if !fileExists(target) {
-		res.Output = out.String()
+		res.Output = buf.String()
 		return res, fmt.Errorf("build finished but %s was not created", target)
 	}
-	fmt.Fprintf(&out, "\nBuilt %s\n", target)
+	fmt.Fprintf(out, "\nBuilt %s\n", target)
 	res.Name, res.Path = name, target
-	res.Output = out.String()
+	res.Output = buf.String()
 	return res, nil
 }
 
 // cleanBuildFiles removes caches and temp files from BuildDir, keeping the Go toolchain.
-func (m *Manager) cleanBuildFiles(out *bytes.Buffer, goBin string, env []string) {
+func (m *Manager) cleanBuildFiles(out io.Writer, goBin string, env []string) {
 	fmt.Fprintln(out, "\nCleaning up build files ...")
 	c := exec.Command(goBin, "clean", "-cache", "-modcache")
 	c.Env = env
