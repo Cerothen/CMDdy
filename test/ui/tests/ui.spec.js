@@ -146,3 +146,21 @@ test('theme switch cycles system, light and dark and is remembered', async ({ pa
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(html).toHaveAttribute('data-theme', 'light');
 });
+
+test('Settings > Updates is the second tab and saves the update check', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/settings/updates');
+  await expect(page.locator('#cat-tabs .tab-btn').nth(1)).toHaveAttribute('data-tab', 'updates');
+  await expect(page.locator('#upd-status-card')).toBeVisible();
+  // Nothing newer is known before a check, so Update now stays off.
+  await expect(page.locator('#btn-upd-install')).toBeDisabled();
+  await page.selectOption('#upd-mode', 'off');
+  await page.selectOption('#upd-channel', 'prerelease');
+  await page.fill('#upd-interval', '12');
+  await page.locator('#upd-form button[type=submit]').click();
+  await expect.poll(async () => (await api(page, 'GET', '/api/updates')).data.settings)
+    .toEqual({ mode: 'off', channel: 'prerelease', interval_hours: 12 });
+  await api(page, 'PUT', '/api/updates/settings', { mode: 'notify', channel: 'stable', interval_hours: 24 });
+  expect(errors, errors.join('\n')).toEqual([]);
+});
