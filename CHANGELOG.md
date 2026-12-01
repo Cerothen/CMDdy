@@ -7,6 +7,21 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.01.1610] - 2026-12-01
+
+### Added
+- Layer 4 UDP hosts share HTTPS ports with HTTP/3 (caddy-l4 packet conn wrapper).
+- Security tests: Caddyfile quoting fuzz test, hostile host fields (generator and real Caddy), save-time validation, auth middleware, token limits, WebSocket, help-file traversal, zip slip, status page escaping.
+- Route smoke tests (every API route, malformed bodies), admin lifecycle tests, Caddy supervisor test.
+
+### Changed
+- CI caches Go tools and Playwright; screenshots reuse the test Caddy; coverage table in the job summary; unit tests on Linux and Windows only.
+
+### Fixed
+- Caddyfile injection through Unicode spaces in single-token fields.
+- Values with a backtick plus \" or a trailing backslash broke out of their quotes.
+- Bad plugin module path and unknown profile type return 400, not 5xx.
+
 ## [2026.12.01.1451] - 2026-12-01
 
 ### Added
