@@ -154,3 +154,21 @@ test('a running Caddy build shows a sticky progress bar away from the Build Cent
   await expect(page.locator('#bp-stage')).toHaveText('Downloading modules');
   build = { state: 'done', name: 'caddy_x', output: 'ok\n', steps: 6 };
 });
+
+test('clicking a request shows why it was blocked as the decision steps', async ({ page }) => {
+  await page.route(/\/api\/requests\?/, (route) => route.fulfill({ json: { total: 1, rows: [
+    { id: 7, ts: new Date().toISOString(), host: 'shop.example.com', host_id: 42, method: 'GET', path: '/admin', status: 403, duration_ms: 3, ip: '203.0.113.9', country: 'XX', category: 'blocked_ip', reason: 'IP access list' },
+  ] } }));
+  await page.route('**/api/hosts/42/test-request', (route) => route.fulfill({ json: {
+    verdict: 'Blocked (403)', ip: '203.0.113.9', path: '/admin',
+    steps: [{ rule: 'LAN only', result: 'skip', detail: 'off' }, { rule: 'IP access list "Office"', result: 'block', detail: '203.0.113.9 is not allowed', section: 'Access Control' }],
+  } }));
+  await signIn(page);
+  await page.goto('/#/requests');
+  await page.locator('.rq-row[data-id="7"]').click();
+  const box = page.locator('#rd-why-box');
+  await expect(box.locator('legend')).toHaveText('Why was this blocked?');
+  await expect(box.locator('.tester-verdict')).toContainText('Blocked (403)');
+  await expect(box.locator('.tester-steps li')).toHaveCount(2);
+  await expect(box.locator('.tester-block')).toContainText('IP access list "Office"');
+});
