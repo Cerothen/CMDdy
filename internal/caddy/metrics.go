@@ -31,7 +31,7 @@ type Metrics struct {
 	// UpstreamsHealthy is Caddy's health result per reverse_proxy upstream dial address
 	// (1 healthy, 0 not), from caddy_reverse_proxy_upstreams_healthy.
 	UpstreamsHealthy map[string]float64 `json:"upstreams_healthy,omitempty"`
-	FetchedAt         time.Time                 `json:"fetched_at"`
+	FetchedAt        time.Time          `json:"fetched_at"`
 }
 
 // MetricsCache holds a time-limited cached copy of the metrics.

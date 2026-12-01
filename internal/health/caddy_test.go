@@ -56,7 +56,8 @@ func TestProviderDialAndAddr(t *testing.T) {
 	if _, _, ok := ProviderDial(&models.ForwardAuthProvider{URL: "not a url"}); ok {
 		t.Error("bad URL accepted")
 	}
-	bind, up, site := InternalAuthAddr(t.TempDir(), 3)
+	// A short folder: on macOS t.TempDir() is too long for a socket path.
+	bind, up, site := InternalAuthAddr("/tmp/cmddy-t", 3)
 	if UnixSockets() {
 		if !strings.HasPrefix(bind, "unix/") || bind != up || site != "http://" || !strings.HasSuffix(up, "auth-3.sock") {
 			t.Errorf("unix: %s %s %s", bind, up, site)

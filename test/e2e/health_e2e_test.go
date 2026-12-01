@@ -115,8 +115,19 @@ func TestCaddyHealthAndForwardAuth(t *testing.T) {
 		t.Fatalf("signed in got %d %q", code, body)
 	}
 	st := e.waitOverall(id, "up")
-	if st["checked_by"] != "caddy" || st["auth_state"] != "up" {
+	if st["checked_by"] != "caddy" {
 		t.Errorf("all up: %+v", st)
+	}
+	// The sign-in server's first result can come a poll after the host's.
+	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(time.Second) {
+		var all map[string]map[string]any
+		e.getJSON("/api/health", &all)
+		if st = all[fmt.Sprint(id)]; st != nil && st["auth_state"] == "up" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sign-in server never reported up: %+v", st)
+		}
 	}
 
 	t.Run("route down is a partial outage", func(t *testing.T) {
