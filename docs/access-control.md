@@ -56,8 +56,13 @@ Forward auth asks another service whether a request is allowed. Presets are incl
 and Pocket ID work through oauth2-proxy.
 
 - **Pass-through paths** skip sign-in (for example `/api/*` for an app with its own tokens).
-- A provider can have a **health check**. While it is down, protected hosts show a "sign-in unavailable" page
-  (503) instead of an error.
+- Every host that uses a provider signs in through one **internal proxy** of that provider, which listens on a
+  Unix socket in the data folder (a loopback port from 47800 on Windows). Caddy health-checks the provider there,
+  using its **health check path** (preset defaults: Authelia `/api/health`, Authentik `/-/health/live/`,
+  oauth2-proxy `/ping`, Tinyauth `/api/healthz`); without a path a failed sign-in marks it down for 30 seconds.
+- While the provider is down, protected hosts show a "sign-in unavailable" page (503), and the host shows
+  **Sign-in down** instead of a backend outage. The page is served by Caddy's error handling, so no reload is
+  needed.
 
 ## caddy-security
 
