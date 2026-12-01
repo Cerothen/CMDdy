@@ -1204,7 +1204,7 @@ option:disabled { color: var(--text-muted); }
 /* Sidebar brand: logo and name centred, the name about 85% of the logo's height. The brand
    frame and the page title bar share one height so their bottom borders line up. */
 :root { --header-h: 64px; }
-.sidebar-header { height: var(--header-h); padding: 0 40px; justify-content: center; gap: 10px; }
+.sidebar-header { height: var(--header-h); padding: 0 40px; justify-content: center; gap: 10px; flex-shrink: 0; box-sizing: border-box; }
 .sidebar-header .brand-logo { width: 36px; height: 36px; }
 .sidebar-header .brand-title { font-size: 30px; line-height: 1; letter-spacing: 0.01em; }
 .sidebar-header .sidebar-collapse { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); margin: 0; }
