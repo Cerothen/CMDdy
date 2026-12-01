@@ -60,3 +60,52 @@ test('host dialog: route changes enable Save and are only stored with the host',
   await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('dashboard widgets can be removed, added back, resized and reordered, and the layout is kept', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_layout')).forEach((k) => localStorage.removeItem(k)));
+  await page.goto('/#/dashboard');
+  const grid = page.locator('#dash-grid');
+  const w = (id) => grid.locator(`.dw[data-w="${id}"]`);
+  await expect(w('supervisor')).toBeVisible();
+  await expect(w('supervisor').locator('.dw-tools')).toBeHidden();
+  await page.click('#dash-edit');
+  await expect(w('supervisor').locator('.dw-tools')).toBeVisible();
+
+  await w('perf').locator('.dw-remove').click();
+  await expect(w('perf')).toBeHidden();
+  await expect(page.locator('#dash-add option[value="perf"]')).toHaveCount(1);
+  await w('health').locator('.dw-width').selectOption('6');
+  const widthOf = (id) => w(id).evaluate((el) => el.getBoundingClientRect().width);
+  const full = await widthOf('supervisor');
+  expect(await widthOf('health')).toBeLessThan(full * 0.6);
+
+  // Corner drag sets a fixed height; Auto height clears it.
+  const box = await w('binary').locator('.dw-resize').boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 5, box.y + 150, { steps: 5 });
+  await page.mouse.up();
+  await expect(w('binary')).toHaveClass(/dw-fixed/);
+
+  // Drag the logs widget above the supervisor.
+  await w('logs').locator('.dw-grip').dragTo(w('supervisor'), { targetPosition: { x: 20, y: 5 } });
+  await expect.poll(() => grid.locator('.dw').first().getAttribute('data-w')).toBe('logs');
+
+  await page.reload();
+  await expect(grid.locator('.dw').first()).toHaveAttribute('data-w', 'logs');
+  await expect(w('perf')).toBeHidden();
+  await expect(w('binary')).toHaveClass(/dw-fixed/);
+  expect(await widthOf('health')).toBeLessThan(full * 0.6);
+
+  await page.click('#dash-edit');
+  await page.selectOption('#dash-add', 'perf');
+  await expect(w('perf')).toBeVisible();
+  await expect(grid.locator('.dw:not(.dw-hidden)').last()).toHaveAttribute('data-w', 'perf');
+  await page.click('#dash-reset');
+  await page.locator('[data-act="yes"]').click();
+  await expect(grid.locator('.dw').first()).toHaveAttribute('data-w', 'supervisor');
+  await expect(w('binary')).not.toHaveClass(/dw-fixed/);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

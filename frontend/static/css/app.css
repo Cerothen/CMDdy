@@ -1253,3 +1253,27 @@ option:disabled { color: var(--text-muted); }
 .site-card.filtered-selected .drag-handle, .site-card.filtered-selected .site-meta, .site-card.filtered-selected .site-notes,
 .site-card.filtered-selected .site-stats, .site-card.filtered-selected .site-routes, .site-card.filtered-selected .site-actions,
 .site-card.filtered-selected .order-num, .site-card.filtered-selected .site-title > :not(.site-name) { display: none; }
+
+/* Dashboard widgets: a 12-column grid; --w is the width in columns, --h a fixed height. */
+.dash-toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.dash-toolbar .dash-edit-only { display: none; }
+.dash-toolbar.is-editing .dash-edit-only { display: inline-flex; }
+.dash-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.dw { grid-column: span var(--w, 12); position: relative; min-width: 0; display: flex; flex-direction: column; }
+.dw > .card, .dw > .stat-card { margin: 0; flex: 1 1 auto; min-height: 0; }
+.dw-fixed { height: var(--h); }
+.dw-fixed > .card, .dw-fixed > .stat-card { overflow: auto; }
+.dw-hidden, .dw-empty { display: none; }
+.dw > .card.hidden { display: none; }
+.dw-tools { display: none; align-items: center; gap: 6px; padding: 4px 6px; margin-bottom: 4px;
+  background: var(--bg-elevated); border: 1px dashed var(--border-hover); border-radius: var(--radius); }
+.dw-tools .dw-name { flex: 1; font-size: 0.8rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw-grip { cursor: grab; padding: 0 4px; color: var(--text-muted); user-select: none; }
+.dw-resize { display: none; position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; cursor: nwse-resize;
+  border-right: 3px solid var(--accent); border-bottom: 3px solid var(--accent); border-radius: 0 0 4px 0; touch-action: none; }
+.dash-editing .dw-tools { display: flex; }
+.dash-editing .dw-resize { display: block; }
+.dash-editing .dw-empty { display: flex; opacity: 0.6; }
+.dash-editing .dw-empty > .card.hidden { display: block; }
+.dw-dragging { opacity: 0.4; }
+@media (max-width: 900px) { .dw { grid-column: span 12; } }
