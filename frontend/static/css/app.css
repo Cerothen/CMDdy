@@ -533,6 +533,8 @@ input[type="search"], input[type="url"] {
 .sc-title { font-size: 0.86rem; font-weight: 600; white-space: nowrap; }
 .sc-sub { font-size: 0.74rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.cat-help { margin-left: auto; align-self: center; white-space: nowrap; font-size: 0.82rem; padding: 4px 10px; color: var(--accent); text-decoration: none; }
+.cat-help:hover { text-decoration: underline; }
 .sidebar-tunnel { display: block; margin-top: 8px; color: inherit; text-decoration: none; }
 .sidebar-tunnel:hover { border-color: var(--border-hover); }
 #sidebar-tunnel.hidden { display: none !important; }

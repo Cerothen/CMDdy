@@ -1929,35 +1929,35 @@
   // every field). cards lists the ids to show; without it everything is shown.
   const CATEGORIES = {
     certs: [
-      { k: 'acme', l: 'ACME & DNS-01', feat: 'tls', src: [{ page: 'tls' }] },
-      { k: 'certs', l: 'Certificates', feat: 'certs', src: [{ page: 'certs', cards: ['certs-inuse-card', 'certs-list-card'] }] },
-      { k: 'wildcards', l: 'Wildcards', feat: 'certs', src: [{ page: 'certs', cards: ['certs-wild-card'] }] },
-      { k: 'storage', l: 'Storage', feat: 'certs', src: [{ page: 'certs', cards: ['certs-storage-card'] }] },
-      { k: 'localca', l: 'Local CA', feat: 'certs', src: [{ page: 'certs', cards: ['certs-ca-card'] }] },
+      { k: 'acme', l: 'ACME & DNS-01', help: 'docs/certificates-tls.md#acme--dns-01', feat: 'tls', src: [{ page: 'tls' }] },
+      { k: 'certs', l: 'Certificates', help: 'docs/certificates-tls.md#certificates', feat: 'certs', src: [{ page: 'certs', cards: ['certs-inuse-card', 'certs-list-card'] }] },
+      { k: 'wildcards', l: 'Wildcards', help: 'docs/certificates-tls.md#wildcards', feat: 'certs', src: [{ page: 'certs', cards: ['certs-wild-card'] }] },
+      { k: 'storage', l: 'Storage', help: 'docs/certificates-tls.md', feat: 'certs', src: [{ page: 'certs', cards: ['certs-storage-card'] }] },
+      { k: 'localca', l: 'Local CA', help: 'docs/certificates-tls.md#local-ca', feat: 'certs', src: [{ page: 'certs', cards: ['certs-ca-card'] }] },
     ],
     threats: [
-      { k: 'overview', l: 'Overview', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-test-card', 'thr-watch-card'] }] },
-      { k: 'fail2ban', l: 'fail2ban', plugin: 'fail2ban', feat: 'threats', src: [{ page: 'threats', cards: ['thr-f2b-card'] }, { settings: 'threats', cards: ['gs-threat-card'] }] },
-      { k: 'crowdsec', l: 'CrowdSec', plugin: 'crowdsec', feat: 'threats', src: [{ page: 'threats', cards: ['thr-cs-card'] }, { settings: 'threats', cards: ['gs-cs-card'] }] },
-      { k: 'waf', l: 'Web firewall', plugin: 'waf', feat: 'threats', src: [{ page: 'threats', cards: ['thr-waf-card'] }] },
-      { k: 'geoip', l: 'GeoIP', plugin: 'geoip', feat: 'settings', src: [{ settings: 'geoip' }] },
+      { k: 'overview', l: 'Overview', help: 'docs/threat-blocking.md', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-test-card', 'thr-watch-card'] }] },
+      { k: 'fail2ban', l: 'fail2ban', help: 'docs/threat-blocking.md#fail2ban', plugin: 'fail2ban', feat: 'threats', src: [{ page: 'threats', cards: ['thr-f2b-card'] }, { settings: 'threats', cards: ['gs-threat-card'] }] },
+      { k: 'crowdsec', l: 'CrowdSec', help: 'docs/threat-blocking.md#crowdsec', plugin: 'crowdsec', feat: 'threats', src: [{ page: 'threats', cards: ['thr-cs-card'] }, { settings: 'threats', cards: ['gs-cs-card'] }] },
+      { k: 'waf', l: 'Web firewall', help: 'docs/threat-blocking.md#web-firewall-coraza-waf', plugin: 'waf', feat: 'threats', src: [{ page: 'threats', cards: ['thr-waf-card'] }] },
+      { k: 'geoip', l: 'GeoIP', help: 'docs/threat-blocking.md#geoip-country-filters', plugin: 'geoip', feat: 'settings', src: [{ settings: 'geoip' }] },
     ],
     monitoring: [
-      { k: 'health', l: 'Health checks', feat: 'settings', src: [{ settings: 'health' }] },
-      { k: 'notify', l: 'Notifications', feat: 'settings', src: [{ settings: 'notify' }] },
-      { k: 'stats', l: 'Statistics', feat: 'settings', src: [{ settings: 'stats' }] },
-      { k: 'reqlog', l: 'Request history', feat: 'settings', src: [{ settings: 'reqlog' }] },
-      { k: 'statsapi', l: 'Statistics API', feat: 'settings', src: [{ settings: 'statsapi' }] },
-      { k: 'status', l: 'Status page', feat: 'settings', src: [{ settings: 'status' }] },
+      { k: 'health', l: 'Health checks', help: 'docs/monitoring.md#health-checks', feat: 'settings', src: [{ settings: 'health' }] },
+      { k: 'notify', l: 'Notifications', help: 'docs/monitoring.md#notifications', feat: 'settings', src: [{ settings: 'notify' }] },
+      { k: 'stats', l: 'Statistics', help: 'docs/monitoring.md#statistics', feat: 'settings', src: [{ settings: 'stats' }] },
+      { k: 'reqlog', l: 'Request history', help: 'docs/monitoring.md#request-history', feat: 'settings', src: [{ settings: 'reqlog' }] },
+      { k: 'statsapi', l: 'Statistics API', help: 'docs/monitoring.md#statistics-api', feat: 'settings', src: [{ settings: 'statsapi' }] },
+      { k: 'status', l: 'Status page', help: 'docs/monitoring.md#status-page', feat: 'settings', src: [{ settings: 'status' }] },
     ],
     settings: [
-      { k: 'caddy', l: 'Caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
-      { k: 'updates', l: 'Updates', feat: 'settings', admin: true, src: [{ page: 'updates' }] },
-      { k: 'requests', l: 'HTTPS & unknown hosts', feat: 'settings', src: [{ settings: 'requests' }] },
-      { k: 'tunnel', l: 'SSH tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
-      { k: 'webui', l: 'Web UI', feat: 'settings', src: [{ settings: 'webui' }] },
-      { k: 'sso', l: 'Single sign-on', feat: 'settings', admin: true, src: [{ settings: 'sso' }] },
-      { k: 'history', l: 'History & backup', feat: 'settings', src: [{ settings: 'history' }] },
+      { k: 'caddy', l: 'Caddy', help: 'docs/settings.md#caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
+      { k: 'updates', l: 'Updates', help: 'docs/settings.md#updates', feat: 'settings', admin: true, src: [{ page: 'updates' }] },
+      { k: 'requests', l: 'HTTPS & unknown hosts', help: 'docs/settings.md#https--unknown-hosts', feat: 'settings', src: [{ settings: 'requests' }] },
+      { k: 'tunnel', l: 'SSH tunnel', help: 'docs/settings.md#ssh-tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
+      { k: 'webui', l: 'Web UI', help: 'docs/settings.md#web-ui', feat: 'settings', src: [{ settings: 'webui' }] },
+      { k: 'sso', l: 'Single sign-on', help: 'docs/settings.md#single-sign-on', feat: 'settings', admin: true, src: [{ settings: 'sso' }] },
+      { k: 'history', l: 'History & backup', help: 'docs/settings.md#history--backup', feat: 'settings', src: [{ settings: 'history' }] },
     ],
   };
   // Where the old Global Settings tabs moved (keeps bookmarks and in-app links working).
@@ -1994,7 +1994,7 @@
     const main = document.getElementById('main-content');
     const tabs = categoryTabs(cat);
     const plug = (t) => (t.plugin && !capOk(t.plugin) ? ` <span class="tab-plugin" title="${esc(pluginTip(t.plugin))}">&#9679;</span>` : '');
-    main.innerHTML = `<div class="tabs settings-tabs" id="cat-tabs">${tabs.map((t) => `<button type="button" class="tab-btn" data-tab="${t.k}">${esc(t.l)}${plug(t)}</button>`).join('')}</div>
+    main.innerHTML = `<div class="tabs settings-tabs" id="cat-tabs">${tabs.map((t) => `<button type="button" class="tab-btn" data-tab="${t.k}">${esc(t.l)}${plug(t)}</button>`).join('')}<a id="cat-help" class="cat-help hidden" href="#/help/docs/index.md" title="Open the built-in help for this page">&#10067; Help</a></div>
       <div id="cat-pane"></div>`;
     const setTab = (k) => {
       const tab = tabs.find((t) => t.k === k) || tabs[0];
@@ -2003,6 +2003,9 @@
       main.querySelectorAll('#cat-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab.k));
       localStorage.setItem(`cmddy_cat_${cat}`, tab.k);
       if (window.location.hash !== `#/${cat}/${tab.k}`) window.history.replaceState(null, '', `#/${cat}/${tab.k}`);
+      const help = document.getElementById('cat-help');
+      help.classList.toggle('hidden', !tab.help);
+      if (tab.help) { help.href = `#/help/${tab.help}`; help.title = `Help: ${tab.l}`; }
       const pane = document.getElementById('cat-pane');
       pane.innerHTML = '';
       state.roots = {};

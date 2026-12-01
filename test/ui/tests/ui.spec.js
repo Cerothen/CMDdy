@@ -340,3 +340,25 @@ test('sidebar shows the tunnel status only while the tunnel is on', async ({ pag
   await expect(page.locator('#st-title')).toHaveText('Tunnel connected');
   await expect(page.locator('#st-sub')).toContainText('2 reconnects');
 });
+
+test('every global settings tab links to an existing help article heading', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  for (const cat of ['settings', 'monitoring', 'threats', 'certs']) {
+    await page.goto(`/#/${cat}`);
+    const keys = await page.locator('#cat-tabs .tab-btn').evaluateAll((bs) => bs.map((b) => b.dataset.tab));
+    for (const k of keys) {
+      await page.locator(`#cat-tabs .tab-btn[data-tab="${k}"]`).click();
+      const help = page.locator('#cat-help');
+      await expect(help).toBeVisible();
+      const href = await help.getAttribute('href');
+      expect(href).toMatch(/^#\/help\/docs\/[\w-]+\.md/);
+      const anchor = href.split('#')[2];
+      await help.click();
+      await expect(page.locator('#help-doc h1')).toBeVisible();
+      if (anchor) await expect(page.locator(`#help-doc [id="${anchor}"]`), `${cat}/${k} → ${href}`).toHaveCount(1);
+      await page.goto(`/#/${cat}`);
+    }
+  }
+  expect(errors).toEqual([]);
+});
