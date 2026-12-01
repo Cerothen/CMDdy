@@ -581,11 +581,11 @@ pkg add ./cmddy-opnsense-amd64.pkg
 Run it as root on the firewall (console option 8 or SSH). Because OPNsense itself uses ports 80 and 443, the package
 sets Caddy's ports to **10080 (HTTP) and 10443 (HTTPS)** in `/usr/local/etc/cmddy/config.yaml`; change them later in
 Settings → Caddy. It creates the `cmddy` account, the data folder `/var/db/cmddy` and the log
-`/var/log/cmddy/cmddy.log`, starts the service and starts it at boot. It also adds `configctl cmddy
+`/var/log/cmddy/cmddy.log` (or `/var/db/cmddy/log/cmddy.log` when `/var/log` is full), starts the service and starts it at boot. It also adds `configctl cmddy
 start|stop|restart|status`, a Monit check that restarts CMDdy if it stops (turn on **Services → Monit**), and
 a **Services → CMDdy (Caddy)** page in the OPNsense menu with the service status, Start/Stop/Restart buttons and
 an **Open CMDdy** button. CMDdy is also listed with the other services on the Lobby dashboard and under System →
-Diagnostics → Services. The web interface is on port 8443: allow it from your LAN only. To serve sites to the internet, add NAT port forwards from
+Diagnostics → Services. The web interface is on port 10440: allow it from your LAN only. To serve sites to the internet, add NAT port forwards from
 WAN 80/443 to 127.0.0.1 10080/10443 after moving the OPNsense GUI off 443. `pkg delete cmddy` keeps the config and
 data. Details: `/usr/local/share/doc/cmddy/README-opnsense.md`.
 
