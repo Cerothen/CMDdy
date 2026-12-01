@@ -377,6 +377,20 @@ test('sites: Layer 4 hosts are listed in their own group above HTTP(S) hosts', a
   expect(errors).toEqual([]);
 });
 
+test('sites: Layer 4 hosts say they cannot start when Caddy lacks caddy-l4', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.route('**/api/plugins/capabilities', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), l4: false } });
+  });
+  await signIn(page);
+  const l4 = (await api(page, 'POST', '/api/hosts', { name: 'nol4-ssh', type: 'l4', l4_matcher: 'ssh', dest_host: '10.0.0.10', dest_port: '22', port_80: false, port_443: false, custom_ports: '23457' })).data.id;
+  await page.goto('/#/sites');
+  await expect(page.locator(`.site-card[data-id="${l4}"] .l4-cant-start`)).toBeVisible();
+  await api(page, 'DELETE', `/api/hosts/${l4}`);
+  expect(errors).toEqual([]);
+});
+
 test('sidebar shows the tunnel status only while the tunnel is on', async ({ page }) => {
   let tunnel = null;
   await page.route('**/api/status', async (route) => {
