@@ -83,6 +83,57 @@
   color-scheme: light;
 }
 
+/* Named themes (theme.js sets data-palette). Harbour Night and Seafoam Day are the
+   :root and light colours above; the others override the main surface colours. */
+:root[data-palette="ember"] {
+  --bg: #17110e; --bg-elevated: #1e1612; --card: #251b16; --card-hover: #2f231c;
+  --accent: #f08a4b; --accent-hover: #f6a979; --accent-soft: rgba(240, 138, 75, 0.15);
+  --info: #f2b56b; --text: #f7ece3; --text-muted: #c2a796; --border: #43322a; --border-hover: #6a4e40;
+  --input-bg: #1a130f; --code-bg: #120c09; --code-text: #f1e2d6; --login-glow: #3a1f12;
+  --scroll-hover: #6a4e40; --nav-section: #a0826f; --line-num: #806452; --log-time: #a0826f;
+  --overlay: rgba(14, 8, 5, 0.72); --brand-coral: #ff7a59;
+}
+:root[data-palette="canopy"] {
+  --bg: #0f1a14; --bg-elevated: #13211a; --card: #182a20; --card-hover: #1f3529;
+  --accent: #5cc98a; --accent-hover: #86dba8; --accent-soft: rgba(92, 201, 138, 0.14);
+  --info: #7fd3b0; --text: #eaf4ec; --text-muted: #9dbca8; --border: #2b4535; --border-hover: #46694f;
+  --input-bg: #11201a; --code-bg: #0a140f; --code-text: #d9eade; --login-glow: #15301f;
+  --scroll-hover: #46694f; --nav-section: #789c84; --line-num: #5b7d66; --log-time: #789c84;
+  --overlay: rgba(5, 12, 8, 0.72);
+}
+:root[data-palette="frost"] {
+  --bg: #1f2430; --bg-elevated: #252b38; --card: #2b3240; --card-hover: #333b4b;
+  --accent: #88c0d0; --accent-hover: #a9d3df; --accent-soft: rgba(136, 192, 208, 0.15);
+  --info: #81a1c1; --text: #eceff4; --text-muted: #aab4c6; --border: #3e4759; --border-hover: #586377;
+  --input-bg: #232937; --code-bg: #1a1e28; --code-text: #e5e9f0; --login-glow: #2a3446;
+  --scroll-hover: #586377; --nav-section: #8893a8; --line-num: #6b768c; --log-time: #8893a8;
+  --overlay: rgba(12, 15, 22, 0.7);
+}
+:root[data-palette="dusk"] {
+  --bg: #17142a; --bg-elevated: #1d1934; --card: #241f3e; --card-hover: #2d274b;
+  --accent: #b69cff; --accent-hover: #cdbcff; --accent-soft: rgba(182, 156, 255, 0.15);
+  --info: #9fb6ff; --text: #f1edff; --text-muted: #b0a8cf; --border: #3a3360; --border-hover: #574e86;
+  --input-bg: #1a1630; --code-bg: #110e20; --code-text: #e4defc; --login-glow: #2c2152;
+  --scroll-hover: #574e86; --nav-section: #8d85b0; --line-num: #6d6592; --log-time: #8d85b0;
+  --overlay: rgba(10, 8, 22, 0.72); --brand-coral: #ff8fb1;
+}
+:root[data-palette="terminal"] {
+  --bg: #0a0d0a; --bg-elevated: #0f130f; --card: #131913; --card-hover: #1a221a;
+  --accent: #39d96b; --accent-hover: #6be891; --accent-soft: rgba(57, 217, 107, 0.13);
+  --info: #5fd4c4; --text: #d8f5dc; --text-muted: #8fb596; --border: #24332a; --border-hover: #3c5444;
+  --input-bg: #0d110d; --code-bg: #050705; --code-text: #b8f0c2; --login-glow: #0f2414;
+  --scroll-hover: #3c5444; --nav-section: #6f9677; --line-num: #4f6f57; --log-time: #6f9677;
+  --overlay: rgba(0, 0, 0, 0.75);
+}
+:root[data-palette="paper"] {
+  --bg: #f6f1e7; --bg-elevated: #fffbf3; --card: #fffbf3; --card-hover: #f1e9da;
+  --accent: #9a5b1e; --accent-hover: #7d4813; --accent-soft: rgba(154, 91, 30, 0.1);
+  --info: #4f6f8f; --text: #3a2c1e; --text-muted: #6f5d4a; --border: #e2d6c2; --border-hover: #c4b294;
+  --input-bg: #fffdf8; --code-bg: #faf5ea; --code-text: #3a2c1e; --login-glow: #efe2c8;
+  --scroll-hover: #c4b294; --nav-section: #8f7b64; --line-num: #ab9a83; --log-time: #8f7b64;
+  --overlay: rgba(60, 44, 28, 0.4); --brand-coral: #c4493b;
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 body {
@@ -1053,7 +1104,7 @@ option:disabled { color: var(--text-muted); }
 @media (max-width: 600px) { .help-doc { padding: 16px; } }
 
 /* Theme switch in the top bar */
-.theme-toggle { font-size: 1rem; min-width: 34px; }
+.theme-select { width: auto; max-width: 190px; padding: 4px 8px; font-size: 0.85rem; }
 .cert-issue-error { margin-top: 6px; max-width: 520px; white-space: normal; word-break: break-word; color: var(--danger); }
 .cert-issue-error .mono { color: var(--text); }
 .waf-uri { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
