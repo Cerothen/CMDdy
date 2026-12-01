@@ -1012,10 +1012,13 @@
     const ov = openOverlay('Setup guide', '<div id="wz-body"></div><div class="wz-nav"><button type="button" class="btn btn-secondary" id="wz-back">Back</button><span class="muted small" id="wz-step"></span><button type="button" class="btn btn-primary" id="wz-next">Next</button></div>', {
       large: true,
       sticky: needCaddy,
-      canClose: () => !needCaddy || cb.state !== 'running',
+      canClose: () => !needCaddy || cbReady(),
       onClose: () => { clearTimeout(cbTimer); localStorage.setItem('cmddy_setup_seen', '1'); },
     });
     const $ = (s) => ov.el.querySelector(s);
+    // The close button stays hidden until the first Caddy is built.
+    const lockClose = () => { const x = ov.el.querySelector('.modal-x'); x.disabled = needCaddy && !cbReady(); x.classList.toggle('hidden', x.disabled); };
+    lockClose();
     const showCaddyBuild = (r) => {
       cb = r || cb;
       const st = $('#wz-cb-state');
@@ -1033,6 +1036,7 @@
           : `${esc(cb.stage || 'Building Caddy')}${cb.step ? ` (step ${cb.step} of ${cb.steps})` : ''}... This can take several minutes.`);
       $('#wz-cb-retry-row').classList.toggle('hidden', cb.state !== 'failed');
       if (step === 0) $('#wz-next').disabled = !cbReady();
+      lockClose();
     };
     const pollCaddyBuild = async () => {
       clearTimeout(cbTimer);
