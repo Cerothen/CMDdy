@@ -46,6 +46,7 @@ var apiSummaries = map[string]string{
 	"GET /api/certs/in-use":              "Certificates currently served for your hosts, with renewal status.",
 	"POST /api/certs/check":              "Check served certificates now (reload Caddy if a renewed one isn't in use yet).",
 	"POST /api/certs/renew":              "Re-issue a certificate.",
+	"POST /api/custom-certs":             "Import a certificate and private key (PEM) from an external source.",
 	"DELETE /api/certs":                  "Delete a certificate from Caddy's storage (moved to cert-backups).",
 	"GET /api/dns-providers":             "List the configured DNS-01 challenge providers (secrets masked).",
 	"POST /api/dns-providers":            "Add a DNS-01 challenge provider.",

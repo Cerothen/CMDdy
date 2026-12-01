@@ -110,3 +110,20 @@ test('GeoIP tab: missing database is a top banner and the global country filter 
   await expect(page.locator('#gs-geo-filter-card h3')).toHaveText('Global country filter');
   await expect(page.locator('#gs-geo-filter-card #gs-geoip-mode')).toBeVisible();
 });
+
+test('certificates tab offers importing certificates, and hosts pick a custom certificate from a list', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/certs/certs');
+  await expect(page.locator('#certs-custom-card h3')).toHaveText('Imported certificates');
+  await expect(page.locator('#custom-cert-file')).toBeAttached();
+  await expect(page.locator('#certs-custom-card')).toContainText('PKCS#12');
+  const r = await api(page, 'POST', '/api/hosts', { name: 'custom-cert', hostnames: `cc-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
+  await page.goto('/#/sites');
+  await page.locator(`.site-card[data-id="${r.data.id}"] .btn-edit-host`).click();
+  await page.locator('#site-modal-tabs .tab-btn[data-tab="tls"]').click();
+  await page.selectOption('#h-tls-mode', 'custom');
+  await expect(page.locator('#h-tls-custom')).toBeVisible();
+  await expect(page.locator('input#h-tls-cert[type=hidden]')).toBeAttached(); // no free-typed paths
+  await page.keyboard.press('Escape');
+  await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
+});

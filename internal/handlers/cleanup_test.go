@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -10,11 +11,21 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/Cerothen/CMDdy/internal/audit"
+	"github.com/Cerothen/CMDdy/internal/auth"
+	"github.com/Cerothen/CMDdy/internal/caddy"
+	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/database"
+	"github.com/Cerothen/CMDdy/internal/plugins"
 )
 
 // selfSigned returns a PEM certificate and key for names, valid for life from now.
@@ -224,3 +235,78 @@ func TestDNSProvidersAPI(t *testing.T) {
 }
 
 func bytesContain(b []byte, s string) bool { return strings.Contains(string(b), s) }
+
+// handlerServer is round20Server that also returns the handler.
+func handlerServer(t *testing.T) (*Handler, http.Handler, *http.Cookie) {
+	t.Helper()
+	tmp := t.TempDir()
+	db, err := database.New(filepath.Join(tmp, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	hash, _ := bcrypt.GenerateFromPassword([]byte("secret123"), bcrypt.MinCost)
+	h := New(db, auth.New(db, "admin", string(hash)), caddy.NewSupervisor("caddy", "http://localhost:2019", tmp, db),
+		caddy.NewMetricsCollector("http://localhost:2019"), caddyfile.New(db, tmp, "http://localhost:2019"),
+		plugins.New(db, "go", "xcaddy", "caddy", tmp), audit.New(db))
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/login", bytes.NewBufferString(`{"username":"admin","password":"secret123"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
+	}
+	return h, mux, rec.Result().Cookies()[0]
+}
+
+// Imported certificates: validated, written for Caddy, listed with their hosts, protected
+// from deletion while used, and included in the expiry warnings.
+func TestImportCustomCertificate(t *testing.T) {
+	h, mux, c := handlerServer(t)
+	crt, key := selfSigned(t, 10*24*time.Hour, "shop.example.com")
+	_, otherKey := selfSigned(t, 10*24*time.Hour, "other.example.com")
+	body := func(name string, crt, key []byte) string {
+		b, _ := json.Marshal(map[string]string{"name": name, "cert": string(crt), "key": string(key)})
+		return string(b)
+	}
+	if code, _ := call20(t, mux, c, "POST", "/api/custom-certs", body("bad", crt, otherKey)); code != http.StatusBadRequest {
+		t.Fatalf("mismatched key accepted: %d", code)
+	}
+	if code, _ := call20(t, mux, c, "POST", "/api/custom-certs", body("der", []byte("\x30\x82binary"), key)); code != http.StatusBadRequest {
+		t.Fatalf("non-PEM accepted: %d", code)
+	}
+	code, b := call20(t, mux, c, "POST", "/api/custom-certs", body("", crt, key))
+	if code != http.StatusCreated {
+		t.Fatalf("import: %d %s", code, b)
+	}
+	var cc struct {
+		ID       int64  `json:"id"`
+		Name     string `json:"name"`
+		CertFile string `json:"cert_file"`
+		KeyFile  string `json:"key_file"`
+		Status   string `json:"status"`
+	}
+	_ = json.Unmarshal(b, &cc)
+	if cc.Name != "shop.example.com" || cc.Status != "expiring" {
+		t.Fatalf("imported = %+v", cc)
+	}
+	if got, err := os.ReadFile(cc.KeyFile); err != nil || !strings.Contains(string(got), "PRIVATE KEY") {
+		t.Fatalf("key file: %v", err)
+	}
+	hb, _ := json.Marshal(map[string]any{"name": "Shop", "hostnames": "shop.example.com", "type": "reverse_proxy", "dest_host": "127.0.0.1", "dest_port": "80",
+		"tls_mode": "custom", "tls_cert_file": cc.CertFile, "tls_key_file": cc.KeyFile, "port_443": true, "enabled": true})
+	if code, b := call20(t, mux, c, "POST", "/api/hosts", string(hb)); code != http.StatusCreated && code != http.StatusOK {
+		t.Fatalf("host: %d %s", code, b)
+	}
+	if code, _ := call20(t, mux, c, "DELETE", "/api/custom-certs/"+itoa(cc.ID), ""); code != http.StatusConflict {
+		t.Fatalf("delete while used: %d", code)
+	}
+	_, b = call20(t, mux, c, "GET", "/api/custom-certs", "")
+	if !strings.Contains(string(b), `"name":"Shop"`) {
+		t.Fatalf("host not listed: %s", b)
+	}
+	imp := h.importedCerts()
+	if len(imp) != 1 || imp[0].Imported != "shop.example.com" || imp[0].AutoRenews {
+		t.Fatalf("imported for expiry checks = %+v", imp)
+	}
+}

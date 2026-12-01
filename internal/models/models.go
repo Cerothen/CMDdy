@@ -269,6 +269,21 @@ type TLSConfig struct {
 	DNSProviderID int64 `json:"dns_provider_id"`
 }
 
+// CustomCert is a certificate imported from an external source (pasted or uploaded PEM).
+// Caddy can't renew it; CMDdy warns before it expires.
+type CustomCert struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	CertFile  string    `json:"cert_file"`
+	KeyFile   string    `json:"key_file"`
+	Subject   string    `json:"subject"`
+	Names     []string  `json:"names"`
+	Issuer    string    `json:"issuer"`
+	NotBefore time.Time `json:"not_before"`
+	NotAfter  time.Time `json:"not_after"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // DNSProviderConfig is one configured DNS-01 challenge provider (several can exist).
 type DNSProviderConfig struct {
 	ID          int64     `json:"id"`
