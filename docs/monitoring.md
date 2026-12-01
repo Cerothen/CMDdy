@@ -8,7 +8,7 @@ The **Monitoring & Alerts** page has the tabs **Health checks**, **Notifications
 
 ## Health checks
 
-CMDdy checks each backend on a schedule:
+Each backend is checked on a schedule:
 
 | Check | Passes when |
 | --- | --- |
@@ -16,13 +16,33 @@ CMDdy checks each backend on a schedule:
 | **Ping** | the host answers ICMP echo |
 | **HTTP(S)** | the URL returns the expected status, and optionally contains expected text |
 
-Health checks are done by CMDdy, not Caddy, so they also work for hosts behind load balancing and for Layer 4
-hosts. Results feed the dashboard, per-host uptime and notifications.
+**HTTP(S) checks are run by Caddy itself** (`health_uri` and the other `health_*` options of `reverse_proxy`).
+CMDdy reads each upstream's result from Caddy's metrics, so a backend going down or coming back never needs a
+reload. With several upstreams Caddy stops sending traffic to the unhealthy ones. **TCP** and **ping** checks,
+which Caddy can't do, and Layer 4 hosts are checked by CMDdy. Results feed the dashboard, per-host uptime and
+notifications. Response times for Caddy-checked hosts come from the timings of real requests.
+
+Every proxy to the same backend address gets the same check, because Caddy keeps one health result per
+address.
+
+### Host, route and sign-in state
+
+| State | Meaning |
+| --- | --- |
+| **Up** | the host's backend, its routes' backends and its sign-in server are up |
+| **Partial outage** | only a route's backend is down (the rest of the site works) |
+| **Sign-in down** | the host's forward-auth server is down, so nobody can sign in |
+| **Down** | the host's own backend is down (a full outage, recorded as downtime) |
+
+A route can have its own check, or follow the host's check applied to the route's upstreams. A route on the same
+upstreams as the host is covered by the host's check and is not checked twice. These states show on the
+dashboard, the site cards, the status page and in the API (`overall`, `routes`, `auth_state` in `/api/health`).
 
 ### Backend down page
 
-After a backend has been down for a configurable time, visitors get a clean **503** page instead of a proxy
-error. CMDdy switches it on and off by writing a file the Caddyfile checks, so no reload is needed.
+Visitors get a clean **503** page instead of a proxy error. For HTTP checks Caddy shows it from its own error
+handling as soon as no upstream is healthy (or the backend doesn't answer). For TCP and ping checks it is shown
+after a configurable time; CMDdy switches it by writing a file the Caddyfile checks, so no reload is needed.
 
 ## Maintenance mode
 
