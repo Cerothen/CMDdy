@@ -172,6 +172,9 @@ func List(storage string) ([]Certificate, error) {
 
 // Load parses one certificate.
 func Load(storage, id string) (Certificate, error) {
+	if strings.Contains(id, "..") {
+		return Certificate{}, fmt.Errorf("invalid certificate id")
+	}
 	_, crt, key, _, err := paths(storage, id)
 	if err != nil {
 		return Certificate{}, err

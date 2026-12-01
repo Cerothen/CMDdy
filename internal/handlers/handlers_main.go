@@ -956,8 +956,10 @@ func (h *Handler) handleCaddyValidate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleCaddyLogs(w http.ResponseWriter, r *http.Request) {
 	last := 200
 	if v := r.URL.Query().Get("last"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			last = min(n, 10000)
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 10000 {
+			last = n
+		} else if err == nil && n > 10000 {
+			last = 10000
 		}
 	}
 	middleware.JSONResponse(w, http.StatusOK, h.supervisor.GetLogs(last))
