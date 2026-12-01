@@ -105,3 +105,58 @@ func (r *Route) OwnWAF() bool {
 	return !r.Disabled && r.Type != "l4" && (!w.Inherits() || w.Paranoia != 0 || w.AnomalyThreshold != 0 ||
 		strings.TrimSpace(w.ExcludeRules) != "" || strings.TrimSpace(w.Directives) != "")
 }
+
+// WAFExclusion turns one Core Rule Set rule off where it caused a false positive: on one
+// host (HostID) or every host (0), for paths starting with Path or everywhere (""), and
+// for one matched variable such as ARGS:q (Variable) or the whole rule ("").
+type WAFExclusion struct {
+	ID        int64  `json:"id"`
+	HostID    int64  `json:"host_id"`
+	RuleID    int    `json:"rule_id"`
+	Path      string `json:"path"`
+	Variable  string `json:"variable"`
+	Note      string `json:"note"`
+	CreatedBy string `json:"created_by"`
+	CreatedAt string `json:"created_at"`
+}
+
+var (
+	wafPathRe = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/\-]*$`)
+	wafVarRe  = regexp.MustCompile(`^([A-Z_]+)(:[A-Za-z0-9_.\-\[\]]{1,100})?$`)
+)
+
+// wafVarCollections are the request collections an exclusion may name.
+var wafVarCollections = map[string]bool{
+	"ARGS": true, "ARGS_GET": true, "ARGS_POST": true, "ARGS_NAMES": true, "ARGS_GET_NAMES": true,
+	"ARGS_POST_NAMES": true, "REQUEST_COOKIES": true, "REQUEST_COOKIES_NAMES": true, "REQUEST_HEADERS": true,
+	"REQUEST_HEADERS_NAMES": true, "REQUEST_URI": true, "REQUEST_URI_RAW": true, "REQUEST_BASENAME": true,
+	"REQUEST_FILENAME": true, "REQUEST_LINE": true, "REQUEST_BODY": true, "QUERY_STRING": true, "FILES": true,
+	"FILES_NAMES": true, "XML": true,
+}
+
+// Validate checks and tidies an exclusion. Everything it lets through is safe to put
+// inside a SecLang directive.
+func (e *WAFExclusion) Validate() error {
+	if e.RuleID < 1 || e.RuleID > 9999999 {
+		return errf("rule id must be a number from 1 to 9999999")
+	}
+	if e.HostID < 0 {
+		return errf("invalid host")
+	}
+	e.Path = strings.TrimSpace(e.Path)
+	if e.Path != "" && (!wafPathRe.MatchString(e.Path) || len(e.Path) > 300) {
+		return errf("path must start with / and contain only URL path characters (no spaces or quotes)")
+	}
+	e.Variable = strings.TrimSpace(e.Variable)
+	if e.Variable != "" {
+		m := wafVarRe.FindStringSubmatch(e.Variable)
+		if m == nil || !wafVarCollections[m[1]] {
+			return errf("variable must be a request collection such as ARGS, ARGS:name, REQUEST_COOKIES:name or REQUEST_HEADERS:name")
+		}
+	}
+	e.Note = strings.TrimSpace(e.Note)
+	if len(e.Note) > 300 {
+		return errf("note is too long")
+	}
+	return nil
+}

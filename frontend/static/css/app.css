@@ -1036,3 +1036,9 @@ option:disabled { color: var(--text-muted); }
 .theme-toggle { font-size: 1rem; min-width: 34px; }
 .cert-issue-error { margin-top: 6px; max-width: 520px; white-space: normal; word-break: break-word; color: var(--danger); }
 .cert-issue-error .mono { color: var(--text); }
+.waf-uri { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.waf-rule { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 8px 0; display: grid; gap: 6px; }
+.waf-rule .btn { justify-self: start; }
+.waf-data { background: var(--code-bg); color: var(--code-text); padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; }
+.plain-list { list-style: none; padding: 0; margin: 0 0 12px; }
+.plain-list li { padding: 2px 0; }
