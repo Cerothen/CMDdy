@@ -392,6 +392,9 @@ tbody tr:hover { background: var(--row-hover); }
 .log-time { color: var(--log-time); flex-shrink: 0; }
 .log-stream-stderr { color: var(--log-err); }
 .log-stream-stdout { color: var(--log-out); }
+.log-sev-info { color: var(--text); }
+.log-sev-warn { color: var(--log-warn); }
+.log-sev-error { color: var(--log-err); }
 
 /* Tabs */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
