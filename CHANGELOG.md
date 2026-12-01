@@ -7,6 +7,17 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.01.2240] - 2026-12-01
+
+### Added
+- Customizable dashboard widgets; downloaded IP blocklists (URL) for access lists; recent releases list with install/downgrade on Settings > Updates; Caddy Supervisor, stats dialog and live logs on Settings > Caddy; database schema versioning with pre-upgrade backups.
+
+### Changed
+- Host dialog stages route changes until the host is saved; tunnel stats and certificate import in dialogs; built binaries card moved up; foreign keys for host links; audit log pruned after a year; plugin docs link to official documentation.
+
+### Fixed
+- Self-update crash after a failed re-check, missed and repeated automatic installs, endless "installing" on package updates; user rename losing two-factor, passkeys and tokens.
+
 ## [2026.12.01.2011] - 2026-12-01
 
 ### Added
