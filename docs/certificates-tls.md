@@ -36,8 +36,7 @@ the internet (directly, through port forwarding, or through the [SSH tunnel](set
 ### DNS-01
 
 The CA checks a TXT record that Caddy creates through your DNS provider's API. No inbound ports are needed, and
-it is the only way to get **wildcard certificates**. Supported providers: Cloudflare, Route 53, DigitalOcean,
-DuckDNS, Porkbun and Namecheap. Each needs its `caddy-dns` plugin; a provider whose plugin is missing is shown
+it is the only way to get **wildcard certificates**. Supported providers (31): ACME-DNS, Alibaba Cloud DNS, Azure DNS, Bunny, Cloudflare, ClouDNS, deSEC, DigitalOcean, DNSimple, DuckDNS, dynv6, Gandi, GoDaddy, Google Cloud DNS, Hetzner, Infomaniak, IONOS, Linode, Mail-in-a-Box, Namecheap, NameSilo, netcup, Netlify, Njalla, OVHcloud, Porkbun, PowerDNS, RFC 2136 (BIND, Knot and others), AWS Route 53, Tencent Cloud DNSPod and Vultr. Each needs its `caddy-dns` plugin; a provider whose plugin is missing is shown
 disabled with a **Needs caddy-dns/…** badge.
 
 > **Warning:** Give the DNS API token the smallest rights it needs (for Cloudflare: Zone → DNS → Edit, for the

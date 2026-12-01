@@ -166,7 +166,8 @@ workflow exercises it on every change; "limited tests" means some unit tests but
   lifetime (classic 90 days, the TLS server profile, or short-lived 6-day certificates). Caddy renews
   certificates automatically; CMDdy warns before any certificate expires and can renew one on demand. With no ACME email or DNS provider set, or with
   "local certificates only", Caddy never contacts a public CA and uses its local CA instead.
-- **DNS-01 and wildcard certificates:** Cloudflare, Route 53, DigitalOcean, DuckDNS, Porkbun and Namecheap. Each
+- **DNS-01 and wildcard certificates:** 31 providers, including Cloudflare, Route 53, Azure, Google Cloud DNS,
+  Hetzner, OVHcloud, Gandi, GoDaddy, IONOS, deSEC, PowerDNS and RFC 2136. Each
   needs its caddy-dns plugin. Direct subdomains share the wildcard certificate.
 - **Certificates & TLS page:** tabs for Certificates, ACME & DNS-01, Wildcards, Storage and the Local CA. It
   lists every certificate in Caddy's storage, with names, issuer, key type, expiry, renewal
