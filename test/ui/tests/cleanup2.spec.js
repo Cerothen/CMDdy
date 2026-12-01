@@ -109,3 +109,34 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   await expect(w('binary')).not.toHaveClass(/dw-fixed/);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Settings > Caddy shows the supervisor on top, live logs at the bottom and a Caddy stats dialog', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  const top = page.locator('#settings-supervisor-card');
+  await expect(top).toBeVisible();
+  await expect(top.locator('#dash-status-detail')).not.toHaveText('Checking status...');
+  const logs = page.locator('#settings-caddy-bottom #dash-logs-card');
+  await expect(logs).toBeVisible();
+  const yTop = (await top.boundingBox()).y;
+  const yForm = (await page.locator('#settings-form').boundingBox()).y;
+  const yLogs = (await logs.boundingBox()).y;
+  expect(yTop).toBeLessThan(yForm);
+  expect(yLogs).toBeGreaterThan(yForm);
+  await expect.poll(() => page.locator('#log-viewer .log-line').count(), { timeout: 20000 }).toBeGreaterThan(0);
+
+  await page.click('#btn-caddy-stats');
+  const dlg = page.locator('.modal-card', { hasText: 'Caddy stats' });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('#metric-requests')).toBeVisible();
+  await expect(dlg.locator('#per-service-body')).not.toContainText('Loading metrics...');
+  await expect(dlg.locator('#dash-binary')).not.toContainText('Loading...');
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+
+  // Other settings tabs hide both cards.
+  await page.goto('/#/settings/tunnel');
+  await expect(page.locator('#settings-supervisor-card')).toBeHidden();
+  expect(errors, errors.join('\n')).toEqual([]);
+});
