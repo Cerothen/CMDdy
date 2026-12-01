@@ -28,7 +28,7 @@ Administrators only. CMDdy checks the releases of [github.com/Cerothen/CMDdy](ht
 - **When a new release is out:** *Off* (check only with **Check for updates**), *Check and notify* (default:
   the audit log and the **A new CMDdy release is available** notification event, once per release) or
   *Check and install automatically*.
-- **Channel:** stable releases only, or pre-releases (beta, rc) as well.
+- **Channel:** stable releases only, or pre-releases as well. Versions are dates (vYYYY.MM.DD.HHmm, UTC); newer dates are newer releases.
 - **Check every:** 1 to 720 hours (default 24). The first check runs a couple of minutes after start.
 - **Update now** is enabled when a newer release is known. CMDdy downloads the archive for its OS and
   architecture, checks it against the release's `SHA256SUMS`, runs it once with `--version`, replaces its
