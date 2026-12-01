@@ -23,7 +23,7 @@ import (
 )
 
 func TestCompare(t *testing.T) {
-	ordered := []string{"dev", "v0.0.0-dev.5", "v0.1.0-alpha", "v0.1.0-beta.2", "v0.1.0-beta.10", "v0.1.0-rc.1", "v0.1.0", "0.1.1", "v0.2.0", "v1.0.0", "v10.0.0"}
+	ordered := []string{"dev", "v0.0.0-dev.5", "v0.1.0-alpha", "v0.1.0-beta.2", "v0.1.0-beta.10", "v0.1.0-rc.1", "v0.1.0", "0.1.1", "v0.2.0", "v1.0.0", "v10.0.0", "v2026.11.30.2359", "2026.12.01.0005", "v2026.12.01.0512", "v2026.12.01.1300", "v2027.01.01.0000"}
 	for i := range ordered {
 		for j := range ordered {
 			want := cmpInt(i, j)
@@ -38,10 +38,29 @@ func TestCompare(t *testing.T) {
 	if Compare("v1.2.3+build.7", "1.2.3") != 0 {
 		t.Error("build metadata should be ignored")
 	}
-	for _, bad := range []string{"dev", "", "1.2", "v1.2.x", "1.2.3-"} {
+	for _, bad := range []string{"dev", "", "1.2", "v1.2.x", "1.2.3-", "2026.12.01.05.12", "2026.12..0512"} {
 		if Valid(bad) {
 			t.Errorf("Valid(%q) = true", bad)
 		}
+	}
+}
+
+func TestNewestDateVersions(t *testing.T) {
+	rels := []Release{
+		{Tag: "v0.1.0"}, {Tag: "v0.1.0-beta.5", Prerelease: true},
+		{Tag: "v2026.12.01.0512"}, {Tag: "v2026.12.02.0900", Prerelease: true},
+	}
+	if r := Newest(rels, false); r == nil || r.Tag != "v2026.12.01.0512" {
+		t.Errorf("stable newest = %+v, want v2026.12.01.0512", r)
+	}
+	if r := Newest(rels, true); r == nil || r.Tag != "v2026.12.02.0900" {
+		t.Errorf("pre-release newest = %+v, want v2026.12.02.0900", r)
+	}
+	if Compare("v2026.12.01.0512", "v0.1.0-beta.5") <= 0 {
+		t.Error("a date version must be newer than the old beta releases")
+	}
+	if got := ArchiveName("v2026.12.01.0512", "linux", "amd64"); got != "cmddy-2026.12.01.0512-linux-amd64.tar.gz" {
+		t.Errorf("ArchiveName = %s", got)
 	}
 }
 
