@@ -8995,6 +8995,35 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return `${Math.floor(ms / 86400000)} days left`;
   }
 
+  // Import a certificate (Certificates > Imported certificates > + Import).
+  function openCustomCertImport() {
+    const ov = openOverlay('Import a certificate', `<form id="custom-form">
+            <p class="muted small">Supported: a PEM certificate (<span class="mono">.pem</span>, <span class="mono">.crt</span>, <span class="mono">.cer</span>; <span class="mono">-----BEGIN CERTIFICATE-----</span>), optionally followed by its intermediate chain, and its unencrypted PEM private key (<span class="mono">.key</span>, <span class="mono">.pem</span>; RSA, ECDSA or Ed25519 in PKCS#1, PKCS#8 or SEC 1). DER files, PKCS#12 bundles (<span class="mono">.pfx</span>/<span class="mono">.p12</span>) and password-protected keys must be converted to PEM first, e.g. <span class="mono">openssl pkcs12 -in cert.pfx -nodes</span>.</p>
+            <div class="form-group"><label for="custom-name">Name <span class="muted small">(blank = the certificate's name)</span></label><input type="text" id="custom-name" maxlength="120"></div>
+            <div class="form-row">
+              <div class="form-group"><label for="custom-cert">Certificate (PEM)</label><textarea id="custom-cert" class="code-input" rows="6" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+                <input type="file" id="custom-cert-file" accept=".pem,.crt,.cer,.txt" aria-label="Upload the certificate file"></div>
+              <div class="form-group"><label for="custom-key">Private key (PEM)</label><textarea id="custom-key" class="code-input" rows="6" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+                <input type="file" id="custom-key-file" accept=".pem,.key,.txt" aria-label="Upload the private key file"></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" id="custom-cancel">Cancel</button><button type="submit" class="btn btn-primary">Import certificate</button></div>
+</form>`, { large: true });
+    [['custom-cert-file', 'custom-cert'], ['custom-key-file', 'custom-key']].forEach(([f, t]) => {
+      const inp = ov.$(`#${f}`);
+      inp.onchange = async () => { if (inp.files[0]) { ov.$(`#${t}`).value = await inp.files[0].text(); ov.$(`#${t}`).dispatchEvent(new Event('input', { bubbles: true })); } };
+    });
+    ov.$('#custom-cancel').onclick = ov.close;
+    ov.$('#custom-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await API.post('/api/custom-certs', { name: ov.$('#custom-name').value.trim(), cert: ov.$('#custom-cert').value, key: ov.$('#custom-key').value });
+        Toast.show('Certificate imported. Pick it in a host\'s Certificates & TLS tab.', 'success', 7000);
+        ov.close();
+        renderCerts();
+      } catch (err) { Toast.show(err.message, 'error', 9000); }
+    };
+  }
+
   async function renderCerts() {
     const main = pageRoot('certs');
     main.innerHTML = '<div class="card"><p class="muted">Reading Caddy\'s certificate storage...</p></div>';
@@ -9075,7 +9104,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
       <div class="card" id="certs-custom-card">
         <div class="card-header"><div><h3>Imported certificates</h3>
-          <p class="muted">Certificates from an external source (your own CA, a purchased certificate...). Hosts use one by setting their certificate source to "Custom certificate". Caddy can't renew these: CMDdy sends a notification before one expires.</p></div></div>
+          <p class="muted">Certificates from an external source (your own CA, a purchased certificate...). Hosts use one by setting their certificate source to "Custom certificate". Caddy can't renew these: CMDdy sends a notification before one expires.</p></div>
+          ${editor ? '<button type="button" class="btn btn-primary btn-sm" id="btn-custom-import">+ Import</button>' : ''}</div>
         ${customs.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Covers</th><th>Status</th><th>Expires</th><th>Hosts</th><th></th></tr></thead><tbody>${customs.map((c) => {
     const [cls, label] = CERT_STATUS[c.status] || ['badge-muted', c.status];
     return `<tr class="custom-cert-row" data-id="${c.id}"><td>${esc(c.name)}<div class="muted small">issued by ${esc(c.issuer || 'unknown')}</div></td>
@@ -9084,18 +9114,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <td>${(c.hosts || []).length ? c.hosts.map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') : '<span class="muted">none</span>'}</td>
             <td>${editor ? `<button type="button" class="btn btn-danger btn-sm custom-del" data-id="${c.id}" data-name="${esc(c.name)}" ${(c.hosts || []).length ? 'disabled title="Used by a host: pick another certificate there first"' : ''}>Delete</button>` : ''}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<p class="muted">No imported certificates.</p>'}
-        ${editor ? `<details class="custom-import"${customs.length ? '' : ' open'}><summary>Import a certificate</summary>
-          <form id="custom-form">
-            <p class="muted small">Supported: a PEM certificate (<span class="mono">.pem</span>, <span class="mono">.crt</span>, <span class="mono">.cer</span>; <span class="mono">-----BEGIN CERTIFICATE-----</span>), optionally followed by its intermediate chain, and its unencrypted PEM private key (<span class="mono">.key</span>, <span class="mono">.pem</span>; RSA, ECDSA or Ed25519 in PKCS#1, PKCS#8 or SEC 1). DER files, PKCS#12 bundles (<span class="mono">.pfx</span>/<span class="mono">.p12</span>) and password-protected keys must be converted to PEM first, e.g. <span class="mono">openssl pkcs12 -in cert.pfx -nodes</span>.</p>
-            <div class="form-group"><label for="custom-name">Name <span class="muted small">(blank = the certificate's name)</span></label><input type="text" id="custom-name" maxlength="120"></div>
-            <div class="form-row">
-              <div class="form-group"><label for="custom-cert">Certificate (PEM)</label><textarea id="custom-cert" class="code-input" rows="6" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-                <input type="file" id="custom-cert-file" accept=".pem,.crt,.cer,.txt" aria-label="Upload the certificate file"></div>
-              <div class="form-group"><label for="custom-key">Private key (PEM)</label><textarea id="custom-key" class="code-input" rows="6" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
-                <input type="file" id="custom-key-file" accept=".pem,.key,.txt" aria-label="Upload the private key file"></div>
-            </div>
-            <div class="form-actions"><button type="submit" class="btn btn-primary">Import certificate</button></div>
-          </form></details>` : ''}
       </div>
 
       <div class="card" id="certs-list-card">
@@ -9229,21 +9247,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       };
     });
     // Imported certificates: a chosen file fills its text box.
-    [['custom-cert-file', 'custom-cert'], ['custom-key-file', 'custom-key']].forEach(([f, t]) => {
-      const inp = document.getElementById(f);
-      if (inp) inp.onchange = async () => { if (inp.files[0]) document.getElementById(t).value = await inp.files[0].text(); };
-    });
-    const cf = document.getElementById('custom-form');
-    if (cf) {
-      cf.onsubmit = async (e) => {
-        e.preventDefault();
-        try {
-          await API.post('/api/custom-certs', { name: document.getElementById('custom-name').value.trim(), cert: document.getElementById('custom-cert').value, key: document.getElementById('custom-key').value });
-          Toast.show('Certificate imported. Pick it in a host\'s Certificates & TLS tab.', 'success', 7000);
-          renderCerts();
-        } catch (err) { Toast.show(err.message, 'error', 9000); }
-      };
-    }
+    const importBtn = document.getElementById('btn-custom-import');
+    if (importBtn) importBtn.onclick = () => openCustomCertImport();
     main.querySelectorAll('.custom-del').forEach((b) => {
       b.onclick = async () => {
         if (!await confirmAction(`Delete the imported certificate "${b.dataset.name}"? Its files are removed.`)) return;
