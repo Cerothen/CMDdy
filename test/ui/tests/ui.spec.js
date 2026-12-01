@@ -426,3 +426,27 @@ test('sidebar brand is centred and its frame lines up with the title bar', async
   expect(ratio).toBeGreaterThan(0.75);
   expect(ratio).toBeLessThan(0.95);
 });
+
+test('API reference is one table grouped by section headers, with filtering', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/account/api');
+  const table = page.locator('table.api-table');
+  await expect(table).toHaveCount(1);
+  await expect(table.locator('thead th')).toHaveText(['Method', 'Path', 'Description']);
+  await expect(table.locator('tr.api-cat').first()).toBeVisible();
+  // Each section header comes before its rows.
+  const rows = await table.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => [tr.className, tr.dataset.cat]));
+  const seen = new Set();
+  for (const [cls, cat] of rows) {
+    if (cls.includes('api-cat')) seen.add(cat);
+    else expect(seen.has(cat)).toBe(true);
+  }
+  await expect(table.locator('tr.api-row td.api-path', { hasText: /^\/api\/stats$/ })).toHaveCount(1);
+  await page.fill('#api-filter', 'stats metrics');
+  await expect(table.locator('tr.api-row:visible')).toHaveCount(1);
+  await expect(table.locator('tr.api-cat:visible')).toHaveCount(1);
+  await page.fill('#api-filter', 'no-such-endpoint-xyz');
+  await expect(page.locator('#api-empty')).toBeVisible();
+  expect(errors, errors.join('\n')).toEqual([]);
+});

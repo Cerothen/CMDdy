@@ -1587,16 +1587,23 @@
         <a class="btn btn-secondary btn-sm" href="/api/openapi.json" download="cmddy-openapi.json">Download OpenAPI 3.1 file</a></div>
         <div class="form-group"><input type="search" id="api-filter" placeholder="Filter endpoints"></div>
         <p class="muted small">Example: <span class="mono">curl -H "Authorization: Bearer $CMDDY_TOKEN" ${esc(window.location.origin)}/api/hosts</span></p></div>
-      ${tags.map((t) => `<div class="card api-group"><div class="card-header"><h3>${esc(t)}</h3></div><table class="table api-table"><tbody>
-        ${byTag[t].sort((a, b) => a.path.localeCompare(b.path)).map((e) => `<tr data-q="${esc(`${e.m} ${e.path} ${e.op.summary}`.toLowerCase())}"><td class="api-method"><span class="badge api-${e.m.toLowerCase()}">${e.m}</span></td><td class="mono small">${esc(e.path)}</td><td>${esc(e.op.summary)}${e.op.description ? `<div class="muted small">${esc(e.op.description)}</div>` : ''}</td></tr>`).join('')}
-      </tbody></table></div>`).join('')}`;
+      <div class="card"><div class="table-wrap"><table class="api-table">
+        <colgroup><col class="api-col-method"><col class="api-col-path"><col></colgroup>
+        <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
+        <tbody>${tags.map((t) => `<tr class="sp-cat api-cat" data-cat="${esc(t)}"><th colspan="3">${esc(t)} <span class="muted small">(${byTag[t].length})</span></th></tr>
+        ${byTag[t].sort((a, b) => a.path.localeCompare(b.path) || a.m.localeCompare(b.m)).map((e) => `<tr class="api-row" data-cat="${esc(t)}" data-q="${esc(`${e.m} ${e.path} ${e.op.summary} ${t}`.toLowerCase())}"><td class="api-method"><span class="badge api-${e.m.toLowerCase()}">${e.m}</span></td><td class="mono small api-path">${esc(e.path)}</td><td class="small">${esc(e.op.summary)}${e.op.description ? `<div class="muted small">${esc(e.op.description)}</div>` : ''}</td></tr>`).join('')}`).join('')}
+        </tbody></table></div>
+        <p class="muted hidden" id="api-empty">No endpoints match the filter.</p></div>`;
     pane.querySelector('#api-filter').oninput = (ev) => {
-      const q = ev.target.value.trim().toLowerCase();
-      pane.querySelectorAll('.api-group').forEach((g) => {
-        let any = false;
-        g.querySelectorAll('tr[data-q]').forEach((tr) => { const hit = !q || tr.dataset.q.includes(q); tr.classList.toggle('hidden', !hit); any = any || hit; });
-        g.classList.toggle('hidden', !any);
+      const terms = ev.target.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const shown = new Set();
+      pane.querySelectorAll('tr.api-row').forEach((tr) => {
+        const hit = terms.every((q) => tr.dataset.q.includes(q));
+        tr.classList.toggle('hidden', !hit);
+        if (hit) shown.add(tr.dataset.cat);
       });
+      pane.querySelectorAll('tr.api-cat').forEach((tr) => tr.classList.toggle('hidden', !shown.has(tr.dataset.cat)));
+      pane.querySelector('#api-empty').classList.toggle('hidden', shown.size > 0);
     };
   }
 
