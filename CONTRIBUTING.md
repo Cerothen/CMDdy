@@ -51,8 +51,10 @@ Add or update tests with every change that needs them.
 
 Work goes to the `dev` branch; `main` holds reviewed releases. Versions follow
 [Semantic Versioning](https://semver.org/). Pushing a tag `vX.Y.Z` (`vX.Y.Z-beta.N` for a pre-release) runs
-`.github/workflows/release.yml`, which tests, builds the Windows and Linux amd64 binaries, the Debian package and
-the OPNsense package, and publishes them. Write the release notes in `docs/releases/<tag>.md` as short lists
+`.github/workflows/release.yml`, which tests and builds every binary and package (Windows, Linux, macOS and
+FreeBSD executables; .deb, .rpm, Arch, Alpine, OPNsense and Flatpak packages) on GitHub, publishes them as a
+release, and pushes the Docker image to GitHub Packages. Run it by hand (Actions → Release → Run workflow) for a
+dry run that builds without publishing. Write the release notes in `docs/releases/<tag>.md` as short lists
 under **New**, **Improved** and **Fixed**, and add the same changes to [CHANGELOG.md](CHANGELOG.md).
 
 ## Security issues
