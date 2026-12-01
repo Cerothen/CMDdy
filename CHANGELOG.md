@@ -7,6 +7,20 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.01.1446] - 2026-12-01
+
+### Added
+- Layer 4 hosts on ports shared with HTTP sites, as a caddy-l4 listener wrapper (unmatched connections go on to HTTP/TLS).
+- Sites & Routes: Layer 4 group above HTTP(S); reordering only within a group.
+
+### Changed
+- Catch-all L4 matchers refused on ports shared with HTTP sites.
+- L4 host cards say "Can't start" when Caddy lacks caddy-l4.
+- Tests use one prebuilt Caddy, cached weekly in CI.
+
+### Fixed
+- Reload retry while Caddy's admin API starts; Docker build; config.yaml admin theme; late settings render; CodeQL alerts.
+
 ## [2026.12.01.0520] - 2026-12-01
 
 ### Added
