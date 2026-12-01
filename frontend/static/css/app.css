@@ -383,6 +383,18 @@ input[type="search"], input[type="url"] {
 .readonly-banner { background: var(--bg); border: 1px dashed var(--border); color: var(--text-muted); padding: 8px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 0.85rem; }
 .output-pre { height: 420px; white-space: pre-wrap; }
 .build-output { margin-top: 14px; height: 220px; white-space: pre-wrap; }
+.bc-lock { border: 0; padding: 0; margin: 0; min-width: 0; }
+.bc-lock:disabled .card { cursor: progress; }
+.build-progress { margin-top: 14px; }
+.bp-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.bp-spin { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: bp-spin 0.8s linear infinite; flex: none; }
+.bp-bar { position: relative; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.bp-fill { height: 100%; width: 8%; background: var(--accent); border-radius: 4px; transition: width 0.4s ease; }
+/* xcaddy gives no percentage: a moving sheen shows the build is still alive within a step. */
+.bp-bar::after { content: ""; position: absolute; inset: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent); animation: bp-sheen 1.6s ease-in-out infinite; }
+@keyframes bp-spin { to { transform: rotate(360deg); } }
+@keyframes bp-sheen { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .bp-spin, .bp-bar::after { animation: none; } }
 .modules-list { max-height: 280px; overflow-y: auto; font-size: 0.8rem; }
 .log-error { color: var(--log-err) !important; }
 .log-warn { color: var(--log-warn) !important; }

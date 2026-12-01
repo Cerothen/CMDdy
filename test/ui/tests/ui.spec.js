@@ -257,3 +257,44 @@ test('Build Center groups plugins by category, searches them, and keeps quick pi
   await expect(row.locator('#sp-none')).toHaveText('Clear selection');
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Build Center locks its controls and shows progress while a build runs', async ({ page }) => {
+  const errors = watchErrors(page);
+  let build = { state: 'idle', output: '', steps: 6 };
+  let posts = 0;
+  await page.route('**/api/plugins/build', (route) => {
+    if (route.request().method() === 'POST') {
+      posts++;
+      if (build.state === 'running') return route.fulfill({ status: 409, json: { ...build, error: 'a Caddy build is already running' } });
+      build = { state: 'running', source: 'build_center', output: 'Workdir: /x\ngo: downloading a\n', step: 4, steps: 6, stage: 'Downloading Caddy and plugin modules (1 so far)', elapsed: 65 };
+      return route.fulfill({ status: 202, json: build });
+    }
+    return route.fulfill({ json: build });
+  });
+  await signIn(page);
+  await page.goto('/#/build');
+  const lock = page.locator('#bc-lock');
+  await expect(page.locator('#btn-build-caddy')).toBeEnabled();
+  await expect(page.locator('#build-progress')).toBeHidden();
+
+  await page.click('#btn-build-caddy');
+  await expect(page.locator('#bp-stage')).toHaveText('Downloading Caddy and plugin modules (1 so far)');
+  await expect(page.locator('#bp-meta')).toContainText('Step 4 of 6');
+  await expect(page.locator('#bp-meta')).toContainText('1:05');
+  await expect(page.locator('#build-output')).toContainText('go: downloading a');
+  await expect(lock).toBeDisabled();
+  for (const id of ['#btn-build-caddy', '#sp-all', '#sp-none', '#btn-refresh-caps', '#chk-build-cleanup']) await expect(page.locator(id)).toBeDisabled();
+  expect(posts).toBe(1);
+
+  // Coming back to the page while it still runs keeps it locked.
+  await page.goto('/#/dashboard');
+  await page.goto('/#/build');
+  await expect(page.locator('#bc-lock')).toBeDisabled();
+  await expect(page.locator('#build-progress')).toBeVisible();
+
+  build = { state: 'failed', source: 'build_center', error: 'Build failed: boom', output: 'boom\n', steps: 6 };
+  await expect(page.locator('#bc-lock')).toBeEnabled();
+  await expect(page.locator('#build-progress')).toBeHidden();
+  await expect(page.locator('#btn-build-caddy')).toHaveText('Build Caddy');
+  expect(errors, errors.join('\n')).toEqual([]);
+});

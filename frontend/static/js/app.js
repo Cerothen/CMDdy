@@ -1030,7 +1030,7 @@
         ? '<span class="badge badge-accent">Caddy is ready</span> Continue with Next.'
         : (cb.state === 'failed'
           ? `<span class="form-error">${esc(cb.error || 'The build failed.')}</span>`
-          : 'Building Caddy (this can take several minutes)...');
+          : `${esc(cb.stage || 'Building Caddy')}${cb.step ? ` (step ${cb.step} of ${cb.steps})` : ''}... This can take several minutes.`);
       $('#wz-cb-retry-row').classList.toggle('hidden', cb.state !== 'failed');
       if (step === 0) $('#wz-next').disabled = !cbReady();
     };
@@ -8650,6 +8650,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // ========== Build Center ==========
   const modBase = (p) => String(p || '').split('@')[0].toLowerCase();
 
+  let bcTimer = null; // Build Center build-status poll
+
   async function renderPlugins() {
     const main = document.getElementById('main-content');
     const editable = canEditGlobal();
@@ -8663,6 +8665,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           The new binary is used straight away and Caddy starts automatically.</p>
         ${isAdmin() ? '' : '<p class="form-error">Ask an admin to build Caddy.</p>'}
       </div>` : ''}
+      <fieldset id="bc-lock" class="bc-lock">
       <div class="card">
         <div class="card-header">
           <div>
@@ -8716,6 +8719,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div><button type="submit" class="btn btn-secondary">Add module</button></div>
           </form>` : ''}
         <div id="plugins-list"><p class="muted">Loading plugins...</p></div>
+        <div id="build-progress" class="build-progress hidden" role="status" aria-live="polite">
+          <div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong id="bp-stage">Building Caddy</strong><span class="muted small" id="bp-meta"></span></div>
+          <div class="bp-bar"><div class="bp-fill"></div></div>
+        </div>
         <pre id="build-output" class="log-viewer hidden build-output"></pre>
       </div>
 
@@ -8729,7 +8736,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="card-header"><h3>Modules in the current binary</h3>
           <input type="search" id="modules-filter" class="input-sm" placeholder="Filter modules..."></div>
         <div id="modules-list" class="modules-list mono muted">Loading...</div>
-      </div>`;
+      </div>
+      </fieldset>`;
 
     document.getElementById('btn-refresh-caps').onclick = async () => { await loadCapabilities(); renderPlugins(); };
     document.getElementById('sp-search').oninput = filterSupportedPlugins;
@@ -8754,34 +8762,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const cleanupChk = document.getElementById('chk-build-cleanup');
       cleanupChk.onchange = () => localStorage.setItem('cmddy_build_cleanup', cleanupChk.checked ? '1' : '0');
       document.getElementById('btn-build-caddy').onclick = async () => {
-        const btn = document.getElementById('btn-build-caddy');
-        const outEl = document.getElementById('build-output');
-        btn.disabled = true;
-        btn.textContent = 'Building (this can take several minutes)...';
-        outEl.classList.remove('hidden');
-        outEl.textContent = 'Preparing the Go toolchain and running xcaddy. The first build may also download Go (about 75 MB)...\n';
         try {
-          const res = await API.post('/api/plugins/build', { cleanup: cleanupChk.checked });
-          outEl.textContent = res.output || 'Build completed.';
-          outEl.scrollTop = outEl.scrollHeight;
-          loadBinaries();
-          loadToolchain();
-          if (res.activated) {
-            Toast.show(`Caddy built and in use (${res.name}). Starting Caddy...`, 'success', 8000);
-            refreshTopbarStatus();
-          } else {
-            Toast.show('Caddy built', 'success');
-            promptUseBinary(res.name, res.running);
-          }
+          showBuild(await API.post('/api/plugins/build', { cleanup: cleanupChk.checked }), true);
         } catch (err) {
-          outEl.textContent = (err.data && err.data.output) || err.message;
-          outEl.scrollTop = outEl.scrollHeight;
-          Toast.show(err.message, 'error', 8000);
-          loadToolchain();
-        } finally {
-          btn.disabled = false;
-          btn.textContent = 'Build Caddy';
+          if (!(err.status === 409 && err.data)) { Toast.show(err.message, 'error', 8000); return; }
+          Toast.show('A Caddy build is already running', 'warning');
         }
+        pollBuild(true);
       };
       if (state.subRoute === 'autobuild') {
         // Opened from "Build Caddy with the missing plugins": start right away.
@@ -8802,6 +8789,55 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         b.disabled = false;
       };
     }
+    // Only one build runs at a time: while it does, every control here is disabled
+    // and the stage, step and elapsed time are shown above the build log.
+    const lockEl = document.getElementById('bc-lock');
+    const fmtSecs = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+    const showBuild = (b, withLog) => {
+      const running = b.state === 'running';
+      lockEl.disabled = running;
+      const pg = document.getElementById('build-progress');
+      pg.classList.toggle('hidden', !running);
+      const btn = document.getElementById('btn-build-caddy');
+      if (btn) btn.textContent = running ? 'Building...' : 'Build Caddy';
+      if (running) {
+        const steps = b.steps || 6;
+        const step = Math.min(b.step || 1, steps);
+        document.getElementById('bp-stage').textContent = b.stage || 'Building Caddy';
+        document.getElementById('bp-meta').textContent = `Step ${step} of ${steps} · ${fmtSecs(b.elapsed || 0)}${b.source === 'setup' ? ' · started by the setup guide' : ''}`;
+        pg.querySelector('.bp-fill').style.width = `${Math.round(((step - 0.5) / steps) * 100)}%`;
+      }
+      if ((running || withLog) && b.output !== undefined) {
+        const outEl = document.getElementById('build-output');
+        outEl.classList.remove('hidden');
+        const atEnd = outEl.scrollTop + outEl.clientHeight >= outEl.scrollHeight - 20;
+        outEl.textContent = b.output || (b.error || '');
+        if (atEnd) outEl.scrollTop = outEl.scrollHeight;
+      }
+    };
+    const pollBuild = async (announce) => {
+      clearTimeout(bcTimer);
+      const here = () => document.getElementById('bc-lock') === lockEl; // still on this page
+      if (!here()) return;
+      let b;
+      try { b = await API.get('/api/plugins/build'); } catch { bcTimer = setTimeout(() => pollBuild(announce), 2000); return; }
+      if (!here()) return;
+      showBuild(b, announce);
+      if (b.state === 'running') { bcTimer = setTimeout(() => pollBuild(true), 1000); return; }
+      if (!announce) return;
+      loadBinaries();
+      loadToolchain();
+      if (b.state === 'failed') {
+        Toast.show(b.error || 'The build failed', 'error', 8000);
+      } else if (b.state === 'done' && b.activated) {
+        Toast.show(`Caddy built and in use (${b.name}). Starting Caddy...`, 'success', 8000);
+        refreshTopbarStatus();
+      } else if (b.state === 'done') {
+        Toast.show('Caddy built', 'success');
+        promptUseBinary(b.name, b.running);
+      }
+    };
+    if (isAdmin()) pollBuild(false);
     document.getElementById('modules-filter').oninput = (e) => {
       const q = e.target.value.toLowerCase();
       document.querySelectorAll('#modules-list > div').forEach((d) => d.classList.toggle('hidden', !d.textContent.toLowerCase().includes(q)));
