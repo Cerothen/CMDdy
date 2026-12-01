@@ -1068,7 +1068,12 @@ option:disabled { color: var(--text-muted); }
 .prompt-form .form-group { min-width: min(420px, 80vw); }
 
 /* API reference */
-.api-table td.api-method { width: 70px; }
+.api-table { table-layout: fixed; }
+.api-table th, .api-table td { padding: 7px 10px; vertical-align: top; }
+.api-table col.api-col-method { width: 88px; }
+.api-table col.api-col-path { width: 36%; }
+.api-table td.api-method .badge { display: inline-block; min-width: 58px; text-align: center; }
+.api-table td.api-path { overflow-wrap: anywhere; }
 .api-get { background: color-mix(in srgb, var(--accent, #2f81f7) 18%, transparent); }
 .api-post { background: color-mix(in srgb, #2da44e 22%, transparent); }
 .api-put { background: color-mix(in srgb, #bf8700 22%, transparent); }
