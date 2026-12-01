@@ -7,6 +7,17 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.01.2306] - 2026-12-01
+
+### Added
+- `installed` flag in config.yaml, set once the first-run setup wizard is completed.
+
+### Changed
+- Setup wizard opens at every admin sign-in until completed; building the first Caddy can't be skipped, later steps can. Upgraded installs with users or hosts are marked installed.
+
+### Fixed
+- First-run setup wizard not showing on new installs.
+
 ## [2026.12.01.2240] - 2026-12-01
 
 ### Added
