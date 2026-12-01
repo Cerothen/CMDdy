@@ -418,8 +418,9 @@ test('every global settings tab links to an existing help article heading', asyn
   const errors = watchErrors(page);
   await signIn(page);
   for (const cat of ['settings', 'monitoring', 'threats', 'certs']) {
-    await page.goto(`/#/${cat}`);
-    await page.reload(); // a hash change keeps the previous page's tabs until the new page renders
+    // A full load (new query) so the tab list can't be the previous page's; a hash change
+    // plus reload could reload the old URL before the hash change was committed.
+    await page.goto(`/?p=${cat}#/${cat}`);
     await page.locator('#cat-tabs .tab-btn').first().waitFor();
     const keys = await page.locator('#cat-tabs .tab-btn').evaluateAll((bs) => bs.map((b) => b.dataset.tab));
     for (const k of keys) {
