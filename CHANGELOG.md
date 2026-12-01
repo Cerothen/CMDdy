@@ -7,6 +7,17 @@ All notable changes to CMDdy are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-01
+
+### Added
+- Update check in **Settings > Updates** (second tab): scheduled checks of the GitHub releases (interval 1 to
+  720 hours, or off), stable or pre-release channel, notify or install automatically, **Check for updates** and
+  **Update now**.
+- Self-update for release archives: the archive for the running OS and architecture is verified against the
+  release's `SHA256SUMS`, test-run with `--version`, swapped in, and CMDdy restarts (exec in place on Unix,
+  service recovery on Windows). Package, Flatpak and container installs are notify-only.
+- `update_available` notification event and `GET/PUT/POST /api/updates…` API (admins only).
+
 ## [0.1.0-beta.2] - 2026-12-01
 
 ### Added
