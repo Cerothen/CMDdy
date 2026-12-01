@@ -196,7 +196,7 @@ test('named colour themes are picked in My account and saved per user', async ({
   await signIn(page);
   const html = page.locator('html');
   await expect(page.locator('#theme-select')).toHaveCount(0); // no longer in the top bar
-  await expect(html).toHaveAttribute('data-palette', 'harbour'); // system, following the OS
+  await expect(html).toHaveAttribute('data-palette', 'granite'); // the default theme
   await page.click('#btn-account');
   const sel = page.locator('#acc-theme');
   await expect(sel).toBeVisible(); // the pane renders after /api/me/2fa answers
@@ -216,6 +216,7 @@ test('named colour themes are picked in My account and saved per user', async ({
   await page.click('#btn-account');
   await expect(page.locator('#acc-theme')).toHaveValue('amoled');
   await page.locator('#acc-theme').selectOption('system');
+  await expect(html).toHaveAttribute('data-palette', 'granite'); // System's dark half
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(html).toHaveAttribute('data-palette', 'seafoam');
 });
