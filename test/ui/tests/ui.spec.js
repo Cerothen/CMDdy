@@ -408,3 +408,18 @@ test('username badge opens the account as a dialog', async ({ page }) => {
   await expect(dlg).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('sidebar brand is centred and its frame lines up with the title bar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  const head = await page.locator('.sidebar-header').boundingBox();
+  const bar = await page.locator('.topbar').boundingBox();
+  expect(Math.abs((head.y + head.height) - (bar.y + bar.height))).toBeLessThanOrEqual(1);
+  const logo = await page.locator('.sidebar-header .brand-logo').boundingBox();
+  const title = await page.locator('.sidebar-header .brand-title').boundingBox();
+  const mid = (logo.x + title.x + title.width) / 2;
+  expect(Math.abs(mid - (head.x + head.width / 2))).toBeLessThanOrEqual(4);
+  const ratio = title.height / logo.height;
+  expect(ratio).toBeGreaterThan(0.75);
+  expect(ratio).toBeLessThan(0.95);
+});
