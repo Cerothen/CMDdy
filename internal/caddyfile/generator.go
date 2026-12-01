@@ -1943,10 +1943,6 @@ func (g *Generator) writeBasicAuth(buf *strings.Builder, host *models.Host, inde
 	buf.WriteString(indent + "}\n")
 }
 
-func (g *Generator) writeReverseProxy(buf *strings.Builder, scheme, host, port string, websocket bool, ph models.ProxyHeaders, stripPrefix, prependPrefix, indent string, fwdPrefix ...string) {
-	g.writeReverseProxyLB(buf, scheme, host, port, websocket, ph, stripPrefix, prependPrefix, indent, nil, fwdPrefix...)
-}
-
 // lbLines renders a host's load balancing options (only with more than one upstream,
 // except the retry options, which also help a single upstream that restarts).
 func lbLines(lb *models.LoadBalance, upstreams int) []string {
@@ -1977,10 +1973,6 @@ func lbLines(lb *models.LoadBalance, upstreams int) []string {
 		out = append(out, fmt.Sprintf("max_fails %d", lb.MaxFails))
 	}
 	return out
-}
-
-func (g *Generator) writeReverseProxyLB(buf *strings.Builder, scheme, host, port string, websocket bool, ph models.ProxyHeaders, stripPrefix, prependPrefix, indent string, lb *models.LoadBalance, fwdPrefix ...string) {
-	g.writeReverseProxyFull(buf, scheme, host, port, websocket, ph, stripPrefix, prependPrefix, indent, lb, nil, fwdPrefix...)
 }
 
 // writeReverseProxyFull writes a reverse_proxy with load balancing and Caddy health check
