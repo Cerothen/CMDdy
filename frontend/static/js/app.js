@@ -7017,6 +7017,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       if (tab === 'sso') loadSSOPane();
     };
     main.querySelectorAll('#settings-tabs .tab-btn').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+    // Another page may have replaced this one while the settings were loading.
+    if (!document.getElementById('settings-tabs')) return;
     if (opts.tab) document.getElementById('settings-tabs').classList.add('hidden');
     setTab(opts.tab || state.subRoute || localStorage.getItem('cmddy_settings_tab') || 'caddy');
     bindDurInputs(main);
