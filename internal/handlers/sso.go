@@ -53,7 +53,7 @@ func putSSOState(p *ssoPending) (string, bool) {
 		}
 	}
 	if len(ssoStates.m) > 5000 {
-		return "", false // too many sign-ins in flight
+		return state, false // too many sign-ins in flight; state is not stored
 	}
 	p.created = time.Now()
 	ssoStates.m[state] = p
