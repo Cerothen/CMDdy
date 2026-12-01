@@ -1877,6 +1877,7 @@
     ],
     settings: [
       { k: 'caddy', l: 'Caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
+      { k: 'updates', l: 'Updates', feat: 'settings', admin: true, src: [{ page: 'updates' }] },
       { k: 'requests', l: 'HTTPS & unknown hosts', feat: 'settings', src: [{ settings: 'requests' }] },
       { k: 'tunnel', l: 'SSH tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
       { k: 'webui', l: 'Web UI', feat: 'settings', src: [{ settings: 'webui' }] },
@@ -1913,7 +1914,7 @@
     apply();
     new window.MutationObserver(apply).observe(box, { childList: true });
   }
-  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats() };
+  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats(), updates: () => renderUpdates() };
   function renderCategory(cat) {
     const main = document.getElementById('main-content');
     const tabs = categoryTabs(cat);
@@ -6973,6 +6974,109 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
 
 
+  // ========== Updates (Application Settings tab) ==========
+  // CMDdy's own update check: GitHub releases of the official repository, on the stable or
+  // pre-release channel, checked on a schedule; notify only or install automatically.
+  const UPDATE_MODES = { off: 'Off (check only when asked)', notify: 'Check and notify', auto: 'Check and install automatically' };
+  const UPDATE_CHANNELS = { stable: 'Stable releases only', prerelease: 'Stable and pre-releases (beta, rc)' };
+  async function renderUpdates() {
+    const main = pageRoot('updates');
+    main.innerHTML = '<div class="card"><p class="muted">Loading...</p></div>';
+    let d;
+    try { d = await API.get('/api/updates'); } catch (e) {
+      main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    const s = d.settings || {};
+    const inst = d.install || {};
+    const rel = d.latest;
+    const o = (map, cur) => Object.entries(map).map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
+    let badge = '<span class="badge badge-muted">Not checked yet</span>';
+    if (d.error) badge = '<span class="badge badge-danger">Check failed</span>';
+    else if (d.available) badge = '<span class="badge badge-warning">Update available</span>';
+    else if (d.checked_at) badge = '<span class="badge badge-accent">Up to date</span>';
+    if (d.installing) badge = '<span class="badge badge-warning">Installing...</span>';
+    const canInstall = d.available && inst.self_update && !d.installing;
+    main.innerHTML = `
+      <div class="card" id="upd-status-card">
+        <div class="card-header">
+          <div><h3>CMDdy version</h3>
+            <p class="muted">Release builds come from <a href="https://github.com/Cerothen/CMDdy/releases" target="_blank" rel="noopener noreferrer">github.com/Cerothen/CMDdy</a>. An update downloads the archive for this system (${esc(inst.os || '')}/${esc(inst.arch || '')}), checks it against the release's SHA256SUMS, replaces the executable and restarts CMDdy (Caddy restarts with it).</p></div>
+          <div class="btn-row">${badge}</div>
+        </div>
+        <div class="form-row">
+          <div><div class="muted small">Running</div><div class="mono">${esc(d.current || '')}</div></div>
+          <div><div class="muted small">Newest on this channel</div><div class="mono">${rel ? `<a href="${esc(rel.url || '#')}" target="_blank" rel="noopener noreferrer">${esc(rel.tag)}</a>${rel.prerelease ? ' <span class="badge badge-muted">pre-release</span>' : ''}` : '–'}</div></div>
+          <div><div class="muted small">Last checked</div><div>${d.checked_at ? esc(relTime(d.checked_at)) : 'never'}</div></div>
+          <div><div class="muted small">Next check</div><div>${d.next_check ? esc(formatTime(d.next_check)) : 'scheduled checks are off'}</div></div>
+        </div>
+        ${d.error ? `<p class="form-error">${esc(d.error)}</p>` : ''}
+        ${d.install_error ? `<p class="form-error">Update failed: ${esc(d.install_error)}</p>` : ''}
+        ${!inst.self_update ? `<p class="muted small"><strong>Updates are installed outside CMDdy here.</strong> ${esc(inst.reason || '')}</p>` : ''}
+        ${!/^v?\d+\.\d+\.\d+/.test(d.current || '') ? '<p class="muted small">This is a development build, so no release counts as newer.</p>' : ''}
+        <div class="form-actions">
+          <button type="button" id="btn-upd-check" class="btn btn-secondary">Check for updates</button>
+          <button type="button" id="btn-upd-install" class="btn btn-primary" ${canInstall ? '' : 'disabled'} title="${canInstall ? '' : esc(d.available ? (inst.reason || 'Installing...') : 'No newer release is known')}">Update now${d.available && rel ? ` to ${esc(rel.tag)}` : ''}</button>
+          <span id="upd-progress" class="muted small"></span>
+        </div>
+        ${rel && rel.notes ? `<details${d.available ? ' open' : ''}><summary>Release notes for ${esc(rel.tag)}</summary><div class="help-doc">${renderMarkdown(rel.notes, '')}</div></details>` : ''}
+      </div>
+      <div class="card" id="upd-settings-card">
+        <div class="card-header"><div><h3>Update check</h3>
+          <p class="muted">Automatic installs only happen where CMDdy can replace itself (an extracted release archive). Package, Flatpak and container installs are only notified. Notifications use the "${esc(NOTIFY_LABELS.update_available)}" event under Monitoring &amp; Alerts &gt; Notifications.</p></div></div>
+        <form id="upd-form">
+          <div class="form-row">
+            <div class="form-group"><label>When a new release is out</label><select id="upd-mode">${o(UPDATE_MODES, s.mode)}</select></div>
+            <div class="form-group"><label>Channel</label><select id="upd-channel">${o(UPDATE_CHANNELS, s.channel)}</select></div>
+            <div class="form-group"><label>Check every <span class="muted small">(hours, 1 to 720)</span></label><input type="number" id="upd-interval" min="1" max="720" value="${esc(s.interval_hours || 24)}"></div>
+          </div>
+          <div class="form-actions"><button type="submit" class="btn btn-primary">Save</button></div>
+        </form>
+      </div>`;
+    main.querySelector('#upd-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await API.put('/api/updates/settings', { mode: main.querySelector('#upd-mode').value, channel: main.querySelector('#upd-channel').value, interval_hours: parseInt(main.querySelector('#upd-interval').value, 10) || 24 });
+        Toast.show('Update settings saved', 'success');
+        renderUpdates();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+    main.querySelector('#btn-upd-check').onclick = async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = 'Checking...';
+      try { await API.post('/api/updates/check'); } catch (err) { Toast.show(err.message, 'error'); }
+      renderUpdates();
+    };
+    main.querySelector('#btn-upd-install').onclick = async () => {
+      if (!await confirmAction(`Install CMDdy ${rel.tag} now?\n\nCMDdy and Caddy restart once the download is verified, so sites are briefly unavailable.`)) return;
+      try { await API.post('/api/updates/install'); } catch (err) { Toast.show(err.message, 'error'); renderUpdates(); return; }
+      watchUpdate(d.current);
+    };
+    if (d.installing) watchUpdate(d.current);
+  }
+  // Follows an install until the new version answers, then reloads the page (new UI files).
+  function watchUpdate(from) {
+    const started = Date.now();
+    stopPageTimer();
+    const show = (t) => { const p = document.getElementById('upd-progress'); if (p) p.textContent = t; };
+    show('Downloading and verifying...');
+    const btn = document.getElementById('btn-upd-install');
+    if (btn) btn.disabled = true;
+    state.pageTimer = setInterval(async () => {
+      if (Date.now() - started > 10 * 60 * 1000) { stopPageTimer(); show('No answer after 10 minutes: check the CMDdy log.'); return; }
+      let st;
+      try { st = await API.get('/api/updates'); } catch { show('Restarting...'); return; }
+      if (st.current !== from) {
+        stopPageTimer();
+        Toast.show(`CMDdy updated to ${st.current}`, 'success');
+        setTimeout(() => window.location.reload(), 1000);
+      } else if (!st.installing && st.install_error) {
+        stopPageTimer();
+        renderUpdates();
+      }
+    }, 3000);
+  }
+
   // ========== Notifications (Global Settings tab) ==========
   const NOTIFY_LABELS = {
     backend_down: 'A backend goes down', backend_up: 'A backend comes back up',
@@ -6980,6 +7084,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     cert_expiry: 'A certificate is close to expiry and not renewed', new_ban: 'New fail2ban bans (sent as a digest)',
     caddy_crash: 'Caddy crashes or stops restarting', apply_failed: 'Applying the configuration fails', caddyfile_changed: 'The Caddyfile was changed outside CMDdy', tunnel: 'The SSH tunnel drops, reconnects or is refused',
     error_spike: 'A host suddenly returns many server errors (5xx)', maintenance: 'A host goes into or out of maintenance',
+    update_available: 'A new CMDdy release is available (Settings > Updates)',
   };
   const CHANNEL_TYPES = { webhook: 'Webhook (JSON POST)', ntfy: 'ntfy', discord: 'Discord webhook', email: 'Email (SMTP)' };
 
