@@ -264,6 +264,18 @@ type TLSConfig struct {
 	// RenewalWindowRatio is Caddy's renewal_window_ratio: renew when this share of a
 	// certificate's lifetime is left (0 = Caddy's default, 1/3).
 	RenewalWindowRatio float64 `json:"renewal_window_ratio"`
+	// DNSProviderID is the default DNS-01 provider (DNSProviderConfig); DNSProvider and
+	// DNSCredentials hold a copy of its type and credentials.
+	DNSProviderID int64 `json:"dns_provider_id"`
+}
+
+// DNSProviderConfig is one configured DNS-01 challenge provider (several can exist).
+type DNSProviderConfig struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	Provider    string    `json:"provider"`    // caddy-dns module name, e.g. cloudflare
+	Credentials string    `json:"credentials"` // JSON object of the provider's fields
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // RenewRatio is the renewal window Caddy uses: the configured ratio or its default of 1/3.
@@ -332,6 +344,8 @@ type WildcardCert struct {
 	Enabled   bool      `json:"enabled"`
 	Notes     string    `json:"notes"`
 	CreatedAt time.Time `json:"created_at"`
+	// DNSProviderID picks the DNS-01 provider (0 = the default one from the TLS settings).
+	DNSProviderID int64 `json:"dns_provider_id"`
 }
 
 // CaddyPlugin represents a Go module dependency for custom Caddy builds.

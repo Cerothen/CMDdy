@@ -46,8 +46,15 @@ func NormalizeWildcardDomain(d string) (string, error) {
 }
 
 type wildcardPlan struct {
-	active   []models.WildcardCert
+	active   []wildcardEntry
 	warnings []string
+}
+
+// wildcardEntry is a wildcard certificate to generate. With its own DNS-01 provider
+// (not the default acme_dns) its site block gets a tls { dns ... } line.
+type wildcardEntry struct {
+	models.WildcardCert
+	ownDNS string // formatted dns line(s), "" = the global acme_dns
 }
 
 // planWildcards decides which wildcard certificate site blocks can be generated.
@@ -67,16 +74,31 @@ func (g *Generator) planWildcards(tc *models.TLSConfig, httpHosts []models.Host)
 		if !w.Enabled {
 			continue
 		}
+		provider, creds, own := "", "", false
+		if tc != nil {
+			provider, creds = strings.TrimSpace(tc.DNSProvider), tc.DNSCredentials
+		}
+		if w.DNSProviderID > 0 {
+			if p, err := g.db.GetDNSProviderConfig(w.DNSProviderID); err == nil && p != nil && p.ID != tcDefaultID(tc) {
+				provider, creds, own = p.Provider, p.Credentials, true
+			}
+		}
 		switch {
-		case tc == nil || strings.TrimSpace(tc.DNSProvider) == "":
+		case provider == "":
 			plan.warnings = append(plan.warnings, fmt.Sprintf("# WARNING: wildcard certificate *.%s needs a DNS-01 provider (TLS page); skipped", w.Domain))
-		case !g.feat().hasDNS(tc.DNSProvider):
-			g.noteMissing("dns:"+strings.ToLower(strings.TrimSpace(tc.DNSProvider)), "TLS & DNS-01 > Wildcard *."+w.Domain)
-			plan.warnings = append(plan.warnings, fmt.Sprintf("# WARNING: wildcard certificate *.%s skipped: DNS provider %s is not in this Caddy build", w.Domain, sanitizeComment(tc.DNSProvider)))
+		case !g.feat().hasDNS(provider):
+			g.noteMissing("dns:"+strings.ToLower(provider), "TLS & DNS-01 > Wildcard *."+w.Domain)
+			plan.warnings = append(plan.warnings, fmt.Sprintf("# WARNING: wildcard certificate *.%s skipped: DNS provider %s is not in this Caddy build", w.Domain, sanitizeComment(provider)))
+		case own && !tc.PublicACME():
+			plan.warnings = append(plan.warnings, fmt.Sprintf("# WARNING: wildcard certificate *.%s skipped: public certificates are off (set an ACME email on the TLS page)", w.Domain))
 		case used["*."+w.Domain]:
 			plan.warnings = append(plan.warnings, fmt.Sprintf("# NOTE: *.%s is already a host's hostname, so that host's block provides the wildcard certificate", w.Domain))
 		default:
-			plan.active = append(plan.active, w)
+			e := wildcardEntry{WildcardCert: w}
+			if own {
+				e.ownDNS = formatTLSDNS(provider, creds)
+			}
+			plan.active = append(plan.active, e)
 		}
 	}
 	return plan
@@ -98,6 +120,9 @@ func (g *Generator) writeWildcardSites(buf *strings.Builder, plan wildcardPlan, 
 			}
 		}
 		buf.WriteString("*." + w.Domain + " {\n")
+		if w.ownDNS != "" {
+			buf.WriteString("\ttls {\n" + w.ownDNS + "\n\t}\n")
+		}
 		if gs != nil && gs.UnknownHostAction == "444" {
 			buf.WriteString("\tabort\n")
 		} else {
@@ -105,4 +130,25 @@ func (g *Generator) writeWildcardSites(buf *strings.Builder, plan wildcardPlan, 
 		}
 		buf.WriteString("}\n\n")
 	}
+}
+
+func tcDefaultID(tc *models.TLSConfig) int64 {
+	if tc == nil {
+		return 0
+	}
+	return tc.DNSProviderID
+}
+
+// formatTLSDNS renders a provider as the dns subdirective of a tls block (two tabs in).
+func formatTLSDNS(provider, credsJSON string) string {
+	block := formatACMEDNS(provider, credsJSON)
+	if block == "" {
+		return ""
+	}
+	block = strings.Replace(block, "\tacme_dns ", "\t\tdns ", 1)
+	lines := strings.Split(block, "\n")
+	for i := 1; i < len(lines); i++ {
+		lines[i] = "\t" + lines[i]
+	}
+	return strings.Join(lines, "\n")
 }

@@ -23,6 +23,14 @@ func certScenario(t *testing.T) (*database.DB, *Generator, string) {
 	if err := db.SaveTLSConfig(&models.TLSConfig{AcmeEmail: "ops@example.com", CertAuthority: "production", RenewalWindowRatio: 0.5}); err != nil {
 		t.Fatal(err)
 	}
+	// Two DNS-01 providers: the default and one picked by a wildcard.
+	def, _ := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Main", Provider: "cloudflare", Credentials: `{"api_token":"main-token"}`})
+	other, _ := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Other", Provider: "cloudflare", Credentials: `{"api_token":"other-token"}`})
+	if err := db.SetDefaultDNSProvider(def); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = db.CreateWildcardCert(&models.WildcardCert{Domain: "example.com", Enabled: true})
+	_, _ = db.CreateWildcardCert(&models.WildcardCert{Domain: "example.org", Enabled: true, DNSProviderID: other})
 	if _, err := db.CreateHost(&models.Host{Name: "App", Hostnames: "app.example.com", Type: "reverse_proxy", Enabled: true, Port443: true,
 		DestScheme: "http", DestHost: "127.0.0.1", DestPort: "3000"}); err != nil {
 		t.Fatal(err)
@@ -52,5 +60,19 @@ func TestCertScenarioCaddyValidate(t *testing.T) {
 	res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy adapt --validate failed: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
+	}
+}
+
+// The default provider is Caddy's acme_dns; a wildcard with its own provider gets tls { dns ... }.
+func TestWildcardOwnDNSProvider(t *testing.T) {
+	_, gen, _ := certScenario(t)
+	out, err := gen.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\tacme_dns cloudflare main-token\n", "*.example.org {\n\ttls {\n\t\tdns cloudflare other-token\n\t}\n", "*.example.com {\n\trespond"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
 	}
 }

@@ -1091,7 +1091,7 @@
           if ($('#wz-ca')) w.ca = $('#wz-ca').value;
           const ca = w.reach === 'local' ? 'local' : w.ca;
           if (ca !== tc.cert_authority || email !== (tc.acme_email || '')) {
-            await API.put('/api/tls', { acme_email: email, cert_authority: ca, dns_provider: tc.dns_provider || '', dns_credentials: tc.dns_credentials || '{}' });
+            await API.put('/api/tls', { acme_email: email, cert_authority: ca }); // DNS-01 settings are kept
             tc.cert_authority = ca; tc.acme_email = email;
             refreshTopbarStatus();
           }
@@ -6829,11 +6829,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const main = pageRoot('tls');
     main.innerHTML = '<div class="card"><p class="muted">Loading TLS configuration...</p></div>';
     try {
-      const tc = await API.get('/api/tls');
-      let creds = {};
-      try { creds = tc.dns_credentials ? JSON.parse(tc.dns_credentials) : {}; } catch {}
+      const [tc, provs] = await Promise.all([API.get('/api/tls'), API.get('/api/dns-providers').catch(() => [])]);
       const editable = canEditFeature('tls');
-      main.innerHTML = `${tabPluginBanners([tc.dns_provider ? `dns:${tc.dns_provider}` : ''])}
+      const typeName = (k) => ((dnsCatalog().find((p) => p.id === k) || {}).name || k);
+      main.innerHTML = `${tabPluginBanners(provs.map((p) => `dns:${p.provider}`))}
         <div class="card">
           <div class="card-header"><div><h3>Global TLS, ACME &amp; DNS-01</h3>
             <p class="muted">Used by every host whose certificate source is "Automatic". Per-host TLS versions, HSTS and HTTPS redirects are in each host's TLS &amp; HTTPS tab.</p></div></div>
@@ -6849,25 +6848,24 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-group"><label for="tls-renew-ratio">Renew certificates when this share of their lifetime is left</label>
               <input type="number" id="tls-renew-ratio" min="0.05" max="0.9" step="0.05" style="max-width:10rem" value="${tc.renewal_window_ratio ? esc(tc.renewal_window_ratio) : ''}" placeholder="0.33 (Caddy default)">
               <p class="muted small">Caddy's <span class="mono">renewal_window_ratio</span>, for every certificate Caddy manages (Let's Encrypt, ZeroSSL, wildcards and the local CA): 0.5 renews a 90-day certificate with 45 days left. Blank keeps Caddy's default of a third. Imported certificates can't be renewed by Caddy; CMDdy warns before they expire.</p></div>
+            <div class="form-group"><label for="tls-dns-default">Default DNS-01 challenge provider</label>
+              <select id="tls-dns-default">${opt('0', 'None (HTTP-01 / TLS-ALPN-01)', String(tc.dns_provider_id || 0))}${provs.map((p) => opt(String(p.id), `${p.name} (${typeName(p.provider)})${hasDNSModule(p.provider) ? '' : ' - plugin missing'}`, String(tc.dns_provider_id || 0))).join('')}</select>
+              <p class="muted small">Used for every automatic certificate and for wildcards set to the default. Add providers in the card below.</p></div>
             <div id="tls-acme-state"></div>
-            <div class="form-group"><label>DNS-01 challenge provider</label>
-              <select id="tls-dns-provider">
-                ${opt('', 'None (HTTP-01 / TLS-ALPN-01)', tc.dns_provider || '')}
-                ${dnsCatalog().map((p) => [p.id, p.name]).concat(tc.dns_provider && !dnsCatalog().some((p) => p.id === tc.dns_provider) ? [[tc.dns_provider, tc.dns_provider]] : []).map(([k, l]) => (hasDNSModule(k) || tc.dns_provider === k
-                  ? `<option value="${k}" ${tc.dns_provider === k ? 'selected' : ''} ${hasDNSModule(k) ? '' : needsAttr(`dns:${k}`, false)}>${esc(l)}${hasDNSModule(k) ? '' : ` (needs caddy-dns/${k})`}</option>`
-                  : `<option value="${k}" disabled ${needsAttr(`dns:${k}`, false)}>${esc(l)} (needs caddy-dns/${k})</option>`)).join('')}
-              </select>
-              <p class="muted small">Providers whose caddy-dns plugin is not in the running Caddy are greyed out. Add them in the Build Center.</p></div>
-            <div id="tls-dns-creds"></div>
             ${editable ? '<button type="submit" class="btn btn-primary">Save TLS configuration</button>' : ''}
           </fieldset></form>
+        </div>
+        <div class="card" id="tls-dns-card">
+          <div class="card-header"><div><h3>DNS challenge providers</h3>
+            <p class="muted">Accounts CMDdy can use for the DNS-01 challenge (needed for wildcard certificates and hosts that aren't reachable from the internet). Add one per DNS host or account; each wildcard certificate picks which one to use.</p></div>
+            ${editable ? '<button type="button" class="btn btn-primary btn-sm" id="dns-add">+ Add provider</button>' : ''}</div>
+          ${provs.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Provider</th><th>Used by</th><th></th></tr></thead><tbody>${provs.map((p) => `<tr class="dns-row" data-id="${p.id}">
+            <td>${esc(p.name)}${p.default ? ' <span class="badge badge-accent">default</span>' : ''}</td>
+            <td>${esc(typeName(p.provider))}${hasDNSModule(p.provider) ? '' : ` ${needsBadge(`dns:${p.provider}`, false)}`}</td>
+            <td>${(p.wildcards || []).length ? p.wildcards.map((w) => `<span class="badge badge-muted mono">${esc(w)}</span>`).join(' ') : '<span class="muted">no wildcards</span>'}</td>
+            <td class="nowrap">${editable ? `<button type="button" class="btn btn-secondary btn-sm dns-edit" data-id="${p.id}">Edit</button> <button type="button" class="btn btn-danger btn-sm dns-del" data-id="${p.id}" data-name="${esc(p.name)}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="muted">No DNS-01 providers yet. Certificates use the HTTP-01 and TLS-ALPN-01 challenges.</p>'}
         </div>`;
-      const renderCredFields = () => {
-        const fields = dnsProviderFields(document.getElementById('tls-dns-provider').value);
-        document.getElementById('tls-dns-creds').innerHTML = fields.length === 0 ? '' : `<div class="form-row">${fields.map((f) => `
-          <div class="form-group"><label>${esc(f.label)}${f.optional ? ' <span class="muted small">(optional)</span>' : ''}</label>
-          <input type="${f.secret ? 'password' : 'text'}" class="dns-cred-input" data-key="${esc(f.key)}" value="${esc(creds[f.key] || '')}" autocomplete="off"></div>`).join('')}</div>`;
-      };
       // Public certificates need an ACME email (or a DNS-01 provider); without one Caddy
       // only uses its local CA, so an instance not yet on the internet makes no requests.
       const acmeState = () => {
@@ -6875,38 +6873,84 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         document.querySelectorAll('.tls-le-only').forEach((el) => el.classList.toggle('hidden', !le));
         const email = document.getElementById('tls-email').value.trim();
         const ca = document.getElementById('tls-ca').value;
-        const dns = document.getElementById('tls-dns-provider').value;
+        const dns = document.getElementById('tls-dns-default').value !== '0';
         const on = ca !== 'local' && (email || dns);
         document.getElementById('tls-acme-state').innerHTML = on
           ? `<p class="muted small"><span class="badge badge-accent">Public certificates on</span> Hosts set to Automatic get certificates from ${esc(document.getElementById('tls-ca').selectedOptions[0].textContent)}. The hostnames must reach this Caddy from the internet${dns ? ' (or pass the DNS-01 challenge)' : ' on ports 80 and 443'}.</p>`
           : `<p class="muted small"><span class="badge badge-muted">Public certificates off</span> ${ca === 'local' ? 'The certificate authority is set to none.' : 'No ACME email or DNS-01 provider is set.'} Caddy won't contact Let's Encrypt or ZeroSSL: hosts set to Automatic use certificates from Caddy's local CA (browsers warn until you trust it). Enter an email and pick an authority when the instance is reachable from the internet.</p>`;
       };
-      ['tls-email', 'tls-ca', 'tls-dns-provider'].forEach((id) => document.getElementById(id).addEventListener('input', acmeState));
-      document.getElementById('tls-ca').addEventListener('change', acmeState);
-      document.getElementById('tls-dns-provider').onchange = () => { renderCredFields(); acmeState(); };
-      renderCredFields();
+      ['tls-email', 'tls-ca', 'tls-dns-default'].forEach((id) => document.getElementById(id).addEventListener('input', acmeState));
+      ['tls-ca', 'tls-dns-default'].forEach((id) => document.getElementById(id).addEventListener('change', acmeState));
       acmeState();
       if (!editable) return;
+      document.getElementById('dns-add').onclick = () => openDNSProviderDialog(null, renderTLS);
+      main.querySelectorAll('.dns-edit').forEach((b) => { b.onclick = () => openDNSProviderDialog(provs.find((p) => String(p.id) === b.dataset.id), renderTLS); });
+      main.querySelectorAll('.dns-del').forEach((b) => {
+        b.onclick = async () => {
+          if (!await confirmAction(`Delete the DNS-01 provider "${b.dataset.name}"? Wildcards that use it go back to the default provider.`)) return;
+          try { await API.del(`/api/dns-providers/${b.dataset.id}`); Toast.show('DNS provider deleted (pending apply)', 'success'); refreshTopbarStatus(); renderTLS(); } catch (err) { Toast.show(err.message, 'error'); }
+        };
+      });
       document.getElementById('tls-form').onsubmit = async (e) => {
         e.preventDefault();
-        const newCreds = {};
-        document.querySelectorAll('.dns-cred-input').forEach((inp) => { if (inp.value.trim()) newCreds[inp.dataset.key] = inp.value.trim(); });
         try {
           await API.put('/api/tls', {
             acme_email: document.getElementById('tls-email').value.trim(),
             cert_authority: document.getElementById('tls-ca').value,
-            dns_provider: document.getElementById('tls-dns-provider').value,
-            dns_credentials: JSON.stringify(newCreds),
+            dns_provider_id: Number(document.getElementById('tls-dns-default').value) || 0,
             acme_profile: document.getElementById('tls-profile').value,
             renewal_window_ratio: Number(document.getElementById('tls-renew-ratio').value) || 0,
           });
           Toast.show('TLS configuration saved (pending apply)', 'success');
           refreshTopbarStatus();
+          renderTLS();
         } catch (err) { Toast.show(err.message, 'error'); }
       };
     } catch (e) {
       main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
     }
+  }
+
+  // Add or edit one DNS-01 challenge provider (type and credentials).
+  function openDNSProviderDialog(p, onSaved) {
+    const isNew = !p;
+    p = p || { name: '', provider: '', credentials: '{}' };
+    let creds = {};
+    try { creds = JSON.parse(p.credentials || '{}'); } catch { /* none */ }
+    const types = dnsCatalog().map((c) => [c.id, c.name]).concat(p.provider && !dnsCatalog().some((c) => c.id === p.provider) ? [[p.provider, p.provider]] : []);
+    const ov = openOverlay(isNew ? 'Add DNS-01 provider' : `Edit DNS-01 provider: ${esc(p.name)}`, `<form id="dnsp-form">
+      <div class="form-row">
+        <div class="form-group"><label for="dnsp-name">Name</label><input type="text" id="dnsp-name" maxlength="80" value="${esc(p.name)}" placeholder="e.g. Cloudflare (main account)"></div>
+        <div class="form-group"><label for="dnsp-type">Provider</label><select id="dnsp-type"><option value="">Pick a provider...</option>${types.map(([k, l]) => `<option value="${esc(k)}" ${p.provider === k ? 'selected' : ''} ${hasDNSModule(k) ? '' : needsAttr(`dns:${k}`, false)}>${esc(l)}${hasDNSModule(k) ? '' : ` (needs caddy-dns/${esc(k)})`}</option>`).join('')}</select></div>
+      </div>
+      <div id="dnsp-plugin"></div>
+      <div id="dnsp-creds"></div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="dnsp-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Add provider' : 'Save provider'}</button></div>
+    </form>`, { large: true });
+    const type = ov.$('#dnsp-type');
+    const renderCreds = () => {
+      const fields = dnsProviderFields(type.value);
+      ov.$('#dnsp-plugin').innerHTML = type.value && !hasDNSModule(type.value) ? `<p class="muted small">${needsBadge(`dns:${type.value}`, false)} Challenges with this provider fail until Caddy is built with its plugin (Build Center).</p>` : '';
+      ov.$('#dnsp-creds').innerHTML = fields.length === 0 ? '' : `<div class="form-row">${fields.map((f) => `
+        <div class="form-group"><label>${esc(f.label)}${f.optional ? ' <span class="muted small">(optional)</span>' : ''}</label>
+        <input type="${f.secret ? 'password' : 'text'}" class="dns-cred-input" data-key="${esc(f.key)}" value="${esc(type.value === p.provider ? (creds[f.key] || '') : '')}" autocomplete="off"></div>`).join('')}</div>`;
+    };
+    type.onchange = renderCreds;
+    renderCreds();
+    ov.$('#dnsp-cancel').onclick = ov.close;
+    ov.$('#dnsp-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const out = {};
+      ov.$$('.dns-cred-input').forEach((inp) => { if (inp.value.trim()) out[inp.dataset.key] = inp.value.trim(); });
+      const body = { name: ov.$('#dnsp-name').value.trim(), provider: type.value, credentials: JSON.stringify(out) };
+      try {
+        if (isNew) await API.post('/api/dns-providers', body); else await API.put(`/api/dns-providers/${p.id}`, body);
+        ov.close();
+        Toast.show('DNS provider saved (pending apply)', 'success');
+        refreshTopbarStatus();
+        if (onSaved) onSaved();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
   }
 
   function statsInfoText(info) {
@@ -8618,6 +8662,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const list = data.certificates || [];
     const wild = data.wildcards || [];
     const st = data.storage || {};
+    // DNS-01 providers a wildcard can use (needs the TLS view permission; else only the default).
+    const dnsProvs = await API.get('/api/dns-providers').catch(() => []);
+    const dnsDefault = dnsProvs.find((p) => p.default);
+    const dnsProvOptions = (cur) => `<option value="0">Default${dnsDefault ? ` (${esc(dnsDefault.name)})` : ''}</option>${dnsProvs.filter((p) => !p.default).map((p) => `<option value="${p.id}" ${Number(cur) === p.id ? 'selected' : ''}>${esc(p.name)}${hasDNSModule(p.provider) ? '' : ' - plugin missing'}</option>`).join('')}`;
     const counts = { valid: 0, expiring: 0, expired: 0 };
     list.forEach((c) => { counts[c.status] = (counts[c.status] || 0) + 1; });
 
@@ -8649,7 +8697,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </form>` : ''}
       </div>
 
-      <div class="card banner-holder" id="certs-wild-banners">${!data.dns_provider ? '<div class="tab-banners"><div class="pending-banner">No DNS-01 provider is configured yet, so wildcard certificates can\'t be issued. Set one on the <a href="#/certs/acme">ACME &amp; DNS-01</a> tab.</div></div>' : tabPluginBanners([`dns:${data.dns_provider}`])}</div>
+      <div class="card banner-holder" id="certs-wild-banners">${!data.dns_provider && !dnsProvs.length ? '<div class="tab-banners"><div class="pending-banner">No DNS-01 provider is configured yet, so wildcard certificates can\'t be issued. Add one on the <a href="#/certs/acme">ACME &amp; DNS-01</a> tab.</div></div>' : tabPluginBanners([data.dns_provider ? `dns:${data.dns_provider}` : '', ...wild.map((w) => (w.dns_provider_type ? `dns:${w.dns_provider_type}` : ''))])}</div>
       <div class="card" id="certs-wild-card">
         <div class="card-header">
           <div><h3>Wildcard certificates</h3>
@@ -8658,14 +8706,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${editor ? `<form id="wild-form" class="form-row inline-form">
           <div class="form-group"><label>Domain</label><input type="text" id="wild-domain" required placeholder="example.com (gives *.example.com)"></div>
           <div class="form-group"><label>Notes (optional)</label><input type="text" id="wild-notes" placeholder="What it's for"></div>
-          <div ${data.dns_provider && !hasDNSModule(data.dns_provider) ? needsAttr(`dns:${data.dns_provider}`, false) : ''}><button type="submit" class="btn btn-primary" ${data.dns_provider && !hasDNSModule(data.dns_provider) ? 'disabled' : ''}>Add wildcard certificate</button></div>
+          <div class="form-group"><label for="wild-dns">DNS-01 provider</label><select id="wild-dns">${dnsProvOptions(0)}</select></div>
+          <div><button type="submit" class="btn btn-primary">Add wildcard certificate</button></div>
         </form>` : ''}
         ${wild.length === 0 ? '<p class="muted">No wildcard certificates yet.</p>' : `<div class="table-wrap"><table>
           <thead><tr><th>Certificate</th><th>Status</th><th>Hosts using it</th><th>Expires</th><th></th></tr></thead>
           <tbody>${wild.map((w) => {
             const [cls, label] = WILD_STATUS[w.status] || ['badge-muted', w.status];
             return `<tr>
-              <td><span class="mono">*.${esc(w.domain)}</span>${w.notes ? `<div class="muted small">${esc(w.notes)}</div>` : ''}</td>
+              <td><span class="mono">*.${esc(w.domain)}</span>${w.notes ? `<div class="muted small">${esc(w.notes)}</div>` : ''}
+                ${editor && dnsProvs.length > 1 ? `<div><select class="input-sm wild-dns" data-id="${w.id}" aria-label="DNS-01 provider for *.${esc(w.domain)}">${dnsProvOptions(w.dns_provider_id)}</select></div>` : `<div class="muted small">DNS-01: ${esc(w.dns_provider_name || (dnsDefault ? `${dnsDefault.name} (default)` : 'default'))}</div>`}</td>
               <td><span class="badge ${cls}">${esc(label)}</span></td>
               <td>${(w.hosts || []).length ? w.hosts.slice(0, 4).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') + (w.hosts.length > 4 ? ` <button type="button" class="badge badge-muted badge-btn wild-more" data-id="${w.id}" title="Show all ${w.hosts.length} hosts">+${w.hosts.length - 4} more</button>` : '') : '<span class="muted small">none yet</span>'}</td>
               <td class="nowrap">${esc(w.expires || '')}</td>
@@ -8834,13 +8884,23 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       wf.onsubmit = async (e) => {
         e.preventDefault();
         try {
-          await API.post('/api/wildcards', { domain: document.getElementById('wild-domain').value.trim(), notes: document.getElementById('wild-notes').value.trim(), enabled: true });
+          await API.post('/api/wildcards', { domain: document.getElementById('wild-domain').value.trim(), notes: document.getElementById('wild-notes').value.trim(), enabled: true, dns_provider_id: Number(document.getElementById('wild-dns').value) || 0 });
           Toast.show('Wildcard certificate added (pending apply)', 'success');
           refreshTopbarStatus();
           renderCerts();
         } catch (err) { Toast.show(err.message, 'error'); }
       };
     }
+    main.querySelectorAll('.wild-dns').forEach((sel) => {
+      sel.onchange = async () => {
+        try {
+          await API.put(`/api/wildcards/${sel.dataset.id}`, { dns_provider_id: Number(sel.value) || 0 });
+          Toast.show('DNS-01 provider changed (pending apply)', 'success');
+          refreshTopbarStatus();
+          renderCerts();
+        } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    });
     main.querySelectorAll('.wild-toggle').forEach((b) => {
       b.onclick = async () => {
         try {
