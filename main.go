@@ -85,7 +85,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "Error: ports must be between 1 and 65535")
 			os.Exit(1)
 		}
-		pw, err := config.CreateConfig(*initConfigFlag, *httpPortFlag, *httpsPortFlag)
+		pw, err := config.CreateConfig(*initConfigFlag, *httpPortFlag, *httpsPortFlag, *listenFlag)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Error:", err)
 			os.Exit(1)
