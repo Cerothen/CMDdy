@@ -3839,7 +3839,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <fieldset class="fieldset">
           <legend>HTTPS redirect and HSTS</legend>
           <div class="tls-on">
-            <label class="toggle-label block"><input type="checkbox" id="h-force-https" ${checked(h.force_https)}> Force HTTPS: redirect HTTP to HTTPS</label>
+            ${(state.lastStatus || {}).global_force_https
+    ? '<label class="toggle-label block is-disabled" title="Settings → HTTPS &amp; unknown hosts forces the upgrade for every host"><input type="checkbox" id="h-force-https" checked disabled data-nodirty> Force HTTPS: redirect HTTP to HTTPS <span class="badge badge-accent" id="h-force-https-global">Forced globally</span></label>'
+    : `<label class="toggle-label block"><input type="checkbox" id="h-force-https" ${checked(h.force_https)}> Force HTTPS: redirect HTTP to HTTPS</label>`}
             <p class="muted small indent">Port ${mainPorts().http} redirects to ${mainPorts().https}. On a custom port, plain-HTTP requests are redirected to HTTPS on the same port.</p>
             <label class="toggle-label block"><input type="checkbox" id="h-hsts" ${checked(h.hsts_enabled)}> Send HSTS header for this host only (no includeSubDomains)</label>
             <p class="muted small indent">Browsers will refuse plain HTTP for this hostname for one year. Only enable once HTTPS works.</p>
@@ -4300,7 +4302,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         websocket: c('#h-websocket'), proxy_headers: readProxyHeaders(ov.el, 'h'),
         root_dir: v('#h-root-dir'), browse_enabled: c('#h-browse'),
         tls_mode: v('#h-tls-mode'), tls_protocols: v('#h-tls-protocols'), tls_cert_file: v('#h-tls-cert'), tls_key_file: v('#h-tls-key'),
-        force_https: c('#h-force-https'), hsts_enabled: c('#h-hsts'),
+        force_https: (state.lastStatus || {}).global_force_https ? Boolean(h.force_https) : c('#h-force-https'), hsts_enabled: c('#h-hsts'),
         access_list_id: type === 'l4' ? null : idOrNull(v('#h-acl')), security_policy_id: null,
         rate_limit: { mode: v('#h-rl-mode'), zones: [] },
         waf: readWAF(ov.el, 'h'),

@@ -500,6 +500,7 @@ input[type="search"], input[type="url"] {
 .plain-fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
 .plain-fieldset:disabled input, .plain-fieldset:disabled select, .plain-fieldset:disabled textarea { opacity: 0.75; }
 .fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px 4px; margin: 0 0 14px; }
+.toggle-label.is-disabled { opacity: .6; cursor: not-allowed; }
 .fieldset legend { padding: 0 6px; font-size: 0.82rem; font-weight: 600; color: var(--text); }
 .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 14px; margin: 8px 0 12px; }
 .form-actions { display: flex; justify-content: flex-end; }

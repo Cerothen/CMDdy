@@ -626,6 +626,8 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"supervisor":         h.supervisor.Info(),
 		"server_time":        time.Now(),
 		"tunnel":             h.tunnelBrief(),
+		// The host editor greys out its own Force HTTPS when this is on.
+		"global_force_https": gs != nil && gs.GlobalForceHTTPS,
 	})
 }
 
