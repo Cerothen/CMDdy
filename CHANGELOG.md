@@ -7,6 +7,8 @@ All notable changes to CMDdy are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-01
+
 ### Added
 - 31 DNS-01 providers (was 6), among them Azure, Google Cloud DNS, Hetzner, OVHcloud, Gandi, GoDaddy, IONOS,
   deSEC, PowerDNS and RFC 2136. The TLS page, the Build Center and the missing-plugin notes share one catalogue.
