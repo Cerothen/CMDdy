@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -35,6 +36,9 @@ func TestAdminGetEveryRoute(t *testing.T) {
 	}
 }
 
+// Routes that start a Caddy build or toolchain download in the background.
+var startsBuild = regexp.MustCompile(`build|toolchain|/plugins/(ensure|clean)`)
+
 // Every write route answers an admin sending an empty or malformed body with a client
 // error, never a panic or server error.
 func TestAdminMalformedWrites(t *testing.T) {
@@ -51,7 +55,7 @@ func TestAdminMalformedWrites(t *testing.T) {
 	}
 	for _, r := range h.routes {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || skip[r.Method+" "+r.Path] ||
-			strings.Contains(r.Path, "/build") || strings.Contains(r.Path, "/toolchain") {
+			startsBuild.MatchString(r.Path) {
 			continue
 		}
 		for _, body := range []string{"", "{", `{"id":"x","name":123,"hostnames":["a"]}`, "[]", "null"} {
