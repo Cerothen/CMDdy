@@ -104,7 +104,37 @@ type HealthStatus struct {
 	PageShown   bool       `json:"page_shown"`
 	PageApplied bool       `json:"page_applied"` // the running Caddyfile includes the page switch
 	IntervalSec int        `json:"interval_sec"`
+	// CheckedBy: "caddy" (HTTP checks Caddy runs) or "cmddy" (TCP and ping).
+	CheckedBy string `json:"checked_by,omitempty"`
+	// Overall rolls up the host's own check, its routes and its sign-in server:
+	// up, partial (a route's backend or sign-in server is down), auth_down (the host's
+	// sign-in server is down), down (the host's backend is down), unknown or off.
+	Overall string `json:"overall,omitempty"`
+	// Routes are the host's checked routes (covered ones are left out).
+	Routes []RouteHealth `json:"routes,omitempty"`
+	// AuthID, AuthName and AuthState describe the host's forward-auth server, if any.
+	AuthID    int64  `json:"auth_id,omitempty"`
+	AuthName  string `json:"auth_name,omitempty"`
+	AuthState string `json:"auth_state,omitempty"`
 }
+
+// RouteHealth is the state of one route's backend (or its own sign-in server).
+type RouteHealth struct {
+	RouteID   int64      `json:"route_id"`
+	Path      string     `json:"path"`
+	State     string     `json:"state"` // up, down, auth_down, unknown
+	Target    string     `json:"target,omitempty"`
+	LastError string     `json:"last_error,omitempty"`
+	Since     *time.Time `json:"since,omitempty"`
+}
+
+// Overall host states.
+const (
+	OverallUp       = "up"
+	OverallPartial  = "partial"
+	OverallAuthDown = "auth_down"
+	OverallDown     = "down"
+)
 
 // HealthEvent is a recorded up/down transition.
 type HealthEvent struct {
