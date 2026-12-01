@@ -449,6 +449,7 @@ func (db *DB) migrate() error {
 		{"status_page_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"sso_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"waf_settings", "TEXT NOT NULL DEFAULT ''"},
+		{"update_settings", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := addColumnIfMissing(tx, "global_settings", c[0], c[1]); err != nil {
 			return err
