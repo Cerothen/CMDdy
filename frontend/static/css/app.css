@@ -1219,7 +1219,7 @@ option:disabled { color: var(--text-muted); }
 :root { --header-h: 64px; }
 .sidebar-header { height: var(--header-h); padding: 0 40px; justify-content: center; gap: 10px; flex-shrink: 0; box-sizing: border-box; }
 .sidebar-header .brand-logo { width: 36px; height: 36px; }
-.sidebar-header .brand-title { font-size: 30px; line-height: 1; letter-spacing: 0.01em; }
+.sidebar-header .brand-title { font-size: 30px; line-height: 1; letter-spacing: 0.01em; overflow: visible; } /* line-height 1 + hidden clipped the y's descender */
 .sidebar-header .sidebar-collapse { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); margin: 0; }
 .app-shell.sidebar-collapsed .sidebar-header { padding: 0 6px; }
 .app-shell.sidebar-collapsed .sidebar-header .sidebar-collapse { position: static; transform: none; }

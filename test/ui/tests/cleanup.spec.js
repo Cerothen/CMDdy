@@ -13,3 +13,9 @@ test('dashboard live log colours lines by severity, not by stream', async ({ pag
   const [infoColour, textColour] = await info.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(document.body).color]);
   expect(infoColour).toBe(textColour);
 });
+
+test('sidebar brand name is not clipped at the bottom', async ({ page }) => {
+  await signIn(page);
+  const overflow = await page.locator('.sidebar-header .brand-title').evaluate((el) => getComputedStyle(el).overflowY);
+  expect(overflow).toBe('visible');
+});
