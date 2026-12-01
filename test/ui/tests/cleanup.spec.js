@@ -70,3 +70,43 @@ test('host editor greys out Force HTTPS when it is forced globally', async ({ pa
     await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
   }
 });
+
+// Pretends Caddy lacks some plugins: capabilities come from the real server with keys turned off.
+async function withoutPlugins(page, off, extra = {}) {
+  await page.route('**/api/plugins/capabilities', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    off.forEach((k) => { body[k] = false; });
+    await route.fulfill({ response: res, json: { ...body, ...extra } });
+  });
+}
+
+test('missing plugins show one banner each at the top of a global settings tab', async ({ page }) => {
+  await withoutPlugins(page, ['security', 'ratelimit', 'waf', 'geoip']);
+  await signIn(page);
+  await page.goto('/#/access/security');
+  const sec = page.locator('#acc-sec > .tab-banners .plugin-banner');
+  await expect(sec).toHaveCount(1);
+  await page.goto('/#/access/ratelimit');
+  await page.reload();
+  const rl = page.locator('#acc-rl > .tab-banners .plugin-banner');
+  await expect(rl).toHaveCount(1);
+  await expect(page.locator('#acc-rl .card .plugin-banner')).toHaveCount(0); // not nested in the options
+  await page.goto('/#/threats/waf');
+  await page.reload();
+  await expect(page.locator('#cat-pane > .tab-banners .plugin-banner')).toHaveCount(1);
+  await expect(page.locator('#cat-pane .card .plugin-banner')).toHaveCount(0);
+  // Sites & Routes host dialogs keep their own inline notes (no tab banners there).
+  await page.goto('/#/sites');
+  await expect(page.locator('#main-content > .tab-banners')).toHaveCount(0);
+});
+
+test('GeoIP tab: missing database is a top banner and the global country filter has its own card', async ({ page }) => {
+  await page.route('**/api/geoip/status', (route) => route.fulfill({ json: { exists: false, path: '/nowhere/geo.mmdb' } }));
+  await withoutPlugins(page, [], { geoip_db: { exists: false, path: '/nowhere/geo.mmdb' } });
+  await signIn(page);
+  await page.goto('/#/threats/geoip');
+  await expect(page.locator('#geo-db-banner #geo-missing')).toBeVisible();
+  await expect(page.locator('#gs-geo-filter-card h3')).toHaveText('Global country filter');
+  await expect(page.locator('#gs-geo-filter-card #gs-geoip-mode')).toBeVisible();
+});

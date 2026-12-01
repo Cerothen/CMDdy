@@ -544,7 +544,6 @@
       <td class="muted small">${h.inherits ? 'global default' : 'set on the host'}${h.routes_own ? `, ${h.routes_own} route${h.routes_own === 1 ? '' : 's'} with their own` : ''}</td></tr>`).join('');
     el.innerHTML = `<div class="card-header"><div><h3>Web application firewall ${needsBadge('waf', d.available)}</h3>
         <p class="muted">Coraza with the OWASP Core Rule Set. These are the defaults: each host inherits them or sets its own (host editor → Threat Blocking), and each route inherits its host's or sets its own. Start with <strong>Detect only</strong>, check the logs for false alarms, then switch to <strong>Block</strong>.</p></div></div>
-      ${d.available ? '' : pluginMissingBanner('waf', 'These options are turned off, and hosts with the firewall on are applied without it, until Caddy includes the plugin.')}
       <fieldset class="plain-fieldset" ${editable && d.available ? '' : 'disabled'}>
       <div class="form-row">
         <div class="form-group"><label>Default for hosts</label><select id="waf-mode">${Object.entries(WAF_MODES).map(([k, l]) => o(k, l, w.mode)).join('')}</select></div>
@@ -1962,7 +1961,7 @@
     certs: [
       { k: 'acme', l: 'ACME & DNS-01', help: 'docs/certificates-tls.md#acme--dns-01', feat: 'tls', src: [{ page: 'tls' }] },
       { k: 'certs', l: 'Certificates', help: 'docs/certificates-tls.md#certificates', feat: 'certs', src: [{ page: 'certs', cards: ['certs-inuse-card', 'certs-list-card'] }] },
-      { k: 'wildcards', l: 'Wildcards', help: 'docs/certificates-tls.md#wildcards', feat: 'certs', src: [{ page: 'certs', cards: ['certs-wild-card'] }] },
+      { k: 'wildcards', l: 'Wildcards', help: 'docs/certificates-tls.md#wildcards', feat: 'certs', src: [{ page: 'certs', cards: ['certs-wild-banners', 'certs-wild-card'] }] },
       { k: 'storage', l: 'Storage', help: 'docs/certificates-tls.md', feat: 'certs', src: [{ page: 'certs', cards: ['certs-storage-card'] }] },
       { k: 'localca', l: 'Local CA', help: 'docs/certificates-tls.md#local-ca', feat: 'certs', src: [{ page: 'certs', cards: ['certs-ca-card'] }] },
     ],
@@ -2038,7 +2037,7 @@
       help.classList.toggle('hidden', !tab.help);
       if (tab.help) { help.href = `#/help/${tab.help}`; help.title = `Help: ${tab.l}`; }
       const pane = document.getElementById('cat-pane');
-      pane.innerHTML = '';
+      pane.innerHTML = tab.plugin ? tabPluginBanners([].concat(tab.plugin)) : '';
       state.roots = {};
       // Settings first, so a page renderer's cards come after the settings in the tab.
       const srcs = [...tab.src].sort((a, b) => (a.page ? 1 : 0) - (b.page ? 1 : 0));
@@ -5578,10 +5577,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     let s;
     try { [s] = await Promise.all([API.get('/api/ratelimit'), fetchAccessUsage()]); } catch (e) { wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
     const ok = state.caps.ratelimit;
-    wrap.innerHTML = `<div class="card" ${needsAttr('ratelimit', ok)}>
+    wrap.innerHTML = `${tabPluginBanners(['ratelimit'])}<div class="card" ${needsAttr('ratelimit', ok)}>
       <div class="card-header"><div><h3>Global rate limits ${needsBadge('ratelimit', ok)}</h3>
         <p class="muted">Limit how many requests a client can make in a time window. Clients over a limit get <strong>429 Too Many Requests</strong>. Hosts pick "global default", their own limits, both, or none in their Access Control tab.</p></div></div>
-      ${ok ? '' : pluginMissingBanner('ratelimit', 'These options are turned off, and saved limits are left out of the Caddyfile, until Caddy is built with it.')}
       <form id="rl-form"><fieldset class="plain-fieldset" ${editable && ok ? '' : 'disabled'}>
         <label class="toggle-label block"><input type="checkbox" id="rl-all" ${checked(s.apply_to_all)}> Apply these limits to every HTTP host set to "global default"</label>
         <p class="muted small indent">Off: only hosts that choose "global limits" use them.</p>
@@ -5632,7 +5630,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       } catch (err) { Toast.show(err.message, 'error', 8000); return null; }
     };
     wrap.innerHTML = `
-      ${ok ? '' : pluginMissingBanner('security', 'New portals and policies can be added once Caddy is built with it; hosts that use a policy answer "sign-in unavailable" (503) until then.')}
+      ${tabPluginBanners(['security'])}
       <div class="card" ${needsAttr('security', ok)}>
         <div class="card-header"><div><h3>Sign-in portals ${needsBadge('security', ok)}</h3>
           <p class="muted">A portal is the sign-in page, served on its own hostname (for example <span class="mono">auth.example.com</span>). Users sign in with local accounts or an identity provider (OIDC / OAuth: Google, GitHub, Entra ID, Keycloak, Authentik, Pocket ID...). Make sure the portal's hostname points at this Caddy.</p></div>
@@ -6835,7 +6833,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       let creds = {};
       try { creds = tc.dns_credentials ? JSON.parse(tc.dns_credentials) : {}; } catch {}
       const editable = canEditFeature('tls');
-      main.innerHTML = `
+      main.innerHTML = `${tabPluginBanners([tc.dns_provider ? `dns:${tc.dns_provider}` : ''])}
         <div class="card">
           <div class="card-header"><div><h3>Global TLS, ACME &amp; DNS-01</h3>
             <p class="muted">Used by every host whose certificate source is "Automatic". Per-host TLS versions, HSTS and HTTPS redirects are in each host's TLS &amp; HTTPS tab.</p></div></div>
@@ -6856,8 +6854,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
                   ? `<option value="${k}" ${tc.dns_provider === k ? 'selected' : ''} ${hasDNSModule(k) ? '' : needsAttr(`dns:${k}`, false)}>${esc(l)}${hasDNSModule(k) ? '' : ` (needs caddy-dns/${k})`}</option>`
                   : `<option value="${k}" disabled ${needsAttr(`dns:${k}`, false)}>${esc(l)} (needs caddy-dns/${k})</option>`)).join('')}
               </select>
-              <p class="muted small">Providers whose caddy-dns plugin is not in the running Caddy are greyed out. Add them in the Build Center.</p>
-              ${tc.dns_provider && !hasDNSModule(tc.dns_provider) ? pluginMissingBanner(`dns:${tc.dns_provider}`, 'DNS-01 and wildcard certificates fail until Caddy is built with it.') : ''}</div>
+              <p class="muted small">Providers whose caddy-dns plugin is not in the running Caddy are greyed out. Add them in the Build Center.</p></div>
             <div id="tls-dns-creds"></div>
             ${editable ? '<button type="submit" class="btn btn-primary">Save TLS configuration</button>' : ''}
           </fieldset></form>
@@ -6913,10 +6910,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return `Stored: ${formatNum(r.m || 0)} minute, ${formatNum(r.h || 0)} hour, ${formatNum(r.d || 0)} day and ${formatNum(r.w || 0)} week rows${info && info.oldest ? `, oldest ${formatTime(info.oldest)}` : ''}. Database size ${formatBytes((info && info.db_bytes) || 0)}.`;
   }
 
+  // The missing-database warning sits at the top of the GeoIP tab, like a missing plugin.
+  function geoMissingBanner(geo) {
+    if (geo && geo.exists) return '';
+    return `<div class="tab-banners"><div class="pending-banner" id="geo-missing">No country database found at <span class="mono">${esc((geo && geo.path) || '')}</span>. Hosts with a country filter can't be applied until you download one below.</div></div>`;
+  }
   function geoStatusHtml(geo) {
-    if (!geo || !geo.exists) {
-      return `<div class="pending-banner">No country database found at <span class="mono">${esc((geo && geo.path) || '')}</span>. Hosts with a country filter can't be applied until you download one.</div>`;
-    }
+    if (!geo || !geo.exists) return '<p class="muted small">No country database yet.</p>';
     return `<div class="info-banner">&#10003; Country database ready: <span class="mono">${esc(geo.path)}</span> (${esc(formatBytes(geo.size))}, updated ${esc(relTime(geo.modified))})</div>`;
   }
 
@@ -7119,6 +7119,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
         </div>
         <div class="tab-pane" data-pane="geoip">
+        <div id="geo-db-banner">${geoMissingBanner(geo)}</div>
         <div class="card">
           <div class="card-header"><div><h3>GeoIP database ${needsBadge('geoip', geoOk)}</h3>
             <p class="muted">Country database used by host GeoIP filters.</p></div></div>
@@ -7138,14 +7139,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="geo-dl-mm" class="btn btn-secondary">Download GeoLite2</button></div>
           </div>
           <p class="muted small">Free account at maxmind.com → GeoIP / GeoLite → Manage license keys.</p>
-          <h4 class="sub-head" id="gs-geo-filter">Global country filter</h4>
-          <p class="muted small">Applies to every host and route set to <em>Inherit global</em> (the default). A host can override it with its own list or turn it off.</p>
+          <p class="muted small geo-attrib">Attribution: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Country data is approximate.</p>
+          </fieldset>
+        </div>
+        <div class="card" id="gs-geo-filter-card">
+          <div class="card-header"><div><h3 id="gs-geo-filter">Global country filter</h3>
+          <p class="muted small">Applies to every host and route set to <em>Inherit global</em> (the default). A host can override it with its own list or turn it off.</p></div></div>
+          <fieldset class="plain-fieldset" ${geoOk ? '' : `disabled ${needsAttr('geoip', false)}`}>
           <div class="form-row">
             <div class="form-group"><label>Mode</label>
               <select id="gs-geoip-mode">${opt('', 'None (no global filter)', gs.geoip_mode || '')}${opt('whitelist', 'Only allow listed countries', gs.geoip_mode || '')}${opt('blacklist', 'Block listed countries', gs.geoip_mode || '')}</select></div>
             <div class="form-group"><label>Countries</label>${countryPickerHtml('gs-geoip-countries', gs.geoip_countries || '')}</div>
           </div>
-          <p class="muted small geo-attrib">Attribution: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Country data is approximate.</p>
           </fieldset>
         </div>
         </div>
@@ -7229,6 +7234,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         if (source === 'maxmind') await API.put('/api/threat/settings', readThreat());
         const st = await API.post('/api/geoip/download', { source });
         document.getElementById('geo-status').innerHTML = geoStatusHtml(st);
+        document.getElementById('geo-db-banner').innerHTML = geoMissingBanner(st);
         const gp = document.getElementById('gs-geoip');
         const cur = await API.get('/api/settings').catch(() => null);
         if (cur) gp.value = cur.geoip_db_path || '';
@@ -7801,6 +7807,22 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
   // The one way a missing plugin is reported: a "Needs <plugin>" badge (the full module path
   // and what to do are in its tooltip), what happens meanwhile, and a link to the Build Center.
+  // What a missing plugin turns off, for the banner at the top of a global settings tab.
+  const PLUGIN_EFFECT = {
+    fail2ban: 'fail2ban options are turned off, and hosts that use it are applied without it, until Caddy is built with it.',
+    crowdsec: 'CrowdSec options are turned off, and hosts that use it are applied without it, until Caddy is built with it.',
+    waf: 'These options are turned off, and hosts with the firewall on are applied without it, until Caddy includes the plugin.',
+    geoip: 'Country filters are turned off, and left out of the Caddyfile, until Caddy is built with it.',
+    security: 'New portals and policies can be added once Caddy is built with it; hosts that use a policy answer "sign-in unavailable" (503) until then.',
+    ratelimit: 'These options are turned off, and saved limits are left out of the Caddyfile, until Caddy is built with it.',
+  };
+  const DNS_EFFECT = 'DNS-01 challenges and wildcard certificates that use this provider fail until Caddy is built with it.';
+  // tabPluginBanners: one banner per missing plugin, shown at the top of a global settings tab
+  // (never part way down the options). Keys are plugin keys or dns:<provider>.
+  function tabPluginBanners(keys) {
+    const missing = [...new Set(keys.filter(Boolean))].filter((k) => (k.startsWith('dns:') ? !hasDNSModule(k.slice(4)) : !capOk(k)));
+    return missing.length ? `<div class="tab-banners">${missing.map((k) => pluginMissingBanner(k, k.startsWith('dns:') ? DNS_EFFECT : (PLUGIN_EFFECT[k] || 'These options are turned off until Caddy is built with it.'))).join('')}</div>` : '';
+  }
   function pluginMissingBanner(key, effect) {
     return `<div class="pending-banner plugin-banner">${needsBadge(key, false)} <span>${effect}</span> <a href="#/build">Build Center</a></div>`;
   }
@@ -8623,12 +8645,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </form>` : ''}
       </div>
 
+      <div class="card banner-holder" id="certs-wild-banners">${!data.dns_provider ? '<div class="tab-banners"><div class="pending-banner">No DNS-01 provider is configured yet, so wildcard certificates can\'t be issued. Set one on the <a href="#/certs/acme">ACME &amp; DNS-01</a> tab.</div></div>' : tabPluginBanners([`dns:${data.dns_provider}`])}</div>
       <div class="card" id="certs-wild-card">
         <div class="card-header">
           <div><h3>Wildcard certificates</h3>
             <p class="muted">One <span class="mono">*.domain</span> certificate, issued with the DNS-01 challenge, shared by every host that is a direct subdomain (e.g. <span class="mono">app.example.com</span> under <span class="mono">*.example.com</span>). Needs a DNS provider on the <a href="#/certs/acme">ACME &amp; DNS-01 tab</a> and its caddy-dns plugin in your build.</p></div>
         </div>
-        ${!data.dns_provider ? '<div class="pending-banner">No DNS-01 provider is configured yet, so wildcard certificates can\'t be issued. Set one on the TLS, ACME &amp; DNS-01 page.</div>' : ''}
         ${editor ? `<form id="wild-form" class="form-row inline-form">
           <div class="form-group"><label>Domain</label><input type="text" id="wild-domain" required placeholder="example.com (gives *.example.com)"></div>
           <div class="form-group"><label>Notes (optional)</label><input type="text" id="wild-notes" placeholder="What it's for"></div>
