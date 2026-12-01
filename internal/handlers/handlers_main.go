@@ -1227,6 +1227,10 @@ func (h *Handler) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you cannot create hosts with this security tag")
 		return
 	}
+	if err := h.l4SharedPortError(&host, nil); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if host.SortOrder == 0 {
 		if hosts, err := h.db.ListHosts(); err == nil {
 			for _, x := range hosts {
@@ -1308,6 +1312,12 @@ func (h *Handler) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 	if !h.canEditHost(r, &updated) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you cannot assign this security tag")
 		return
+	}
+	if rs, err := h.db.ListRoutesByHost(id); err == nil {
+		if err := h.l4SharedPortError(&updated, rs); err != nil {
+			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if err := h.db.UpdateHost(&updated); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
@@ -1576,6 +1586,10 @@ func (h *Handler) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you do not have permission to change the access control or custom code of this host's routes")
 		return
 	}
+	if err := h.l4SharedPortError(host, h.routesWith(hostID, &route)); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if existing, err := h.db.ListRoutesByHost(hostID); err == nil {
 		for _, x := range existing {
 			if x.SortOrder >= route.SortOrder {
@@ -1691,6 +1705,12 @@ func (h *Handler) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 		}{updated.AccessOverride, updated.Access, updated.CustomConfig, updated.WAF})
 		if string(ob) != string(nb) {
 			middleware.ErrorResponse(w, http.StatusForbidden, "you do not have permission to change the access control or custom code of this host's routes")
+			return
+		}
+	}
+	if host, err := h.db.GetHost(existing.HostID); err == nil {
+		if err := h.l4SharedPortError(host, h.routesWith(host.ID, &updated)); err != nil {
+			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}

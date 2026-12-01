@@ -352,6 +352,45 @@ test('sites: insert selected hosts before another host', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('sites: Layer 4 hosts are listed in their own group above HTTP(S) hosts', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const web = (await api(page, 'POST', '/api/hosts', { name: 'grp-web', hostnames: `grp-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' })).data.id;
+  const l4 = (await api(page, 'POST', '/api/hosts', { name: 'grp-ssh', type: 'l4', l4_matcher: 'ssh', dest_host: '10.0.0.10', dest_port: '22', port_80: false, port_443: false, custom_ports: '23456' })).data.id;
+  await page.goto('/#/sites');
+  const card = (id) => page.locator(`.site-card[data-id="${id}"]`);
+  await expect(card(l4)).toBeVisible();
+  const order = () => page.evaluate(([a, b]) => {
+    const ids = [...document.querySelectorAll('#sites-list .site-card')].map((c) => Number(c.dataset.id));
+    return ids.indexOf(a) < ids.indexOf(b);
+  }, [l4, web]);
+  expect(await order()).toBe(true);
+  await expect(page.locator('.site-group-head[data-group="l4"]')).toHaveCount(1);
+  await expect(page.locator('.site-group-head[data-group="http"]')).toHaveCount(1);
+  // Moving an HTTP host above a Layer 4 host keeps the groups apart.
+  await card(web).locator('.bulk-sel').check();
+  await card(l4).locator('.btn-insert-before').click();
+  await page.waitForTimeout(500);
+  await expect.poll(order).toBe(true);
+  await api(page, 'DELETE', `/api/hosts/${l4}`);
+  await api(page, 'DELETE', `/api/hosts/${web}`);
+  expect(errors).toEqual([]);
+});
+
+test('sites: Layer 4 hosts say they cannot start when Caddy lacks caddy-l4', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.route('**/api/plugins/capabilities', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), l4: false } });
+  });
+  await signIn(page);
+  const l4 = (await api(page, 'POST', '/api/hosts', { name: 'nol4-ssh', type: 'l4', l4_matcher: 'ssh', dest_host: '10.0.0.10', dest_port: '22', port_80: false, port_443: false, custom_ports: '23457' })).data.id;
+  await page.goto('/#/sites');
+  await expect(page.locator(`.site-card[data-id="${l4}"] .l4-cant-start`)).toBeVisible();
+  await api(page, 'DELETE', `/api/hosts/${l4}`);
+  expect(errors).toEqual([]);
+});
+
 test('sidebar shows the tunnel status only while the tunnel is on', async ({ page }) => {
   let tunnel = null;
   await page.route('**/api/status', async (route) => {

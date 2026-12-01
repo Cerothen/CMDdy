@@ -2777,6 +2777,7 @@
     if (h.pending) b.push('<span class="badge badge-pending" title="Saved, but not applied to Caddy yet">Pending</span>');
     if (maintActive(h)) b.push(`<span class="badge badge-warning" title="${esc(h.maintenance.end ? `Until ${formatTime(h.maintenance.end)}` : 'Until switched off')}">Maintenance</span>`);
     b.push(`<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`);
+    if (h.type === 'l4' && h.enabled && state.caps && !state.caps.l4) b.push(`<span class="badge badge-danger l4-cant-start" title="The Caddy executable in use lacks ${esc(pluginShort('l4'))}, so this host is left out of the Caddyfile. Build Caddy with it in the Build Center.">Can't start: needs ${esc(pluginShort('l4'))}</span>`);
     tagsOf(h.security_tag).forEach((t) => b.push(`<span class="badge badge-tag" title="Security tag">#${esc(t)}</span>`));
     if (h.type !== 'l4') {
       if (h.tls_mode === 'internal') b.push('<span class="badge badge-warning">TLS internal</span>');
@@ -2964,7 +2965,9 @@
       return;
     }
     if (state.currentRoute !== 'sites') return;
-    hosts = hosts || [];
+    // Layer 4 hosts always see connections before the HTTP(S) hosts, so they are listed
+    // (and ordered) as a group of their own above them.
+    hosts = sortHostGroups(hosts || []);
 
     const topEl = document.getElementById('sites-top');
     if (topEl) topEl.innerHTML = topSitesHtml(hosts.filter((h) => h.stats).map((h) => h.stats), 3);
@@ -2986,10 +2989,14 @@
       return;
     }
 
+    const grouped = hosts.some(isL4Host) && hosts.some((x) => !isL4Host(x));
     listEl.innerHTML = hosts.map((h, idx) => {
       const s = h.stats;
+      const head = !grouped || (idx > 0 && isL4Host(hosts[idx - 1]) === isL4Host(h)) ? '' : (isL4Host(h)
+        ? '<div class="site-group-head" data-group="l4"><strong>Layer 4 (TCP/UDP)</strong> <span class="muted small">Matched first on every port they share with HTTP sites; unmatched connections continue to the HTTP(S) hosts below.</span></div>'
+        : '<div class="site-group-head" data-group="http"><strong>HTTP(S)</strong></div>');
       const search = [h.name, h.hostnames, h.notes, h.security_tag, h.dest_host, h.type].join(' ').toLowerCase();
-      return `
+      return `${head}
         <div class="site-card ${h.pending ? 'pending' : ''} ${h.enabled ? '' : 'disabled'} ${h.color ? 'has-color' : ''}" data-id="${h.id}"
              data-search="${esc(search)}" style="${h.color ? `--host-color:${esc(h.color)}` : ''}" ${h.can_edit ? 'draggable="true"' : ''}>
           ${h.can_edit ? `<input type="checkbox" class="bulk-sel" data-id="${h.id}" title="Select for bulk actions" ${checked(state.selectedHosts.has(h.id))}><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>` : '<span class="drag-spacer"></span>'}
@@ -3174,6 +3181,44 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     } catch (e) { Toast.show(e.message, 'error'); }
   }
 
+  function afterHostChange() {
+    loadSitesList();
+    refreshTopbarStatus();
+  }
+
+  const isL4Host = (h) => Boolean(h) && h.type === 'l4';
+
+  // sortHostGroups puts Layer 4 hosts first, keeping the order within each group.
+  function sortHostGroups(hosts) {
+    return [...hosts.filter(isL4Host), ...hosts.filter((h) => !isL4Host(h))];
+  }
+
+  async function saveHostOrder(ids) {
+    // Hosts can only be reordered within their group: Layer 4 hosts stay above HTTP(S) ones.
+    const byId = new Map((state.siteHosts || []).map((h) => [h.id, h]));
+    ids = [...ids.filter((id) => isL4Host(byId.get(id))), ...ids.filter((id) => !isL4Host(byId.get(id)))];
+    try {
+      await API.put('/api/hosts/reorder', { ids });
+      Toast.show('Order updated (pending apply)', 'info');
+    } catch (e) { Toast.show(e.message, 'error'); }
+    afterHostChange();
+  }
+
+  // hostOrderInsertBefore moves the selected ids (keeping their order) to just above target.
+  function hostOrderInsertBefore(ids, selected, target) {
+    const moving = ids.filter((id) => selected.has(id));
+    const rest = ids.filter((id) => !selected.has(id));
+    const at = rest.indexOf(target);
+    if (!moving.length || at < 0) return ids;
+    return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+  }
+
+  function insertSelectedBefore(targetId) {
+    const ids = (state.siteHosts || []).map((h) => h.id);
+    const next = hostOrderInsertBefore(ids, state.selectedHosts, targetId);
+    if (next.join() !== ids.join()) saveHostOrder(next);
+  }
+
   function openBulkColour() {
     const n = state.selectedHosts.size;
     const ov = openOverlay(`Colour for ${n} host${n === 1 ? '' : 's'}`, `
@@ -3192,6 +3237,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function moveHost(hosts, idx, delta) {
     const target = idx + delta;
     if (target < 0 || target >= hosts.length) return;
+    if (isL4Host(hosts[idx]) !== isL4Host(hosts[target])) return; // not across the Layer 4 / HTTP(S) groups
     const ids = hosts.map((h) => h.id);
     [ids[idx], ids[target]] = [ids[target], ids[idx]];
     saveHostOrder(ids);
@@ -3217,6 +3263,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     listEl.querySelectorAll('.site-card').forEach((card) => {
       card.addEventListener('dragover', (e) => {
         if (!dragEl || card === dragEl) return;
+        const byId = (id) => hosts.find((h) => String(h.id) === String(id));
+        if (isL4Host(byId(dragEl.dataset.id)) !== isL4Host(byId(card.dataset.id))) return; // other group: no drop
         e.preventDefault();
         const r = card.getBoundingClientRect();
         const after = e.clientY > r.top + r.height / 2;
@@ -3225,7 +3273,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       });
       card.addEventListener('dragleave', () => card.classList.remove('drop-before', 'drop-after'));
       card.addEventListener('drop', (e) => {
-        if (!dragEl || card === dragEl) return;
+        if (!dragEl || card === dragEl || (!card.classList.contains('drop-before') && !card.classList.contains('drop-after'))) return;
         e.preventDefault();
         const after = card.classList.contains('drop-after');
         card.classList.remove('drop-before', 'drop-after');
