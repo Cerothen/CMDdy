@@ -31,12 +31,21 @@ Hosts can override the rules. An **external ban file** written by the classic fa
 The fail2ban tab lists active bans with the time left, unban and manual ban buttons, ban history, and addresses
 close to a ban.
 
+**Official documentation:** [caddy-fail2ban](https://github.com/Javex/caddy-fail2ban) (the Caddy matcher that
+reads the ban file) and [fail2ban](https://github.com/fail2ban/fail2ban) (the classic daemon, for an external
+ban file).
+
 ## CrowdSec
 
 [CrowdSec](https://www.crowdsec.net) shares decisions about malicious addresses. Point CMDdy at your CrowdSec
 Local API (URL and bouncer key) and turn on **CrowdSec** per host. HTTP hosts use the HTTP handler, Layer 4 hosts
 the L4 matcher. The tab has a connection test, the decision list, an IP lookup, adding and removing decisions,
 and whitelists.
+
+**Official documentation:** [CrowdSec documentation](https://docs.crowdsec.net/) (installing the agent and Local
+API, creating a bouncer key with `cscli bouncers add`, scenarios and blocklists) and
+[caddy-crowdsec-bouncer](https://github.com/hslatman/caddy-crowdsec-bouncer) (the Caddy HTTP, Layer 4 and AppSec
+modules).
 
 ## Web firewall (Coraza WAF)
 
@@ -54,6 +63,11 @@ cross-site scripting, path traversal, remote code execution attempts and more.
 Set the defaults globally on **Threat Blocking → Web firewall**, then override per host or per route on their
 Threat Blocking tabs. Start with **Detect only**, watch **Firewall events** for a while, add exclusions for
 false positives, then switch to **Block**.
+
+**Official documentation:** [Coraza](https://coraza.io/) (the WAF engine and its SecLang directives, for
+**Extra directives**), [coraza-caddy](https://github.com/corazawaf/coraza-caddy) (the Caddy module) and the
+[OWASP Core Rule Set documentation](https://coreruleset.org/docs/) (paranoia levels, anomaly scoring and tuning
+false positives).
 
 ![Web firewall](screenshots/web-firewall.png)
 
@@ -93,6 +107,10 @@ countries.
 
 > **Note:** Country data is approximate and VPNs move people around. Use country filters to cut noise, not as
 > the only protection for something sensitive.
+
+**Official documentation:** [caddy-maxmind-geolocation](https://github.com/porech/caddy-maxmind-geolocation),
+[MaxMind GeoLite2](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data) and
+[DB-IP Lite](https://db-ip.com/db/lite.php).
 
 ## Related
 

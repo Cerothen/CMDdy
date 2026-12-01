@@ -77,6 +77,11 @@ and Pocket ID work through oauth2-proxy.
   **Sign-in down** instead of a backend outage. The page is served by Caddy's error handling, so no reload is
   needed.
 
+**Official documentation:** Caddy's [`forward_auth`](https://caddyserver.com/docs/caddyfile/directives/forward_auth)
+directive, and your provider's own guide for Caddy: [Authelia](https://www.authelia.com/integration/proxies/caddy/),
+[Authentik](https://docs.goauthentik.io/), [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/) or
+[Tinyauth](https://tinyauth.app/).
+
 ## caddy-security
 
 The [caddy-security](https://github.com/greenpau/caddy-security) plugin provides a **sign-in portal** with local
@@ -86,12 +91,19 @@ Nextcloud, generic OIDC and more) and **authorization policies** you attach to h
 Without the plugin, **+ Add portal** and **+ Add policy** are disabled. A host that is set to use a policy
 **fails closed** (403) if the plugin is missing, so it is never left open by accident.
 
+**Official documentation:** [AuthCrunch / caddy-security documentation](https://docs.authcrunch.com/)
+(portals, identity stores, OAuth/OIDC providers and authorization policies) and the
+[caddy-security repository](https://github.com/greenpau/caddy-security).
+
 ## Rate limits
 
 Rate limits (the [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) plugin) answer `429 Too Many
 Requests` when a client sends too much. **Zones** are defined globally, keyed by client IP, hostname, a header
 or the path, with a number of events per window. A host or route can use the global zones, its own limit, or
 both.
+
+**Official documentation:** [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) (zones, keys, windows
+and distributed rate limiting).
 
 ## "Why was this blocked?"
 
