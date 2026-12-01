@@ -189,3 +189,27 @@ test('Certificates: + Import opens the import dialog and imports a certificate',
   await api(page, 'DELETE', `/api/custom-certs/${await row.getAttribute('data-id')}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('IP access lists accept list URLs with a refresh interval and show their download state', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/access/ip');
+  await page.click('#btn-add-acl');
+  await page.fill('#acl-name', `url-list-${Date.now()}`);
+  const row = page.locator('#acl-rules .acl-rule').first();
+  await expect(row.locator('.acl-refresh-hours')).toBeHidden();
+  await row.locator('.acl-type').selectOption('url');
+  await expect(row.locator('.acl-refresh-hours')).toBeVisible();
+  await row.locator('.acl-action').selectOption('deny');
+  // An address that has no IP list: the list is saved and the download is retried later.
+  await row.locator('.acl-value').fill('http://127.0.0.1:1/no-list.netset');
+  await row.locator('.acl-every').fill('6');
+  await page.locator('.modal-footer-fixed button[type=submit]').last().click();
+  await expect(page.locator('.toast', { hasText: 'could not be downloaded' })).toBeVisible();
+  const src = page.locator('#acl-list .acl-source', { hasText: '127.0.0.1:1/no-list.netset' });
+  await expect(src).toContainText('not downloaded');
+  await expect(src.locator('.badge-danger')).toBeVisible();
+  const lists = (await api(page, 'GET', '/api/access-lists')).data;
+  const mine = lists.find((l) => (l.sources || []).some((s) => s.url === 'http://127.0.0.1:1/no-list.netset'));
+  expect(mine.rules[0]).toMatchObject({ type: 'url', action: 'deny', refresh_hours: 6 });
+  await api(page, 'DELETE', `/api/access-lists/${mine.id}`);
+});

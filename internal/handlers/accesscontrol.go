@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -14,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/Cerothen/CMDdy/internal/blocklist"
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
@@ -30,8 +33,137 @@ func (h *Handler) handleListAccessLists(w http.ResponseWriter, r *http.Request) 
 	if lists == nil {
 		lists = []models.AccessList{}
 	}
-	middleware.JSONResponse(w, http.StatusOK, lists)
+	out := make([]accessListView, 0, len(lists))
+	for _, a := range lists {
+		out = append(out, h.accessListView(a))
+	}
+	middleware.JSONResponse(w, http.StatusOK, out)
 }
+
+// accessListView adds the download state of each list URL.
+type accessListView struct {
+	models.AccessList
+	Sources []blocklist.Status `json:"sources"`
+}
+
+func (h *Handler) accessListView(a models.AccessList) accessListView {
+	v := accessListView{AccessList: a, Sources: []blocklist.Status{}}
+	for _, u := range accessListURLs(&a) {
+		v.Sources = append(v.Sources, h.blocklists.Get(u.url))
+	}
+	return v
+}
+
+// accessListSaved is a saved list plus download problems of new list URLs.
+type accessListSaved struct {
+	accessListView
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+type listURL struct {
+	url   string
+	every time.Duration
+}
+
+func accessListURLs(a *models.AccessList) []listURL {
+	var out []listURL
+	for _, r := range a.Rules {
+		if r.Type != "url" {
+			continue
+		}
+		every := time.Duration(r.RefreshHours) * time.Hour
+		for _, u := range strings.Split(r.Value, "\n") {
+			if u = strings.TrimSpace(u); u != "" {
+				out = append(out, listURL{u, every})
+			}
+		}
+	}
+	return out
+}
+
+// fetchNewListURLs downloads list URLs that have no local copy yet (so a new source works
+// straight away) and returns the errors as warnings: the list is saved either way.
+func (h *Handler) fetchNewListURLs(r *http.Request, a *models.AccessList) []string {
+	var warn []string
+	for _, u := range accessListURLs(a) {
+		if h.blocklists.Get(u.url).Cached {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		if _, _, err := h.blocklists.Refresh(ctx, u.url); err != nil {
+			warn = append(warn, u.url+": "+err.Error())
+		}
+		cancel()
+	}
+	return warn
+}
+
+// POST /api/access-lists/{id}/refresh downloads the list's URLs now.
+func (h *Handler) handleRefreshAccessList(w http.ResponseWriter, r *http.Request) {
+	id, err := h.parseID(r)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	a, err := h.db.GetAccessList(id)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusNotFound, "access list not found")
+		return
+	}
+	changed := false
+	for _, u := range accessListURLs(a) {
+		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		_, c, _ := h.blocklists.Refresh(ctx, u.url)
+		cancel()
+		changed = changed || c
+	}
+	if changed {
+		h.markListsChanged()
+	}
+	middleware.JSONResponse(w, http.StatusOK, h.accessListView(*a))
+}
+
+// runBlocklistRefresh downloads list URLs again when their interval has passed. A changed
+// list is picked up by the list file watcher (runAutoApplyWatch), which reloads Caddy.
+func (h *Handler) runBlocklistRefresh(stop <-chan struct{}) {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		h.refreshDueBlocklists(context.Background(), time.Now())
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (h *Handler) refreshDueBlocklists(ctx context.Context, now time.Time) (refreshed int) {
+	lists, err := h.db.ListAccessLists()
+	if err != nil {
+		return 0
+	}
+	done := map[string]bool{}
+	for i := range lists {
+		for _, u := range accessListURLs(&lists[i]) {
+			if done[u.url] || !h.blocklists.Due(u.url, u.every, now) {
+				continue
+			}
+			done[u.url] = true
+			c, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			if _, _, err := h.blocklists.Refresh(c, u.url); err != nil {
+				log.Printf("IP list %s: %v (keeping the previous copy)", u.url, err)
+			}
+			cancel()
+			refreshed++
+		}
+	}
+	return refreshed
+}
+
+// markListsChanged flags the configuration as needing an apply when a list changed while
+// no host uses it through the watcher (for example on a route).
+func (h *Handler) markListsChanged() { _ = h.db.SetPendingReload(true) }
 
 func validateAccessList(a *models.AccessList) error {
 	a.Normalize()
@@ -43,6 +175,13 @@ func validateAccessList(a *models.AccessList) error {
 			for _, v := range strings.Split(r.Value, "\n") {
 				if !validIPToken(v) {
 					return fmt.Errorf("rule %d: %q is not an IP address or CIDR range", i+1, v)
+				}
+			}
+		}
+		if r.Type == "url" {
+			for _, v := range strings.Split(r.Value, "\n") {
+				if err := blocklist.ValidURL(v); err != nil {
+					return fmt.Errorf("rule %d: %v", i+1, err)
 				}
 			}
 		}
@@ -74,7 +213,8 @@ func (h *Handler) handleCreateAccessList(w http.ResponseWriter, r *http.Request)
 	}
 	a.ID = id
 	h.auditLog(r, "access_list_create", "Created IP access list: "+a.Name)
-	middleware.JSONResponse(w, http.StatusCreated, a)
+	warn := h.fetchNewListURLs(r, &a)
+	middleware.JSONResponse(w, http.StatusCreated, accessListSaved{h.accessListView(a), warn})
 }
 
 func (h *Handler) handleUpdateAccessList(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +244,8 @@ func (h *Handler) handleUpdateAccessList(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.auditLog(r, "access_list_update", "Updated IP access list: "+a.Name)
-	middleware.JSONResponse(w, http.StatusOK, a)
+	warn := h.fetchNewListURLs(r, &a)
+	middleware.JSONResponse(w, http.StatusOK, accessListSaved{h.accessListView(a), warn})
 }
 
 func (h *Handler) handleDeleteAccessList(w http.ResponseWriter, r *http.Request) {

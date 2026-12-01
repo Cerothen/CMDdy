@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Cerothen/CMDdy/internal/blocklist"
 	"io"
 	"log"
 	"net/http"
@@ -39,6 +40,7 @@ import (
 // Handler holds all application dependencies.
 type Handler struct {
 	certw      certWatch          // certificate reload and expiry watcher
+	blocklists *blocklist.Cache   // downloaded IP lists used by access lists
 	issuance   *certs.IssuanceLog // Caddy's certificate errors per name (from its log)
 	waf        *waflog.Log        // recent firewall events (from Coraza's log lines)
 	uiTLS      *webtls.Manager    // web UI certificate (nil = plain HTTP)
@@ -88,6 +90,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		plugins:    plug,
 		audit:      aud,
 		dataDir:    gen.DataDir(),
+		blocklists: blocklist.New(gen.DataDir()),
 		yamlBin:    sup.CaddyBin(),
 		threat:     threat.NewEngine(db, gen.DataDir()),
 	}
@@ -135,6 +138,7 @@ func (h *Handler) StartThreatEngine() {
 	go h.runMaintenance(h.stopBg)
 	go h.runStatusPage(h.stopBg)
 	go h.runAutoApplyWatch(h.stopBg)
+	go h.runBlocklistRefresh(h.stopBg)
 	go h.updates.Run(h.stopBg)
 	h.tunStop = make(chan struct{})
 	go h.tunnel.Run(h.tunStop)
@@ -293,6 +297,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/access-lists", editorMw(h.handleCreateAccessList))
 	mux.Handle("PUT /api/access-lists/{id}", editorMw(h.handleUpdateAccessList))
 	mux.Handle("DELETE /api/access-lists/{id}", editorMw(h.handleDeleteAccessList))
+	mux.Handle("POST /api/access-lists/{id}/refresh", editorMw(h.handleRefreshAccessList))
 	mux.Handle("POST /api/hosts/{id}/access-list", h.anyEditMw(h.handleAccessListFromHost))
 	mux.Handle("GET /api/ratelimit", authed(h.handleGetRateLimit))
 	mux.Handle("PUT /api/ratelimit", editorMw(h.handleSaveRateLimit))

@@ -37,9 +37,22 @@ handles everything else. Rule types:
 | IP or CIDR | `203.0.113.7`, `198.51.100.0/24`, `2001:db8::/32` |
 | LAN | all private ranges |
 | List file | a file with one address per line |
+| Downloaded list (URL) | a public blocklist such as `https://iplists.firehol.org/files/firehol_level1.netset` |
 | Hostname | `home.example.net` (resolved continuously; needs the caddy-remote-host plugin) |
 
 Attach a list to any number of hosts or routes. Changing the list changes every host that uses it.
+
+### Downloaded lists
+
+A **Downloaded list** rule takes one or more `http://` or `https://` URLs of IP lists, for example the
+[FireHOL IP lists](https://iplists.firehol.org/). CMDdy downloads each list when you save, keeps a copy in
+`data/blocklists`, and downloads it again at the rule's interval (every 24 hours unless you pick another).
+Comments and anything that is not an IP address or CIDR range are ignored, and lists up to 64 MB are accepted.
+
+A refresh only replaces the copy in use when the download works and contains addresses: if the server is down
+or returns an empty or broken page, the previous copy stays active and the list shows **last refresh failed**.
+When a refreshed list changes, Caddy is reloaded within a minute, like for list files. **Refresh lists** on the
+IP access lists page downloads them straight away.
 
 ## Basic auth
 
