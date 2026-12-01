@@ -3899,6 +3899,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <p class="muted">Routes are evaluated top to bottom, before the host's default upstream.</p>
             ${secEdit('routes') && !isNew ? '<button type="button" id="btn-add-route" class="btn btn-primary btn-sm">+ Add route</button>' : ''}
           </div>
+          <input type="hidden" id="h-routes-state" value="">
           <div id="routes-wrap"><p class="muted">Loading routes...</p></div>
         </div>
 
@@ -4459,6 +4460,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           validateSoon();
         } else {
           await API.put(`/api/hosts/${h.id}`, payload);
+          await saveRouteDraft(h.id, ov);
           Toast.show('Host saved (pending apply)', 'success');
           ov.close();
           afterHostChange();
@@ -4471,18 +4473,39 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ---------- Routes ----------
+  // Routes in the host dialog are a draft: adding, editing, reordering, enabling or deleting
+  // one only changes ov.routeDraft (and the hidden #h-routes-state, so Save host lights up).
+  // saveRouteDraft writes them when the host itself is saved; Cancel throws them away.
   async function loadHostRoutes(host, ov, editable, faProviders) {
     const wrap = ov.$('#routes-wrap');
     if (!wrap) return;
-    const addBtn = ov.$('#btn-add-route');
-    if (addBtn) addBtn.onclick = () => openRouteModal(host, null, faProviders, () => loadHostRoutes(host, ov, editable, faProviders));
-    let routes;
-    try {
-      routes = (await API.get(`/api/hosts/${host.id}/routes`)) || [];
-    } catch (e) {
-      wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
-      return;
+    if (!ov.routeDraft) {
+      let loaded;
+      try {
+        loaded = (await API.get(`/api/hosts/${host.id}/routes`)) || [];
+      } catch (e) {
+        wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+        return;
+      }
+      ov.routeDraft = { list: loaded.map((r) => ({ ...r })), deleted: [], seq: 0 };
+      ov.routeDraftOrder = loaded.map((r) => r.id).join(',');
     }
+    const draft = ov.routeDraft;
+    const reload = () => loadHostRoutes(host, ov, editable, faProviders);
+    const stash = (r) => (payload) => {
+      if (!r) draft.list.push({ ...payload, id: null, _key: `new-${++draft.seq}`, _payload: payload });
+      else Object.assign(r, payload, { _payload: { ...(r._payload || {}), ...payload } });
+      reload();
+    };
+    const addBtn = ov.$('#btn-add-route');
+    if (addBtn) addBtn.onclick = () => openRouteModal(host, null, faProviders, null, stash(null));
+    const stateEl = ov.$('#h-routes-state');
+    if (stateEl) {
+      stateEl.value = draft.list.map((r) => `${r.id || r._key}:${r._payload ? JSON.stringify(r._payload) : ''}`).join(';') + `|${draft.deleted.join(',')}`;
+      if (!ov.routeDraftBase) ov.routeDraftBase = stateEl.value;
+      if (stateEl.value === ov.routeDraftBase) stateEl.value = ''; // untouched draft: not a change
+    }
+    const routes = draft.list;
     if (routes.length === 0) {
       wrap.innerHTML = '<p class="muted">No routes. All traffic goes to the host\'s default target.</p>';
       return;
@@ -4499,13 +4522,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const crit = [r.l4_sni && `SNI ${r.l4_sni}`, r.l4_alpn && `ALPN ${r.l4_alpn}`, r.l4_regex_pattern && `/${r.l4_regex_pattern}/`].filter(Boolean).join(', ');
       return `${L4_MATCHER_LABELS[r.l4_matcher] || r.l4_matcher || 'any'}${crit ? ': ' + crit : ''}`;
     };
+    const unsaved = (r) => (r.id ? (r._payload ? ' <span class="badge badge-warning" title="Saved with the host">changed</span>' : '') : ' <span class="badge badge-accent" title="Saved with the host">new</span>');
     wrap.innerHTML = `
       <div class="table-wrap"><table>
         <thead><tr><th>#</th><th>${isL4 ? 'Matcher' : 'Path'}</th><th>Type</th><th>Target</th><th></th></tr></thead>
         <tbody>${routes.map((r, i) => `
-          <tr data-id="${r.id}" class="${r.disabled ? 'route-off' : ''}">
+          <tr data-i="${i}" ${r.id ? `data-id="${r.id}"` : ''} class="${r.disabled ? 'route-off' : ''}">
             <td>${i + 1}</td>
-            <td class="mono">${esc(match(r))}${r.disabled ? ' <span class="badge badge-muted" title="Saved but left out of the Caddyfile">disabled</span>' : ''}</td>
+            <td class="mono">${esc(match(r))}${r.disabled ? ' <span class="badge badge-muted" title="Saved but left out of the Caddyfile">disabled</span>' : ''}${unsaved(r)}</td>
             <td>${esc(isL4 ? 'L4 proxy' : (TYPE_LABELS[r.type] || r.type))}${r.access_override ? ' <span class="badge badge-warning" title="This route has its own access control">own access</span>' : ''}${r.notes ? ` <span class="badge badge-muted" title="${esc(r.notes)}">notes</span>` : ''}</td>
             <td class="mono">${esc(target(r))}</td>
             <td class="nowrap">${editable ? `
@@ -4517,32 +4541,36 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </tr>`).join('')}
         </tbody></table></div>`;
     if (!editable) return;
-    const reload = () => loadHostRoutes(host, ov, editable, faProviders);
-    const reorder = async (i, d) => {
-      const ids = routes.map((r) => r.id);
-      [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
-      try { await API.put(`/api/hosts/${host.id}/routes/reorder`, { ids }); } catch (e) { Toast.show(e.message, 'error'); }
-      reload();
-      refreshTopbarStatus();
-    };
     routes.forEach((r, i) => {
-      const row = wrap.querySelector(`tr[data-id="${r.id}"]`);
-      row.querySelector('.r-up').onclick = () => reorder(i, -1);
-      row.querySelector('.r-down').onclick = () => reorder(i, 1);
-      row.querySelector('.r-edit').onclick = () => openRouteModal(host, r, faProviders, reload);
-      row.querySelector('.r-toggle').onclick = async () => {
-        try {
-          await API.put(`/api/routes/${r.id}`, { disabled: !r.disabled });
-          Toast.show(`Route ${r.disabled ? 'enabled' : 'disabled'} (pending apply)`, 'success');
-          reload();
-          refreshTopbarStatus();
-        } catch (e) { Toast.show(e.message, 'error'); }
-      };
+      const row = wrap.querySelector(`tr[data-i="${i}"]`);
+      const move = (d) => { [routes[i], routes[i + d]] = [routes[i + d], routes[i]]; reload(); };
+      row.querySelector('.r-up').onclick = () => move(-1);
+      row.querySelector('.r-down').onclick = () => move(1);
+      row.querySelector('.r-edit').onclick = () => openRouteModal(host, r, faProviders, null, stash(r));
+      row.querySelector('.r-toggle').onclick = () => stash(r)({ disabled: !r.disabled });
       row.querySelector('.r-del').onclick = async () => {
-        if (!await confirmAction('Delete this route?')) return;
-        try { await API.del(`/api/routes/${r.id}`); Toast.show('Route deleted (pending apply)', 'success'); reload(); refreshTopbarStatus(); } catch (e) { Toast.show(e.message, 'error'); }
+        if (!await confirmAction('Delete this route? It is removed when you save the host.')) return;
+        routes.splice(i, 1);
+        if (r.id) draft.deleted.push(r.id);
+        reload();
       };
     });
+  }
+
+  // Writes the host dialog's route draft: deletes, then edits and new routes, then the order.
+  async function saveRouteDraft(hostID, ov) {
+    const draft = ov.routeDraft;
+    if (!draft) return;
+    for (const id of draft.deleted) await API.del(`/api/routes/${id}`);
+    draft.deleted = [];
+    for (const r of draft.list) {
+      if (!r._payload) continue;
+      if (r.id) await API.put(`/api/routes/${r.id}`, r._payload);
+      else r.id = (await API.post(`/api/hosts/${hostID}/routes`, r._payload)).id;
+      delete r._payload;
+    }
+    const ids = draft.list.map((r) => r.id);
+    if (ids.join(',') !== ov.routeDraftOrder) await API.put(`/api/hosts/${hostID}/routes/reorder`, { ids });
   }
 
   // Short description of a host's (or route's) access control, for "inherited from the host".
@@ -4718,8 +4746,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return show;
   }
 
-  async function openRouteModal(host, route, faProviders, onSaved) {
-    const isNew = !route;
+  async function openRouteModal(host, route, faProviders, onSaved, stage) {
+    const isNew = !route || !route.id; // a route only in the host dialog's draft has no id yet
+    const submitText = stage ? (isNew ? 'Add route' : 'Update route') : (isNew ? 'Create route' : 'Save route');
+    // stage(payload): keep the change in the host dialog's draft instead of saving it now.
+    const keep = async (payload) => {
+      if (stage) { stage(payload); return; }
+      if (isNew) await API.post(`/api/hosts/${host.id}/routes`, payload);
+      else await API.put(`/api/routes/${route.id}`, payload);
+    };
     // Route access control and code belong to the host's Access Control section.
     const accessLocked = host.can_edit !== false && Array.isArray(host.edit_sections) && host.edit_sections.length > 0 && !host.edit_sections.includes('access');
     const isL4 = host.type === 'l4';
@@ -4737,16 +4772,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (isL4) {
       const ov = openOverlay(isNew ? 'Add route' : 'Edit route', `<form id="route-form">${generalL4}
         <div class="modal-footer"><button type="button" class="btn btn-secondary" id="r-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary">${isNew ? 'Create route' : 'Save route'}</button></div></form>`, { large: true, sticky: true });
+          <button type="submit" class="btn btn-primary">${submitText}</button></div></form>`, { large: true, sticky: true });
       ov.$('#r-cancel').onclick = ov.close;
       bindL4Matcher(ov.el, 'r');
       ov.$('#route-form').onsubmit = async (e) => {
         e.preventDefault();
         const payload = { type: 'l4', l4_protocol: host.l4_protocol || 'tcp', dest_host: ov.$('#r-dest-host').value.trim(), dest_port: ov.$('#r-dest-port').value.trim(), custom_config: '', ...readL4Matcher(ov.el, 'r') };
         try {
-          if (isNew) await API.post(`/api/hosts/${host.id}/routes`, payload);
-          else await API.put(`/api/routes/${r.id}`, payload);
-          Toast.show(isNew ? 'Route added (pending apply)' : 'Route saved (pending apply)', 'success');
+          await keep(payload);
+          if (!stage) Toast.show(isNew ? 'Route added (pending apply)' : 'Route saved (pending apply)', 'success');
           ov.close();
           if (onSaved) onSaved();
           refreshTopbarStatus();
@@ -4847,7 +4881,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="advanced"><div id="r-adv-wrap"><p class="muted">Loading...</p></div></div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="r-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary">${isNew ? 'Create route' : 'Save route'}</button>
+          <button type="submit" class="btn btn-primary">${submitText}</button>
         </div>
       </form>`;
     const ov = openOverlay(isNew ? 'Add route' : `Edit route: ${esc(r.path_matcher || '(all paths)')}`, html, { xl: true, sticky: true });
@@ -4898,9 +4932,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         return;
       }
       try {
-        if (isNew) await API.post(`/api/hosts/${host.id}/routes`, payload);
-        else await API.put(`/api/routes/${r.id}`, payload);
-        Toast.show(isNew ? 'Route added (pending apply)' : 'Route saved (pending apply)', 'success');
+        await keep(payload);
+        if (!stage) Toast.show(isNew ? 'Route added (pending apply)' : 'Route saved (pending apply)', 'success');
         ov.close();
         if (onSaved) onSaved();
         refreshTopbarStatus();
