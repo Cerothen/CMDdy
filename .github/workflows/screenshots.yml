@@ -81,10 +81,11 @@ jobs:
         run: cat "$RUNNER_TEMP/cmddy.log"
       - name: Commit screenshots to dev
         run: |
+          git config user.name Cerothen
+          git config user.email 9008757+Cerothen@users.noreply.github.com
           git add docs/screenshots
           if git diff --cached --quiet; then echo "No screenshot changes"; exit 0; fi
-          git -c user.name=Cerothen -c user.email=9008757+Cerothen@users.noreply.github.com \
-            commit -m "docs: retake screenshots (dark theme, sites in light)"
+          git commit -m "docs: retake screenshots (dark theme, sites in light)"
           for i in 1 2 3; do
             git pull --rebase origin dev && git push origin HEAD:dev && exit 0
             sleep 5
