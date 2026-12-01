@@ -9,6 +9,9 @@ their title.
 Some settings are only in `config.yaml` because CMDdy needs them before the database opens (listen address,
 paths, the superuser). See [config.yaml](../README.md#configyaml) in the README.
 
+The colour theme is not a setting: the **◐ / ☀ / ☾** button in the top bar cycles System (follows the
+operating system), Light and Dark, and each browser remembers its own choice.
+
 ## Caddy
 
 - **Caddy process:** start, stop, restart and reload Caddy; start Caddy automatically when CMDdy starts; restart

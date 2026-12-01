@@ -304,6 +304,8 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 
 ### Usability
 
+- **Light and dark themes:** the switch in the top bar cycles System (follows the operating system), Light and
+  Dark.
 - Setup guide for new installs, responsive layout from phones to desktops, collapsible sidebar, and durations
   entered as text (`90s`, `1h30m`, `30d`).
 - **Strict inputs:** ports accept only 1–65535, hostname and IP fields refuse spaces and invalid characters as you
