@@ -263,6 +263,13 @@ func (db *DB) migrate() error {
 			enabled INTEGER NOT NULL DEFAULT 1,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		)`,
+		`CREATE TABLE IF NOT EXISTS dns_providers (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			provider TEXT NOT NULL,
+			credentials TEXT NOT NULL DEFAULT '',
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
 		`CREATE TABLE IF NOT EXISTS wildcard_certs (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			domain TEXT NOT NULL UNIQUE,
@@ -476,6 +483,12 @@ func (db *DB) migrate() error {
 	if err := addColumnIfMissing(tx, "tls_config", "renewal_window_ratio", "REAL NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(tx, "tls_config", "dns_provider_id", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(tx, "wildcard_certs", "dns_provider_id", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(tx, "tls_config", "acme_profile", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
@@ -509,6 +522,9 @@ func (db *DB) migrate() error {
 		if err := addColumnIfMissing(tx, "global_settings", c, "TEXT NOT NULL DEFAULT ''"); err != nil {
 			return err
 		}
+	}
+	if err := migrateDNSProviders(tx); err != nil {
+		return err
 	}
 
 	return tx.Commit()
@@ -1506,8 +1522,8 @@ func (db *DB) DeleteBasicAuthGroup(id int64) error {
 func (db *DB) GetTLSConfig() (*models.TLSConfig, error) {
 	tc := &models.TLSConfig{}
 	err := db.conn.QueryRow(
-		`SELECT id, acme_email, cert_authority, dns_provider, dns_credentials, acme_profile, renewal_window_ratio FROM tls_config WHERE id = 1`,
-	).Scan(&tc.ID, &tc.AcmeEmail, &tc.CertAuthority, &tc.DNSProvider, &tc.DNSCredentials, &tc.ACMEProfile, &tc.RenewalWindowRatio)
+		`SELECT id, acme_email, cert_authority, dns_provider, dns_credentials, acme_profile, renewal_window_ratio, dns_provider_id FROM tls_config WHERE id = 1`,
+	).Scan(&tc.ID, &tc.AcmeEmail, &tc.CertAuthority, &tc.DNSProvider, &tc.DNSCredentials, &tc.ACMEProfile, &tc.RenewalWindowRatio, &tc.DNSProviderID)
 	if err != nil {
 		return nil, err
 	}
@@ -1523,8 +1539,8 @@ func (db *DB) SaveTLSConfig(tc *models.TLSConfig) error {
 		return err
 	}
 	_, err = db.conn.Exec(
-		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=?, renewal_window_ratio=? WHERE id=1`,
-		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, creds, tc.ACMEProfile, tc.RenewalWindowRatio,
+		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=?, renewal_window_ratio=?, dns_provider_id=? WHERE id=1`,
+		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, creds, tc.ACMEProfile, tc.RenewalWindowRatio, tc.DNSProviderID,
 	)
 	if err == nil {
 		_ = db.SetPendingReload(true)
@@ -1693,7 +1709,7 @@ func (db *DB) ListAuditLogs(offset, limit int) ([]models.AuditLog, int, error) {
 // ========== Wildcard certificates ==========
 
 func (db *DB) ListWildcardCerts() ([]models.WildcardCert, error) {
-	rows, err := db.conn.Query(`SELECT id, domain, enabled, notes, created_at FROM wildcard_certs ORDER BY domain`)
+	rows, err := db.conn.Query(`SELECT id, domain, enabled, notes, created_at, dns_provider_id FROM wildcard_certs ORDER BY domain`)
 	if err != nil {
 		return nil, err
 	}
@@ -1701,7 +1717,7 @@ func (db *DB) ListWildcardCerts() ([]models.WildcardCert, error) {
 	var out []models.WildcardCert
 	for rows.Next() {
 		var w models.WildcardCert
-		if err := rows.Scan(&w.ID, &w.Domain, &w.Enabled, &w.Notes, &w.CreatedAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.Domain, &w.Enabled, &w.Notes, &w.CreatedAt, &w.DNSProviderID); err != nil {
 			return nil, err
 		}
 		out = append(out, w)
@@ -1710,7 +1726,7 @@ func (db *DB) ListWildcardCerts() ([]models.WildcardCert, error) {
 }
 
 func (db *DB) CreateWildcardCert(w *models.WildcardCert) (int64, error) {
-	res, err := db.conn.Exec(`INSERT INTO wildcard_certs (domain, enabled, notes) VALUES (?, ?, ?)`, w.Domain, w.Enabled, w.Notes)
+	res, err := db.conn.Exec(`INSERT INTO wildcard_certs (domain, enabled, notes, dns_provider_id) VALUES (?, ?, ?, ?)`, w.Domain, w.Enabled, w.Notes, w.DNSProviderID)
 	if err != nil {
 		return 0, err
 	}
@@ -1719,7 +1735,7 @@ func (db *DB) CreateWildcardCert(w *models.WildcardCert) (int64, error) {
 }
 
 func (db *DB) UpdateWildcardCert(w *models.WildcardCert) error {
-	_, err := db.conn.Exec(`UPDATE wildcard_certs SET enabled = ?, notes = ? WHERE id = ?`, w.Enabled, w.Notes, w.ID)
+	_, err := db.conn.Exec(`UPDATE wildcard_certs SET enabled = ?, notes = ?, dns_provider_id = ? WHERE id = ?`, w.Enabled, w.Notes, w.DNSProviderID, w.ID)
 	if err == nil {
 		db.markWildcardChange()
 	}

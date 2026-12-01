@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -163,3 +164,63 @@ func TestExpiryThresholdFollowsRenewalWindow(t *testing.T) {
 		t.Fatalf("default ratio: %v", got)
 	}
 }
+
+// Several DNS-01 providers: the first is the default, wildcards pick one, secrets stay masked.
+func TestDNSProvidersAPI(t *testing.T) {
+	mux, c := round20Server(t)
+	code, b := call20(t, mux, c, "POST", "/api/dns-providers", `{"name":"Main","provider":"cloudflare","credentials":"{\"api_token\":\"secret-a\"}"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d %s", code, b)
+	}
+	var p1 struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(b, &p1)
+	code, b = call20(t, mux, c, "POST", "/api/dns-providers", `{"name":"Second","provider":"cloudflare","credentials":"{\"api_token\":\"secret-b\"}"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create 2: %d %s", code, b)
+	}
+	var p2 struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(b, &p2)
+	_, b = call20(t, mux, c, "GET", "/api/tls", "")
+	var tc struct {
+		Provider string `json:"dns_provider"`
+		ID       int64  `json:"dns_provider_id"`
+	}
+	_ = json.Unmarshal(b, &tc)
+	if tc.Provider != "cloudflare" || tc.ID != p1.ID {
+		t.Fatalf("default = %+v, want first provider", tc)
+	}
+	_, b = call20(t, mux, c, "GET", "/api/dns-providers", "")
+	if bytesContain(b, "secret-a") || bytesContain(b, "secret-b") {
+		t.Fatalf("secrets not masked: %s", b)
+	}
+	if code, b := call20(t, mux, c, "POST", "/api/wildcards", `{"domain":"example.net","dns_provider_id":`+itoa(p2.ID)+`}`); code != http.StatusCreated {
+		t.Fatalf("wildcard: %d %s", code, b)
+	}
+	if code, _ := call20(t, mux, c, "POST", "/api/wildcards", `{"domain":"example.edu","dns_provider_id":999}`); code != http.StatusBadRequest {
+		t.Fatalf("unknown provider accepted: %d", code)
+	}
+	// Saving the TLS settings with the masked value keeps the secret.
+	if code, b := call20(t, mux, c, "PUT", "/api/dns-providers/"+itoa(p2.ID), `{"name":"Second","provider":"cloudflare","credentials":"{\"api_token\":\"********\"}"}`); code != http.StatusOK {
+		t.Fatalf("update: %d %s", code, b)
+	}
+	if code, b := call20(t, mux, c, "PUT", "/api/tls", `{"cert_authority":"production","dns_provider_id":`+itoa(p2.ID)+`}`); code != http.StatusOK {
+		t.Fatalf("set default: %d %s", code, b)
+	}
+	_, b = call20(t, mux, c, "GET", "/api/dns-providers", "")
+	var list []struct {
+		ID      int64 `json:"id"`
+		Default bool  `json:"default"`
+	}
+	_ = json.Unmarshal(b, &list)
+	for _, p := range list {
+		if p.Default != (p.ID == p2.ID) {
+			t.Fatalf("default flag wrong: %s", b)
+		}
+	}
+}
+
+func bytesContain(b []byte, s string) bool { return strings.Contains(string(b), s) }

@@ -393,20 +393,28 @@ func (h *Handler) issuanceFor(names []string) (certs.IssuanceState, bool) {
 	return best, found
 }
 
-// dnsSecretValues are the stored DNS provider credentials, removed from errors shown.
+// dnsSecretValues are the stored DNS provider credentials (of every configured
+// provider), removed from errors shown.
 func (h *Handler) dnsSecretValues() []string {
-	tc, err := h.db.GetTLSConfig()
-	if err != nil || tc == nil || strings.TrimSpace(tc.DNSCredentials) == "" {
-		return nil
+	blobs := []string{}
+	if tc, err := h.db.GetTLSConfig(); err == nil && tc != nil {
+		blobs = append(blobs, tc.DNSCredentials)
 	}
-	creds := map[string]string{}
-	if json.Unmarshal([]byte(tc.DNSCredentials), &creds) != nil {
-		return nil
+	if list, err := h.db.ListDNSProviderConfigs(); err == nil {
+		for _, p := range list {
+			blobs = append(blobs, p.Credentials)
+		}
 	}
-	out := make([]string, 0, len(creds))
-	for _, v := range creds {
-		if v = strings.TrimSpace(v); v != "" {
-			out = append(out, v)
+	out := []string{}
+	for _, b := range blobs {
+		creds := map[string]string{}
+		if strings.TrimSpace(b) == "" || json.Unmarshal([]byte(b), &creds) != nil {
+			continue
+		}
+		for _, v := range creds {
+			if v = strings.TrimSpace(v); v != "" {
+				out = append(out, v)
+			}
 		}
 	}
 	return out

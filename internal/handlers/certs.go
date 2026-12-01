@@ -43,10 +43,12 @@ type certView struct {
 
 type wildcardView struct {
 	models.WildcardCert
-	Hosts   []certHostRef `json:"hosts"` // hosts whose hostnames this certificate covers
-	CertID  string        `json:"cert_id,omitempty"`
-	Expires string        `json:"expires,omitempty"`
-	Status  string        `json:"status"` // active, issued, pending, needs_dns, disabled
+	DNSProviderName string        `json:"dns_provider_name"` // "" = the default provider
+	DNSProviderType string        `json:"dns_provider_type"` // provider module used ("" = none)
+	Hosts           []certHostRef `json:"hosts"`             // hosts whose hostnames this certificate covers
+	CertID          string        `json:"cert_id,omitempty"`
+	Expires         string        `json:"expires,omitempty"`
+	Status          string        `json:"status"` // active, issued, pending, needs_dns, disabled
 }
 
 func hostRefsCovered(hosts []models.Host, names []string) []certHostRef {
@@ -97,11 +99,12 @@ func (h *Handler) handleListCerts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tc, _ := h.db.GetTLSConfig()
-	dnsReady := tc != nil && strings.TrimSpace(tc.DNSProvider) != ""
 	wcs, _ := h.db.ListWildcardCerts()
 	wviews := []wildcardView{}
 	for _, wc := range wcs {
-		v := wildcardView{WildcardCert: wc, Hosts: hostRefsCovered(hosts, []string{"*." + wc.Domain})}
+		prov, pname := h.dnsProviderFor(wc, tc)
+		dnsReady := prov != ""
+		v := wildcardView{WildcardCert: wc, Hosts: hostRefsCovered(hosts, []string{"*." + wc.Domain}), DNSProviderName: pname, DNSProviderType: prov}
 		switch {
 		case !wc.Enabled:
 			v.Status = "disabled"
@@ -295,6 +298,10 @@ func (h *Handler) handleCreateWildcard(w http.ResponseWriter, r *http.Request) {
 	}
 	wc.Domain = d
 	wc.Notes = strings.TrimSpace(wc.Notes)
+	if !h.dnsProviderExists(wc.DNSProviderID) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "unknown DNS provider")
+		return
+	}
 	id, err := h.db.CreateWildcardCert(&wc)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -316,12 +323,23 @@ func (h *Handler) handleUpdateWildcard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var wc models.WildcardCert
+	if list, err := h.db.ListWildcardCerts(); err == nil {
+		for _, x := range list {
+			if x.ID == id {
+				wc = x // fields the client leaves out keep their values
+			}
+		}
+	}
 	if err := decodeJSON(r, &wc); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	wc.ID = id
 	wc.Notes = strings.TrimSpace(wc.Notes)
+	if !h.dnsProviderExists(wc.DNSProviderID) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "unknown DNS provider")
+		return
+	}
 	if err := h.db.UpdateWildcardCert(&wc); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
