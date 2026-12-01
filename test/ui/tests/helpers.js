@@ -13,6 +13,8 @@ function watchErrors(page) {
 }
 
 async function signIn(page, user = ADMIN.user, pass = ADMIN.pass) {
+  // Skip the first-run setup guide; it opens over the page for an admin with no hosts.
+  await page.addInitScript(() => localStorage.setItem('cmddy_setup_seen', '1'));
   await page.goto('/');
   await expect(page.locator('#login-form')).toBeVisible();
   await page.fill('#login-username', user);

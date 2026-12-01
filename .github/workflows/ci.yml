@@ -167,9 +167,11 @@ jobs:
           CMDDY_USER: admin
           CMDDY_PASSWORD: ui-test-pw
         run: npx playwright test
-      - name: CMDdy log
+      - name: Failure details
         if: failure()
-        run: cat "$RUNNER_TEMP/cmddy.log"
+        run: |
+          find test/ui/test-results -name error-context.md -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \; || true
+          cat "$RUNNER_TEMP/cmddy.log"
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
