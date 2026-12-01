@@ -6581,7 +6581,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try { d = await API.get('/api/settings/tunnel'); } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
     const s = d.settings || {};
     const admin = isAdmin();
-    wrap.innerHTML = `<div class="card">
+    const topBadge = (st) => { const [label, cls] = TUNNEL_STATES[st.state] || [st.state || 'off', 'badge-muted']; return `<span class="badge ${cls}">${esc(label)}</span>`; };
+    wrap.innerHTML = `<div class="card" id="tn-top-card">
+      <div class="card-header"><div><h3>Tunnel statistics</h3><p class="muted" id="tn-top-state">${topBadge(d.status || {})}</p></div>
+        <button type="button" class="btn btn-secondary btn-sm" id="tn-stats-btn">Tunnel stats</button></div></div>
+      <div class="card">
       <div class="card-header"><div><h3>SSH tunnel</h3>
         <p class="muted">For a proxy without a public IP address: CMDdy logs in to a remote server with SSH and asks it to listen on the ports below. Connections the remote server receives come down the tunnel to Caddy here. The remote server only needs SSH with port forwarding allowed. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded.</p></div></div>
       <fieldset class="plain-fieldset" ${admin ? '' : 'disabled'} id="tn-form">
@@ -6646,12 +6650,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <button type="button" class="btn btn-secondary" id="tn-restart">Reconnect now</button>
           ${s.host_key || d.known_host ? '<button type="button" class="btn btn-secondary" id="tn-forget">Forget host key</button>' : ''}</div>` : ''}
       </fieldset></div>
-      <div class="card"><div class="card-header"><div><h3>Tunnel status</h3><p class="muted">Updated every 5 seconds.</p></div></div>
-        <div id="tn-status">${tunnelStatusHtml(d.status || {}, s)}</div></div>
-      <div class="card"><div class="card-header"><div><h3>Tunnel history</h3><p class="muted">Traffic, connections, round trip and connected time, kept and condensed like the hosts' statistics. Traffic is counted by the built-in client.</p></div></div>
-        <div class="tn-hist-bar"><div class="tabs" id="tn-ranges">${STAT_RANGES.map(([k, l]) => `<button type="button" class="tab-btn" data-range="${k}">${esc(l)}</button>`).join('')}</div>
-          <label class="small">Port <select id="tn-hist-port"><option value="all">All ports</option>${(s.forwards || []).map((f) => `<option value="${esc(f.remote_port)}">${esc(f.remote_port)}${f.note ? ` (${esc(f.note)})` : ''}</option>`).join('')}</select></label></div>
-        <div id="tn-hist"><p class="muted">Loading...</p></div></div>
       <div class="card"><div class="card-header"><div><h3>Tunnel log</h3><p class="muted">Output of the SSH client (passwords are hidden).</p></div></div>
         <pre class="log-viewer" id="tn-log"></pre></div>`;
     const logEl = wrap.querySelector('#tn-log');
@@ -6739,34 +6737,51 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         };
       }
     }
-    // History charts: their own box, reloaded every 30 s (not with the 5 s status).
+    // Statistics (status and history) open in a dialog; the history reloads every 30 s, the status every 5 s.
     let histRange = 'day';
+    let dlg = null;
     const loadHist = async () => {
-      const box = wrap.querySelector('#tn-hist');
-      if (!box) return;
-      wrap.querySelectorAll('#tn-ranges .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.range === histRange));
-      const port = wrap.querySelector('#tn-hist-port').value;
+      const box = dlg && dlg.$('#tn-hist');
+      if (!box || !box.isConnected) return;
+      dlg.$$('#tn-ranges .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.range === histRange));
+      const port = dlg.$('#tn-hist-port').value;
       let h;
       try { h = await API.get(`/api/settings/tunnel/history?range=${histRange}&port=${encodeURIComponent(port)}`); } catch (e) { box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
       renderTunnelHistory(box, h, port === 'all');
     };
-    wrap.querySelectorAll('#tn-ranges .tab-btn').forEach((b) => { b.onclick = () => { histRange = b.dataset.range; loadHist(); }; });
-    wrap.querySelector('#tn-hist-port').onchange = loadHist;
-    loadHist();
+    let lastStatus = d.status || {};
+    wrap.querySelector('#tn-stats-btn').onclick = () => {
+      dlg = openOverlay('Tunnel stats', `<div class="tn-stats-dlg">${tunnelStatsHtml(lastStatus)}</div>`, { xl: true, onClose: () => { dlg = null; } });
+      dlg.$$('#tn-ranges .tab-btn').forEach((b) => { b.onclick = () => { histRange = b.dataset.range; loadHist(); }; });
+      dlg.$('#tn-hist-port').onchange = loadHist;
+      loadHist();
+    };
+    function tunnelStatsHtml(st) {
+      return `<div class="card"><div class="card-header"><div><h3>Tunnel status</h3><p class="muted">Updated every 5 seconds.</p></div></div>
+        <div id="tn-status">${tunnelStatusHtml(st, s)}</div></div>
+      <div class="card"><div class="card-header"><div><h3>Tunnel history</h3><p class="muted">Traffic, connections, round trip and connected time, kept and condensed like the hosts' statistics. Traffic is counted by the built-in client.</p></div></div>
+        <div class="tn-hist-bar"><div class="tabs" id="tn-ranges">${STAT_RANGES.map(([k, l]) => `<button type="button" class="tab-btn" data-range="${k}">${esc(l)}</button>`).join('')}</div>
+          <label class="small">Port <select id="tn-hist-port"><option value="all">All ports</option>${(s.forwards || []).map((f) => `<option value="${esc(f.remote_port)}">${esc(f.remote_port)}${f.note ? ` (${esc(f.note)})` : ''}</option>`).join('')}</select></label></div>
+        <div id="tn-hist"><p class="muted">Loading...</p></div></div>`;
+    }
     if (state.tunnelTimer) clearInterval(state.tunnelTimer);
     let ticks = 0;
     state.tunnelTimer = setInterval(async () => {
-      const el = document.getElementById('tn-status');
-      if (!el || !el.closest('.tab-pane.active')) { clearInterval(state.tunnelTimer); state.tunnelTimer = null; return; }
+      if (!logEl.isConnected || !logEl.closest('.tab-pane.active')) { clearInterval(state.tunnelTimer); state.tunnelTimer = null; return; }
       ticks++;
       if (ticks % 6 === 0 && (histRange === 'hour' || histRange === 'day')) loadHist();
       try {
         const st = await API.get('/api/settings/tunnel/status');
+        lastStatus = st;
+        const top = document.getElementById('tn-top-state');
+        if (top) top.innerHTML = topBadge(st);
+        showLog(st);
+        const el = dlg && dlg.$('#tn-status');
+        if (!el) return;
         // Keep fold-outs the reader opened open across refreshes.
         const open = [...el.querySelectorAll('details[data-k]')].filter((x) => x.open).map((x) => x.dataset.k);
         el.innerHTML = tunnelStatusHtml(st, s);
         open.forEach((k) => { const x = el.querySelector(`details[data-k="${k}"]`); if (x) x.open = true; });
-        showLog(st);
       } catch { /* keep the last status */ }
     }, 5000);
   }
