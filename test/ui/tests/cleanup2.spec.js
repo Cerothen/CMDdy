@@ -160,3 +160,32 @@ test('Settings > SSH tunnel: statistics open in a dialog from a card at the top,
   await expect(dlg).toHaveCount(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+// Self-signed test certificate (valid until 2126) for the import dialog.
+const IMPORT_CERT = "-----BEGIN CERTIFICATE-----\nMIIBvDCCAWKgAwIBAgIUO+r8S4i+PvgTnJ6rA7rXx+PyvTAwCgYIKoZIzj0EAwIw\nITEfMB0GA1UEAwwWaW1wb3J0LXVpLmV4YW1wbGUudGVzdDAgFw0yNjEyMDEyMjA1\nNTlaGA8yMTI2MTEwNzIyMDU1OVowITEfMB0GA1UEAwwWaW1wb3J0LXVpLmV4YW1w\nbGUudGVzdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFIe0SFZkdGAwZ5ZZ8Hx\nZuw/QtDeCDXtuFhAPfb6yBV640DqPELfAye2JjDVhBLYWVLqOmYTjstZAKavIIKf\n9VmjdjB0MB0GA1UdDgQWBBSzvAv/GtqywN2fVbcFDgd65l+NEzAfBgNVHSMEGDAW\ngBSzvAv/GtqywN2fVbcFDgd65l+NEzAPBgNVHRMBAf8EBTADAQH/MCEGA1UdEQQa\nMBiCFmltcG9ydC11aS5leGFtcGxlLnRlc3QwCgYIKoZIzj0EAwIDSAAwRQIhAMov\nbFjSMNFyqz56/i9BZxjOeqed6fAHnkgEd6fHIkKOAiBtTRnQhzkfljrBgmNra0n4\neLbBpucw7DHCyiEEzsrRUw==\n-----END CERTIFICATE-----\n";
+const IMPORT_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg4yQ9Vfu1RoPQQVXx\np3AHvJZwyHIeXI7vAmXPnqMpUaihRANCAARSHtEhWZHRgMGeWWfB8WbsP0LQ3gg1\n7bhYQD32+sgVeuNA6jxC3wMntiYw1YQS2FlS6jpmE47LWQCmryCCn/VZ\n-----END PRIVATE KEY-----\n";
+
+test('Certificates: + Import opens the import dialog and imports a certificate', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/certs/certs');
+  const card = page.locator('#certs-custom-card');
+  await expect(card.locator('.card-header #btn-custom-import')).toBeVisible();
+  await expect(card.locator('#custom-form')).toHaveCount(0); // no inline form any more
+  await card.locator('#btn-custom-import').click();
+  const dlg = page.locator('.modal-card', { hasText: 'Import a certificate' });
+  await expect(dlg.locator('#custom-form')).toBeVisible();
+  await dlg.locator('#custom-cancel').click();
+  await expect(dlg).toHaveCount(0);
+
+  await card.locator('#btn-custom-import').click();
+  await dlg.locator('#custom-name').fill('ui-import-test');
+  await dlg.locator('#custom-cert').fill(IMPORT_CERT);
+  await dlg.locator('#custom-key').fill(IMPORT_KEY);
+  await page.locator('.modal-footer-fixed button[type=submit]').last().click();
+  await expect(dlg).toHaveCount(0);
+  const row = card.locator('.custom-cert-row', { hasText: 'ui-import-test' });
+  await expect(row).toBeVisible();
+  await api(page, 'DELETE', `/api/custom-certs/${await row.getAttribute('data-id')}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
