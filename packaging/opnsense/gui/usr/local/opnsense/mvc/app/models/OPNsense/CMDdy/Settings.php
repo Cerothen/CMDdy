@@ -30,7 +30,7 @@ class Settings
         if ($addr && preg_match('/:(\d+)$/', $addr, $m)) {
             return (int)$m[1];
         }
-        return 8443;
+        return 10440;
     }
 
     public static function uiHTTPS()

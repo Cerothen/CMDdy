@@ -16,11 +16,12 @@ const (
 	NotifyTunnel      = "tunnel"
 	NotifyErrorSpike  = "error_spike"
 	NotifyMaintenance = "maintenance"
+	NotifyUpdate      = "update_available"
 )
 
 // NotifyEventKinds lists every event in display order.
 var NotifyEventKinds = []string{NotifyBackendDown, NotifyBackendUp, NotifyAuthDown, NotifyAuthUp,
-	NotifyCertExpiry, NotifyErrorSpike, NotifyNewBan, NotifyCaddyCrash, NotifyApplyFailed, NotifyConfigDrift, NotifyTunnel, NotifyMaintenance}
+	NotifyCertExpiry, NotifyErrorSpike, NotifyNewBan, NotifyCaddyCrash, NotifyApplyFailed, NotifyConfigDrift, NotifyTunnel, NotifyMaintenance, NotifyUpdate}
 
 // NotifyChannel is one place notifications are sent to.
 type NotifyChannel struct {
@@ -65,7 +66,7 @@ func DefaultNotifySettings() NotifySettings {
 	return NotifySettings{
 		Channels: []NotifyChannel{},
 		Events: map[string]bool{NotifyBackendDown: true, NotifyBackendUp: true, NotifyAuthDown: true, NotifyAuthUp: true,
-			NotifyCertExpiry: true, NotifyNewBan: false, NotifyCaddyCrash: true, NotifyApplyFailed: false, NotifyConfigDrift: true, NotifyTunnel: true, NotifyErrorSpike: true, NotifyMaintenance: false},
+			NotifyCertExpiry: true, NotifyNewBan: false, NotifyCaddyCrash: true, NotifyApplyFailed: false, NotifyConfigDrift: true, NotifyTunnel: true, NotifyErrorSpike: true, NotifyMaintenance: false, NotifyUpdate: true},
 		SpikeErrors:      20,
 		SpikePercent:     10,
 		CertDays:         14,

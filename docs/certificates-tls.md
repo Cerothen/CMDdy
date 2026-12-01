@@ -36,8 +36,7 @@ the internet (directly, through port forwarding, or through the [SSH tunnel](set
 ### DNS-01
 
 The CA checks a TXT record that Caddy creates through your DNS provider's API. No inbound ports are needed, and
-it is the only way to get **wildcard certificates**. Supported providers: Cloudflare, Route 53, DigitalOcean,
-DuckDNS, Porkbun and Namecheap. Each needs its `caddy-dns` plugin; a provider whose plugin is missing is shown
+it is the only way to get **wildcard certificates**. Supported providers (31): ACME-DNS, Alibaba Cloud DNS, Azure DNS, Bunny, Cloudflare, ClouDNS, deSEC, DigitalOcean, DNSimple, DuckDNS, dynv6, Gandi, GoDaddy, Google Cloud DNS, Hetzner, Infomaniak, IONOS, Linode, Mail-in-a-Box, Namecheap, NameSilo, netcup, Netlify, Njalla, OVHcloud, Porkbun, PowerDNS, RFC 2136 (BIND, Knot and others), AWS Route 53, Tencent Cloud DNSPod and Vultr. Each needs its `caddy-dns` plugin; a provider whose plugin is missing is shown
 disabled with a **Needs caddy-dns/…** badge.
 
 > **Warning:** Give the DNS API token the smallest rights it needs (for Cloudflare: Zone → DNS → Edit, for the
@@ -57,6 +56,23 @@ use it. You can:
 - **Export** a certificate, or its private key (admins only, recorded in the audit log);
 - **Re-issue** a certificate (the old one is moved to `cert-backups/`);
 - see warnings before any certificate expires.
+
+### Why a certificate is not issued
+
+The **Certificates in use** list also shows every HTTPS hostname that has no certificate yet:
+
+- **Obtaining**: Caddy started or last tried less than 15 minutes ago.
+- **Not issued**: Caddy logged an error for the name, or gave no sign of trying for 15 minutes.
+
+CMDdy reads Caddy's certificate log lines (`tls.obtain`, `tls.renew`, `tls.issuance.*`) and shows the last error
+for the name, or for the wildcard that covers it, under the status. The same goes for certificates that are
+**Not renewing** or **Expired**, and the expiry notification includes the error too. Before it is shown, the
+error is cleaned up: DNS provider credentials, e-mail addresses and long tokens are removed, URLs keep only
+their scheme and host, and the text is cut to 300 characters. The errors are kept in memory, so they are empty
+again after CMDdy restarts until Caddy tries again.
+
+Common causes: the hostname does not point at this server, ports 80 and 443 do not reach Caddy (HTTP-01 and
+TLS-ALPN-01), the DNS-01 token cannot edit the zone, or the CA's rate limit was hit.
 
 ## Local CA
 

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
@@ -86,7 +86,7 @@ jobs:
           category: gosec
 
   caddy-validate:
-    name: Caddyfile validation with real Caddy
+    name: Caddy integration (validation and end-to-end)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -119,6 +119,65 @@ jobs:
           export CADDY_WAF_BIN="$RUNNER_TEMP/caddy/caddy-full"
           go test -count=1 -v ./internal/caddyfile 2>&1 | tee caddy-test.log
           if grep -q -- "--- SKIP" caddy-test.log; then echo "::warning::some Caddy validation tests were skipped"; fi
+      - name: End-to-end tests (CMDdy driving real Caddy)
+        env:
+          CADDY_FULL_BIN: ${{ runner.temp }}/caddy/caddy-full
+        run: go test -tags e2e -count=1 -v ./test/e2e
+
+  ui:
+    name: Web UI (Playwright)
+    runs-on: ubuntu-24.04 # Playwright 1.55 has no browsers for newer Ubuntu yet
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build CMDdy and Caddy
+        run: |
+          go build -o "$RUNNER_TEMP/cmddy" .
+          GOBIN="$RUNNER_TEMP" go install github.com/caddyserver/caddy/v2/cmd/caddy@latest
+      - name: Start CMDdy
+        run: |
+          hash="$("$RUNNER_TEMP/cmddy" --hash-password ui-test-pw | tail -n 1)"
+          cat > "$RUNNER_TEMP/config.yaml" <<EOF
+          username: admin
+          password_hash: "$hash"
+          caddy_bin: $RUNNER_TEMP/caddy
+          caddy_admin_api: http://127.0.0.1:12019
+          listen_addr: "127.0.0.1:18443"
+          ui_tls: "off"
+          http_port: 18080
+          https_port: 18444
+          EOF
+          nohup "$RUNNER_TEMP/cmddy" --config "$RUNNER_TEMP/config.yaml" --datadir "$RUNNER_TEMP/data" > "$RUNNER_TEMP/cmddy.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:18443/ && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/cmddy.log"; exit 1
+      - name: Install Playwright
+        working-directory: test/ui
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Run UI tests
+        working-directory: test/ui
+        env:
+          CMDDY_URL: http://127.0.0.1:18443
+          CMDDY_USER: admin
+          CMDDY_PASSWORD: ui-test-pw
+        run: npx playwright test
+      - name: Failure details
+        if: failure()
+        run: |
+          find test/ui/test-results -name error-context.md -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \; || true
+          cat "$RUNNER_TEMP/cmddy.log"
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: playwright-report
+          path: test/ui/playwright-report
+          retention-days: 7
 
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}

@@ -33,7 +33,7 @@ and CPU.
 | [caddy-security](https://github.com/greenpau/caddy-security) | Sign-in portals and policies ([caddy-security](access-control.md#caddy-security)) |
 | [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) | [Rate limits](access-control.md#rate-limits) |
 | [caddy-remote-host](https://github.com/muety/caddy-remote-host) | Hostname rules in [IP access lists](access-control.md#ip-access-lists) |
-| `caddy-dns/…` (Cloudflare, Route 53, DigitalOcean, DuckDNS, Porkbun, Namecheap) | [DNS-01](certificates-tls.md#dns-01) and wildcard certificates |
+| `caddy-dns/…` (31 providers, from Cloudflare and Route 53 to RFC 2136) | [DNS-01](certificates-tls.md#dns-01) and wildcard certificates |
 
 ## How CMDdy knows what a Caddy can do
 

@@ -166,12 +166,15 @@ workflow exercises it on every change; "limited tests" means some unit tests but
   lifetime (classic 90 days, the TLS server profile, or short-lived 6-day certificates). Caddy renews
   certificates automatically; CMDdy warns before any certificate expires and can renew one on demand. With no ACME email or DNS provider set, or with
   "local certificates only", Caddy never contacts a public CA and uses its local CA instead.
-- **DNS-01 and wildcard certificates:** Cloudflare, Route 53, DigitalOcean, DuckDNS, Porkbun and Namecheap. Each
+- **DNS-01 and wildcard certificates:** 31 providers, including Cloudflare, Route 53, Azure, Google Cloud DNS,
+  Hetzner, OVHcloud, Gandi, GoDaddy, IONOS, deSEC, PowerDNS and RFC 2136. Each
   needs its caddy-dns plugin. Direct subdomains share the wildcard certificate.
 - **Certificates & TLS page:** tabs for Certificates, ACME & DNS-01, Wildcards, Storage and the Local CA. It
   lists every certificate in Caddy's storage, with names, issuer, key type, expiry, renewal
   status and the hosts that use it. Export a certificate, or a key (admins only, logged in the audit log).
   Re-issue a certificate (the old one is kept), and export the local CA root for your devices.
+- **Why a certificate is not issued:** hostnames without a certificate show as Obtaining or Not issued, with
+  Caddy's last ACME error (secrets removed) under the status. Certificates that are not renewing show it too.
 
 ### Access control
 
@@ -203,6 +206,9 @@ workflow exercises it on every change; "limited tests" means some unit tests but
   cross-site scripting, path traversal and other attacks. Set it globally, per host or per route: off,
   detect only (log) or block, with paranoia level, anomaly threshold, rule exclusions and extra SecLang
   directives.
+- **Firewall events and false-positive tuning:** each request the firewall scored, with the rules that matched,
+  the matched part of the request and why it was blocked. **This was a false positive** adds the narrowest
+  exclusion (host, path prefix, variable).
 - **GeoIP country filters** per host and route, with the DB-IP or MaxMind country database.
 - **Threat Blocking page:** tabs for Overview (request tester), fail2ban (bans and rules), CrowdSec
   (decisions and connection), Web firewall and GeoIP. Active bans show time left, unban, manual bans, ban
@@ -303,6 +309,8 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 
 ### Usability
 
+- **Light and dark themes:** the switch in the top bar cycles System (follows the operating system), Light and
+  Dark.
 - Setup guide for new installs, responsive layout from phones to desktops, collapsible sidebar, and durations
   entered as text (`90s`, `1h30m`, `30d`).
 - **Strict inputs:** ports accept only 1–65535, hostname and IP fields refuse spaces and invalid characters as you
@@ -462,6 +470,14 @@ If your distribution's own `caddy` service is running, stop and disable it first
 The image contains CMDdy and a stock Caddy (from the official `caddy:2-alpine` image) and runs as the
 unprivileged `cmddy` account (uid 1000). Everything is stored in the `/data` volume.
 
+Released images are published to GitHub Packages for amd64 and arm64:
+
+```sh
+docker pull ghcr.io/cerothen/cmddy:beta        # newest pre-release; :latest is the newest release
+```
+
+To build it yourself:
+
 ```sh
 docker build -t cmddy .                                          # or: VERSION=… ./build.sh
 docker compose -f packaging/docker/compose.yaml up -d --build    # the example compose file
@@ -565,11 +581,11 @@ pkg add ./cmddy-opnsense-amd64.pkg
 Run it as root on the firewall (console option 8 or SSH). Because OPNsense itself uses ports 80 and 443, the package
 sets Caddy's ports to **10080 (HTTP) and 10443 (HTTPS)** in `/usr/local/etc/cmddy/config.yaml`; change them later in
 Settings → Caddy. It creates the `cmddy` account, the data folder `/var/db/cmddy` and the log
-`/var/log/cmddy/cmddy.log`, starts the service and starts it at boot. It also adds `configctl cmddy
+`/var/log/cmddy/cmddy.log` (or `/var/db/cmddy/log/cmddy.log` when `/var/log` is full), starts the service and starts it at boot. It also adds `configctl cmddy
 start|stop|restart|status`, a Monit check that restarts CMDdy if it stops (turn on **Services → Monit**), and
 a **Services → CMDdy (Caddy)** page in the OPNsense menu with the service status, Start/Stop/Restart buttons and
 an **Open CMDdy** button. CMDdy is also listed with the other services on the Lobby dashboard and under System →
-Diagnostics → Services. The web interface is on port 8443: allow it from your LAN only. To serve sites to the internet, add NAT port forwards from
+Diagnostics → Services. The web interface is on port 10440: allow it from your LAN only. To serve sites to the internet, add NAT port forwards from
 WAN 80/443 to 127.0.0.1 10080/10443 after moving the OPNsense GUI off 443. `pkg delete cmddy` keeps the config and
 data. Details: `/usr/local/share/doc/cmddy/README-opnsense.md`.
 

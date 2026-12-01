@@ -569,6 +569,109 @@
     }
   }
 
+  // ---------- Firewall events: why a request was blocked, and false-positive exclusions ----------
+  const wafEvents = { blocked: false };
+  async function loadWAFEvents() {
+    const el = document.getElementById('thr-waf-events');
+    if (!el) return;
+    let d;
+    try { d = await API.get(`/api/threat/waf/events${wafEvents.blocked ? '?blocked=1' : ''}`); } catch (e) { el.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    const events = d.events || [];
+    const excl = d.exclusions || [];
+    const scoring = (e) => (e.rules || []).filter((r) => r.scoring);
+    const action = (e) => (e.blocked ? '<span class="badge badge-danger">Blocked</span>' : '<span class="badge badge-warning">Detected</span>');
+    const evRows = events.map((e, i) => `<tr>
+        <td class="nowrap small">${esc(formatTime(e.time))}</td>
+        <td>${esc(e.host_name || (e.host_id ? `#${e.host_id}` : '—'))}</td>
+        <td class="mono small">${esc(e.client_ip || '')}</td>
+        <td class="mono small waf-uri" title="${esc(e.uri || '')}">${esc(e.uri || '')}</td>
+        <td>${action(e)} <span class="muted small">score ${Number(e.score) || 0}</span></td>
+        <td class="small">${scoring(e).map((r) => `<span class="badge badge-muted" title="${esc(r.msg)}">${Number(r.id)}</span>`).join(' ')}</td>
+        <td><button type="button" class="btn btn-secondary btn-sm waf-explain" data-i="${i}">Explain</button></td></tr>`).join('');
+    const top = (d.top_rules || []).map((r) => `<li><span class="mono">${Number(r.id)}</span> ${esc(r.msg)} ${r.category ? `<span class="muted small">(${esc(r.category)})</span>` : ''} <strong>${formatNum(r.count)}</strong></li>`).join('');
+    const exRows = excl.map((x) => `<tr>
+        <td class="mono">${Number(x.rule_id)}</td>
+        <td>${x.host_id ? esc(x.host_name || `#${x.host_id}`) : '<em>Every host</em>'}</td>
+        <td class="mono small">${x.path ? `${esc(x.path)}…` : '<span class="muted">all paths</span>'}</td>
+        <td class="mono small">${x.variable ? esc(x.variable) : '<span class="muted">whole rule</span>'}</td>
+        <td class="small">${esc(x.note || '')}<div class="muted small">${esc(x.created_by || '')} ${esc(formatTime(x.created_at))}</div></td>
+        <td>${x.can_edit ? `<button type="button" class="btn btn-danger btn-sm waf-ex-del" data-id="${Number(x.id)}">Remove</button>` : ''}</td></tr>`).join('');
+    el.innerHTML = `<div class="card-header"><div><h3>Firewall events</h3>
+        <p class="muted">Requests the firewall scored since CMDdy started (the last 1,000). <strong>Explain</strong> shows which rules matched and why; if the request was legitimate, add a narrow exclusion from there.</p></div>
+        <div class="btn-row"><label class="small"><input type="checkbox" id="waf-ev-blocked" ${wafEvents.blocked ? 'checked' : ''}> Blocked only</label>
+        <button type="button" class="btn btn-secondary btn-sm" id="waf-ev-refresh">Refresh</button></div></div>
+      ${events.length ? `${top ? `<h4>Most frequent rules</h4><ul class="plain-list">${top}</ul>` : ''}
+        <div class="table-wrap"><table class="table"><thead><tr><th>Time</th><th>Host</th><th>Client</th><th>Request</th><th>Result</th><th>Rules</th><th></th></tr></thead><tbody>${evRows}</tbody></table></div>`
+    : `<p class="muted">${d.available ? 'No firewall events yet. Hosts with the firewall in Detect only or Block mode show their matches here.' : 'The running Caddy has no firewall plugin.'}</p>`}
+      <h4>Rule exclusions</h4>
+      ${excl.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Rule</th><th>Host</th><th>Path</th><th>Variable</th><th>Note</th><th></th></tr></thead><tbody>${exRows}</tbody></table></div>`
+    : '<p class="muted">None. Exclusions you add from an event appear here and take effect on Apply.</p>'}`;
+    el.querySelector('#waf-ev-refresh').onclick = loadWAFEvents;
+    el.querySelector('#waf-ev-blocked').onchange = (ev) => { wafEvents.blocked = ev.target.checked; loadWAFEvents(); };
+    el.querySelectorAll('.waf-explain').forEach((b) => { b.onclick = () => explainWAFEvent(events[Number(b.dataset.i)]); });
+    el.querySelectorAll('.waf-ex-del').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await API.del(`/api/threat/waf/exclusions/${b.dataset.id}`);
+          Toast.show('Exclusion removed (pending apply)', 'success');
+          refreshTopbarStatus();
+          loadWAFEvents();
+        } catch (e) { Toast.show(e.message, 'error'); b.disabled = false; }
+      };
+    });
+  }
+
+  function explainWAFEvent(e) {
+    if (!e) return;
+    const rules = (e.rules || []).filter((r) => r.scoring);
+    const thr = state.wafGlobal ? Number(state.wafGlobal.anomaly_threshold) : 0;
+    const why = e.blocked
+      ? `The request reached an anomaly score of <strong>${Number(e.score) || 0}</strong>, at or above the host's threshold, so the firewall answered 403.`
+      : `The request scored <strong>${Number(e.score) || 0}</strong>. It was let through: the host is in Detect only mode, or the score stayed under its threshold${thr ? ` (global default ${thr})` : ''}.`;
+    const ruleHtml = rules.map((r, i) => `<div class="waf-rule">
+        <div><span class="badge badge-muted mono">${Number(r.id)}</span> <strong>${esc(r.msg)}</strong> ${r.category ? `<span class="muted small">${esc(r.category)}</span>` : ''} ${r.severity ? `<span class="badge badge-info">${esc(r.severity)}</span>` : ''}</div>
+        ${r.variable ? `<div class="small">Matched in <span class="mono">${esc(r.variable)}</span></div>` : ''}
+        ${r.data ? `<div class="mono small waf-data">${esc(r.data)}</div>` : ''}
+        ${e.can_exclude ? `<button type="button" class="btn btn-secondary btn-sm waf-fp" data-i="${i}">This was a false positive</button>` : ''}
+        <div class="waf-fp-form" id="waf-fp-${i}"></div></div>`).join('');
+    const ov = openOverlay('Why the firewall matched this request', `
+      <p><span class="mono">${esc(e.uri || '')}</span> from <span class="mono">${esc(e.client_ip || '')}</span> on ${esc(e.host_name || 'an unknown host')}, ${esc(formatTime(e.time))}.</p>
+      <p>${why}</p>
+      ${rules.length ? `<h4>Rules that added to the score</h4>${ruleHtml}` : '<p class="muted">No scoring rule was logged for this request.</p>'}
+      <p class="muted small">Only add an exclusion when the request was legitimate. The narrowest one (this host, this path, this variable) keeps the rule working everywhere else.</p>`, { large: true });
+    ov.$$('.waf-fp').forEach((b) => {
+      b.onclick = () => {
+        const r = rules[Number(b.dataset.i)];
+        const box = ov.$(`#waf-fp-${b.dataset.i}`);
+        b.classList.add('hidden');
+        box.innerHTML = `<div class="form-row">
+            <div class="form-group"><label>Where</label><select class="waf-fp-host">${e.host_id ? `<option value="${Number(e.host_id)}">${esc(e.host_name || 'This host')} only</option>` : ''}<option value="0">Every host</option></select></div>
+            <div class="form-group"><label>Paths starting with <span class="muted small">(empty: all paths)</span></label><input type="text" class="waf-fp-path mono" value="${esc(e.suggested_path || '')}"></div>
+            <div class="form-group"><label>Only for <span class="muted small">(empty: the whole rule)</span></label><input type="text" class="waf-fp-var mono" value="${esc(r.variable || '')}" placeholder="ARGS:name"></div>
+          </div>
+          <div class="form-group"><label>Note</label><input type="text" class="waf-fp-note" placeholder="Why this is safe"></div>
+          <div class="btn-row"><button type="button" class="btn btn-primary btn-sm waf-fp-add">Add exclusion for rule ${Number(r.id)}</button>
+          <button type="button" class="btn btn-ghost btn-sm waf-fp-cancel">Cancel</button></div>`;
+        box.querySelector('.waf-fp-cancel').onclick = () => { box.innerHTML = ''; b.classList.remove('hidden'); };
+        box.querySelector('.waf-fp-add').onclick = async (btn) => {
+          btn.target.disabled = true;
+          try {
+            await API.post('/api/threat/waf/exclusions', {
+              rule_id: Number(r.id), host_id: Number(box.querySelector('.waf-fp-host').value),
+              path: box.querySelector('.waf-fp-path').value.trim(), variable: box.querySelector('.waf-fp-var').value.trim(),
+              note: box.querySelector('.waf-fp-note').value.trim(),
+            });
+            Toast.show(`Exclusion for rule ${Number(r.id)} added (pending apply)`, 'success');
+            refreshTopbarStatus();
+            box.innerHTML = '<p class="small">Added. It takes effect when you apply the configuration.</p>';
+            loadWAFEvents();
+          } catch (err) { Toast.show(err.message, 'error', 7000); btn.target.disabled = false; }
+        };
+      };
+    });
+  }
+
   // ---------- live traffic (WebSocket, one sample per second) ----------
   const live = { ws: null, samples: [], hover: false, retry: null };
   function closeLiveSocket() {
@@ -1544,7 +1647,9 @@
     if (st.enabled) showOn(); else showOff();
   }
 
+  const hideBootLoader = () => { const b = document.getElementById('boot-loader'); if (b) b.remove(); };
   function showLogin() {
+    hideBootLoader();
     stopTimers();
     closeLogStream();
     state.user = null;
@@ -1588,6 +1693,7 @@
         l4_matchers: caps.l4_matchers || [],
         plugin_hints: caps.plugin_hints || {},
         dns_providers: caps.dns_providers,
+        dns_catalog: caps.dns_catalog || [],
         geoip_db: caps.geoip_db || { exists: false },
         caddy_bin: caps.caddy_bin || '',
         error: caps.error || '',
@@ -1599,6 +1705,7 @@
   }
 
   async function showApp(user) {
+    hideBootLoader();
     state.user = user;
     document.getElementById('login-overlay').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
@@ -1770,6 +1877,7 @@
     ],
     settings: [
       { k: 'caddy', l: 'Caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
+      { k: 'updates', l: 'Updates', feat: 'settings', admin: true, src: [{ page: 'updates' }] },
       { k: 'requests', l: 'HTTPS & unknown hosts', feat: 'settings', src: [{ settings: 'requests' }] },
       { k: 'tunnel', l: 'SSH tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
       { k: 'webui', l: 'Web UI', feat: 'settings', src: [{ settings: 'webui' }] },
@@ -1806,7 +1914,7 @@
     apply();
     new window.MutationObserver(apply).observe(box, { childList: true });
   }
-  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats() };
+  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats(), updates: () => renderUpdates() };
   function renderCategory(cat) {
     const main = document.getElementById('main-content');
     const tabs = categoryTabs(cat);
@@ -1852,6 +1960,21 @@
     if (route === 'threats' && hasFlag('unban')) return true;
     if (route === 'access' && hasFlag('basic_auth_inline')) return true;
     return false;
+  }
+
+  // Theme switch in the top bar: System → Light → Dark (theme.js keeps the choice).
+  const THEME_LABEL = { system: ['\u25D0', 'Theme: follow the system'], light: ['\u2600', 'Theme: light'], dark: ['\u263E', 'Theme: dark'] };
+  function initThemeToggle() {
+    const btn = document.getElementById('btn-theme');
+    if (!btn || !window.CMDdyTheme) return;
+    const show = () => {
+      const [icon, label] = THEME_LABEL[window.CMDdyTheme.get()] || THEME_LABEL.system;
+      btn.textContent = icon;
+      btn.title = `${label} (click to change)`;
+    };
+    btn.onclick = () => { window.CMDdyTheme.next(); show(); };
+    document.addEventListener('cmddy-theme', show);
+    show();
   }
 
   function navigate(hash) {
@@ -4970,25 +5093,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== TLS & DNS-01 ==========
-  const dnsProviderFields = {
-    '': [],
-    cloudflare: [{ key: 'api_token', label: 'Cloudflare API token', secret: true }],
-    digitalocean: [{ key: 'api_token', label: 'DigitalOcean API token', secret: true }],
-    duckdns: [{ key: 'api_token', label: 'DuckDNS token', secret: true }],
-    route53: [
-      { key: 'access_key_id', label: 'AWS access key ID', secret: false },
-      { key: 'secret_access_key', label: 'AWS secret access key', secret: true },
-      { key: 'region', label: 'AWS region (e.g. us-east-1)', secret: false },
-    ],
-    porkbun: [
-      { key: 'api_key', label: 'Porkbun API key', secret: false },
-      { key: 'api_secret_key', label: 'Porkbun secret API key', secret: true },
-    ],
-    namecheap: [
-      { key: 'user', label: 'Namecheap API username', secret: false },
-      { key: 'api_key', label: 'Namecheap API key', secret: true },
-    ],
-  };
+  // DNS-01 providers come from the server's catalogue (internal/models/dnsproviders.go).
+  const dnsCatalog = () => (state.caps && Array.isArray(state.caps.dns_catalog) ? state.caps.dns_catalog : []);
+  const dnsProviderFields = (id) => ((dnsCatalog().find((p) => p.id === id) || {}).fields || []);
 
   // ========== Round 9: IP access lists, caddy-security, rate limits, request history ==========
   const ACL_TYPES = [['ip', 'IP addresses / CIDR'], ['file', 'List file(s)'], ['lan', 'LAN / private ranges'], ['host', 'Hostname (DNS)'], ['any', 'Everyone']];
@@ -6296,25 +6403,48 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   // ---------- Build Center: plugins CMDdy supports ----------
   const SUPPORTED_PLUGINS = [
-    { key: 'l4', path: 'github.com/mholt/caddy-l4', label: 'caddy-l4', desc: 'Layer 4 TCP/UDP hosts and protocol matchers (SSH, RDP, WireGuard...)' },
-    { key: 'geoip', path: 'github.com/porech/caddy-maxmind-geolocation', label: 'MaxMind GeoIP', desc: 'Country allow / block filters on hosts' },
-    { key: 'fail2ban', path: 'github.com/Javex/caddy-fail2ban@main', label: 'fail2ban', desc: 'Ban IPs that keep failing (built-in ban engine or your own fail2ban)' },
-    { key: 'crowdsec', path: 'github.com/hslatman/caddy-crowdsec-bouncer/http', label: 'CrowdSec (HTTP)', desc: 'Block HTTP clients with CrowdSec decisions' },
-    { key: 'crowdsec_l4', path: 'github.com/hslatman/caddy-crowdsec-bouncer/layer4', label: 'CrowdSec (Layer 4)', desc: 'Block TCP/UDP clients on L4 hosts (needs caddy-l4)' },
-    { key: 'security', path: 'github.com/greenpau/caddy-security', label: 'caddy-security', desc: 'Sign-in portals (local accounts, OIDC/OAuth) and authorization policies' },
-    { key: 'ratelimit', path: 'github.com/mholt/caddy-ratelimit', label: 'caddy-ratelimit', desc: 'Global and per-host rate limits (429 Too Many Requests)' },
-    { key: 'waf', path: 'github.com/corazawaf/coraza-caddy/v2', label: 'Coraza WAF', desc: 'Web application firewall with the OWASP Core Rule Set' },
-    { key: 'remote_host', path: 'github.com/muety/caddy-remote-host', label: 'caddy-remote-host', desc: 'Hostname (DNS) rules in IP access lists' },
-    { key: 'dns:cloudflare', path: 'github.com/caddy-dns/cloudflare', label: 'Cloudflare DNS', desc: 'DNS-01 challenges and wildcard certificates' },
-    { key: 'dns:route53', path: 'github.com/caddy-dns/route53', label: 'Route 53 DNS', desc: 'DNS-01 challenges via AWS Route 53' },
-    { key: 'dns:digitalocean', path: 'github.com/caddy-dns/digitalocean', label: 'DigitalOcean DNS', desc: 'DNS-01 challenges via DigitalOcean' },
-    { key: 'dns:duckdns', path: 'github.com/caddy-dns/duckdns', label: 'DuckDNS', desc: 'DNS-01 challenges via DuckDNS' },
-    { key: 'dns:porkbun', path: 'github.com/caddy-dns/porkbun', label: 'Porkbun DNS', desc: 'DNS-01 challenges via Porkbun' },
-    { key: 'dns:namecheap', path: 'github.com/caddy-dns/namecheap', label: 'Namecheap DNS', desc: 'DNS-01 challenges via Namecheap' },
+    { key: 'l4', cat: 'layer4', path: 'github.com/mholt/caddy-l4', label: 'caddy-l4', desc: 'Layer 4 TCP/UDP hosts and protocol matchers (SSH, RDP, WireGuard...)' },
+    { key: 'geoip', cat: 'access', path: 'github.com/porech/caddy-maxmind-geolocation', label: 'MaxMind GeoIP', desc: 'Country allow / block filters on hosts' },
+    { key: 'fail2ban', cat: 'threats', path: 'github.com/Javex/caddy-fail2ban@main', label: 'fail2ban', desc: 'Ban IPs that keep failing (built-in ban engine or your own fail2ban)' },
+    { key: 'crowdsec', cat: 'threats', path: 'github.com/hslatman/caddy-crowdsec-bouncer/http', label: 'CrowdSec (HTTP)', desc: 'Block HTTP clients with CrowdSec decisions' },
+    { key: 'crowdsec_l4', cat: 'threats', path: 'github.com/hslatman/caddy-crowdsec-bouncer/layer4', label: 'CrowdSec (Layer 4)', desc: 'Block TCP/UDP clients on L4 hosts (needs caddy-l4)' },
+    { key: 'security', cat: 'access', path: 'github.com/greenpau/caddy-security', label: 'caddy-security', desc: 'Sign-in portals (local accounts, OIDC/OAuth) and authorization policies' },
+    { key: 'ratelimit', cat: 'traffic', path: 'github.com/mholt/caddy-ratelimit', label: 'caddy-ratelimit', desc: 'Global and per-host rate limits (429 Too Many Requests)' },
+    { key: 'waf', cat: 'threats', path: 'github.com/corazawaf/coraza-caddy/v2', label: 'Coraza WAF', desc: 'Web application firewall with the OWASP Core Rule Set' },
+    { key: 'remote_host', cat: 'access', path: 'github.com/muety/caddy-remote-host', label: 'caddy-remote-host', desc: 'Hostname (DNS) rules in IP access lists' },
   ];
+  // Table sections, in display order.
+  const PLUGIN_CATEGORIES = [
+    { id: 'access', label: 'Access control' },
+    { id: 'threats', label: 'Threat protection' },
+    { id: 'traffic', label: 'Traffic' },
+    { id: 'layer4', label: 'Layer 4' },
+    { id: 'dns', label: 'DNS providers' },
+  ];
+  // The fixed plugins plus one caddy-dns plugin per catalogue provider.
+  const supportedPlugins = () => SUPPORTED_PLUGINS.concat(dnsCatalog().map((p) => ({
+    key: `dns:${p.id}`, cat: 'dns', path: p.module, label: `${p.name} DNS`, desc: `DNS-01 challenges and wildcard certificates via ${p.name}`,
+  })));
   function pluginInBinary(key) {
     if (key.startsWith('dns:')) return Array.isArray(state.caps.dns_providers) && state.caps.dns_providers.includes(key.slice(4));
     return Boolean(state.caps[key]);
+  }
+  // Hides supported-plugin rows (and empty category headers) that don't match the search box.
+  function filterSupportedPlugins() {
+    const wrap = document.getElementById('supported-plugins');
+    const box = document.getElementById('sp-search');
+    if (!wrap || !box) return;
+    const terms = box.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = new Set();
+    wrap.querySelectorAll('tr.sp-row').forEach((tr) => {
+      const text = tr.textContent.toLowerCase();
+      const ok = terms.every((t) => text.includes(t));
+      tr.classList.toggle('hidden', !ok);
+      if (ok) shown.add(tr.dataset.cat);
+    });
+    wrap.querySelectorAll('tr.sp-cat').forEach((tr) => tr.classList.toggle('hidden', !shown.has(tr.dataset.cat)));
+    const empty = wrap.querySelector('#sp-empty');
+    if (empty) empty.classList.toggle('hidden', shown.size > 0);
   }
   async function loadSupportedPlugins() {
     const wrap = document.getElementById('supported-plugins');
@@ -6325,27 +6455,28 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const added = new Map(list.map((p) => [modBase(p.module_path), p]));
     wrap.innerHTML = `<div class="table-wrap"><table>
       <thead><tr><th>Include</th><th>Plugin</th><th>Enables</th><th>Current Caddy</th></tr></thead>
-      <tbody>${SUPPORTED_PLUGINS.map((q) => {
+      <tbody>${PLUGIN_CATEGORIES.map((c) => {
+        const rows = supportedPlugins().filter((q) => q.cat === c.id);
+        if (!rows.length) return '';
+        return `<tr class="sp-cat" data-cat="${c.id}"><th colspan="4">${esc(c.label)} <span class="muted small">(${rows.length})</span></th></tr>${rows.map((q) => {
         const inList = added.has(modBase(q.path));
         const inBin = pluginInBinary(q.key);
-        return `<tr><td class="center"><input type="checkbox" class="sp-chk" data-path="${esc(q.path)}" ${checked(inList)} ${editable ? '' : 'disabled'}></td>
+        return `<tr class="sp-row" data-cat="${c.id}"><td class="center"><input type="checkbox" class="sp-chk" data-path="${esc(q.path)}" ${checked(inList)} ${editable ? '' : 'disabled'}></td>
           <td><strong>${esc(q.label)}</strong><div class="muted mono small">${esc(q.path.split('@')[0])}</div></td><td class="small">${esc(q.desc)}</td>
           <td>${inBin ? '<span class="badge badge-accent">in this binary</span>' : '<span class="badge badge-muted">not installed</span>'}</td></tr>`;
+      }).join('')}`;
       }).join('')}</tbody></table></div>
-      <p class="muted small">Ticked plugins are in the next build. Every feature works without them: options that need a plugin are shown greyed out with its name until a Caddy with it is running.</p>
-      ${editable ? `<div class="btn-row sp-quick">
-        <button type="button" class="btn btn-secondary btn-sm" id="sp-all-features" title="caddy-l4, GeoIP, fail2ban, CrowdSec, caddy-security, rate limits, remote host, and the DNS provider set on the TLS page">Select all feature plugins</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="sp-all" title="Also every DNS provider; makes a bigger binary">Select everything (all DNS providers)</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="sp-none">Clear these</button>
-        <span class="muted small" id="sp-quick-msg"></span></div>` : ''}`;
+      <p class="muted hidden" id="sp-empty">No plugins match the search.</p>
+      <p class="muted small">Ticked plugins are in the next build. Every feature works without them: options that need a plugin are shown greyed out with its name until a Caddy with it is running.</p>`;
+    filterSupportedPlugins();
     // Quick picks: add (or remove) many supported plugins at once.
+    const quick = () => document.querySelectorAll('.sp-quick-btn, #supported-plugins .sp-chk');
     const bulk = async (want, btn) => {
-      const msg = wrap.querySelector('#sp-quick-msg');
-      wrap.querySelectorAll('.sp-quick button, .sp-chk').forEach((b) => { b.disabled = true; });
+      quick().forEach((b) => { b.disabled = true; });
       let addedN = 0;
       let removedN = 0;
       const errs = [];
-      for (const q of SUPPORTED_PLUGINS) {
+      for (const q of supportedPlugins()) {
         const ex = added.get(modBase(q.path));
         try {
           if (want(q) && !ex) {
@@ -6360,18 +6491,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       }
       if (errs.length) Toast.show(errs.join('; '), 'error');
       else Toast.show(btn === 'none' ? `Removed ${removedN} plugin${removedN === 1 ? '' : 's'} from the build list` : `Added ${addedN} plugin${addedN === 1 ? '' : 's'} to the build list`, 'success');
-      if (msg) msg.textContent = '';
       await loadSupportedPlugins();
+      document.querySelectorAll('.sp-quick-btn').forEach((b) => { b.disabled = false; });
       loadPluginsList();
     };
     if (editable) {
-      wrap.querySelector('#sp-all-features').onclick = async () => {
+      document.getElementById('sp-all-features').onclick = async () => {
         let dns = '';
         try { dns = ((await API.get('/api/tls')) || {}).dns_provider || ''; } catch { /* no access to TLS settings */ }
         bulk((q) => !q.key.startsWith('dns:') || q.key === `dns:${dns}`, 'features');
       };
-      wrap.querySelector('#sp-all').onclick = () => bulk(() => true, 'all');
-      wrap.querySelector('#sp-none').onclick = () => bulk(() => false, 'none');
+      document.getElementById('sp-all').onclick = () => bulk(() => true, 'all');
+      document.getElementById('sp-none').onclick = () => bulk(() => false, 'none');
     }
     wrap.querySelectorAll('.sp-chk').forEach((c) => {
       c.onchange = async () => {
@@ -6415,7 +6546,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-group"><label>DNS-01 challenge provider</label>
               <select id="tls-dns-provider">
                 ${opt('', 'None (HTTP-01 / TLS-ALPN-01)', tc.dns_provider || '')}
-                ${[['cloudflare', 'Cloudflare'], ['route53', 'AWS Route 53'], ['digitalocean', 'DigitalOcean'], ['porkbun', 'Porkbun'], ['duckdns', 'DuckDNS'], ['namecheap', 'Namecheap']].map(([k, l]) => (hasDNSModule(k) || tc.dns_provider === k
+                ${dnsCatalog().map((p) => [p.id, p.name]).concat(tc.dns_provider && !dnsCatalog().some((p) => p.id === tc.dns_provider) ? [[tc.dns_provider, tc.dns_provider]] : []).map(([k, l]) => (hasDNSModule(k) || tc.dns_provider === k
                   ? `<option value="${k}" ${tc.dns_provider === k ? 'selected' : ''} ${hasDNSModule(k) ? '' : needsAttr(`dns:${k}`, false)}>${esc(l)}${hasDNSModule(k) ? '' : ` (needs caddy-dns/${k})`}</option>`
                   : `<option value="${k}" disabled ${needsAttr(`dns:${k}`, false)}>${esc(l)} (needs caddy-dns/${k})</option>`)).join('')}
               </select>
@@ -6426,9 +6557,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </fieldset></form>
         </div>`;
       const renderCredFields = () => {
-        const fields = dnsProviderFields[document.getElementById('tls-dns-provider').value] || [];
+        const fields = dnsProviderFields(document.getElementById('tls-dns-provider').value);
         document.getElementById('tls-dns-creds').innerHTML = fields.length === 0 ? '' : `<div class="form-row">${fields.map((f) => `
-          <div class="form-group"><label>${esc(f.label)}</label>
+          <div class="form-group"><label>${esc(f.label)}${f.optional ? ' <span class="muted small">(optional)</span>' : ''}</label>
           <input type="${f.secret ? 'password' : 'text'}" class="dns-cred-input" data-key="${esc(f.key)}" value="${esc(creds[f.key] || '')}" autocomplete="off"></div>`).join('')}</div>`;
       };
       // Public certificates need an ACME email (or a DNS-01 provider); without one Caddy
@@ -6869,6 +7000,109 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
 
 
+  // ========== Updates (Application Settings tab) ==========
+  // CMDdy's own update check: GitHub releases of the official repository, on the stable or
+  // pre-release channel, checked on a schedule; notify only or install automatically.
+  const UPDATE_MODES = { off: 'Off (check only when asked)', notify: 'Check and notify', auto: 'Check and install automatically' };
+  const UPDATE_CHANNELS = { stable: 'Stable releases only', prerelease: 'Stable and pre-releases (beta, rc)' };
+  async function renderUpdates() {
+    const main = pageRoot('updates');
+    main.innerHTML = '<div class="card"><p class="muted">Loading...</p></div>';
+    let d;
+    try { d = await API.get('/api/updates'); } catch (e) {
+      main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    const s = d.settings || {};
+    const inst = d.install || {};
+    const rel = d.latest;
+    const o = (map, cur) => Object.entries(map).map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
+    let badge = '<span class="badge badge-muted">Not checked yet</span>';
+    if (d.error) badge = '<span class="badge badge-danger">Check failed</span>';
+    else if (d.available) badge = '<span class="badge badge-warning">Update available</span>';
+    else if (d.checked_at) badge = '<span class="badge badge-accent">Up to date</span>';
+    if (d.installing) badge = '<span class="badge badge-warning">Installing...</span>';
+    const canInstall = d.available && inst.self_update && !d.installing;
+    main.innerHTML = `
+      <div class="card" id="upd-status-card">
+        <div class="card-header">
+          <div><h3>CMDdy version</h3>
+            <p class="muted">Release builds come from <a href="https://github.com/Cerothen/CMDdy/releases" target="_blank" rel="noopener noreferrer">github.com/Cerothen/CMDdy</a>. An update downloads the archive for this system (${esc(inst.os || '')}/${esc(inst.arch || '')}), checks it against the release's SHA256SUMS, replaces the executable and restarts CMDdy (Caddy restarts with it).</p></div>
+          <div class="btn-row">${badge}</div>
+        </div>
+        <div class="form-row">
+          <div><div class="muted small">Running</div><div class="mono">${esc(d.current || '')}</div></div>
+          <div><div class="muted small">Newest on this channel</div><div class="mono">${rel ? `<a href="${esc(rel.url || '#')}" target="_blank" rel="noopener noreferrer">${esc(rel.tag)}</a>${rel.prerelease ? ' <span class="badge badge-muted">pre-release</span>' : ''}` : '–'}</div></div>
+          <div><div class="muted small">Last checked</div><div>${d.checked_at ? esc(relTime(d.checked_at)) : 'never'}</div></div>
+          <div><div class="muted small">Next check</div><div>${d.next_check ? esc(formatTime(d.next_check)) : 'scheduled checks are off'}</div></div>
+        </div>
+        ${d.error ? `<p class="form-error">${esc(d.error)}</p>` : ''}
+        ${d.install_error ? `<p class="form-error">Update failed: ${esc(d.install_error)}</p>` : ''}
+        ${!inst.self_update ? `<p class="muted small"><strong>Updates are installed outside CMDdy here.</strong> ${esc(inst.reason || '')}</p>` : ''}
+        ${!/^v?\d+\.\d+\.\d+/.test(d.current || '') ? '<p class="muted small">This is a development build, so no release counts as newer.</p>' : ''}
+        <div class="form-actions">
+          <button type="button" id="btn-upd-check" class="btn btn-secondary">Check for updates</button>
+          <button type="button" id="btn-upd-install" class="btn btn-primary" ${canInstall ? '' : 'disabled'} title="${canInstall ? '' : esc(d.available ? (inst.reason || 'Installing...') : 'No newer release is known')}">Update now${d.available && rel ? ` to ${esc(rel.tag)}` : ''}</button>
+          <span id="upd-progress" class="muted small"></span>
+        </div>
+        ${rel && rel.notes ? `<details${d.available ? ' open' : ''}><summary>Release notes for ${esc(rel.tag)}</summary><div class="help-doc">${renderMarkdown(rel.notes, '')}</div></details>` : ''}
+      </div>
+      <div class="card" id="upd-settings-card">
+        <div class="card-header"><div><h3>Update check</h3>
+          <p class="muted">Automatic installs only happen where CMDdy can replace itself (an extracted release archive). Package, Flatpak and container installs are only notified. Notifications use the "${esc(NOTIFY_LABELS.update_available)}" event under Monitoring &amp; Alerts &gt; Notifications.</p></div></div>
+        <form id="upd-form">
+          <div class="form-row">
+            <div class="form-group"><label>When a new release is out</label><select id="upd-mode">${o(UPDATE_MODES, s.mode)}</select></div>
+            <div class="form-group"><label>Channel</label><select id="upd-channel">${o(UPDATE_CHANNELS, s.channel)}</select></div>
+            <div class="form-group"><label>Check every <span class="muted small">(hours, 1 to 720)</span></label><input type="number" id="upd-interval" min="1" max="720" value="${esc(s.interval_hours || 24)}"></div>
+          </div>
+          <div class="form-actions"><button type="submit" class="btn btn-primary">Save</button></div>
+        </form>
+      </div>`;
+    main.querySelector('#upd-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await API.put('/api/updates/settings', { mode: main.querySelector('#upd-mode').value, channel: main.querySelector('#upd-channel').value, interval_hours: parseInt(main.querySelector('#upd-interval').value, 10) || 24 });
+        Toast.show('Update settings saved', 'success');
+        renderUpdates();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+    main.querySelector('#btn-upd-check').onclick = async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = 'Checking...';
+      try { await API.post('/api/updates/check'); } catch (err) { Toast.show(err.message, 'error'); }
+      renderUpdates();
+    };
+    main.querySelector('#btn-upd-install').onclick = async () => {
+      if (!await confirmAction(`Install CMDdy ${rel.tag} now?\n\nCMDdy and Caddy restart once the download is verified, so sites are briefly unavailable.`)) return;
+      try { await API.post('/api/updates/install'); } catch (err) { Toast.show(err.message, 'error'); renderUpdates(); return; }
+      watchUpdate(d.current);
+    };
+    if (d.installing) watchUpdate(d.current);
+  }
+  // Follows an install until the new version answers, then reloads the page (new UI files).
+  function watchUpdate(from) {
+    const started = Date.now();
+    stopPageTimer();
+    const show = (t) => { const p = document.getElementById('upd-progress'); if (p) p.textContent = t; };
+    show('Downloading and verifying...');
+    const btn = document.getElementById('btn-upd-install');
+    if (btn) btn.disabled = true;
+    state.pageTimer = setInterval(async () => {
+      if (Date.now() - started > 10 * 60 * 1000) { stopPageTimer(); show('No answer after 10 minutes: check the CMDdy log.'); return; }
+      let st;
+      try { st = await API.get('/api/updates'); } catch { show('Restarting...'); return; }
+      if (st.current !== from) {
+        stopPageTimer();
+        Toast.show(`CMDdy updated to ${st.current}`, 'success');
+        setTimeout(() => window.location.reload(), 1000);
+      } else if (!st.installing && st.install_error) {
+        stopPageTimer();
+        renderUpdates();
+      }
+    }, 3000);
+  }
+
   // ========== Notifications (Global Settings tab) ==========
   const NOTIFY_LABELS = {
     backend_down: 'A backend goes down', backend_up: 'A backend comes back up',
@@ -6876,6 +7110,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     cert_expiry: 'A certificate is close to expiry and not renewed', new_ban: 'New fail2ban bans (sent as a digest)',
     caddy_crash: 'Caddy crashes or stops restarting', apply_failed: 'Applying the configuration fails', caddyfile_changed: 'The Caddyfile was changed outside CMDdy', tunnel: 'The SSH tunnel drops, reconnects or is refused',
     error_spike: 'A host suddenly returns many server errors (5xx)', maintenance: 'A host goes into or out of maintenance',
+    update_available: 'A new CMDdy release is available (Settings > Updates)',
   };
   const CHANNEL_TYPES = { webhook: 'Webhook (JSON POST)', ntfy: 'ntfy', discord: 'Discord webhook', email: 'Email (SMTP)' };
 
@@ -7444,8 +7679,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </fieldset>
         <div id="thr-cs-list"></div>
       </div>
-      <div class="card" id="thr-waf-card"><p class="muted">Loading the firewall...</p></div>`;
+      <div class="card" id="thr-waf-card"><p class="muted">Loading the firewall...</p></div>
+      <div class="card" id="thr-waf-events"><p class="muted">Loading firewall events...</p></div>`;
     loadWAFCard(canEditAll);
+    loadWAFEvents();
     bindRequestTester(main, 'thr-t', () => Number((document.getElementById('thr-t-host') || {}).value) || 0);
 
     let hosts = [];
@@ -7582,10 +7819,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Host statistics & health ==========
-  // Chart colours (dark theme): series blue; 4xx/5xx and uptime use the status palette.
+  function themeColor(name, fallback) {
+    try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; } catch { return fallback; }
+  }
+  // Chart colours: series blue; 4xx/5xx and uptime use the status palette.
   const CH = {
     blue: '#338ced', aqua: '#00a888', warn: '#f18a59', crit: '#dc3c3d', good: '#0aac23',
-    grid: '#303030', axis: '#474747', ink: '#9c9c9c',
+    // Grid, axis and label colours follow the light or dark theme (CSS variables).
+    get grid() { return themeColor('--ch-grid', '#303030'); },
+    get axis() { return themeColor('--ch-axis', '#474747'); },
+    get ink() { return themeColor('--ch-ink', '#9c9c9c'); },
   };
   const STAT_RANGES = [['hour', 'Last hour', 'per minute'], ['day', 'Last 24 hours', 'per hour'], ['quarter', 'Last 3 months', 'per day'], ['years', 'Last 2 years', 'per week']];
 
@@ -8113,7 +8356,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           : '<p class="muted">Not created yet. Caddy creates it the first time a host uses the internal CA.</p>'}
       </div>`;
 
-    const INUSE_STATUS = { ok: ['badge-accent', 'OK'], renew_due: ['badge-muted', 'Renewing soon'], failing: ['badge-warning', 'Not renewing'], expired: ['badge-danger', 'Expired'] };
+    const INUSE_STATUS = { ok: ['badge-accent', 'OK'], renew_due: ['badge-muted', 'Renewing soon'], failing: ['badge-warning', 'Not renewing'], expired: ['badge-danger', 'Expired'], obtaining: ['badge-info', 'Obtaining'], not_issued: ['badge-danger', 'Not issued'] };
+    const ISSUE_HINT = 'Check that the hostname points at this server and ports 80 and 443 reach Caddy (HTTP and TLS challenges), or that the DNS-01 provider credentials can edit the zone.';
+    const noCert = (c) => !c.not_after || String(c.not_after).startsWith('0001');
+    const issueCell = (c) => {
+      if (c.last_error) return `<div class="cert-issue-error small" title="${esc(ISSUE_HINT)}"><strong>Caddy's last error</strong> <span class="muted">(${esc(formatTime(c.last_error_at))})</span>: <span class="mono">${esc(c.last_error)}</span></div>`;
+      if (c.status === 'not_issued') return `<div class="muted small">Caddy has logged no attempt for this name. ${esc(ISSUE_HINT)}</div>`;
+      return '';
+    };
     const drawInUse = (d) => {
       const box = document.getElementById('certs-inuse');
       if (!box) return;
@@ -8126,10 +8376,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Hostnames</th><th>Status</th><th>Issuer</th><th>Expires</th><th>Lifetime</th><th>Renewal</th></tr></thead><tbody>
         ${rows.map((c) => { const [cls, label] = INUSE_STATUS[c.status] || ['badge-muted', c.status]; return `<tr>
           <td>${c.hostnames.map((n) => `<span class="mono">${esc(n)}</span>`).join(', ')}<div class="muted small">${esc((c.hosts || []).join(', '))}</div></td>
-          <td><span class="badge ${cls}">${esc(label)}</span></td>
+          <td><span class="badge ${cls}">${esc(label)}</span>${issueCell(c)}</td>
           <td class="small">${esc(c.issuer || '')}</td>
-          <td class="nowrap">${esc(formatTime(c.not_after))}</td>
-          <td class="nowrap">${esc(lifetime(c.lifetime_hours))}</td>
+          <td class="nowrap">${noCert(c) ? '—' : esc(formatTime(c.not_after))}</td>
+          <td class="nowrap">${noCert(c) ? '—' : esc(lifetime(c.lifetime_hours))}</td>
           <td class="small">${c.auto_renews ? 'Automatic (Caddy)' : `Certificate file${c.file ? `: <span class="mono">${esc(c.file)}</span>` : ''}; reloaded when replaced`}</td></tr>`; }).join('')}
         </tbody></table></div><p class="muted small">Last checked ${esc(formatTime(d.checked_at))}.</p>`;
     };
@@ -8388,12 +8638,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <h3>Plugin modules (xcaddy)</h3>
             <p class="muted">Add Go modules, then build a custom Caddy. Builds are saved in <span class="mono">data/bin</span> as <span class="mono">caddy_&lt;plugins&gt;_&lt;date-time&gt;</span>.</p>
           </div>
-          ${isAdmin() ? `<div class="btn-row">
-            <label class="toggle-label" title="Delete the module cache, build cache and temp files after the build"><input type="checkbox" id="chk-build-cleanup" ${checked(localStorage.getItem('cmddy_build_cleanup') !== '0')}> Clean up build files afterwards</label>
-            <button id="btn-build-caddy" class="btn btn-primary btn-sm">Build Caddy</button>
+          ${editable ? `<div class="btn-row sp-quick">
+            <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-all-features" title="caddy-l4, GeoIP, fail2ban, CrowdSec, caddy-security, rate limits, remote host, and the DNS provider set on the TLS page">Select all feature plugins</button>
+            <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-all" title="Every supported plugin, including all DNS providers; makes a bigger binary">Select everything</button>
+            <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-none" title="Untick every supported plugin">Clear selection</button>
+            ${isAdmin() ? `<label class="toggle-label" title="Delete the module cache, build cache and temp files after the build"><input type="checkbox" id="chk-build-cleanup" ${checked(localStorage.getItem('cmddy_build_cleanup') !== '0')}> Clean up build files afterwards</label>
+            <button id="btn-build-caddy" class="btn btn-primary btn-sm">Build Caddy</button>` : ''}
           </div>` : ''}
         </div>
-        <h4>Plugins CMDdy supports</h4>
+        <div class="sp-head"><h4>Plugins CMDdy supports</h4>
+          <input type="search" id="sp-search" class="input-sm" placeholder="Search plugins..." aria-label="Search plugins"></div>
         <div id="supported-plugins"><p class="muted">Loading...</p></div>
         ${editable ? `
           <h4>Other modules</h4>
@@ -8419,6 +8673,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>`;
 
     document.getElementById('btn-refresh-caps').onclick = async () => { await loadCapabilities(); renderPlugins(); };
+    document.getElementById('sp-search').oninput = filterSupportedPlugins;
     const addPlugin = async (path, version = '') => {
       try {
         let v = version;
@@ -9279,6 +9534,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       showLogin();
     };
     document.getElementById('btn-logout').onclick = logout;
+    initThemeToggle();
     document.getElementById('btn-logout-side').onclick = logout;
 
     try {

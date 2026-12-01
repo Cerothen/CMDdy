@@ -40,3 +40,21 @@ func TestCreateFirstRun(t *testing.T) {
 		t.Fatal("file changed")
 	}
 }
+
+func TestCreateConfigPortsAndListen(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if _, err := CreateConfig(path, 10080, 10443, ":10440"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ListenAddr != ":10440" || cfg.HTTPPort != 10080 || cfg.HTTPSPort != 10443 {
+		t.Fatalf("got listen %q, ports %d/%d", cfg.ListenAddr, cfg.HTTPPort, cfg.HTTPSPort)
+	}
+	if _, err := CreateConfig(filepath.Join(dir, "bad.yaml"), 0, 0, ":1\"\nusername: x"); err == nil {
+		t.Fatal("a listen address with a quote or newline must be refused")
+	}
+}

@@ -52,10 +52,35 @@ cross-site scripting, path traversal, remote code execution attempts and more.
 | **Extra directives** | Your own SecLang lines |
 
 Set the defaults globally on **Threat Blocking → Web firewall**, then override per host or per route on their
-Threat Blocking tabs. Start with **Detect only**, watch the request history for a while, add exclusions for
+Threat Blocking tabs. Start with **Detect only**, watch **Firewall events** for a while, add exclusions for
 false positives, then switch to **Block**.
 
 ![Web firewall](screenshots/web-firewall.png)
+
+### Firewall events and false positives
+
+**Threat Blocking → Firewall events** lists the requests the firewall scored since CMDdy started (the last
+1,000, kept in memory): time, host, client, request, whether it was blocked or only detected, the anomaly score
+and the rules that matched. **Most frequent rules** shows which rules fire most. **Blocked only** hides the
+detections.
+
+**Explain** opens one request: the rules that added to its score, with the Core Rule Set group (SQL injection,
+cross-site scripting…), the part of the request that matched (such as `ARGS:q` or `REQUEST_COOKIES:session`)
+and the matched data, and why it was blocked or let through.
+
+If the request was legitimate, **This was a false positive** fills in the narrowest exclusion:
+
+| Field | Filled in with | Rendered as |
+| --- | --- | --- |
+| **Where** | The request's host (or every host, for editors and admins) | Only in that host's firewall blocks |
+| **Paths starting with** | The request's path, or the directory above it when the last part looks like an id | `SecRule REQUEST_FILENAME "@beginsWith …" "…,ctl:ruleRemoveById=…"` before the rules load |
+| **Only for** | The matched variable | `ctl:ruleRemoveTargetById=…;ARGS:q`, or `SecRuleUpdateTargetById … "!ARGS:q"` without a path |
+
+Leave the path empty to exclude on every path, and the variable empty to turn the whole rule off. Exclusions
+are listed under **Rule exclusions**, are recorded in the audit log, and take effect on the next Apply.
+
+CMDdy adds one rule (id 9999) to each firewall block that logs the host and total score of every scored
+request, so events can name the host: Coraza's own lines only carry the server address.
 
 ## GeoIP country filters
 
