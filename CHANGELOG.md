@@ -7,6 +7,21 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.01.0520] - 2026-12-01
+
+### Added
+- Date-based versions (vYYYY.MM.DD.HHmm); updater orders them after the 0.1.0 betas.
+- `cmddy --update` command (stop service, install, start service).
+- In-app updates of package installs when CMDdy may run the package manager; a permission message otherwise.
+- Eight more colour themes, including AMOLED Black, Obsidian and Granite.
+- OPNsense service page status dashboard from the Statistics API.
+
+### Changed
+- Theme picked in My account and saved per user.
+- Pending hosts: thicker border only; selected hosts: tinted background.
+- Sign out from the sidebar only, with a confirmation.
+- Sidebar brand centred, larger, aligned with the title bar.
+
 ## [0.1.0-beta.5] - 2026-12-01
 
 ### Added
