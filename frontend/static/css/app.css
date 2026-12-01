@@ -238,6 +238,14 @@ textarea.code-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas
 
 .sidebar-footer { padding: 14px 16px; border-top: 1px solid var(--border); }
 .user-pill { display: flex; align-items: center; justify-content: space-between; font-size: 0.85rem; }
+.user-badge { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 4px 10px 4px 4px; border-radius: 999px;
+  border: 1px solid var(--border); background: linear-gradient(135deg, var(--accent-soft), transparent 80%); color: var(--text);
+  font: inherit; font-weight: 600; cursor: pointer; text-align: left; transition: border-color .15s, box-shadow .15s; }
+.user-badge:hover, .user-badge:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+.user-badge .avatar { width: 26px; height: 26px; background: var(--accent); color: var(--bg); }
+.user-badge-caret { color: var(--text-muted); font-size: 0.7rem; }
+.app-shell.sidebar-collapsed .user-badge-caret { display: none; }
+.app-shell.sidebar-collapsed .user-badge { flex: 0 0 auto; padding: 4px; }
 
 .main-wrapper { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .topbar {
@@ -1120,3 +1128,8 @@ option:disabled { color: var(--text-muted); }
 .plain-list { list-style: none; padding: 0; margin: 0 0 12px; }
 .plain-list li { padding: 2px 0; }
 :root[data-theme="light"] .btn-primary, :root[data-theme="light"] .btn-primary:hover:not(:disabled) { color: #fff; }
+
+/* My account dialog (opened from the username badge) */
+.account-modal .settings-tabs { position: static; background: none; }
+.account-modal .modal-header h3 { display: flex; align-items: center; gap: 8px; }
+.account-modal .modal-header .avatar { width: 28px; height: 28px; background: var(--accent); color: var(--bg); }

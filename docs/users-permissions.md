@@ -2,7 +2,7 @@
 
 CMDdy has its own accounts, separate from the sign-in providers you use to protect your sites
 ([Access control](access-control.md)). Manage them on **Users & Permissions** (admins only). Each person manages
-their own sign-in security on **My account** (the lock icon).
+their own sign-in security on **My account** (click your username badge at the bottom of the sidebar).
 
 ## The superuser
 

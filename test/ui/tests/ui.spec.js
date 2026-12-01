@@ -362,3 +362,22 @@ test('every global settings tab links to an existing help article heading', asyn
   }
   expect(errors).toEqual([]);
 });
+
+test('username badge opens the account as a dialog', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/dashboard');
+  const badge = page.locator('#btn-account');
+  await expect(badge).toContainText(ADMIN.user);
+  await expect(page.locator('#current-user-role')).toHaveCount(0);
+  await badge.click();
+  const dlg = page.locator('.modal-card.account-modal');
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('.account-tabs .tab-btn')).toHaveCount(3);
+  await dlg.locator('.tab-btn[data-tab="tokens"]').click();
+  await expect(dlg.locator('#account-pane')).not.toContainText('Loading...');
+  expect(page.url()).toContain('#/dashboard');
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
