@@ -1,5 +1,5 @@
 // Applies the colour theme before the page paints, so it never flashes.
-// The choice is kept per browser in localStorage. data-theme holds the base scheme
+// The choice is saved per user on the server (My account) and cached in localStorage. data-theme holds the base scheme
 // (light or dark) and data-palette the named theme, whose colours app.css defines.
 (function () {
   'use strict';
@@ -15,6 +15,14 @@
     dusk: ['Lavender Dusk', 'dark'],
     terminal: ['Phosphor Terminal', 'dark'],
     paper: ['Sandstone Paper', 'light'],
+    amoled: ['AMOLED Black', 'dark'],
+    obsidian: ['Obsidian', 'dark'],
+    granite: ['Granite', 'dark'],
+    crimson: ['Crimson Night', 'dark'],
+    abyss: ['Deep Ocean', 'dark'],
+    mocha: ['Mocha', 'dark'],
+    blossom: ['Cherry Blossom', 'light'],
+    glacier: ['Glacier Day', 'light'],
   };
   var CHOICES = Object.keys(THEMES);
   var LEGACY = { dark: 'harbour', light: 'seafoam' };

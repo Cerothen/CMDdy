@@ -185,24 +185,30 @@ test('logout returns to the sign-in page and ends the session', async ({ page })
   expect(me.status).toBe(401);
 });
 
-test('named colour themes are selectable and remembered', async ({ page }) => {
+test('named colour themes are picked in My account and saved per user', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await signIn(page);
   const html = page.locator('html');
-  const sel = page.locator('#theme-select');
+  await expect(page.locator('#theme-select')).toHaveCount(0); // no longer in the top bar
   await expect(html).toHaveAttribute('data-palette', 'harbour'); // system, following the OS
-  expect(await sel.locator('option').count()).toBeGreaterThanOrEqual(6);
+  await page.click('#btn-account');
+  const sel = page.locator('#acc-theme');
+  expect(await sel.locator('option').count()).toBeGreaterThanOrEqual(17);
   await sel.selectOption('seafoam');
   await expect(html).toHaveAttribute('data-theme', 'light');
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(245, 248, 250)');
-  await sel.selectOption('ember');
+  await sel.selectOption('amoled');
   await expect(html).toHaveAttribute('data-theme', 'dark');
-  await expect(html).toHaveAttribute('data-palette', 'ember');
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(23, 17, 14)');
+  await expect(html).toHaveAttribute('data-palette', 'amoled');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(0, 0, 0)');
+  await expect.poll(async () => (await api(page, 'GET', '/api/me')).data.theme).toBe('amoled');
+  // Saved on the server: a browser with nothing stored picks it up after sign-in.
+  await page.evaluate(() => localStorage.removeItem('cmddy_theme'));
   await page.reload();
-  await expect(html).toHaveAttribute('data-palette', 'ember');
-  await expect(page.locator('#theme-select')).toHaveValue('ember');
-  await page.locator('#theme-select').selectOption('system');
+  await expect(html).toHaveAttribute('data-palette', 'amoled');
+  await page.click('#btn-account');
+  await expect(page.locator('#acc-theme')).toHaveValue('amoled');
+  await page.locator('#acc-theme').selectOption('system');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(html).toHaveAttribute('data-palette', 'seafoam');
 });
