@@ -2021,17 +2021,13 @@
     return false;
   }
 
-  // Theme switch in the top bar: System → Light → Dark (theme.js keeps the choice).
-  const THEME_LABEL = { system: ['\u25D0', 'Theme: follow the system'], light: ['\u2600', 'Theme: light'], dark: ['\u263E', 'Theme: dark'] };
+  // Theme picker in the top bar (theme.js applies and remembers the choice).
   function initThemeToggle() {
-    const btn = document.getElementById('btn-theme');
-    if (!btn || !window.CMDdyTheme) return;
-    const show = () => {
-      const [icon, label] = THEME_LABEL[window.CMDdyTheme.get()] || THEME_LABEL.system;
-      btn.textContent = icon;
-      btn.title = `${label} (click to change)`;
-    };
-    btn.onclick = () => { window.CMDdyTheme.next(); show(); };
+    const sel = document.getElementById('theme-select');
+    if (!sel || !window.CMDdyTheme) return;
+    sel.innerHTML = window.CMDdyTheme.list().map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join('');
+    const show = () => { sel.value = window.CMDdyTheme.get(); };
+    sel.onchange = () => window.CMDdyTheme.set(sel.value);
     document.addEventListener('cmddy-theme', show);
     show();
   }

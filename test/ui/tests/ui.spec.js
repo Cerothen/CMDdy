@@ -185,23 +185,26 @@ test('logout returns to the sign-in page and ends the session', async ({ page })
   expect(me.status).toBe(401);
 });
 
-test('theme switch cycles system, light and dark and is remembered', async ({ page }) => {
+test('named colour themes are selectable and remembered', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await signIn(page);
   const html = page.locator('html');
-  const btn = page.locator('#btn-theme');
-  await expect(html).toHaveAttribute('data-theme', 'dark'); // system, following the OS
-  await btn.click();
+  const sel = page.locator('#theme-select');
+  await expect(html).toHaveAttribute('data-palette', 'harbour'); // system, following the OS
+  expect(await sel.locator('option').count()).toBeGreaterThanOrEqual(6);
+  await sel.selectOption('seafoam');
   await expect(html).toHaveAttribute('data-theme', 'light');
-  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  expect(bg).toBe('rgb(245, 248, 250)');
-  await page.reload();
-  await expect(html).toHaveAttribute('data-theme', 'light');
-  await btn.click();
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(245, 248, 250)');
+  await sel.selectOption('ember');
   await expect(html).toHaveAttribute('data-theme', 'dark');
-  await btn.click(); // back to system
+  await expect(html).toHaveAttribute('data-palette', 'ember');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(23, 17, 14)');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-palette', 'ember');
+  await expect(page.locator('#theme-select')).toHaveValue('ember');
+  await page.locator('#theme-select').selectOption('system');
   await page.emulateMedia({ colorScheme: 'light' });
-  await expect(html).toHaveAttribute('data-theme', 'light');
+  await expect(html).toHaveAttribute('data-palette', 'seafoam');
 });
 
 test('Settings > Updates is the second tab and saves the update check', async ({ page }) => {
