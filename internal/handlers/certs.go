@@ -238,6 +238,26 @@ func (h *Handler) handleRenewCert(w http.ResponseWriter, r *http.Request) {
 	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{"backup": dest, "restarted": restarted})
 }
 
+// handleDeleteCert removes a certificate from Caddy's storage (DELETE /api/certs?id=).
+// It is moved to <data>/cert-backups rather than destroyed. A host that still uses it gets
+// a new one from Caddy after the next restart.
+func (h *Handler) handleDeleteCert(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	storage := h.certStorage()
+	c, err := certs.Load(storage.Dir, id)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusNotFound, "certificate not found")
+		return
+	}
+	dest, err := certs.Archive(storage.Dir, id, filepath.Join(h.dataDir, "cert-backups"))
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.auditLog(r, "cert_delete", fmt.Sprintf("Deleted %s (%s) from Caddy storage; backup in %s", c.Subject, c.ID, dest))
+	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted", "backup": dest})
+}
+
 func (h *Handler) handleDownloadCARoot(w http.ResponseWriter, r *http.Request) {
 	data, err := certs.LocalRootPEM(h.certStorage().Dir)
 	if err != nil {
@@ -316,10 +336,33 @@ func (h *Handler) handleDeleteWildcard(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
 		return
 	}
+	domain := ""
+	if list, err := h.db.ListWildcardCerts(); err == nil {
+		for _, wc := range list {
+			if wc.ID == id {
+				domain = wc.Domain
+			}
+		}
+	}
 	if err := h.db.DeleteWildcardCert(id); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	h.auditLog(r, "wildcard_delete", fmt.Sprintf("Removed wildcard certificate %d", id))
+	// ?certificate=1 also moves the issued *.domain certificate out of storage (admins only).
+	if r.URL.Query().Get("certificate") == "1" && domain != "" && isAdminReq(r) {
+		storage := h.certStorage()
+		list, _ := certs.List(storage.Dir)
+		for _, c := range list {
+			for _, n := range c.Names {
+				if strings.EqualFold(n, "*."+domain) {
+					if dest, err := certs.Archive(storage.Dir, c.ID, filepath.Join(h.dataDir, "cert-backups")); err == nil {
+						h.auditLog(r, "cert_delete", fmt.Sprintf("Deleted %s (%s) from Caddy storage; backup in %s", c.Subject, c.ID, dest))
+					}
+					break
+				}
+			}
+		}
+	}
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
 }

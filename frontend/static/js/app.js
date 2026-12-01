@@ -8666,7 +8666,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <td>${(w.hosts || []).length ? w.hosts.slice(0, 4).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') + (w.hosts.length > 4 ? ` <button type="button" class="badge badge-muted badge-btn wild-more" data-id="${w.id}" title="Show all ${w.hosts.length} hosts">+${w.hosts.length - 4} more</button>` : '') : '<span class="muted small">none yet</span>'}</td>
               <td class="nowrap">${esc(w.expires || '')}</td>
               <td class="nowrap">${editor ? `<button class="btn btn-secondary btn-sm wild-toggle" data-id="${w.id}" data-enabled="${w.enabled ? '1' : '0'}" data-notes="${esc(w.notes || '')}">${w.enabled ? 'Disable' : 'Enable'}</button>
-                <button class="btn btn-danger btn-sm wild-del" data-id="${w.id}" data-domain="${esc(w.domain)}">Remove</button>` : ''}</td>
+                ${admin && w.cert_id ? `<button class="btn btn-warning btn-sm wild-renew" data-id="${esc(w.cert_id)}" data-subject="*.${esc(w.domain)}" title="Obtain a new certificate now">Renew</button>` : ''}
+                <button class="btn btn-danger btn-sm wild-del" data-id="${w.id}" data-domain="${esc(w.domain)}" data-has-cert="${w.cert_id && admin ? '1' : ''}">Delete</button>` : ''}</td>
             </tr>`;
           }).join('')}</tbody></table></div>`}
         <p class="muted small" style="margin-top:8px">Changes here are pending until you apply. Subdomains without their own host get a 404 from the wildcard block.</p>
@@ -8698,7 +8699,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
                   ${data.can_export_keys && c.has_key ? `<button class="btn btn-secondary btn-sm cert-dl" data-id="${esc(c.id)}" data-part="key" title="Private key (PEM)">.key</button>
                   <button class="btn btn-secondary btn-sm cert-dl" data-id="${esc(c.id)}" data-part="pem" title="Chain + private key in one PEM file">.pem</button>` : ''}
                 </div>
-                ${admin ? `<button class="btn btn-warning btn-sm cert-renew" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}">Re-issue</button>` : ''}
+                ${admin ? `<button class="btn btn-warning btn-sm cert-renew" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}">Re-issue</button>
+                <button class="btn btn-danger btn-sm cert-del" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}" data-used="${(c.hosts || []).length}">Delete</button>` : ''}
               </td>
             </tr>`;
           }).join('')}</tbody></table></div>`}
@@ -8801,7 +8803,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         try { await API.download(`/api/certs/download?id=${encodeURIComponent(c.id)}&part=${b.dataset.part}`, `${c.name}.${ext}`); } catch (e) { Toast.show(e.message, 'error'); }
       };
     });
-    main.querySelectorAll('.cert-renew').forEach((b) => {
+    main.querySelectorAll('.cert-del').forEach((b) => {
+      b.onclick = async () => {
+        const used = Number(b.dataset.used) > 0;
+        if (!await confirmAction(`Delete the certificate ${b.dataset.subject}? It is moved to data/cert-backups.${used ? ' Hosts still use it: Caddy obtains a new one when it next restarts.' : ''}`)) return;
+        try { await API.del(`/api/certs?id=${encodeURIComponent(b.dataset.id)}`); Toast.show('Certificate deleted (backup kept)', 'success'); renderCerts(); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    });
+    main.querySelectorAll('.cert-renew, .wild-renew').forEach((b) => {
       b.onclick = async () => {
         const running = state.lastStatus && state.lastStatus.running;
         if (!await confirmAction(`Re-issue ${b.dataset.subject}? The current certificate is moved to data/cert-backups${running ? ' and Caddy restarts to obtain a new one (sites are briefly unavailable)' : ''}. Watch Let's Encrypt rate limits.`)) return;
@@ -8839,8 +8848,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     });
     main.querySelectorAll('.wild-del').forEach((b) => {
       b.onclick = async () => {
-        if (!await confirmAction(`Remove the wildcard certificate *.${b.dataset.domain}? Hosts under it go back to their own certificates after the next apply. The certificate itself stays in storage.`)) return;
-        try { await API.del(`/api/wildcards/${b.dataset.id}`); refreshTopbarStatus(); renderCerts(); } catch (err) { Toast.show(err.message, 'error'); }
+        const withCert = b.dataset.hasCert === '1';
+        if (!await confirmAction(`Delete the wildcard certificate *.${b.dataset.domain}? Hosts under it go back to their own certificates after the next apply.${withCert ? ' The issued certificate is moved to data/cert-backups.' : ''}`)) return;
+        try { await API.del(`/api/wildcards/${b.dataset.id}${withCert ? '?certificate=1' : ''}`); refreshTopbarStatus(); renderCerts(); } catch (err) { Toast.show(err.message, 'error'); }
       };
     });
     const sf = document.getElementById('storage-form');
