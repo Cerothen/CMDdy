@@ -66,7 +66,7 @@ func TestOPNsenseStatsDashboard(t *testing.T) {
 			t.Errorf("index.volt: missing %q", want)
 		}
 	}
-	if s := readOPN(t, "gui/usr/local/opnsense/mvc/app/models/OPNsense/CMDdy/Settings.php"); !strings.Contains(s, "/api/v1/stats") {
-		t.Error("Settings.php must default to the /api/v1/stats path")
+	if s := readOPN(t, "gui/usr/local/opnsense/mvc/app/models/OPNsense/CMDdy/Settings.php"); !strings.Contains(s, "/api/stats") {
+		t.Error("Settings.php must use the /api/stats path")
 	}
 }

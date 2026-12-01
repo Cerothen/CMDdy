@@ -70,10 +70,8 @@ type Handler struct {
 	stopBg   chan struct{}
 	tunnel   *tunnel.Manager
 	tunStop  chan struct{}
-	// statsPath is where the statistics API answers (config.yaml stats_api_path).
-	statsPath string
-	updates   *updater.Manager // CMDdy's own update check
-	restart   func()           // shuts CMDdy down and starts it again (set by main)
+	updates  *updater.Manager // CMDdy's own update check
+	restart  func()           // shuts CMDdy down and starts it again (set by main)
 }
 
 // New creates a new Handler with all dependencies.
@@ -207,6 +205,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/metrics", authed(h.handleMetrics))
 	mux.Handle("GET /api/profiling", authed(h.handleProfiling))
 	mux.Handle("GET /api/profiling/download", editorMw(h.handleProfilingDownload))
+	// Statistics for other tools: a personal API token, or the static read-only statistics key.
+	mux.Handle("GET /api/stats", h.statsKeyOr(authed(h.handleStatsAPI)))
+	mux.Handle("GET /api/stats/metrics", h.statsKeyOr(authed(h.handleStatsAPI)))
 	mux.Handle("GET /api/stats/sites", authed(h.handleSiteStats))
 	mux.Handle("GET /api/stats/live", authed(h.handleLiveStats))
 	mux.Handle("POST /api/stats/sites/reset", editorMw(h.handleResetSiteStats))

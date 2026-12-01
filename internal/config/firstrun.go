@@ -62,9 +62,6 @@ xcaddy_bin: xcaddy
 # ssh_bin: /usr/bin/ssh
 # plink_bin: C:\Tools\PuTTY\plink.exe
 
-# Read-only statistics API path (turn it on in Monitoring & Alerts > Statistics API).
-# stats_api_path: /api/v1/stats
-
 # Default main ports Caddy serves hosts on (Settings > Caddy can change them).
 %s
 # Web UI listen address

@@ -5881,8 +5881,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const typeBoxes = (list, cur, cls, desc) => list.map((t) => `<label class="toggle-label block"><input type="checkbox" class="${cls}" value="${t}" ${checked(cur[t])}> ${esc(statsTypeLabel(t))} <span class="muted small">${esc(desc(t))}</span></label>`).join('');
     wrap.innerHTML = `<div class="card">
       <div class="card-header"><div><h3>Statistics API</h3>
-        <p class="muted">A read-only JSON address that other tools (Home Assistant, Grafana, Homepage, uptime dashboards, scripts) can poll for CMDdy's current statistics. It is protected by its own token, separate from user sign-ins, and can't change anything. The path is set with <span class="mono">stats_api_path</span> in config.yaml (now <span class="mono">${esc(d.path)}</span>).</p></div></div>
-      <label class="toggle-label block"><input type="checkbox" id="sa-enabled" ${checked(d.enabled)}> Turn on the statistics API</label>
+        <p class="muted">The statistics are part of the CMDdy API at <span class="mono">${esc(d.path)}</span> (see Account &gt; API reference). Any personal API token with the Dashboard scope can read them. For tools such as Home Assistant, Grafana or Homepage you can also turn on a <b>global read-only key</b> below: it reads only the statistics groups chosen here, never any other part of the API, and can't change anything.</p></div></div>
+      <label class="toggle-label block"><input type="checkbox" id="sa-enabled" ${checked(d.enabled)}> Turn on the global read-only statistics key</label>
       <div class="form-row">
         <div class="form-group"><h4 class="sub-head">Global statistics</h4>${typeBoxes(d.all_types, d.types || {}, 'sa-type', (t) => (STATS_TYPE_LABELS[t] || ['', ''])[1])}</div>
         <div class="form-group"><h4 class="sub-head">Per-host statistics</h4>${typeBoxes(d.all_host_types, d.host_types || {}, 'sa-htype', (t) => HOST_STATS_DESC[t] || '')}
@@ -5894,7 +5894,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${d.token_set ? '<button type="button" class="btn btn-secondary" id="sa-newtoken">Make a new token</button>' : ''}</div>
     </div>
     ${d.token_set ? `<div class="card"><div class="card-header"><div><h3>How to call it</h3>
-        <p class="muted">${d.enabled ? '' : '<b>The API is off</b>: turn it on above for these to work. '}Treat the token like a password: anyone with it can read these statistics. It can also be sent as a header (<span class="mono">Authorization: Bearer &lt;token&gt;</span> or <span class="mono">X-API-Token</span>) so it stays out of logs.</p></div></div>
+        <p class="muted">${d.enabled ? '' : '<b>The global key is off</b>: turn it on above for these to work. '}Treat the token like a password: anyone with it can read these statistics. It can also be sent as a header (<span class="mono">Authorization: Bearer &lt;token&gt;</span> or <span class="mono">X-API-Token</span>) so it stays out of logs.</p></div></div>
       <div class="form-group"><label>Token</label><div class="copy-row"><input type="text" readonly class="mono" id="sa-token" value="${esc(tok)}"><button type="button" class="btn btn-secondary btn-sm sa-copy" data-copy="${esc(tok)}">Copy</button></div></div>
       <table class="data-table compact sa-examples"><thead><tr><th>What</th><th>URL</th><th></th></tr></thead><tbody>
         ${examples.map(([what, u]) => `<tr><td>${esc(what)}</td><td class="mono small sa-url">${esc(u)}</td><td><button type="button" class="btn btn-ghost btn-xs sa-copy" data-copy="${esc(u)}">Copy</button></td></tr>`).join('')}

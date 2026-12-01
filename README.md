@@ -241,8 +241,9 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 - **Audit log** of changes, sign-ins and key exports.
 - **Configuration history:** every Apply is saved (last 30). View diffs and restore.
 - **Full backup:** one zip with the database, config, Caddyfile, auth and ban files, and certificates.
-- **Statistics API:** read-only JSON for Home Assistant, Grafana, Homepage or scripts, with a token, IP allow
-  list and selectable groups. Also available in **Prometheus** text format at `/api/v1/stats/metrics`.
+- **Statistics API:** `/api/stats` in the automation API (personal tokens), plus an optional global read-only
+  key with an IP allow list and selectable groups for Home Assistant, Grafana or Homepage. Also available in
+  **Prometheus** text format at `/api/stats/metrics`.
 
 ### Notifications
 
@@ -768,7 +769,6 @@ Lookup order: `--config`, then `<datadir>/config.yaml`, then `config.yaml` next 
 | `requests_db_path` | `<datadir>/requests.db` | Request history database. |
 | `go_bin`, `xcaddy_bin` | `go`, `xcaddy` | Build tools (searched, or downloaded if missing). |
 | `ssh_bin`, `plink_bin` | empty (search) | System SSH clients for the tunnel. |
-| `stats_api_path` | `/api/v1/stats` | Path of the statistics API. |
 
 Everything else is set in the web interface and stored in the database. `config.yaml.example` is an annotated
 copy.
