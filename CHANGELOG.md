@@ -7,6 +7,8 @@ All notable changes to CMDdy are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2026-12-01
+
 ### Security
 - DNS provider credentials and the settings that hold client secrets, tokens and passwords are encrypted at
   rest (AES-256-GCM, key in `secret.key` next to the database). Existing values are encrypted on their next
@@ -25,9 +27,16 @@ All notable changes to CMDdy are recorded here. The format follows
 
 ### Fixed
 - Data race when the web UI listener closed.
+- `docker build` failed because the embedded docs were not copied into the image.
 
 ### Added
 - Continuous integration: tests on Linux, Windows and macOS, linting, `govulncheck`, `gosec`, CodeQL,
   cross-builds and Caddyfile validation against real Caddy builds. Dependabot for dependencies.
 - Tests that walk every API route for authentication and permission checks, and tests for sign-in, logout,
   cross-site request refusal and two-factor sign-in.
+- Security tests for API token scopes, lockout, session fixation, path traversal, SQL injection probes,
+  oversized bodies and secret leaks.
+- End-to-end tests that drive a real Caddy through CMDdy (proxying, IP lists, rate limits, WAF, basic auth,
+  refused configuration injection) and Playwright browser tests of the web UI.
+- Release workflow that builds every binary and package on GitHub and publishes the Docker image to GitHub
+  Packages.
