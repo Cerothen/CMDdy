@@ -35,6 +35,7 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/cmddy" .
           GOBIN="$RUNNER_TEMP" go install github.com/caddyserver/caddy/v2/cmd/caddy@latest
+          sudo install "$RUNNER_TEMP/caddy" /usr/local/bin/caddy
       - name: Start demo backend and CMDdy
         run: |
           mkdir -p "$RUNNER_TEMP/www" && echo ok > "$RUNNER_TEMP/www/index.html"
@@ -43,7 +44,7 @@ jobs:
           cat > "$RUNNER_TEMP/config.yaml" <<CFG
           username: admin
           password_hash: "$hash"
-          caddy_bin: $RUNNER_TEMP/caddy
+          caddy_bin: /usr/local/bin/caddy
           caddy_admin_api: http://127.0.0.1:12019
           listen_addr: "127.0.0.1:18443"
           ui_tls: "off"

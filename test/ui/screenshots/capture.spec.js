@@ -10,11 +10,11 @@ const LIGHT_SHOT = 'sites';
 const BACKEND = process.env.DEMO_BACKEND_PORT || '19001';
 
 const DEMO_HOSTS = [
-  { name: 'Nextcloud', hostnames: 'cloud.home.example', dest_port: BACKEND, fail2ban_enabled: true, notes: 'Family file sync' },
+  { name: 'Nextcloud', hostnames: 'cloud.home.example', dest_port: BACKEND, notes: 'Family file sync' },
   { name: 'Grafana', hostnames: 'grafana.home.example', dest_port: BACKEND },
   { name: 'Home Assistant', hostnames: 'ha.home.example', dest_port: BACKEND },
   { name: 'Jellyfin', hostnames: 'media.home.example', dest_port: BACKEND },
-  { name: 'Vaultwarden', hostnames: 'vault.home.example', dest_port: BACKEND, fail2ban_enabled: true },
+  { name: 'Vaultwarden', hostnames: 'vault.home.example', dest_port: BACKEND },
   { name: 'Gitea', hostnames: 'git.home.example', dest_port: BACKEND },
   { name: 'SSH bastion', hostnames: 'ssh.home.example', dest_host: '10.0.0.9', dest_port: '22', health: { mode: 'tcp', timeout_sec: 1 } },
 ];
@@ -63,7 +63,6 @@ test('seed demo data', async ({ page }) => {
   await api(page, 'POST', '/api/threat/bans', { ip: '198.51.100.23', duration: 0, reason: 'scanner' });
   // CMDdy starts Caddy itself; reload so it serves the demo hosts.
   let res = await api(page, 'POST', '/api/caddy/reload', { allow_missing: true });
-  
   expect(res.status, JSON.stringify(res.data)).toBeLessThan(300);
 });
 
