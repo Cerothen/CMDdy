@@ -1,5 +1,5 @@
-# post-install for cmddy: service account, config (ports 10080/10443, since OPNsense
-# itself uses 80 and 443), data directory, service and monitoring. Existing config and
+# post-install for cmddy: service account, config (web UI on 10440, Caddy on 10080/10443,
+# since OPNsense itself uses 80 and 443), data directory, service and monitoring. Existing config and
 # data are never replaced.
 if ! pw usershow cmddy >/dev/null 2>&1; then
 	pw useradd cmddy -d /var/db/cmddy -s /usr/sbin/nologin -c "CMDdy service" -w no
@@ -18,10 +18,13 @@ if ! install -d -o cmddy -g cmddy -m 0750 /var/log/cmddy 2>/dev/null; then
 fi
 if [ ! -e /usr/local/etc/cmddy/config.yaml ]; then
 	echo "================================================================"
-	/usr/local/bin/cmddy --init-config /usr/local/etc/cmddy/config.yaml --http-port 10080 --https-port 10443
-	echo "Web UI: https://<firewall address>:8443"
+	/usr/local/bin/cmddy --init-config /usr/local/etc/cmddy/config.yaml --listen :10440 --http-port 10080 --https-port 10443
+	echo "Web UI: https://<firewall address>:10440"
 	echo "Caddy serves hosts on ports 10080 (HTTP) and 10443 (HTTPS)."
 	echo "================================================================"
+else
+	# Configs written by earlier packages kept the generic UI port 8443: move it to 10440.
+	sed -i '' 's/^listen_addr: ":8443"$/listen_addr: ":10440"/' /usr/local/etc/cmddy/config.yaml
 fi
 chown root:cmddy /usr/local/etc/cmddy/config.yaml
 chmod 0640 /usr/local/etc/cmddy/config.yaml
