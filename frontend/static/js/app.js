@@ -6467,17 +6467,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       }).join('')}`;
       }).join('')}</tbody></table></div>
       <p class="muted hidden" id="sp-empty">No plugins match the search.</p>
-      <p class="muted small">Ticked plugins are in the next build. Every feature works without them: options that need a plugin are shown greyed out with its name until a Caddy with it is running.</p>
-      ${editable ? `<div class="btn-row sp-quick">
-        <button type="button" class="btn btn-secondary btn-sm" id="sp-all-features" title="caddy-l4, GeoIP, fail2ban, CrowdSec, caddy-security, rate limits, remote host, and the DNS provider set on the TLS page">Select all feature plugins</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="sp-all" title="Also every DNS provider; makes a bigger binary">Select everything (all DNS providers)</button>
-        <button type="button" class="btn btn-ghost btn-sm" id="sp-none">Clear these</button>
-        <span class="muted small" id="sp-quick-msg"></span></div>` : ''}`;
+      <p class="muted small">Ticked plugins are in the next build. Every feature works without them: options that need a plugin are shown greyed out with its name until a Caddy with it is running.</p>`;
     filterSupportedPlugins();
     // Quick picks: add (or remove) many supported plugins at once.
+    const quick = () => document.querySelectorAll('.sp-quick-btn, #supported-plugins .sp-chk');
     const bulk = async (want, btn) => {
-      const msg = wrap.querySelector('#sp-quick-msg');
-      wrap.querySelectorAll('.sp-quick button, .sp-chk').forEach((b) => { b.disabled = true; });
+      quick().forEach((b) => { b.disabled = true; });
       let addedN = 0;
       let removedN = 0;
       const errs = [];
@@ -6496,18 +6491,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       }
       if (errs.length) Toast.show(errs.join('; '), 'error');
       else Toast.show(btn === 'none' ? `Removed ${removedN} plugin${removedN === 1 ? '' : 's'} from the build list` : `Added ${addedN} plugin${addedN === 1 ? '' : 's'} to the build list`, 'success');
-      if (msg) msg.textContent = '';
       await loadSupportedPlugins();
+      document.querySelectorAll('.sp-quick-btn').forEach((b) => { b.disabled = false; });
       loadPluginsList();
     };
     if (editable) {
-      wrap.querySelector('#sp-all-features').onclick = async () => {
+      document.getElementById('sp-all-features').onclick = async () => {
         let dns = '';
         try { dns = ((await API.get('/api/tls')) || {}).dns_provider || ''; } catch { /* no access to TLS settings */ }
         bulk((q) => !q.key.startsWith('dns:') || q.key === `dns:${dns}`, 'features');
       };
-      wrap.querySelector('#sp-all').onclick = () => bulk(() => true, 'all');
-      wrap.querySelector('#sp-none').onclick = () => bulk(() => false, 'none');
+      document.getElementById('sp-all').onclick = () => bulk(() => true, 'all');
+      document.getElementById('sp-none').onclick = () => bulk(() => false, 'none');
     }
     wrap.querySelectorAll('.sp-chk').forEach((c) => {
       c.onchange = async () => {
@@ -8643,9 +8638,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <h3>Plugin modules (xcaddy)</h3>
             <p class="muted">Add Go modules, then build a custom Caddy. Builds are saved in <span class="mono">data/bin</span> as <span class="mono">caddy_&lt;plugins&gt;_&lt;date-time&gt;</span>.</p>
           </div>
-          ${isAdmin() ? `<div class="btn-row">
-            <label class="toggle-label" title="Delete the module cache, build cache and temp files after the build"><input type="checkbox" id="chk-build-cleanup" ${checked(localStorage.getItem('cmddy_build_cleanup') !== '0')}> Clean up build files afterwards</label>
-            <button id="btn-build-caddy" class="btn btn-primary btn-sm">Build Caddy</button>
+          ${editable ? `<div class="btn-row sp-quick">
+            <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-all-features" title="caddy-l4, GeoIP, fail2ban, CrowdSec, caddy-security, rate limits, remote host, and the DNS provider set on the TLS page">Select all feature plugins</button>
+            <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-all" title="Every supported plugin, including all DNS providers; makes a bigger binary">Select everything</button>
+            <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-none" title="Untick every supported plugin">Clear selection</button>
+            ${isAdmin() ? `<label class="toggle-label" title="Delete the module cache, build cache and temp files after the build"><input type="checkbox" id="chk-build-cleanup" ${checked(localStorage.getItem('cmddy_build_cleanup') !== '0')}> Clean up build files afterwards</label>
+            <button id="btn-build-caddy" class="btn btn-primary btn-sm">Build Caddy</button>` : ''}
           </div>` : ''}
         </div>
         <div class="sp-head"><h4>Plugins CMDdy supports</h4>
