@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/plugins"
 )
 
 // ========== Forward Auth Handlers ==========
@@ -266,7 +268,11 @@ func (h *Handler) handleAddPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.plugins.AddPlugin(req.ModulePath, req.Version); err != nil {
-		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		code := http.StatusInternalServerError
+		if errors.Is(err, plugins.ErrInvalid) {
+			code = http.StatusBadRequest
+		}
+		middleware.ErrorResponse(w, code, err.Error())
 		return
 	}
 
