@@ -46,7 +46,7 @@ func featureFor(path string) string {
 		return "requests"
 	case strings.HasPrefix(p, "tls"), strings.HasPrefix(p, "wildcards"), strings.HasPrefix(p, "dns-providers"):
 		return "tls"
-	case strings.HasPrefix(p, "certs"):
+	case strings.HasPrefix(p, "certs"), strings.HasPrefix(p, "custom-certs"):
 		return "certs"
 	case strings.HasPrefix(p, "plugins"):
 		return "build"

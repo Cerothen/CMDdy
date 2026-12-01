@@ -1960,7 +1960,7 @@
   const CATEGORIES = {
     certs: [
       { k: 'acme', l: 'ACME & DNS-01', help: 'docs/certificates-tls.md#acme--dns-01', feat: 'tls', src: [{ page: 'tls' }] },
-      { k: 'certs', l: 'Certificates', help: 'docs/certificates-tls.md#certificates', feat: 'certs', src: [{ page: 'certs', cards: ['certs-inuse-card', 'certs-list-card'] }] },
+      { k: 'certs', l: 'Certificates', help: 'docs/certificates-tls.md#certificates', feat: 'certs', src: [{ page: 'certs', cards: ['certs-inuse-card', 'certs-custom-card', 'certs-list-card'] }] },
       { k: 'wildcards', l: 'Wildcards', help: 'docs/certificates-tls.md#wildcards', feat: 'certs', src: [{ page: 'certs', cards: ['certs-wild-banners', 'certs-wild-card'] }] },
       { k: 'storage', l: 'Storage', help: 'docs/certificates-tls.md', feat: 'certs', src: [{ page: 'certs', cards: ['certs-storage-card'] }] },
       { k: 'localca', l: 'Local CA', help: 'docs/certificates-tls.md#local-ca', feat: 'certs', src: [{ page: 'certs', cards: ['certs-ca-card'] }] },
@@ -3659,6 +3659,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     [`#${prefix}-ip`, `#${prefix}-path`, `#${prefix}-cc`].forEach((q) => { const el = $(q); if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } }); });
   }
 
+  // Options for a host's custom certificate: the imported certificates, plus the host's
+  // current files when they aren't one of them (set before imports existed).
+  function customCertOptions(list, h) {
+    const cur = h.tls_cert_file || '';
+    const known = list.some((c) => c.cert_file === cur);
+    return `<option value="">${list.length ? 'Pick an imported certificate...' : 'No imported certificates yet'}</option>${list.map((c) => `<option value="${c.id}" data-cert="${esc(c.cert_file)}" data-key="${esc(c.key_file)}" ${c.cert_file === cur ? 'selected' : ''}>${esc(c.name)} (${esc((c.names || []).slice(0, 3).join(', ') || c.subject)}, expires ${esc(String(c.not_after || '').slice(0, 10))})</option>`).join('')}${cur && !known ? `<option value="files" data-cert="${esc(cur)}" data-key="${esc(h.tls_key_file || '')}" selected>Files: ${esc(cur)}</option>` : ''}`;
+  }
+
   async function openSiteModal(host, initialTab = 'general') {
     const isNew = !host;
     const [faProviders, groups, tags, fresh, wildcards, accessLists, secData, rlGlobal, rqGlobal] = await Promise.all([
@@ -3672,6 +3680,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       API.get('/api/ratelimit').catch(() => ({ zones: [] })),
       API.get('/api/requests/settings').catch(() => ({ settings: {} })),
     ]);
+    const customCerts = await API.get('/api/custom-certs').catch(() => []);
     const secPolicies = ((secData && secData.config) || {}).policies || [];
     const editable = isNew ? canEditAnyHost() : Boolean(host.can_edit);
     // A tag permission can limit editing to some sections of the host (empty means all).
@@ -3828,12 +3837,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
                 ${opt('tls1.2', 'TLS 1.2 only', h.tls_protocols)}
               </select></div>
           </div>
-          <div class="form-row tls-custom">
-            <div class="form-group"><label>Certificate file (PEM)</label>
-              <input type="text" id="h-tls-cert" value="${esc(h.tls_cert_file || '')}" placeholder="certs/app.crt"></div>
-            <div class="form-group"><label>Private key file (PEM)</label>
-              <input type="text" id="h-tls-key" value="${esc(h.tls_key_file || '')}" placeholder="certs/app.key"></div>
-          </div>
+          <div class="form-group tls-custom"><label for="h-tls-custom">Custom certificate</label>
+            <select id="h-tls-custom">${customCertOptions(customCerts, h)}</select>
+            <input type="hidden" id="h-tls-cert" value="${esc(h.tls_cert_file || '')}"><input type="hidden" id="h-tls-key" value="${esc(h.tls_key_file || '')}">
+            <p class="muted small">Import certificates in <a href="#/certs/certs">Certificates &amp; TLS &rarr; Certificates</a>. CMDdy warns before the chosen certificate expires.</p></div>
           </fieldset>
           <fieldset class="fieldset">
           <legend>HTTPS redirect and HSTS</legend>
@@ -4132,6 +4139,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       ov.$$('.tls-off-note').forEach((el) => el.classList.toggle('hidden', m !== 'off'));
     };
     $('#h-tls-mode').onchange = syncTLS;
+    $('#h-tls-custom').onchange = () => {
+      const o = $('#h-tls-custom').selectedOptions[0];
+      $('#h-tls-cert').value = (o && o.dataset.cert) || '';
+      $('#h-tls-key').value = (o && o.dataset.key) || '';
+    };
 
     const syncIP = () => {
       const t = $('#h-ip-type').value;
@@ -8663,7 +8675,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const wild = data.wildcards || [];
     const st = data.storage || {};
     // DNS-01 providers a wildcard can use (needs the TLS view permission; else only the default).
-    const dnsProvs = await API.get('/api/dns-providers').catch(() => []);
+    const [dnsProvs, customs] = await Promise.all([API.get('/api/dns-providers').catch(() => []), API.get('/api/custom-certs').catch(() => [])]);
     const dnsDefault = dnsProvs.find((p) => p.default);
     const dnsProvOptions = (cur) => `<option value="0">Default${dnsDefault ? ` (${esc(dnsDefault.name)})` : ''}</option>${dnsProvs.filter((p) => !p.default).map((p) => `<option value="${p.id}" ${Number(cur) === p.id ? 'selected' : ''}>${esc(p.name)}${hasDNSModule(p.provider) ? '' : ' - plugin missing'}</option>`).join('')}`;
     const counts = { valid: 0, expiring: 0, expired: 0 };
@@ -8725,6 +8737,31 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             </tr>`;
           }).join('')}</tbody></table></div>`}
         <p class="muted small" style="margin-top:8px">Changes here are pending until you apply. Subdomains without their own host get a 404 from the wildcard block.</p>
+      </div>
+
+      <div class="card" id="certs-custom-card">
+        <div class="card-header"><div><h3>Imported certificates</h3>
+          <p class="muted">Certificates from an external source (your own CA, a purchased certificate...). Hosts use one by setting their certificate source to "Custom certificate". Caddy can't renew these: CMDdy sends a notification before one expires.</p></div></div>
+        ${customs.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Covers</th><th>Status</th><th>Expires</th><th>Hosts</th><th></th></tr></thead><tbody>${customs.map((c) => {
+    const [cls, label] = CERT_STATUS[c.status] || ['badge-muted', c.status];
+    return `<tr class="custom-cert-row" data-id="${c.id}"><td>${esc(c.name)}<div class="muted small">issued by ${esc(c.issuer || 'unknown')}</div></td>
+            <td class="mono small">${esc((c.names || []).join(', ') || c.subject)}</td><td><span class="badge ${cls}">${esc(label)}</span></td>
+            <td class="nowrap">${esc(formatTime(c.not_after))}</td>
+            <td>${(c.hosts || []).length ? c.hosts.map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') : '<span class="muted">none</span>'}</td>
+            <td>${editor ? `<button type="button" class="btn btn-danger btn-sm custom-del" data-id="${c.id}" data-name="${esc(c.name)}" ${(c.hosts || []).length ? 'disabled title="Used by a host: pick another certificate there first"' : ''}>Delete</button>` : ''}</td></tr>`;
+  }).join('')}</tbody></table></div>` : '<p class="muted">No imported certificates.</p>'}
+        ${editor ? `<details class="custom-import"${customs.length ? '' : ' open'}><summary>Import a certificate</summary>
+          <form id="custom-form">
+            <p class="muted small">Supported: a PEM certificate (<span class="mono">.pem</span>, <span class="mono">.crt</span>, <span class="mono">.cer</span>; <span class="mono">-----BEGIN CERTIFICATE-----</span>), optionally followed by its intermediate chain, and its unencrypted PEM private key (<span class="mono">.key</span>, <span class="mono">.pem</span>; RSA, ECDSA or Ed25519 in PKCS#1, PKCS#8 or SEC 1). DER files, PKCS#12 bundles (<span class="mono">.pfx</span>/<span class="mono">.p12</span>) and password-protected keys must be converted to PEM first, e.g. <span class="mono">openssl pkcs12 -in cert.pfx -nodes</span>.</p>
+            <div class="form-group"><label for="custom-name">Name <span class="muted small">(blank = the certificate's name)</span></label><input type="text" id="custom-name" maxlength="120"></div>
+            <div class="form-row">
+              <div class="form-group"><label for="custom-cert">Certificate (PEM)</label><textarea id="custom-cert" class="code-input" rows="6" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+                <input type="file" id="custom-cert-file" accept=".pem,.crt,.cer,.txt" aria-label="Upload the certificate file"></div>
+              <div class="form-group"><label for="custom-key">Private key (PEM)</label><textarea id="custom-key" class="code-input" rows="6" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+                <input type="file" id="custom-key-file" accept=".pem,.key,.txt" aria-label="Upload the private key file"></div>
+            </div>
+            <div class="form-actions"><button type="submit" class="btn btn-primary">Import certificate</button></div>
+          </form></details>` : ''}
       </div>
 
       <div class="card" id="certs-list-card">
@@ -8855,6 +8892,28 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const ext = { cert: 'crt', key: 'key', pem: 'pem' }[b.dataset.part];
         if (b.dataset.part !== 'cert' && !await confirmAction('This file contains the private key. Keep it secret. Download it?')) return;
         try { await API.download(`/api/certs/download?id=${encodeURIComponent(c.id)}&part=${b.dataset.part}`, `${c.name}.${ext}`); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    });
+    // Imported certificates: a chosen file fills its text box.
+    [['custom-cert-file', 'custom-cert'], ['custom-key-file', 'custom-key']].forEach(([f, t]) => {
+      const inp = document.getElementById(f);
+      if (inp) inp.onchange = async () => { if (inp.files[0]) document.getElementById(t).value = await inp.files[0].text(); };
+    });
+    const cf = document.getElementById('custom-form');
+    if (cf) {
+      cf.onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await API.post('/api/custom-certs', { name: document.getElementById('custom-name').value.trim(), cert: document.getElementById('custom-cert').value, key: document.getElementById('custom-key').value });
+          Toast.show('Certificate imported. Pick it in a host\'s Certificates & TLS tab.', 'success', 7000);
+          renderCerts();
+        } catch (err) { Toast.show(err.message, 'error', 9000); }
+      };
+    }
+    main.querySelectorAll('.custom-del').forEach((b) => {
+      b.onclick = async () => {
+        if (!await confirmAction(`Delete the imported certificate "${b.dataset.name}"? Its files are removed.`)) return;
+        try { await API.del(`/api/custom-certs/${b.dataset.id}`); Toast.show('Certificate deleted', 'success'); renderCerts(); } catch (err) { Toast.show(err.message, 'error'); }
       };
     });
     main.querySelectorAll('.cert-del').forEach((b) => {

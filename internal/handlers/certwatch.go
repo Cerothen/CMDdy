@@ -43,6 +43,7 @@ type certInUse struct {
 	Source     string // "served", "storage" or "file"
 	File       string // custom certificate file
 	AutoRenews bool   // Caddy renews it (ACME or local CA)
+	Imported   string // name of an imported certificate (custom-certs)
 }
 
 type certWatch struct {
@@ -267,7 +268,18 @@ func (h *Handler) checkCertificates() {
 			_ = h.audit.LogSystem("cert_reload", "Reloaded Caddy so it serves the current certificate: "+reload)
 		}
 	}
-	h.notifyCertExpiry(seen)
+	// Imported certificates warn too, whether a host uses them yet or not.
+	all := append([]certInUse{}, seen...)
+	inSeen := map[string]bool{}
+	for _, e := range seen {
+		inSeen[fingerprint(e.Cert)] = true
+	}
+	for _, e := range h.importedCerts() {
+		if !inSeen[fingerprint(e.Cert)] {
+			all = append(all, e)
+		}
+	}
+	h.notifyCertExpiry(all)
 }
 
 func storageCertPath(storage, id string) string {
@@ -297,6 +309,9 @@ func (h *Handler) notifyCertExpiry(seen []certInUse) {
 			continue // the local CA renews its own short certificates
 		}
 		name := strings.Join(e.Hostnames, ", ")
+		if name == "" {
+			name = e.Imported
+		}
 		hosts := strings.Join(uniq(e.Hosts), ", ")
 		when := c.NotAfter.Local().Format("2006-01-02 15:04")
 		bucket := int(left.Hours() / 24)
@@ -312,6 +327,13 @@ func (h *Handler) notifyCertExpiry(seen []certInUse) {
 		if !e.AutoRenews {
 			why = "It is a certificate file set on the host (" + e.File + "), which Caddy cannot renew. Replace the file " +
 				"with a renewed certificate: CMDdy reloads Caddy automatically when the file changes."
+		}
+		if e.Imported != "" {
+			why = "It is the imported certificate \"" + e.Imported + "\", which Caddy cannot renew. Import a renewed one " +
+				"(Certificates & TLS > Certificates) and pick it in the hosts that use this one."
+		}
+		if hosts == "" {
+			hosts = "none yet"
 		}
 		if left <= 0 {
 			ev.Title = "Certificate expired: " + name
