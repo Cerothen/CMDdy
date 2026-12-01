@@ -130,12 +130,11 @@
 
       <div class="sidebar-footer">
         <div class="user-pill">
-          <span class="avatar" id="current-user-avatar">?</span>
-          <div class="user-meta">
-            <span id="current-user-name">user</span>
-            <span id="current-user-role" class="badge badge-muted">role</span>
-          </div>
-          <button id="btn-account" class="btn btn-ghost btn-icon" title="My account: sign-in security and API tokens" aria-label="My account">&#128274;</button>
+          <button id="btn-account" type="button" class="user-badge" title="My account: sign-in security, language and API tokens" aria-label="My account">
+            <span class="avatar" id="current-user-avatar">?</span>
+            <span class="user-meta"><span id="current-user-name">user</span></span>
+            <span class="user-badge-caret" aria-hidden="true">&#9662;</span>
+          </button>
           <button id="btn-logout-side" class="btn btn-ghost btn-icon" title="Sign out" aria-label="Sign out">&#9211;</button>
         </div>
       </div>

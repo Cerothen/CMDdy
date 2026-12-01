@@ -1462,22 +1462,37 @@
 
   // ========== My account (sign-in security, API tokens, API reference) ==========
   const ACCOUNT_TABS = [['security', 'Sign-in security'], ['tokens', 'API tokens'], ['api', 'API reference']];
-  async function renderAccount() {
-    const main = document.getElementById('main-content');
-    main.innerHTML = `<div class="tabs settings-tabs" id="account-tabs">${ACCOUNT_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
+  // accountTabs fills root with the account tabs; onTab runs after each switch.
+  function accountTabs(root, first, onTab) {
+    root.innerHTML = `<div class="tabs settings-tabs account-tabs">${ACCOUNT_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
       <div id="account-pane"></div>`;
     const setTab = (tab) => {
       if (!ACCOUNT_TABS.some(([k]) => k === tab)) tab = 'security';
-      main.querySelectorAll('#account-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-      if (window.location.hash !== `#/account/${tab}`) window.history.replaceState(null, '', `#/account/${tab}`);
-      const pane = document.getElementById('account-pane');
+      root.querySelectorAll('.account-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      if (onTab) onTab(tab);
+      const pane = root.querySelector('#account-pane');
       pane.innerHTML = '<div class="card"><p class="muted">Loading...</p></div>';
       if (tab === 'security') loadAccountSecurity(pane);
       if (tab === 'tokens') loadTokensPane(pane);
       if (tab === 'api') loadAPIReference(pane);
     };
-    main.querySelectorAll('#account-tabs .tab-btn').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
-    setTab(state.subRoute || 'security');
+    root.querySelectorAll('.account-tabs .tab-btn').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+    setTab(first || 'security');
+  }
+
+  // The account opens as a dialog over the current page (the #/account page still works for links).
+  function openAccountDialog(tab) {
+    const name = (state.user && state.user.username) || 'My account';
+    const ov = openOverlay(`<span class="avatar">${esc(name.slice(0, 1).toUpperCase())}</span> ${esc(name)}`, '<div id="account-dialog"></div>', { xl: true });
+    ov.el.querySelector('.modal-card').classList.add('account-modal');
+    accountTabs(ov.el.querySelector('#account-dialog'), tab);
+    return ov;
+  }
+
+  async function renderAccount() {
+    accountTabs(document.getElementById('main-content'), state.subRoute, (tab) => {
+      if (window.location.hash !== `#/account/${tab}`) window.history.replaceState(null, '', `#/account/${tab}`);
+    });
   }
 
   async function loadAccountSecurity(pane) {
@@ -1769,7 +1784,7 @@
     document.getElementById('login-overlay').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
     document.getElementById('current-user-name').textContent = user.username;
-    document.getElementById('current-user-role').textContent = user.role;
+    document.getElementById('btn-account').title = `${user.username} (${user.role}): my account, sign-in security and API tokens`;
     document.getElementById('current-user-avatar').textContent = (user.username || '?').slice(0, 1).toUpperCase();
     document.querySelectorAll('.admin-only').forEach((el) => el.classList.toggle('hidden', user.role !== 'admin'));
     document.querySelectorAll('.nav-link[data-route]').forEach((el) => {
@@ -9701,7 +9716,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         errEl.classList.remove('hidden');
       }
     };
-    document.getElementById('btn-account').onclick = () => { window.location.hash = '#/account'; };
+    document.getElementById('btn-account').onclick = () => openAccountDialog();
 
     const logout = async () => {
       try { await API.post('/api/logout'); } catch {}
