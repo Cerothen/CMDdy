@@ -62,8 +62,8 @@ test('seed demo data', async ({ page }) => {
   await api(page, 'POST', '/api/threat/bans', { ip: '203.0.113.7', duration: 86400, reason: 'too many failed sign-ins' });
   await api(page, 'POST', '/api/threat/bans', { ip: '198.51.100.23', duration: 0, reason: 'scanner' });
   // CMDdy starts Caddy itself; reload so it serves the demo hosts.
-  let res = await api(page, 'POST', '/api/caddy/reload');
-  if (res.status >= 300) res = await api(page, 'POST', '/api/caddy/start');
+  let res = await api(page, 'POST', '/api/caddy/reload', { allow_missing: true });
+  
   expect(res.status, JSON.stringify(res.data)).toBeLessThan(300);
 });
 
