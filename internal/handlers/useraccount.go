@@ -134,3 +134,23 @@ func (h *Handler) handleResetUser2FA(w http.ResponseWriter, r *http.Request) {
 	h.auditLog(r, "user_2fa_reset", fmt.Sprintf("Removed two-factor sign-in and passkeys of user %s", u.Username))
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "removed"})
 }
+
+// handleGetSiteList returns the Sites & Routes list options (any signed-in user).
+func (h *Handler) handleGetSiteList(w http.ResponseWriter, r *http.Request) {
+	middleware.JSONResponse(w, http.StatusOK, h.db.GetSiteListSettings())
+}
+
+// handleSaveSiteList saves them (Settings > Web UI).
+func (h *Handler) handleSaveSiteList(w http.ResponseWriter, r *http.Request) {
+	s := h.db.GetSiteListSettings()
+	if err := decodeJSON(r, &s); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := h.db.SaveSiteListSettings(s); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.auditLog(r, "site_list_settings", "Changed what the Sites & Routes list shows")
+	middleware.JSONResponse(w, http.StatusOK, s)
+}

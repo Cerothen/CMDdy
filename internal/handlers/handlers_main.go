@@ -315,6 +315,8 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("PUT /api/tls", editorMw(h.handleSaveTLS))
 	mux.Handle("GET /api/settings", authed(h.handleGetSettings))
 	mux.Handle("PUT /api/settings", editorMw(h.handleSaveSettings))
+	mux.Handle("GET /api/site-list", authMw(http.HandlerFunc(h.handleGetSiteList)))
+	mux.Handle("PUT /api/settings/site-list", editorMw(h.handleSaveSiteList))
 
 	// Certificate Center
 	mux.Handle("GET /api/ui-tls", authed(func(w http.ResponseWriter, r *http.Request) {
@@ -1053,6 +1055,25 @@ type hostView struct {
 	EditSections []string          `json:"edit_sections,omitempty"`
 	RouteCount   int               `json:"route_count"`
 	Stats        *models.SiteStats `json:"stats,omitempty"`
+	// Routes is a summary of the nested routes, only with ?routes=1 (Sites & Routes list).
+	Routes []routeBrief `json:"routes,omitempty"`
+}
+
+// routeBrief is what the Sites & Routes list shows of a route (no access settings).
+type routeBrief struct {
+	ID            int64              `json:"id"`
+	PathMatcher   string             `json:"path_matcher"`
+	Type          string             `json:"type"`
+	DestScheme    string             `json:"dest_scheme"`
+	DestHost      string             `json:"dest_host"`
+	DestPort      string             `json:"dest_port"`
+	RootDir       string             `json:"root_dir"`
+	BrowseEnabled bool               `json:"browse_enabled"`
+	Upstreams     []models.Upstream  `json:"upstreams,omitempty"`
+	LoadBalance   models.LoadBalance `json:"load_balance"`
+	Notes         string             `json:"notes"`
+	Disabled      bool               `json:"disabled"`
+	AccessOwn     bool               `json:"access_override"`
 }
 
 func (h *Handler) handleListHosts(w http.ResponseWriter, r *http.Request) {
@@ -1062,6 +1083,7 @@ func (h *Handler) handleListHosts(w http.ResponseWriter, r *http.Request) {
 		statsByID[s.HostID] = s
 	}
 	sess := h.session(r)
+	withRoutes := r.URL.Query().Get("routes") == "1"
 	out := make([]hostView, 0, len(hosts))
 	for i := range hosts {
 		v := hostView{Host: hosts[i], CanEdit: h.canEditHost(r, &hosts[i])}
@@ -1070,6 +1092,13 @@ func (h *Handler) handleListHosts(w http.ResponseWriter, r *http.Request) {
 		}
 		if routes, err := h.db.ListRoutesByHost(hosts[i].ID); err == nil {
 			v.RouteCount = len(routes)
+			if withRoutes {
+				for _, rt := range routes {
+					v.Routes = append(v.Routes, routeBrief{ID: rt.ID, PathMatcher: rt.PathMatcher, Type: rt.Type, DestScheme: rt.DestScheme,
+						DestHost: rt.DestHost, DestPort: rt.DestPort, RootDir: rt.RootDir, BrowseEnabled: rt.BrowseEnabled, Upstreams: rt.Upstreams,
+						LoadBalance: rt.LoadBalance, Notes: rt.Notes, Disabled: rt.Disabled, AccessOwn: rt.AccessOverride})
+				}
+			}
 		}
 		if s, ok := statsByID[hosts[i].ID]; ok {
 			sc := s

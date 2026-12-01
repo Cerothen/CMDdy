@@ -199,3 +199,36 @@ test('the language picked in My account is saved to the profile', async ({ page 
   expect(r.status).toBe(200);
   expect((await api(page, 'GET', '/api/me')).data.language).toBe('en');
 });
+
+test('Settings > Web UI chooses what host items show, and nested routes can be listed', async ({ page }) => {
+  await signIn(page);
+  const r = await api(page, 'POST', '/api/hosts', { name: 'list-opts', hostnames: `opts-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80', notes: 'a note here' });
+  const id = r.data.id;
+  await api(page, 'POST', `/api/hosts/${id}/routes`, { path_matcher: '/api/*', type: 'reverse_proxy', dest_host: '10.0.0.2', dest_port: '9000' });
+  await api(page, 'POST', `/api/hosts/${id}/routes`, { path_matcher: '/a/very/long/path/that/goes/on/*', type: 'reverse_proxy', dest_host: '10.0.0.3', dest_port: '9000' });
+  try {
+    await page.goto('/#/settings/webui');
+    const card = page.locator('#site-list-settings');
+    await expect(card).toBeVisible();
+    await card.locator('.sl-opt[data-k="notes"]').uncheck();
+    await card.locator('.sl-opt[data-k="ports"]').uncheck();
+    await card.locator('.sl-opt[data-k="stats"]').uncheck();
+    await card.locator('.sl-opt[data-k="routes"]').check();
+    await card.locator('#sl-save').click();
+    await expect.poll(async () => (await api(page, 'GET', '/api/site-list')).data.routes).toBe(true);
+    await page.goto('/#/sites');
+    const item = page.locator(`.site-card[data-id="${id}"]`);
+    await expect(item.locator('.site-name').first()).toHaveText('list-opts');
+    await expect(item.locator('.bulk-sel')).toBeVisible();
+    await expect(item.locator('.btn-edit-host')).toBeVisible();
+    await expect(item.locator('.site-notes')).toHaveCount(0);
+    await expect(item.locator('.site-ports')).toHaveCount(0);
+    await expect(item.locator('.site-stats')).toHaveCount(0);
+    const routes = item.locator('.site-route');
+    await expect(routes).toHaveCount(2);
+    await expect(routes.locator('.site-name')).toContainText(['/api/*', /^Route #\d+$/]);
+  } finally {
+    await api(page, 'PUT', '/api/settings/site-list', { notes: true, ports: true, stats: true, routes: false });
+    await api(page, 'DELETE', `/api/hosts/${id}`);
+  }
+});

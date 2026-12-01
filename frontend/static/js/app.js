@@ -2763,6 +2763,25 @@
     return ports;
   }
 
+  // A nested route in the Sites & Routes list: the same parts as its host, by the list options.
+  // A long path is replaced by the route's number.
+  function siteRouteHtml(rt, show) {
+    const path = rt.path_matcher || '(all paths)';
+    const name = path.length > 24 ? `Route #${rt.id}` : path;
+    const badges = [];
+    if (show.badges) {
+      if (rt.disabled) badges.push('<span class="badge badge-muted">Disabled</span>');
+      if (rt.access_override) badges.push('<span class="badge badge-warning" title="This route has its own access control">Own access</span>');
+    }
+    if (show.type) badges.push(`<span class="badge badge-muted">${esc(rt.type === 'custom' ? 'Custom directives' : (TYPE_LABELS[rt.type] || rt.type))}</span>`);
+    const dest = rt.type === 'custom' ? 'Custom directives' : hostSummary(rt);
+    return `<div class="site-route${rt.disabled ? ' disabled' : ''}" data-route-id="${rt.id}" title="${esc(path)}">
+      <div class="site-title"><span class="route-arrow" aria-hidden="true">&#8627;</span><span class="site-name mono">${esc(name)}</span>${badges.join('')}</div>
+      ${show.destination ? `<div class="site-meta"><span class="mono site-dest">${esc(dest)}</span></div>` : ''}
+      ${rt.notes && show.notes ? `<div class="site-notes">${esc(rt.notes)}</div>` : ''}
+    </div>`;
+  }
+
   function hostSummary(h) {
     if (h.type === 'reverse_proxy') {
       const on = (h.upstreams || []).filter((u) => u.enabled && u.host);
@@ -2825,12 +2844,14 @@
     </fieldset>`;
   }
 
-  function hostBadges(h) {
+  // opts.badges / opts.type (default true) come from Settings > Web UI > Sites & Routes list.
+  function hostBadges(h, opts = {}) {
+    if (opts.badges === false) return opts.type === false ? '' : `<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`;
     const b = [];
     b.push(`<span class="badge ${h.enabled ? 'badge-accent' : 'badge-muted'}">${h.enabled ? 'Enabled' : 'Disabled'}</span>`);
     if (h.pending) b.push('<span class="badge badge-pending" title="Saved, but not applied to Caddy yet">Pending</span>');
     if (maintActive(h)) b.push(`<span class="badge badge-warning" title="${esc(h.maintenance.end ? `Until ${formatTime(h.maintenance.end)}` : 'Until switched off')}">Maintenance</span>`);
-    b.push(`<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`);
+    if (opts.type !== false) b.push(`<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`);
     if (h.type === 'l4' && h.enabled && state.caps && !state.caps.l4) b.push(`<span class="badge badge-danger l4-cant-start" title="The Caddy executable in use lacks ${esc(pluginShort('l4'))}, so this host is left out of the Caddyfile. Build Caddy with it in the Build Center.">Can't start: needs ${esc(pluginShort('l4'))}</span>`);
     tagsOf(h.security_tag).forEach((t) => b.push(`<span class="badge badge-tag" title="Security tag">#${esc(t)}</span>`));
     if (h.type !== 'l4') {
@@ -3013,7 +3034,9 @@
     let hosts;
     let healthMap = {};
     try {
-      [hosts, healthMap] = await Promise.all([API.get('/api/hosts'), API.get('/api/health').catch(() => ({}))]);
+      const prefs = await API.get('/api/site-list').catch(() => null);
+      state.siteListPrefs = { notes: true, badges: true, ports: true, type: true, destination: true, stats: true, routes: false, ...(prefs || {}) };
+      [hosts, healthMap] = await Promise.all([API.get(`/api/hosts${state.siteListPrefs.routes ? '?routes=1' : ''}`), API.get('/api/health').catch(() => ({}))]);
     } catch (e) {
       listEl.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
       return;
@@ -3044,6 +3067,7 @@
     }
 
     const grouped = hosts.some(isL4Host) && hosts.some((x) => !isL4Host(x));
+    const show = state.siteListPrefs;
     listEl.innerHTML = hosts.map((h, idx) => {
       const s = h.stats;
       const head = !grouped || (idx > 0 && isL4Host(hosts[idx - 1]) === isL4Host(h)) ? '' : (isL4Host(h)
@@ -3055,14 +3079,15 @@
              data-search="${esc(search)}" style="${h.color ? `--host-color:${esc(h.color)}` : ''}" ${h.can_edit ? 'draggable="true"' : ''}>
           ${h.can_edit ? `<input type="checkbox" class="bulk-sel" data-id="${h.id}" title="Select for bulk actions" ${checked(state.selectedHosts.has(h.id))}><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>` : '<span class="drag-spacer"></span>'}
           <div class="site-info">
-            <div class="site-title"><span class="order-num">${idx + 1}</span><span>${esc(h.name)}</span>${hostBadges(h)}${healthBadge((healthMap || {})[h.id], false)}</div>
+            <div class="site-title"><span class="order-num">${idx + 1}</span><span class="site-name">${esc(h.name)}</span>${hostBadges(h, show)}${healthBadge((healthMap || {})[h.id], false)}</div>
             <div class="site-meta">
               <span class="mono">${esc(h.hostnames || (h.type === 'l4' ? '(any)' : ':80'))}</span>
-              <span>Ports: ${esc(hostPorts(h).join(', ') || 'default')}</span>
-              <span class="mono">${esc(hostSummary(h))}</span>
+              ${show.ports ? `<span class="site-ports">Ports: ${esc(hostPorts(h).join(', ') || 'default')}</span>` : ''}
+              ${show.destination ? `<span class="mono site-dest">${esc(hostSummary(h))}</span>` : ''}
             </div>
-            ${h.notes ? `<div class="site-notes">${esc(h.notes)}</div>` : ''}
-            ${s && h.type !== 'l4' ? `<div class="site-stats">
+            ${h.notes && show.notes ? `<div class="site-notes">${esc(h.notes)}</div>` : ''}
+            ${show.routes && (h.routes || []).length ? `<div class="site-routes">${h.routes.map((rt) => siteRouteHtml(rt, show)).join('')}</div>` : ''}
+            ${!show.stats ? '' : s && h.type !== 'l4' ? `<div class="site-stats">
               <span title="Requests">&#8645; ${formatNum(s.accesses)} req</span>
               <span title="Bandwidth sent">&#8681; ${formatBytes(s.bandwidth)}</span>
               <span title="Server errors (5xx)" class="${s.errors ? 'warn' : ''}">&#9888; ${formatNum(s.errors)} err</span>
@@ -6029,7 +6054,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!pane) return;
     let t;
     try { t = await API.get('/api/ui-tls'); } catch (e) {
-      pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div><div id="site-list-card"></div>`;
+      loadSiteListCard(pane.querySelector('#site-list-card'));
       return;
     }
     let body;
@@ -6052,7 +6078,35 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <p class="muted small">To use your own certificate instead, set <span class="mono">tls_cert_file</span> and <span class="mono">tls_key_file</span> in config.yaml. CMDdy reloads those files when they change.</p>`
     : '<p class="muted small">This certificate comes from <span class="mono">tls_cert_file</span> / <span class="mono">tls_key_file</span> in config.yaml and is reloaded when the files change on disk.</p>'}`;
     }
-    pane.innerHTML = `<div class="card"><div class="card-header"><h3>Web UI connection</h3></div>${body}</div>`;
+    pane.innerHTML = `<div class="card"><div class="card-header"><h3>Web UI connection</h3></div>${body}</div><div id="site-list-card"></div>`;
+    loadSiteListCard(pane.querySelector('#site-list-card'));
+  }
+
+  // Settings > Web UI: which parts of each host the Sites & Routes list shows. The
+  // selection box, name, health badge and buttons are always shown.
+  const SITE_LIST_PARTS = [
+    ['notes', 'Notes'], ['badges', 'Badges (status, tags, TLS, access...)'], ['ports', 'Ports'], ['type', 'Host type'],
+    ['destination', 'Destination (upstream arrow or root folder)'], ['stats', 'Quick stats bar'],
+  ];
+  async function loadSiteListCard(box) {
+    if (!box) return;
+    const s = await API.get('/api/site-list').catch(() => ({}));
+    const editable = canEditGlobal();
+    box.innerHTML = `<div class="card" id="site-list-settings"><div class="card-header"><div><h3>Sites &amp; Routes list</h3>
+        <p class="muted">What each host in the Sites &amp; Routes list shows. The selection box, name, health badge and buttons are always shown.</p></div></div>
+      <fieldset class="plain-fieldset" ${editable ? '' : 'disabled'}>
+        <div class="check-grid">${SITE_LIST_PARTS.map(([k, l]) => `<label class="toggle-label"><input type="checkbox" class="sl-opt" data-k="${k}" ${checked(s[k] !== false)}> ${l}</label>`).join('')}</div>
+        <label class="toggle-label block"><input type="checkbox" class="sl-opt" data-k="routes" ${checked(Boolean(s.routes))}> Show nested routes under their host, with the parts chosen above (routes longer than 24 characters are shown by number)</label>
+        ${editable ? '<div class="form-actions"><button type="button" class="btn btn-primary" id="sl-save">Save list options</button></div>' : ''}
+      </fieldset></div>`;
+    const save = box.querySelector('#sl-save');
+    if (save) {
+      save.onclick = async () => {
+        const body = {};
+        box.querySelectorAll('.sl-opt').forEach((c) => { body[c.dataset.k] = c.checked; });
+        try { await API.put('/api/settings/site-list', body); Toast.show('Sites & Routes list options saved', 'success'); } catch (e) { Toast.show(e.message, 'error'); }
+      };
+    }
   }
 
   // ========== Statistics API ==========

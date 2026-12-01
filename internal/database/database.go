@@ -471,6 +471,7 @@ func (db *DB) migrate() error {
 		{"sso_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"waf_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"update_settings", "TEXT NOT NULL DEFAULT ''"},
+		{"site_list_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"admin_theme", "TEXT NOT NULL DEFAULT ''"},    // theme of the config.yaml admin (user id 0)
 		{"admin_language", "TEXT NOT NULL DEFAULT ''"}, // language of the config.yaml admin (user id 0)
 	} {
