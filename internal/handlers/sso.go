@@ -43,7 +43,7 @@ func randHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-func putSSOState(p *ssoPending) string {
+func putSSOState(p *ssoPending) (string, bool) {
 	state := randHex(24)
 	ssoStates.Lock()
 	defer ssoStates.Unlock()
@@ -53,11 +53,11 @@ func putSSOState(p *ssoPending) string {
 		}
 	}
 	if len(ssoStates.m) > 5000 {
-		return "" // too many sign-ins in flight
+		return "", false // too many sign-ins in flight
 	}
 	p.created = time.Now()
 	ssoStates.m[state] = p
-	return state
+	return state, true
 }
 
 func takeSSOState(state string) *ssoPending {
@@ -157,8 +157,8 @@ func (h *Handler) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pend.nonce, pend.verifier = randHex(16), randHex(32)
-		state := putSSOState(pend)
-		if state == "" {
+		state, ok := putSSOState(pend)
+		if !ok {
 			ssoPage(w, http.StatusServiceUnavailable, "Busy", "Too many sign-ins in progress; try again shortly.", "")
 			return
 		}
@@ -176,8 +176,8 @@ func (h *Handler) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pend.requestID = req.ID
-		state := putSSOState(pend)
-		if state == "" {
+		state, ok := putSSOState(pend)
+		if !ok {
 			ssoPage(w, http.StatusServiceUnavailable, "Busy", "Too many sign-ins in progress; try again shortly.", "")
 			return
 		}

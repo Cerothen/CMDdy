@@ -957,7 +957,7 @@ func (h *Handler) handleCaddyLogs(w http.ResponseWriter, r *http.Request) {
 	last := 200
 	if v := r.URL.Query().Get("last"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			last = n
+			last = min(n, 10000)
 		}
 	}
 	middleware.JSONResponse(w, http.StatusOK, h.supervisor.GetLogs(last))

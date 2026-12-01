@@ -911,7 +911,7 @@ func BasicAuthSnippetName(grp *models.BasicAuthGroup) string {
 // BasicAuthFilePath resolves a group's .basicauth file within the data directory.
 func (g *Generator) BasicAuthFilePath(fileName string) string {
 	clean := filepath.Base(strings.TrimSpace(fileName))
-	if clean == "" || clean == "." || clean == string(filepath.Separator) {
+	if clean == "" || clean == "." || clean == string(filepath.Separator) || strings.Contains(clean, "..") {
 		return ""
 	}
 	if !strings.HasSuffix(strings.ToLower(clean), ".basicauth") {
