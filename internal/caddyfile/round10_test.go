@@ -1,11 +1,12 @@
 package caddyfile
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Cerothen/CMDdy/internal/testcaddy"
 
 	"github.com/Cerothen/CMDdy/internal/models"
 )
@@ -97,7 +98,7 @@ func TestTunnelProxyProtocolValidates(t *testing.T) {
 	if i < 0 || !strings.Contains(out[i:i+300], "proxy_protocol") || !strings.Contains(out[i:i+300], "http_redirect") {
 		t.Fatalf("8443 servers block wrong:\n%s", out[i:i+300])
 	}
-	bin := os.Getenv("CADDY_L4_BIN")
+	bin := testcaddy.Path(testcaddy.Full, "CADDY_L4_BIN")
 	if bin == "" {
 		return
 	}
