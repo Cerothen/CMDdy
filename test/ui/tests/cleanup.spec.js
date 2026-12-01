@@ -53,3 +53,20 @@ test('Monitoring & Alerts keeps Statistics, Statistics API and Status page side 
   const i = keys.indexOf('stats');
   expect(keys.slice(i, i + 3)).toEqual(['stats', 'statsapi', 'status']);
 });
+
+test('host editor greys out Force HTTPS when it is forced globally', async ({ page }) => {
+  await signIn(page);
+  const r = await api(page, 'POST', '/api/hosts', { name: 'forced-https', hostnames: `forced-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
+  await api(page, 'PUT', '/api/settings', { global_force_https: true });
+  try {
+    await page.goto('/#/sites');
+    await page.reload();
+    await page.locator(`.site-card[data-id="${r.data.id}"] .btn-edit-host`).click();
+    await page.locator('#site-modal-tabs .tab-btn[data-tab="tls"]').click();
+    await expect(page.locator('#h-force-https')).toBeDisabled();
+    await expect(page.locator('#h-force-https-global')).toHaveText('Forced globally');
+  } finally {
+    await api(page, 'PUT', '/api/settings', { global_force_https: false });
+    await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
+  }
+});
