@@ -28,3 +28,20 @@ test('help viewer is centred in the page', async ({ page }) => {
   const main = await page.locator('#main-content').boundingBox();
   expect(Math.abs((doc.x + doc.width / 2) - (main.x + main.width / 2))).toBeLessThanOrEqual(24);
 });
+
+test('new API token scopes use a select per feature and create a scoped token', async ({ page }) => {
+  await signIn(page);
+  await page.click('#btn-account');
+  await page.locator('.account-tabs .tab-btn[data-tab="tokens"]').click();
+  const sels = page.locator('.tok-scope');
+  await expect(sels.first()).toBeVisible();
+  await expect(page.locator('#account-pane input[type=radio]')).toHaveCount(0);
+  await page.click('#tok-allview');
+  await expect(sels.first()).toHaveValue('view');
+  await page.fill('#tok-name', 'select-scopes');
+  await page.click('#tok-create');
+  await expect(page.locator('#tok-val')).toBeVisible();
+  const toks = (await api(page, 'GET', '/api/tokens')).data.tokens;
+  const t = toks.find((x) => x.name === 'select-scopes');
+  expect(Object.values(t.scopes).every((v) => v === 'view')).toBe(true);
+});

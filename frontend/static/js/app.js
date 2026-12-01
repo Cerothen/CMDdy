@@ -1524,7 +1524,7 @@
     const scopeRows = d.features.map((f) => {
       const max = d.effective[f] || 'none';
       const opts = ['none', 'view', 'edit'].filter((lv) => lvRank[lv] <= lvRank[max]);
-      return `<tr><th>${esc(d.labels[f] || f)}</th><td>${opts.map((lv) => `<label class="inline-radio"><input type="radio" name="tok-${f}" value="${lv}"${lv === 'none' ? ' checked' : ''}> ${lv}</label>`).join(' ')}</td></tr>`;
+      return `<tr><th><label for="tok-${f}">${esc(d.labels[f] || f)}</label></th><td><select id="tok-${f}" class="input-sm tok-scope" data-f="${esc(f)}">${opts.map((lv) => `<option value="${lv}">${lv}</option>`).join('')}</select></td></tr>`;
     }).join('');
     const rows = d.tokens.map((t) => {
       const sc = Object.entries(t.scopes || {}).map(([f, lv]) => `<span class="badge">${esc(f)}:${esc(lv)}</span>`).join(' ') + (t.admin ? ' <span class="badge badge-warning">admin</span>' : '');
@@ -1545,11 +1545,11 @@
         <div class="form-actions"><button type="button" class="btn btn-primary" id="tok-create">Create token</button></div>
         <div id="tok-secret"></div></div>`;
     pane.querySelector('#tok-allview').onclick = () => {
-      d.features.forEach((f) => { const r = pane.querySelector(`input[name="tok-${f}"][value="view"]`); if (r) r.checked = true; });
+      pane.querySelectorAll('.tok-scope').forEach((sel) => { if (sel.querySelector('option[value="view"]')) sel.value = 'view'; });
     };
     pane.querySelector('#tok-create').onclick = async () => {
       const scopes = {};
-      d.features.forEach((f) => { const r = pane.querySelector(`input[name="tok-${f}"]:checked`); if (r && r.value !== 'none') scopes[f] = r.value; });
+      pane.querySelectorAll('.tok-scope').forEach((sel) => { if (sel.value !== 'none') scopes[sel.dataset.f] = sel.value; });
       const adm = pane.querySelector('#tok-admin');
       try {
         const r = await API.post('/api/tokens', { name: pane.querySelector('#tok-name').value, scopes, admin: Boolean(adm && adm.checked), expires_days: Number(pane.querySelector('#tok-exp').value) });
