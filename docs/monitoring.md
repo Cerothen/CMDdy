@@ -51,9 +51,10 @@ database with a retention period you choose. Hosts can opt out.
 
 ## Statistics API
 
-A read-only JSON API for Home Assistant, Grafana, Homepage or scripts, protected by a token and an IP allow
-list, with the groups of data you choose. It is also available in **Prometheus** text format at
-`/api/v1/stats/metrics`.
+Statistics are part of the CMDdy API at `/api/stats` (and `/api/stats/metrics` in **Prometheus** text
+format). Personal API tokens with the Dashboard scope can read them. For Home Assistant, Grafana, Homepage or
+scripts you can also turn on a global read-only key with an IP allow list: it only reads the statistics groups
+you choose and is refused by every other API endpoint.
 
 ## Status page
 

@@ -25,7 +25,7 @@ type Config struct {
 	ListenAddr     string `yaml:"listen_addr"`
 	// SSHBin / PlinkBin: the SSH client used for the reverse tunnel (empty = search).
 	SSHBin string `yaml:"ssh_bin"`
-	// StatsAPIPath is the URL path of the read-only statistics API (default /api/v1/stats).
+	// StatsAPIPath is no longer used: the statistics answer at /api/stats (kept so old files load).
 	// It is turned on, and its token made, in Monitoring & Alerts > Statistics API.
 	StatsAPIPath string `yaml:"stats_api_path"`
 	PlinkBin     string `yaml:"plink_bin"`

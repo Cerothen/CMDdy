@@ -330,15 +330,9 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		default:
 		}
 	})
-	statsPath := strings.TrimSpace(cfg.StatsAPIPath)
-	if statsPath == "" {
-		statsPath = "/api/v1/stats"
+	if p := strings.TrimSpace(cfg.StatsAPIPath); p != "" && p != handlers.StatsAPIPath {
+		log.Printf("stats_api_path %q is no longer used: the statistics are part of the API at %s", p, handlers.StatsAPIPath)
 	}
-	if !strings.HasPrefix(statsPath, "/") || strings.ContainsAny(statsPath, " ?#") || strings.HasPrefix(statsPath, "/static/") {
-		log.Printf("stats_api_path %q is not a usable path; using /api/v1/stats", statsPath)
-		statsPath = "/api/v1/stats"
-	}
-	h.SetStatsAPIPath(statsPath)
 	if err := h.SetRequestsDB(cfg.RequestsDBPath); err != nil {
 		log.Printf("request history database %s: %v (request history is off)", cfg.RequestsDBPath, err)
 		_ = aud.LogSystem("requests_db_failed", err.Error())
@@ -376,11 +370,6 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == statsPath || r.URL.Path == statsPath+"/metrics" {
-			// Read-only statistics for other tools; authenticated with its own token.
-			h.ServeStatsAPI(w, r)
-			return
-		}
 		if r.URL.Path == "/ui-ca.crt" && uiTLS != nil && uiTLS.Auto() {
 			// The local CA that signs the web UI certificate, for adding to a trust store.
 			w.Header().Set("Content-Type", "application/x-x509-ca-cert")

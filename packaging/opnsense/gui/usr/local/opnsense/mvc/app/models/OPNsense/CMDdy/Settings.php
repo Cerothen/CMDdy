@@ -51,11 +51,10 @@ class Settings
         return '127.0.0.1';
     }
 
-    /** URL path of CMDdy's read-only Statistics API. */
+    /** URL path of CMDdy's statistics (part of the automation API). */
     public static function statsPath()
     {
-        $p = (string)self::value('stats_api_path');
-        return $p !== '' && $p[0] === '/' ? $p : '/api/v1/stats';
+        return '/api/stats';
     }
 
     public static function statsToken()

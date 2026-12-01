@@ -27,7 +27,6 @@ func TestStatsAPI(t *testing.T) {
 	gen := caddyfile.New(db, tmp, "http://127.0.0.1:1")
 	h := New(db, auth.New(db, "", ""), sup, caddy.NewMetricsCollector("http://127.0.0.1:1"), gen,
 		plugins.New(db, "go", "xcaddy", "caddy", tmp), audit.New(db))
-	h.SetStatsAPIPath("/api/v1/stats")
 
 	mk := func(name, host string, api models.HostStatsAPI) int64 {
 		id, err := db.CreateHost(&models.Host{Name: name, Hostnames: host, Type: "reverse_proxy", Enabled: true, Port443: true,
@@ -57,8 +56,8 @@ func TestStatsAPI(t *testing.T) {
 		return rec.Code, m
 	}
 
-	// Off: not found, even with a token.
-	if code, _ := call("/api/v1/stats?token=x", nil); code != http.StatusNotFound {
+	// Off: the static key is refused.
+	if code, _ := call("/api/stats?token=x", nil); code != http.StatusUnauthorized {
 		t.Fatalf("disabled API answered %d", code)
 	}
 	s := models.DefaultStatsAPISettings()
@@ -67,10 +66,10 @@ func TestStatsAPI(t *testing.T) {
 	if err := db.SaveStatsAPISettings(s); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := call("/api/v1/stats?token=wrong", nil); code != http.StatusUnauthorized {
+	if code, _ := call("/api/stats?token=wrong", nil); code != http.StatusUnauthorized {
 		t.Fatalf("wrong token answered %d", code)
 	}
-	code, m := call("/api/v1/stats?token=cmddy_testtoken", nil)
+	code, m := call("/api/stats?token=cmddy_testtoken", nil)
 	if code != http.StatusOK {
 		t.Fatalf("all: %d %v", code, m)
 	}
@@ -93,7 +92,7 @@ func TestStatsAPI(t *testing.T) {
 		t.Errorf("global caddy missing")
 	}
 
-	code, m = call("/api/v1/stats?scope=global&types=caddy", map[string]string{"Authorization": "Bearer cmddy_testtoken"})
+	code, m = call("/api/stats?scope=global&types=caddy", map[string]string{"Authorization": "Bearer cmddy_testtoken"})
 	if code != http.StatusOK || m["hosts"] != nil {
 		t.Fatalf("global scope: %d %v", code, m)
 	}
@@ -101,21 +100,21 @@ func TestStatsAPI(t *testing.T) {
 		t.Errorf("types filter: %v", g)
 	}
 
-	code, m = call("/api/v1/stats?token=cmddy_testtoken&host=a.example.com", nil)
+	code, m = call("/api/stats?token=cmddy_testtoken&host=a.example.com", nil)
 	if code != http.StatusOK || m["global"] != nil || len(m["hosts"].([]any)) != 1 {
 		t.Fatalf("one host: %d %v", code, m)
 	}
-	if code, _ = call("/api/v1/stats?token=cmddy_testtoken&host=c.example.com", nil); code == http.StatusOK {
+	if code, _ = call("/api/stats?token=cmddy_testtoken&host=c.example.com", nil); code == http.StatusOK {
 		t.Errorf("host with stats off answered 200")
 	}
-	if code, _ = call("/api/v1/stats?token=cmddy_testtoken&types=nope", nil); code != http.StatusBadRequest {
+	if code, _ = call("/api/stats?token=cmddy_testtoken&types=nope", nil); code != http.StatusBadRequest {
 		t.Errorf("bad type answered %d", code)
 	}
 
 	// Disabled global group is never returned.
 	s.Types["caddy"] = false
 	_ = db.SaveStatsAPISettings(s)
-	_, m = call("/api/v1/stats?token=cmddy_testtoken&scope=global", nil)
+	_, m = call("/api/stats?token=cmddy_testtoken&scope=global", nil)
 	if _, ok := m["global"].(map[string]any)["caddy"]; ok {
 		t.Errorf("disabled group returned")
 	}
@@ -123,7 +122,33 @@ func TestStatsAPI(t *testing.T) {
 	// IP allow list.
 	s.AllowedIPs = "10.0.0.0/8"
 	_ = db.SaveStatsAPISettings(s)
-	if code, _ = call("/api/v1/stats?token=cmddy_testtoken", nil); code != http.StatusForbidden {
+	if code, _ = call("/api/stats?token=cmddy_testtoken", nil); code != http.StatusForbidden {
 		t.Errorf("address outside allow list answered %d", code)
+	}
+
+	// Through the API router: the static key reads /api/stats and nothing else.
+	s.AllowedIPs = ""
+	s.Types["caddy"] = true
+	_ = db.SaveStatsAPISettings(s)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+	viaMux := func(url string) int {
+		req := httptest.NewRequest(http.MethodGet, url, nil)
+		req.RemoteAddr = "192.0.2.10:5555"
+		req.Header.Set("Authorization", "Bearer cmddy_testtoken")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := viaMux("/api/stats"); code != http.StatusOK {
+		t.Errorf("static key on /api/stats answered %d", code)
+	}
+	if code := viaMux("/api/stats/metrics"); code != http.StatusOK {
+		t.Errorf("static key on /api/stats/metrics answered %d", code)
+	}
+	for _, u := range []string{"/api/hosts", "/api/settings", "/api/stats/sites", "/api/dashboard/stats"} {
+		if code := viaMux(u); code != http.StatusUnauthorized {
+			t.Errorf("static key on %s answered %d, want 401", u, code)
+		}
 	}
 }

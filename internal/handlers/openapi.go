@@ -59,6 +59,8 @@ var apiSummaries = map[string]string{
 	"GET /api/backup":                    "Full backup (database and data files) as a download.",
 	"POST /api/snapshots/{name}/restore": "Restore a saved configuration.",
 	"GET /api/dashboard/stats":           "Dashboard statistics.",
+	"GET /api/stats":                     "Statistics for other tools (query: scope=all|global|hosts, host, types). Also accepts the global read-only statistics key.",
+	"GET /api/stats/metrics":             "The same statistics in Prometheus text format.",
 	"GET /api/stats/live":                "Live traffic samples over a WebSocket (Upgrade: websocket).",
 	"GET /api/templates":                 "List templates in the library.",
 	"GET /api/templates/export":          "Export templates (?ids=1,2 for some; all when empty) as a JSON file.",

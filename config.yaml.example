@@ -32,10 +32,6 @@ xcaddy_bin: xcaddy
 # ssh_bin: /usr/bin/ssh
 # plink_bin: C:\Tools\PuTTY\plink.exe
 
-# Read-only statistics API (JSON) for other tools such as Home Assistant or Grafana. Turn it on
-# and get its token in Monitoring & Alerts > Statistics API. This only sets the URL path.
-# stats_api_path: /api/v1/stats
-
 # Web UI listen address
 listen_addr: ":8443"
 
