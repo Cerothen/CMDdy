@@ -197,7 +197,11 @@ func (h *Handler) handleCleanBuild(w http.ResponseWriter, r *http.Request) {
 		IncludeToolchain bool `json:"include_toolchain"`
 	}
 	_ = decodeJSON(r, &req)
-	out := h.plugins.CleanBuildFiles(req.IncludeToolchain)
+	out, err := h.plugins.CleanBuildFiles(req.IncludeToolchain)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusConflict, err.Error())
+		return
+	}
 	h.auditLog(r, "caddy_build_clean", "Cleaned Caddy build files")
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "cleaned", "output": out})
 }
