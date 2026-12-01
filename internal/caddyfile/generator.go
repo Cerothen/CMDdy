@@ -877,7 +877,7 @@ func formatACMEDNS(provider, credsJSON string) string {
 
 	keys := make([]string, 0, len(creds))
 	for k, v := range creds {
-		if v != "" && k != "" && !strings.ContainsAny(k, " \t\r\n{}\"`#") {
+		if v != "" && k != "" && !strings.ContainsAny(k, " \t\r\n{}\"`#") && models.DNSFieldAllowed(provider, k) {
 			keys = append(keys, k)
 		}
 	}

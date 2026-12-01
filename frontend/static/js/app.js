@@ -1588,6 +1588,7 @@
         l4_matchers: caps.l4_matchers || [],
         plugin_hints: caps.plugin_hints || {},
         dns_providers: caps.dns_providers,
+        dns_catalog: caps.dns_catalog || [],
         geoip_db: caps.geoip_db || { exists: false },
         caddy_bin: caps.caddy_bin || '',
         error: caps.error || '',
@@ -4970,25 +4971,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== TLS & DNS-01 ==========
-  const dnsProviderFields = {
-    '': [],
-    cloudflare: [{ key: 'api_token', label: 'Cloudflare API token', secret: true }],
-    digitalocean: [{ key: 'api_token', label: 'DigitalOcean API token', secret: true }],
-    duckdns: [{ key: 'api_token', label: 'DuckDNS token', secret: true }],
-    route53: [
-      { key: 'access_key_id', label: 'AWS access key ID', secret: false },
-      { key: 'secret_access_key', label: 'AWS secret access key', secret: true },
-      { key: 'region', label: 'AWS region (e.g. us-east-1)', secret: false },
-    ],
-    porkbun: [
-      { key: 'api_key', label: 'Porkbun API key', secret: false },
-      { key: 'api_secret_key', label: 'Porkbun secret API key', secret: true },
-    ],
-    namecheap: [
-      { key: 'user', label: 'Namecheap API username', secret: false },
-      { key: 'api_key', label: 'Namecheap API key', secret: true },
-    ],
-  };
+  // DNS-01 providers come from the server's catalogue (internal/models/dnsproviders.go).
+  const dnsCatalog = () => (state.caps && Array.isArray(state.caps.dns_catalog) ? state.caps.dns_catalog : []);
+  const dnsProviderFields = (id) => ((dnsCatalog().find((p) => p.id === id) || {}).fields || []);
 
   // ========== Round 9: IP access lists, caddy-security, rate limits, request history ==========
   const ACL_TYPES = [['ip', 'IP addresses / CIDR'], ['file', 'List file(s)'], ['lan', 'LAN / private ranges'], ['host', 'Hostname (DNS)'], ['any', 'Everyone']];
@@ -6305,13 +6290,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { key: 'ratelimit', path: 'github.com/mholt/caddy-ratelimit', label: 'caddy-ratelimit', desc: 'Global and per-host rate limits (429 Too Many Requests)' },
     { key: 'waf', path: 'github.com/corazawaf/coraza-caddy/v2', label: 'Coraza WAF', desc: 'Web application firewall with the OWASP Core Rule Set' },
     { key: 'remote_host', path: 'github.com/muety/caddy-remote-host', label: 'caddy-remote-host', desc: 'Hostname (DNS) rules in IP access lists' },
-    { key: 'dns:cloudflare', path: 'github.com/caddy-dns/cloudflare', label: 'Cloudflare DNS', desc: 'DNS-01 challenges and wildcard certificates' },
-    { key: 'dns:route53', path: 'github.com/caddy-dns/route53', label: 'Route 53 DNS', desc: 'DNS-01 challenges via AWS Route 53' },
-    { key: 'dns:digitalocean', path: 'github.com/caddy-dns/digitalocean', label: 'DigitalOcean DNS', desc: 'DNS-01 challenges via DigitalOcean' },
-    { key: 'dns:duckdns', path: 'github.com/caddy-dns/duckdns', label: 'DuckDNS', desc: 'DNS-01 challenges via DuckDNS' },
-    { key: 'dns:porkbun', path: 'github.com/caddy-dns/porkbun', label: 'Porkbun DNS', desc: 'DNS-01 challenges via Porkbun' },
-    { key: 'dns:namecheap', path: 'github.com/caddy-dns/namecheap', label: 'Namecheap DNS', desc: 'DNS-01 challenges via Namecheap' },
   ];
+  // The fixed plugins plus one caddy-dns plugin per catalogue provider.
+  const supportedPlugins = () => SUPPORTED_PLUGINS.concat(dnsCatalog().map((p) => ({
+    key: `dns:${p.id}`, path: p.module, label: `${p.name} DNS`, desc: `DNS-01 challenges and wildcard certificates via ${p.name}`,
+  })));
   function pluginInBinary(key) {
     if (key.startsWith('dns:')) return Array.isArray(state.caps.dns_providers) && state.caps.dns_providers.includes(key.slice(4));
     return Boolean(state.caps[key]);
@@ -6325,7 +6308,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const added = new Map(list.map((p) => [modBase(p.module_path), p]));
     wrap.innerHTML = `<div class="table-wrap"><table>
       <thead><tr><th>Include</th><th>Plugin</th><th>Enables</th><th>Current Caddy</th></tr></thead>
-      <tbody>${SUPPORTED_PLUGINS.map((q) => {
+      <tbody>${supportedPlugins().map((q) => {
         const inList = added.has(modBase(q.path));
         const inBin = pluginInBinary(q.key);
         return `<tr><td class="center"><input type="checkbox" class="sp-chk" data-path="${esc(q.path)}" ${checked(inList)} ${editable ? '' : 'disabled'}></td>
@@ -6345,7 +6328,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       let addedN = 0;
       let removedN = 0;
       const errs = [];
-      for (const q of SUPPORTED_PLUGINS) {
+      for (const q of supportedPlugins()) {
         const ex = added.get(modBase(q.path));
         try {
           if (want(q) && !ex) {
@@ -6415,7 +6398,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-group"><label>DNS-01 challenge provider</label>
               <select id="tls-dns-provider">
                 ${opt('', 'None (HTTP-01 / TLS-ALPN-01)', tc.dns_provider || '')}
-                ${[['cloudflare', 'Cloudflare'], ['route53', 'AWS Route 53'], ['digitalocean', 'DigitalOcean'], ['porkbun', 'Porkbun'], ['duckdns', 'DuckDNS'], ['namecheap', 'Namecheap']].map(([k, l]) => (hasDNSModule(k) || tc.dns_provider === k
+                ${dnsCatalog().map((p) => [p.id, p.name]).concat(tc.dns_provider && !dnsCatalog().some((p) => p.id === tc.dns_provider) ? [[tc.dns_provider, tc.dns_provider]] : []).map(([k, l]) => (hasDNSModule(k) || tc.dns_provider === k
                   ? `<option value="${k}" ${tc.dns_provider === k ? 'selected' : ''} ${hasDNSModule(k) ? '' : needsAttr(`dns:${k}`, false)}>${esc(l)}${hasDNSModule(k) ? '' : ` (needs caddy-dns/${k})`}</option>`
                   : `<option value="${k}" disabled ${needsAttr(`dns:${k}`, false)}>${esc(l)} (needs caddy-dns/${k})</option>`)).join('')}
               </select>
@@ -6426,9 +6409,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </fieldset></form>
         </div>`;
       const renderCredFields = () => {
-        const fields = dnsProviderFields[document.getElementById('tls-dns-provider').value] || [];
+        const fields = dnsProviderFields(document.getElementById('tls-dns-provider').value);
         document.getElementById('tls-dns-creds').innerHTML = fields.length === 0 ? '' : `<div class="form-row">${fields.map((f) => `
-          <div class="form-group"><label>${esc(f.label)}</label>
+          <div class="form-group"><label>${esc(f.label)}${f.optional ? ' <span class="muted small">(optional)</span>' : ''}</label>
           <input type="${f.secret ? 'password' : 'text'}" class="dns-cred-input" data-key="${esc(f.key)}" value="${esc(creds[f.key] || '')}" autocomplete="off"></div>`).join('')}</div>`;
       };
       // Public certificates need an ACME email (or a DNS-01 provider); without one Caddy

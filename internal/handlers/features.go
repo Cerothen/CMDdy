@@ -504,6 +504,7 @@ func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"l4_matchers":     l4MatcherList(),
 		"geoip_db":        h.geoipStatus(),
 		"plugin_hints":    pluginHints,
+		"dns_catalog":     models.DNSProviders,
 	}
 	if mods, merr := h.plugins.ListModules(); merr == nil {
 		dns := []string{}

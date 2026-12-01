@@ -106,3 +106,22 @@ func TestTunnelProxyProtocolValidates(t *testing.T) {
 		t.Fatalf("caddy rejected the tunnel config: %v\n%s", err, res)
 	}
 }
+
+func TestFormatACMEDNSCatalogue(t *testing.T) {
+	// Keys left over from another provider are dropped; the provider's own keys stay.
+	out := formatACMEDNS("ovh", `{"endpoint":"ovh-eu","application_key":"ak","application_secret":"as","consumer_key":"ck","api_token":"stale"}`)
+	for _, want := range []string{"acme_dns ovh {", "endpoint ovh-eu", "application_key ak", "application_secret as", "consumer_key ck"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "stale") {
+		t.Errorf("stale key kept:\n%s", out)
+	}
+	if err := CheckSnippet(out); err != nil {
+		t.Fatalf("acme_dns output unsafe: %v\n%s", err, out)
+	}
+	if out := formatACMEDNS("hetzner", `{"api_token":"tok"}`); !strings.Contains(out, "api_token tok") {
+		t.Errorf("hetzner block: %s", out)
+	}
+}
