@@ -462,6 +462,14 @@ If your distribution's own `caddy` service is running, stop and disable it first
 The image contains CMDdy and a stock Caddy (from the official `caddy:2-alpine` image) and runs as the
 unprivileged `cmddy` account (uid 1000). Everything is stored in the `/data` volume.
 
+Released images are published to GitHub Packages for amd64 and arm64:
+
+```sh
+docker pull ghcr.io/cerothen/cmddy:beta        # newest pre-release; :latest is the newest release
+```
+
+To build it yourself:
+
 ```sh
 docker build -t cmddy .                                          # or: VERSION=… ./build.sh
 docker compose -f packaging/docker/compose.yaml up -d --build    # the example compose file
