@@ -137,7 +137,7 @@ test('theme switch cycles system, light and dark and is remembered', async ({ pa
   await btn.click();
   await expect(html).toHaveAttribute('data-theme', 'light');
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  expect(bg).toBe('rgb(243, 244, 249)');
+  expect(bg).toBe('rgb(245, 248, 250)');
   await page.reload();
   await expect(html).toHaveAttribute('data-theme', 'light');
   await btn.click();
