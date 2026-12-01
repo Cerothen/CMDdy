@@ -30,6 +30,11 @@ Administrators only. CMDdy checks the releases of [github.com/Cerothen/CMDdy](ht
   *Check and install automatically*.
 - **Channel:** stable releases only, or pre-releases as well. Versions are dates (vYYYY.MM.DD.HHmm, UTC); newer dates are newer releases.
 - **Check every:** 1 to 720 hours (default 24). The first check runs a couple of minutes after start.
+- In *install automatically* mode a newer release found by a scheduled or manual check is installed once; if
+  that install fails it is not retried until a newer release appears (or you press **Update now**).
+- **Recent releases** lists the 8 newest releases and pre-releases with their notes. **Install** installs that
+  release. An older release is a downgrade: CMDdy warns first, because downgrading is not supported and might
+  break things (back up the data folder).
 - **Update now** is enabled when a newer release is known. CMDdy downloads the archive for its OS and
   architecture, checks it against the release's `SHA256SUMS`, runs it once with `--version`, replaces its
   executable (the old one is kept as `cmddy.old` until the next start on Windows), and restarts with Caddy.

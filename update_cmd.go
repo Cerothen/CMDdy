@@ -50,9 +50,16 @@ func updateCommand(to string, pre bool) error {
 	} else if rel = updater.Newest(rels, pre); rel == nil {
 		return fmt.Errorf("no release found")
 	}
-	if updater.Valid(version) && updater.Compare(rel.Tag, version) <= 0 {
+	if updater.Valid(version) && updater.Compare(rel.Tag, version) == 0 {
+		fmt.Printf("CMDdy %s is already installed.\n", version)
+		return nil
+	}
+	if to == "" && updater.Valid(version) && updater.Compare(rel.Tag, version) < 0 {
 		fmt.Printf("CMDdy %s is up to date (newest release: %s).\n", version, rel.Tag)
 		return nil
+	}
+	if updater.Valid(version) && updater.Compare(rel.Tag, version) < 0 {
+		fmt.Printf("Note: %s is older than %s. Downgrading is not supported and may break things.\n", rel.Tag, version)
 	}
 	fmt.Printf("Updating CMDdy %s to %s (%s install).\n", version, rel.Tag, in.Kind)
 

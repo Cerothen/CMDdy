@@ -196,6 +196,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("PUT /api/updates/settings", adminMw(h.handleSaveUpdateSettings))
 	mux.Handle("POST /api/updates/check", adminMw(h.handleCheckUpdates))
 	mux.Handle("POST /api/updates/install", adminMw(h.handleInstallUpdate))
+	mux.Handle("GET /api/updates/releases", adminMw(h.handleListReleases))
 	mux.Handle("POST /api/settings/sso/{id}/check", adminMw(h.handleCheckSSO))
 	mux.Handle("GET /api/me/passkeys", authMw(http.HandlerFunc(h.handleListPasskeys)))
 	mux.Handle("POST /api/me/passkeys/begin", authMw(http.HandlerFunc(h.handlePasskeyRegisterBegin)))

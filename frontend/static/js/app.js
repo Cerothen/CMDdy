@@ -7819,7 +7819,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">Save</button></div>
         </form>
+      </div>
+      <div class="card" id="upd-releases-card">
+        <div class="card-header"><div><h3>Recent releases</h3>
+          <p class="muted">The 8 most recent releases and pre-releases from <a href="https://github.com/Cerothen/CMDdy/releases" target="_blank" rel="noopener noreferrer">GitHub</a>. Install any of them here. Older ones are a downgrade, which is not supported and might break things.</p></div></div>
+        <div id="upd-releases" class="site-list"><p class="muted">Loading...</p></div>
       </div>`;
+    loadReleaseList(main, d);
     main.querySelector('#upd-form').onsubmit = async (e) => {
       e.preventDefault();
       try {
@@ -7841,6 +7847,38 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     if (d.installing) watchUpdate(d.current);
   }
+  // The Updates tab's list of recent releases, each installable (older = downgrade, with a warning).
+  async function loadReleaseList(main, d) {
+    const box = main.querySelector('#upd-releases');
+    let res;
+    try { res = await API.get('/api/updates/releases'); } catch (e) { box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    if (!box.isConnected) return;
+    const inst = res.install || d.install || {};
+    const rels = res.releases || [];
+    if (!rels.length) { box.innerHTML = '<p class="muted">No releases published yet.</p>'; return; }
+    box.innerHTML = rels.map((r) => `<div class="site-card rel-row${r.installed ? ' rel-current' : ''}" data-tag="${esc(r.tag)}">
+        <div class="site-info">
+          <div class="site-title"><a class="mono rel-link" href="${esc(r.url || '#')}" target="_blank" rel="noopener noreferrer">${esc(r.tag)}</a>
+            ${r.prerelease ? '<span class="badge badge-warning">pre-release</span>' : '<span class="badge badge-accent">release</span>'}
+            ${r.installed ? '<span class="badge badge-info">installed</span>' : ''}${r.older ? '<span class="badge badge-muted" title="Installing it is a downgrade">older</span>' : ''}</div>
+          <div class="site-meta"><span title="${esc(formatTime(r.published))}">Published ${esc(formatTime(r.published))} (${esc(relTime(r.published))})</span></div>
+          ${r.notes ? `<details class="rel-notes"><summary>Release notes</summary><div class="help-doc">${renderMarkdown(r.notes, '')}</div></details>` : ''}
+        </div>
+        <div class="site-actions">${!r.installed ? `<button type="button" class="btn ${r.older ? 'btn-secondary' : 'btn-primary'} btn-sm rel-install" ${inst.self_update && !d.installing ? '' : `disabled title="${esc(inst.reason || 'An update is being installed')}"`}>Install</button>` : ''}</div>
+      </div>`).join('');
+    box.querySelectorAll('.rel-install').forEach((b) => {
+      b.onclick = async () => {
+        const r = rels.find((x) => x.tag === b.closest('.rel-row').dataset.tag);
+        const msg = r.older
+          ? `Install CMDdy ${r.tag}? It is OLDER than the running ${res.current}.\n\nDowngrading is not supported and might break things: settings or database changes made by newer versions may not work with it. Back up the data folder first.\n\nCMDdy and Caddy restart, so sites are briefly unavailable.`
+          : `Install CMDdy ${r.tag} now?\n\nCMDdy and Caddy restart once the download is verified, so sites are briefly unavailable.`;
+        if (!await confirmAction(msg, { ok: r.older ? 'Downgrade' : 'Install', danger: r.older, title: r.older ? 'Downgrade CMDdy?' : 'Install release' })) return;
+        try { await API.post('/api/updates/install', { tag: r.tag }); } catch (err) { Toast.show(err.message, 'error'); return; }
+        watchUpdate(d.current);
+      };
+    });
+  }
+
   // Follows an install until the new version answers, then reloads the page (new UI files).
   function watchUpdate(from) {
     const started = Date.now();
