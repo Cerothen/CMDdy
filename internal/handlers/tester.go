@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"github.com/Cerothen/CMDdy/internal/blocklist"
+
 	"bufio"
 	"context"
 	"encoding/json"
@@ -357,6 +359,15 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 					}
 					m, why = ipMatches(ip, tokens)
 					why = "list file: " + why
+				case "url":
+					var tokens []string
+					for _, u := range splitTokens(r.Value) {
+						if data, err := os.ReadFile(blocklist.FileFor(h.dataDir, u)); err == nil {
+							tokens = append(tokens, splitTokens(string(data))...)
+						}
+					}
+					m, why = ipMatches(ip, tokens)
+					why = "downloaded list: " + why
 				case "host":
 					add(fmt.Sprintf("Access list %q rule %d", al.Name, i+1), "info", "Hostname rule ("+strings.ReplaceAll(r.Value, "\n", ", ")+"): Caddy resolves it when the request arrives, so it can't be tested here; treated as no match.", "")
 					continue

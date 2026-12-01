@@ -5663,11 +5663,20 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   const dnsProviderFields = (id) => ((dnsCatalog().find((p) => p.id === id) || {}).fields || []);
 
   // ========== Round 9: IP access lists, caddy-security, rate limits, request history ==========
-  const ACL_TYPES = [['ip', 'IP addresses / CIDR'], ['file', 'List file(s)'], ['lan', 'LAN / private ranges'], ['host', 'Hostname (DNS)'], ['any', 'Everyone']];
+  const ACL_TYPES = [['ip', 'IP addresses / CIDR'], ['file', 'List file(s)'], ['url', 'Downloaded list (URL)'], ['lan', 'LAN / private ranges'], ['host', 'Hostname (DNS)'], ['any', 'Everyone']];
   function aclRuleSummary(r) {
     const t = (ACL_TYPES.find(([k]) => k === r.type) || [r.type, r.type])[1];
     const v = r.type === 'lan' || r.type === 'any' ? '' : `: ${String(r.value || '').split('\n').slice(0, 3).join(', ')}${String(r.value || '').split('\n').length > 3 ? ' …' : ''}`;
     return `<span class="badge ${r.action === 'deny' ? 'badge-danger' : 'badge-accent'}">${r.action === 'deny' ? 'DENY' : 'ALLOW'}</span> <span class="small">${esc(t + v)}</span>`;
+  }
+
+  // Download state of an access list's list URLs.
+  function aclSourcesHtml(a) {
+    const src = a.sources || [];
+    if (!src.length) return '';
+    return `<ul class="acl-sources small">${src.map((x) => `<li class="acl-source" data-url="${esc(x.url)}"><span class="mono">${esc(x.url.replace(/^https?:\/\//, ''))}</span>
+      ${x.cached ? `<span class="badge badge-muted">${formatNum(x.entries || 0)} entries</span> <span class="muted" title="${esc(formatTime(x.fetched_at))}">updated ${esc(relTime(x.fetched_at))}</span>` : '<span class="badge badge-warning">not downloaded</span>'}
+      ${x.last_error ? `<span class="badge badge-danger" title="${esc(x.last_error)}">last refresh failed</span>` : ''}</li>`).join('')}</ul>`;
   }
 
   async function loadAccessLists() {
@@ -5682,13 +5691,26 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <thead><tr><th>Name</th><th>Rules (checked top to bottom)</th><th>No match</th><th>Denied clients get</th><th>Hosts</th><th></th></tr></thead>
         <tbody>${list.map((a) => `<tr>
           <td><strong>${esc(a.name)}</strong>${a.description ? `<div class="muted small">${esc(a.description)}</div>` : ''}${a.use_client_ip ? '<div><span class="badge badge-muted" title="Matches the client IP from trusted proxies">client_ip</span></div>' : ''}</td>
-          <td><ol class="acl-rules">${a.rules.map((r) => `<li>${aclRuleSummary(r)}${r.type === 'host' && !state.caps.remote_host ? ` ${needsBadge('remote_host', false)}` : ''}</li>`).join('') || '<li class="muted">No rules</li>'}</ol></td>
+          <td><ol class="acl-rules">${a.rules.map((r) => `<li>${aclRuleSummary(r)}${r.type === 'host' && !state.caps.remote_host ? ` ${needsBadge('remote_host', false)}` : ''}</li>`).join('') || '<li class="muted">No rules</li>'}</ol>${aclSourcesHtml(a)}</td>
           <td>${a.default_action === 'deny' ? '<span class="badge badge-danger">deny</span>' : '<span class="badge badge-accent">allow</span>'}</td>
           <td class="nowrap">${a.deny_action === 'abort' ? 'Connection closed' : a.deny_action === '404' ? '404 Not Found' : '403 Forbidden'}</td>
           <td class="nowrap">${usageCell('access_list', a.id, a.host_count || 0)}</td>
-          <td class="nowrap">${editable ? `<button class="btn btn-secondary btn-sm acl-edit" data-id="${a.id}">Edit</button> <button class="btn btn-danger btn-sm acl-del" data-id="${a.id}">Delete</button>` : ''}</td></tr>`).join('')}
+          <td class="nowrap">${editable ? `${(a.sources || []).length ? `<button class="btn btn-secondary btn-sm acl-refresh" data-id="${a.id}" title="Download the list URLs again now">Refresh lists</button> ` : ''}<button class="btn btn-secondary btn-sm acl-edit" data-id="${a.id}">Edit</button> <button class="btn btn-danger btn-sm acl-del" data-id="${a.id}">Delete</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>`;
       wrap.querySelectorAll('.acl-edit').forEach((b) => { b.onclick = () => openAccessListModal(list.find((a) => String(a.id) === b.dataset.id), loadAccessLists); });
+      wrap.querySelectorAll('.acl-refresh').forEach((b) => {
+        b.onclick = async () => {
+          b.disabled = true;
+          b.textContent = 'Downloading...';
+          try {
+            const res = await API.post(`/api/access-lists/${b.dataset.id}/refresh`);
+            const bad = (res.sources || []).filter((x) => x.last_error);
+            Toast.show(bad.length ? `${bad.length} list(s) failed; the previous copy stays in use` : 'Lists downloaded', bad.length ? 'error' : 'success', 7000);
+          } catch (e) { Toast.show(e.message, 'error'); }
+          loadAccessLists();
+          refreshTopbarStatus();
+        };
+      });
       wrap.querySelectorAll('.acl-del').forEach((b) => {
         b.onclick = async () => {
           const a = list.find((x) => String(x.id) === b.dataset.id);
@@ -5706,6 +5728,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <select class="acl-action">${opt('allow', 'Allow', r.action)}${opt('deny', 'Deny', r.action)}</select>
       <select class="acl-type">${ACL_TYPES.map(([k, l]) => `<option value="${k}" ${r.type === k ? 'selected' : ''} ${k === 'host' && needsHost && r.type !== 'host' ? 'disabled' : ''}>${esc(l)}${k === 'host' && needsHost ? ' (needs caddy-remote-host)' : ''}</option>`).join('')}</select>
       <textarea class="acl-value code-input" rows="2" placeholder="">${esc(r.value || '')}</textarea>
+      <label class="acl-refresh-hours small" title="How often the list is downloaded again">Refresh every <input type="number" class="acl-every input-xs" min="1" max="720" value="${esc(r.refresh_hours || 24)}"> h</label>
       <input type="text" class="acl-comment" placeholder="Note (optional)" value="${esc(r.comment || '')}">
       <span class="acl-btns"><button type="button" class="btn btn-ghost btn-sm acl-up" title="Move up">&uarr;</button><button type="button" class="btn btn-ghost btn-sm acl-down" title="Move down">&darr;</button><button type="button" class="btn btn-ghost btn-sm acl-rm" title="Remove">&times;</button></span>
     </div>`;
@@ -5731,6 +5754,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <p class="muted small indent">Use this when Caddy sits behind Cloudflare or another proxy and <em>trusted_proxies</em> is set. Hostname rules then use the forwarded address too.</p>
         <p class="muted small">List files hold one IP or CIDR per line (# comments allowed); relative paths are in the data directory. Hostname rules look the client address up in DNS and need a plugin ${needsBadge('remote_host', state.caps.remote_host)}.
           Changing a list file is picked up automatically: CMDdy re-applies the configuration within a minute.</p>
+        <p class="muted small">Downloaded lists (for example from <a href="https://iplists.firehol.org/" target="_blank" rel="noopener">FireHOL IP lists</a>) are saved in <span class="mono">data/blocklists</span> and downloaded again at the chosen interval. A failed or empty download keeps the previous copy in use.</p>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="acl-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary">${isNew ? 'Create list' : 'Save list'}</button>
@@ -5740,6 +5764,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const readRules = () => Array.from(box.querySelectorAll('.acl-rule')).map((row) => ({
       action: row.querySelector('.acl-action').value, type: row.querySelector('.acl-type').value,
       value: row.querySelector('.acl-value').value, comment: row.querySelector('.acl-comment').value.trim(),
+      refresh_hours: row.querySelector('.acl-type').value === 'url' ? Math.max(1, Number(row.querySelector('.acl-every').value) || 24) : 0,
     }));
     const draw = (rules) => {
       box.innerHTML = rules.map(aclRuleRow).join('') || '<p class="muted small">No rules: every client gets the "no match" action.</p>';
@@ -5750,7 +5775,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const sync = () => {
           const t = typeSel.value;
           val.classList.toggle('hidden', t === 'lan' || t === 'any');
-          val.placeholder = t === 'file' ? 'blocklist.txt (one file path per line)' : t === 'host' ? 'home.example.org (one hostname per line)' : '203.0.113.0/24\n198.51.100.7';
+          val.placeholder = t === 'file' ? 'blocklist.txt (one file path per line)' : t === 'url' ? 'https://iplists.firehol.org/files/firehol_level1.netset (one URL per line)' : t === 'host' ? 'home.example.org (one hostname per line)' : '203.0.113.0/24\n198.51.100.7';
+          row.querySelector('.acl-refresh-hours').classList.toggle('hidden', t !== 'url');
         };
         typeSel.onchange = sync;
         sync();
@@ -5769,9 +5795,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         default_action: ov.$('#acl-default').value, deny_action: ov.$('#acl-deny').value, use_client_ip: ov.$('#acl-clientip').checked,
       };
       try {
-        if (isNew) await API.post('/api/access-lists', payload);
-        else await API.put(`/api/access-lists/${a.id}`, payload);
+        const res = isNew ? await API.post('/api/access-lists', payload) : await API.put(`/api/access-lists/${a.id}`, payload);
         Toast.show(isNew ? 'Access list created' : 'Access list saved; hosts using it are pending apply', 'success');
+        if (res && (res.warnings || []).length) Toast.show(`Some lists could not be downloaded yet (they are retried): ${res.warnings.join('; ')}`, 'error', 10000);
         ov.close();
         if (onSaved) onSaved();
         refreshTopbarStatus();
