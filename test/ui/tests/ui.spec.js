@@ -4,6 +4,20 @@ const { ADMIN, watchErrors, signIn, api } = require('./helpers');
 const ROUTES = ['dashboard', 'sites', 'templates', 'access', 'threats', 'certs', 'monitoring', 'logs',
   'requests', 'build', 'users', 'audit', 'settings', 'help', 'account'];
 
+test('first-run setup guide opens for an admin and can be closed', async ({ page }) => {
+  await page.goto('/');
+  await page.fill('#login-username', ADMIN.user);
+  await page.fill('#login-password', ADMIN.pass);
+  await page.locator('#login-form button[type=submit]').click();
+  await expect(page.locator('#app-shell')).toBeVisible();
+  const hosts = await api(page, 'GET', '/api/hosts');
+  test.skip((hosts.data || []).length > 0, 'the guide only opens while there are no hosts');
+  const overlay = page.locator('.modal-overlay');
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(0);
+});
+
 test('wrong password shows an error and no session', async ({ page }) => {
   await page.goto('/');
   await page.fill('#login-username', ADMIN.user);
@@ -33,7 +47,7 @@ test('every page renders without script errors', async ({ page }) => {
     await page.goto(`/#/${r}`);
     await expect(page.locator('#page-title')).not.toBeEmpty();
     await expect(page.locator('#main-content')).not.toBeEmpty();
-    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(400); // the dashboard keeps a live connection open, so never "network idle"
   }
   expect(errors, errors.join('\n')).toEqual([]);
 });
