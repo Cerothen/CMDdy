@@ -129,6 +129,14 @@ https_port: %d
 	return e
 }
 
+// with returns a copy of e that reports failures on t (a subtest), so a failing
+// helper stops only that subtest.
+func (e *env) with(t *testing.T) *env {
+	c := *e
+	c.t = t
+	return &c
+}
+
 func (e *env) do(method, path string, body any) (int, []byte) {
 	e.t.Helper()
 	var rd io.Reader
@@ -208,6 +216,7 @@ func TestEndToEnd(t *testing.T) {
 	e := start(t)
 
 	t.Run("reverse proxy", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("proxy.e2e.test", nil)
 		e.apply()
 		code, body := e.visit("proxy.e2e.test", "/hello", nil)
@@ -217,6 +226,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("IP block list", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("blocked.e2e.test", map[string]any{"ip_match_type": "remote_ip", "ip_match_not": true, "ip_match_values": "127.0.0.1"})
 		e.apply()
 		if code, _ := e.visit("blocked.e2e.test", "/", nil); code != http.StatusForbidden {
@@ -225,6 +235,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("IP allow list", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("allow.e2e.test", map[string]any{"ip_match_type": "remote_ip", "ip_match_values": "127.0.0.1"})
 		e.createHost("deny.e2e.test", map[string]any{"ip_match_type": "remote_ip", "ip_match_values": "192.0.2.10"})
 		e.apply()
@@ -241,6 +252,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("rate limit plugin", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("rate.e2e.test", map[string]any{"rate_limit": map[string]any{"mode": "custom",
 			"zones": []map[string]any{{"name": "e2e", "key": "ip", "events": 3, "window_sec": 60}}}})
 		e.apply()
@@ -255,6 +267,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("web application firewall plugin", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("waf.e2e.test", map[string]any{"waf": map[string]any{"mode": "block"}})
 		e.apply()
 		if code, _ := e.visit("waf.e2e.test", "/products?id=7", nil); code != http.StatusOK {
@@ -274,6 +287,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("basic auth", func(t *testing.T) {
+		e := e.with(t)
 		c, b := e.do(http.MethodPost, "/api/basic-auth", map[string]any{"name": "e2e", "source_type": "inline",
 			"users": []map[string]string{{"username": "alice", "password": "correct horse"}}})
 		if c != http.StatusCreated && c != http.StatusOK {
@@ -299,6 +313,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("configuration injection is refused", func(t *testing.T) {
+		e := e.with(t)
 		u := strings.TrimPrefix(e.backend.URL, "http://")
 		host, port, _ := net.SplitHostPort(u)
 		for name, h := range map[string]map[string]any{
@@ -323,6 +338,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("web UI security headers", func(t *testing.T) {
+		e := e.with(t)
 		resp, err := http.Get(e.ui + "/")
 		if err != nil {
 			t.Fatal(err)
@@ -339,6 +355,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("data folder permissions", func(t *testing.T) {
+		e := e.with(t)
 		for _, f := range []string{"secret.key", "cmddy.db", "Caddyfile"} {
 			st, err := os.Stat(filepath.Join(e.dataDir, f))
 			if err != nil {
