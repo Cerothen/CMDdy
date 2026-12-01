@@ -18,6 +18,63 @@ test('first-run setup guide opens for an admin and can be closed', async ({ page
   await expect(overlay).toHaveCount(0);
 });
 
+test('setup guide builds Caddy first when none is found and blocks Next until it is ready', async ({ page }) => {
+  const errors = watchErrors(page);
+  let caddy = false;
+  let build = { state: 'idle', output: '', error: '', name: '', activated: false, caddy_available: false };
+  let polls = 0;
+  let starts = 0;
+  let finish = false; // builds stay running until the test lets them end
+  // Pretend there is no Caddy and no hosts; the build endpoint is scripted.
+  await page.route('**/api/status', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, caddy_available: caddy } });
+  });
+  await page.route('**/api/hosts', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.continue()));
+  await page.route('**/api/setup/caddy-build', (route) => {
+    if (route.request().method() === 'POST') {
+      starts++;
+      build = { ...build, state: 'running', output: 'Preparing the Go toolchain\n', error: '' };
+      polls = 0;
+      return route.fulfill({ status: 202, json: build });
+    }
+    polls++;
+    if (build.state === 'running' && finish && polls >= 2) {
+      if (starts === 1) build = { ...build, state: 'failed', error: 'Build failed: network down', output: `${build.output}go: download failed\n` };
+      else { caddy = true; build = { ...build, state: 'done', name: 'caddy_std', activated: true, caddy_available: true, output: `${build.output}Built\n` }; }
+    }
+    return route.fulfill({ json: build });
+  });
+
+  await page.goto('/');
+  await page.fill('#login-username', ADMIN.user);
+  await page.fill('#login-password', ADMIN.pass);
+  await page.locator('#login-form button[type=submit]').click();
+  const overlay = page.locator('.modal-overlay');
+  await expect(overlay.locator('.wz-title')).toHaveText('Installing Caddy');
+  await expect(page.locator('#wz-cb-out')).toContainText('Preparing the Go toolchain');
+  await expect(page.locator('#wz-next')).toBeDisabled();
+  // Can't be closed while building.
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(1);
+  finish = true;
+
+  // A failure shows the error and a retry; Next stays disabled.
+  await expect(page.locator('#wz-cb-state')).toContainText('network down');
+  await expect(page.locator('#wz-next')).toBeDisabled();
+  await page.click('#wz-cb-retry');
+  await expect(page.locator('#wz-cb-state')).toContainText('Caddy is ready');
+  expect(starts).toBe(2);
+  await expect(page.locator('#wz-next')).toBeEnabled();
+  await page.click('#wz-next');
+  await expect(overlay.locator('.wz-title')).toHaveText('How will people reach your sites?');
+  await page.click('#wz-back');
+  await expect(page.locator('#wz-next')).toBeEnabled();
+  expect(starts).toBe(2);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('wrong password shows an error and no session', async ({ page }) => {
   await page.goto('/');
   await page.fill('#login-username', ADMIN.user);
