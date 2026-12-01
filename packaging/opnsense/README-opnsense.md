@@ -47,6 +47,13 @@ service cmddy status|start|stop|restart
 tail -f /var/log/cmddy/cmddy.log   # or /var/db/cmddy/log/cmddy.log
 ```
 
+## Status dashboard
+
+The CMDdy page under Services shows a status dashboard that refreshes every 15 seconds: Caddy, host counts,
+failing health checks, the SSH tunnel, requests, threat blocking and certificates. It reads CMDdy's Statistics API:
+turn it on in CMDdy (Settings > Statistics API) and paste its token on the CMDdy page. The token is kept in
+`/usr/local/etc/cmddy/opnsense-stats.token`, readable by root only.
+
 ## Remove
 
 ```sh

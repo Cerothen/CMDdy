@@ -51,3 +51,22 @@ func TestOPNsenseDirectories(t *testing.T) {
 		}
 	}
 }
+
+// The CMDdy page polls the Statistics API through its own controller for a status dashboard.
+func TestOPNsenseStatsDashboard(t *testing.T) {
+	ctl := readOPN(t, "gui/usr/local/opnsense/mvc/app/controllers/OPNsense/CMDdy/Api/StatsController.php")
+	for _, want := range []string{"scope=global", "Authorization: Bearer", "function dashboardAction", "function tokenAction", "isPost()"} {
+		if !strings.Contains(ctl, want) {
+			t.Errorf("StatsController.php: missing %q", want)
+		}
+	}
+	view := readOPN(t, "gui/usr/local/opnsense/mvc/app/views/OPNsense/CMDdy/index.volt")
+	for _, want := range []string{"/api/cmddy/stats/dashboard", "setInterval(refreshStats", "g.tunnel", "g.health", "g.caddy"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("index.volt: missing %q", want)
+		}
+	}
+	if s := readOPN(t, "gui/usr/local/opnsense/mvc/app/models/OPNsense/CMDdy/Settings.php"); !strings.Contains(s, "/api/v1/stats") {
+		t.Error("Settings.php must default to the /api/v1/stats path")
+	}
+}
