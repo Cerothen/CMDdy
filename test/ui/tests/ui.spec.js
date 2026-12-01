@@ -479,3 +479,56 @@ test('sites: Bulk Actions dropdown appears with a selection and deletes after co
   await expect(page.locator('#bulk-menu-btn')).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test('route editor has load balancing, upstreams, headers and its own health check', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const r = await api(page, 'POST', '/api/hosts', { name: 'route-editor', hostnames: `routes-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
+  const id = r.data.id;
+  await page.goto('/#/sites');
+  await page.locator(`.site-card[data-id="${id}"] .btn-edit-host`).click();
+  await page.locator('.tab-btn[data-tab="routes"]').click();
+  await page.click('#btn-add-route');
+  const dlg = page.locator('#route-form');
+  await expect(dlg.locator('legend', { hasText: 'Load balancer' })).toBeVisible();
+  await expect(dlg.locator('legend', { hasText: 'Upstream request headers' })).toBeVisible();
+  await page.fill('#r-path', '/api/*');
+  await dlg.locator('#r-upstreams .ep-host').first().fill('10.0.0.20');
+  await dlg.locator('#r-upstreams .ep-pt').first().fill('9000');
+  await page.click('#r-up-add');
+  await dlg.locator('#r-upstreams .ep-host').nth(1).fill('10.0.0.21');
+  await page.selectOption('#rl-lb-policy', 'round_robin');
+  await expect(page.locator('#rh-target')).toBeHidden();
+  await page.selectOption('#rh-mode', 'http');
+  await page.fill('#rh-target', '/api/health');
+  await page.fill('#rh-body', 'ok');
+  await page.getByRole('button', { name: 'Create route' }).click();
+  await expect.poll(async () => ((await api(page, 'GET', `/api/hosts/${id}/routes`)).data || []).length).toBe(1);
+  const route = (await api(page, 'GET', `/api/hosts/${id}/routes`)).data[0];
+  expect(route.upstreams.map((u) => u.host)).toEqual(['10.0.0.20', '10.0.0.21']);
+  expect(route.load_balance.policy).toBe('round_robin');
+  expect(route.health).toMatchObject({ mode: 'http', target: '/api/health', expect_body: 'ok' });
+  await api(page, 'DELETE', `/api/hosts/${id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('health badges show a partial outage and a sign-in outage', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const r = await api(page, 'POST', '/api/hosts', { name: 'badge-host', hostnames: `badge-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
+  const id = r.data.id;
+  let overall = 'partial';
+  await page.route('**/api/health', (route) => route.fulfill({ json: { [id]: {
+    host_id: id, mode: 'http', target: 'http://127.0.0.1:80/', state: 'up', checked_by: 'caddy', overall, auth_name: 'Authelia', auth_state: overall === 'auth_down' ? 'down' : 'up',
+    routes: [{ route_id: 9, path: '/api/*', state: overall === 'partial' ? 'down' : 'up', target: 'http://10.0.0.20:9000/health' }],
+  } } }));
+  await page.goto('/#/sites');
+  const badge = page.locator(`.site-card[data-id="${id}"] .health-badge`);
+  await expect(badge).toHaveText(/Partial outage/);
+  await expect(badge).toHaveAttribute('title', /\/api\/\*/);
+  overall = 'auth_down';
+  await page.reload();
+  await expect(badge).toHaveText(/Sign-in down/);
+  await api(page, 'DELETE', `/api/hosts/${id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

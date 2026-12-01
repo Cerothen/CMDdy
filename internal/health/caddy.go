@@ -202,9 +202,10 @@ func DefaultProviderHealthPath(preset string) string {
 		return "/api/health"
 	case "authentik":
 		return "/-/health/live/"
-	case "oauth2-proxy", "oauth2_proxy", "oauth2proxy":
+	case "oauth2-proxy", "oauth2_proxy", "oauth2proxy", "keycloak", "kanidm", "zitadel":
+		// Keycloak, Kanidm and Zitadel sign in through oauth2-proxy.
 		return "/ping"
-	case "tinyauth":
+	case "tinyauth", "pocketid": // Pocket ID signs in through Tinyauth
 		return "/api/healthz"
 	}
 	return ""

@@ -68,7 +68,7 @@ func TestProviderDialAndAddr(t *testing.T) {
 	if bind, _, _ := InternalAuthAddr("/"+strings.Repeat("x", 120), 1); bind != "127.0.0.1" {
 		t.Errorf("long path: %s", bind)
 	}
-	if DefaultProviderHealthPath("authelia") != "/api/health" || ProviderHealthPath(&models.ForwardAuthProvider{HealthPath: "ping"}) != "/ping" {
+	if DefaultProviderHealthPath("authelia") != "/api/health" || DefaultProviderHealthPath("keycloak") != "/ping" || DefaultProviderHealthPath("pocketid") != "/api/healthz" || ProviderHealthPath(&models.ForwardAuthProvider{HealthPath: "ping"}) != "/ping" {
 		t.Error("provider health path")
 	}
 	if l := ProviderLines(&models.ForwardAuthProvider{URL: "http://x:1", HealthCheck: true}, models.DefaultHealthSettings()); strings.Join(l, " ") != "fail_duration 30s max_fails 1" {

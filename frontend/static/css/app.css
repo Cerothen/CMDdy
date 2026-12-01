@@ -258,6 +258,7 @@ textarea.code-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas
 .toggle-label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.9rem; color: var(--text); user-select: none; }
 .toggle-label input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
 .form-error { background: var(--danger-soft); color: var(--danger); padding: 8px 12px; border-radius: 6px; font-size: 0.85rem; margin-bottom: 12px; }
+.text-danger { color: var(--danger); font-weight: 600; }
 
 /* Login Overlay */
 .login-overlay {
