@@ -479,7 +479,7 @@
         const choice = await missingPluginsDialog(e.data.missing);
         if (choice === 'build') { buildMissingPlugins(e.data.missing); return false; }
         if (choice !== 'apply') return false;
-        res = await API.post('/api/caddy/reload', { allow_missing: true });
+        await API.post('/api/caddy/reload', { allow_missing: true });
         Toast.show('Applied without the features this Caddy build can\'t run. The dashboard shows what is left out.', 'warning', 9000);
         loadMissingBanner();
         return true;
@@ -4923,7 +4923,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       document.getElementById('btn-add-ba').onclick = () => openBasicAuthModal(null);
       document.getElementById('btn-add-acl').onclick = () => openAccessListModal(null, loadAccessLists);
     }
-    const loaded = {};
+    const loaded = new Set();
     // Only the inline basic auth permission (no Access Control view): show just that tab.
     const baOnly = featLevel('access') === 'none';
     if (baOnly) main.querySelectorAll('#acc-tabs .tab-btn').forEach((bt) => bt.classList.toggle('hidden', bt.dataset.tab !== 'basic'));
@@ -4934,8 +4934,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       main.querySelectorAll(':scope > .tab-pane').forEach((pn) => pn.classList.toggle('active', pn.dataset.pane === tab));
       localStorage.setItem('cmddy_access_tab', tab);
       if (window.location.hash !== `#/access/${tab}`) window.history.replaceState(null, '', `#/access/${tab}`);
-      if (loaded[tab]) return;
-      loaded[tab] = true;
+      if (loaded.has(tab)) return;
+      loaded.add(tab);
       if (tab === 'forward') loadForwardAuthTable();
       if (tab === 'basic') loadBasicAuthGroups();
       if (tab === 'ip') loadAccessLists();
@@ -8716,7 +8716,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       wrap.querySelector('.cp-summary').textContent = sel.length === 0 ? 'Select countries...'
         : (sel.length <= 3 ? sel.map(countryName).join(', ') : `${sel.length} countries selected`);
       wrap.querySelector('.cp-count').textContent = `${sel.length} selected`;
-      wrap.querySelector('.cp-chips').innerHTML = sel.map((c) => `<span class="chip" title="${esc(countryName(c))}">${flagOf(c)} ${esc(c)} <button type="button" class="chip-x" data-code="${c}" aria-label="Remove ${esc(countryName(c))}">&times;</button></span>`).join('');
+      wrap.querySelector('.cp-chips').innerHTML = sel.map((c) => `<span class="chip" title="${esc(countryName(c))}">${flagOf(c)} ${esc(c)} <button type="button" class="chip-x" data-code="${esc(c)}" aria-label="Remove ${esc(countryName(c))}">&times;</button></span>`).join('');
       wrap.querySelectorAll('.chip-x').forEach((x) => {
         x.onclick = () => { const b = boxes.find((bx) => bx.value === x.dataset.code); if (b) { b.checked = false; refresh(); } };
       });
@@ -9403,7 +9403,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // them stay inside the viewer, so every document has its own address:
   // #/help/docs/getting-started.md#a-heading.
   const HELP_HOME = 'docs/index.md';
-  const helpCache = {};
+  const helpCache = new Map();
   function helpResolve(base, href) {
     const dir = base.includes('/') ? base.slice(0, base.lastIndexOf('/') + 1) : '';
     const out = [];
@@ -9511,11 +9511,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   async function helpFetch(file) {
-    if (helpCache[file] !== undefined) return helpCache[file];
-    const r = await fetch(`/help-files/${file}`, { credentials: 'same-origin' });
+    if (helpCache.has(file)) return helpCache.get(file);
+    const r = await fetch(`/help-files/${file.split('/').map(encodeURIComponent).join('/')}`, { credentials: 'same-origin' });
     if (!r.ok) throw new Error(`${file} was not found`);
-    helpCache[file] = await r.text();
-    return helpCache[file];
+    const text = await r.text();
+    helpCache.set(file, text);
+    return text;
   }
 
   async function renderHelp() {
@@ -9584,7 +9585,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // is wrong is marked, explained in the field's tooltip, and stops the save.
   const IPV4 = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}';
   const ipRe = new RegExp(`^(?:${IPV4}(?:/(?:3[0-2]|[12]?\\d))?|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%[\\w.]+)?(?:/(?:12[0-8]|1[01]\\d|\\d?\\d))?)$`);
-  const hostRe = /^(?:\[[0-9A-Fa-f:.%\w]+\]|[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*|\{[\w.-]+\})$/;
+  const hostRe = /^(?:\[[\w:.%]+\]|[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*|\{[\w.-]+\})$/;
   const validPort = (v) => /^\d{1,5}$/.test(v) && Number(v) >= 1 && Number(v) <= 65535;
   const lines = (v) => String(v).split(/\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
   const INPUT_RULES = [
