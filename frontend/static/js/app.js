@@ -2330,6 +2330,32 @@
     if (state.logStreaming) startLogStream();
   }
 
+  // Caddy stats dialog (Settings > Caddy): metrics, per-server telemetry, performance and the binary.
+  function openCaddyStats() {
+    const ids = ['m-requests', 'm-conns', 'm-inflight', 'm-bandwidth'];
+    let timer = null;
+    const ov = openOverlay('Caddy stats', `<div class="caddy-stats">
+        <div class="stats-grid">${ids.map((id) => DASH_WIDGETS.find((w) => w.id === id).html()).join('')}</div>
+        ${perfCardHtml(false)}
+        ${DASH_WIDGETS.find((w) => w.id === 'servers').html()}
+        ${DASH_WIDGETS.find((w) => w.id === 'binary').html()}
+      </div>`, { xl: true, onClose: () => clearInterval(timer) });
+    const load = async () => {
+      const [m, prof, st] = await Promise.all([
+        API.get('/api/metrics').catch(() => null),
+        API.get('/api/profiling').catch(() => null),
+        API.get('/api/status').catch(() => null),
+      ]);
+      if (!ov.el.isConnected) return;
+      fillCaddyMetrics(m);
+      renderPerf(prof, m);
+      if (st) loadBinaryInfo(st.pid);
+    };
+    timer = setInterval(() => { if (!document.hidden) load(); }, 5000);
+    load();
+    return ov;
+  }
+
   // ---------- Dashboard widgets ----------
   // Every dashboard section is a widget: users add, remove, drag to reorder and resize them
   // (width in twelfths, height in pixels or automatic). The layout is kept per user in this browser.
@@ -2369,14 +2395,14 @@
     { id: 'logs', title: 'Live Caddy logs', w: 12, html: () => logsCardHtml() },
   ];
   const DASH_WIDTHS = [[3, '¼'], [4, '⅓'], [6, '½'], [8, '⅔'], [9, '¾'], [12, 'Full']];
-  function perfCardHtml() {
+  function perfCardHtml(downloads = true) {
     return `<div class="card" id="dash-perf-card">
         <div class="card-header">
           <div>
             <h3>Caddy performance</h3>
             <p class="muted" id="perf-sub">Runtime metrics collected from Caddy's admin API.</p>
           </div>
-          ${canEditGlobal() ? `<div class="btn-row">
+          ${downloads && canEditGlobal() ? `<div class="btn-row">
             <span class="muted small">Download pprof:</span>
             <button type="button" class="btn btn-secondary btn-sm btn-pprof" data-type="profile" data-seconds="10">CPU (10s)</button>
             <button type="button" class="btn btn-secondary btn-sm btn-pprof" data-type="heap">Heap</button>
@@ -2680,6 +2706,26 @@
     ].join('');
   }
 
+  // Fills the Caddy metric tiles and the per-server table (dashboard widgets and the Caddy stats dialog).
+  function fillCaddyMetrics(m) {
+    if (!m) return;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('metric-requests', formatNum(m.total_requests));
+    set('metric-conns', formatNum(m.active_connections));
+    set('metric-inflight', formatNum(m.in_flight_requests));
+    set('metric-bandwidth', formatBytes((m.total_bytes_read || 0) + (m.total_bytes_written || 0)));
+    set('metric-bw-detail', `In: ${formatBytes(m.total_bytes_read)} / Out: ${formatBytes(m.total_bytes_written)}`);
+    const tbody = document.getElementById('per-service-body');
+    if (tbody) {
+      const services = Object.entries(m.per_service || {});
+      tbody.innerHTML = services.length === 0
+        ? `<tr><td colspan="6" class="muted">${m.error ? esc(m.error) : 'No per-server metrics reported yet.'}</td></tr>`
+        : services.map(([name, sm]) => `
+          <tr><td class="mono">${esc(name)}</td><td>${formatNum(sm.requests)}</td><td>${formatNum(sm.connections)}</td>
+          <td>${formatNum(sm.in_flight)}</td><td>${formatBytes(sm.bytes_read)}</td><td>${formatBytes(sm.bytes_written)}</td></tr>`).join('');
+    }
+  }
+
   async function updateDashboardData() {
     if (state.currentRoute !== 'dashboard') return;
     const [st, m, prof, stats] = await Promise.all([
@@ -2692,23 +2738,7 @@
 
     renderSupervisorStatus(st);
 
-    if (m) {
-      const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-      set('metric-requests', formatNum(m.total_requests));
-      set('metric-conns', formatNum(m.active_connections));
-      set('metric-inflight', formatNum(m.in_flight_requests));
-      set('metric-bandwidth', formatBytes((m.total_bytes_read || 0) + (m.total_bytes_written || 0)));
-      set('metric-bw-detail', `In: ${formatBytes(m.total_bytes_read)} / Out: ${formatBytes(m.total_bytes_written)}`);
-      const tbody = document.getElementById('per-service-body');
-      if (tbody) {
-        const services = Object.entries(m.per_service || {});
-        tbody.innerHTML = services.length === 0
-          ? `<tr><td colspan="6" class="muted">${m.error ? esc(m.error) : 'No per-server metrics reported yet.'}</td></tr>`
-          : services.map(([name, sm]) => `
-            <tr><td class="mono">${esc(name)}</td><td>${formatNum(sm.requests)}</td><td>${formatNum(sm.connections)}</td>
-            <td>${formatNum(sm.in_flight)}</td><td>${formatBytes(sm.bytes_read)}</td><td>${formatBytes(sm.bytes_written)}</td></tr>`).join('');
-      }
-    }
+    fillCaddyMetrics(m);
 
     renderPerf(prof, m);
     if (st && (st.pid !== state.binInfoPid || state.binInfoPending)) loadBinaryInfo(st.pid);
@@ -7244,6 +7274,29 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Global Settings ==========
+  // Settings > Caddy shows the dashboard's Caddy Supervisor card on top and Live Caddy logs at the bottom.
+  function showSettingsCaddyCards(on) {
+    const top = document.getElementById('settings-caddy-top');
+    const bottom = document.getElementById('settings-caddy-bottom');
+    if (!top || !bottom) return;
+    top.classList.toggle('hidden', !on);
+    bottom.classList.toggle('hidden', !on);
+    clearInterval(state.settingsCaddyTimer);
+    if (!on) { if (state.currentRoute !== 'dashboard') closeLogStream(); return; }
+    const poll = async () => {
+      if (!top.isConnected) { clearInterval(state.settingsCaddyTimer); return; }
+      renderSupervisorStatus(await API.get('/api/status').catch(() => null));
+    };
+    if (!top.dataset.bound) {
+      top.dataset.bound = '1';
+      bindSupervisorCard(poll);
+      document.getElementById('btn-caddy-stats').onclick = openCaddyStats;
+    }
+    bindLogsCard();
+    poll();
+    state.settingsCaddyTimer = setInterval(() => { if (!document.hidden) poll(); }, 5000);
+  }
+
   async function renderSettings(opts = {}) {
     const main = pageRoot('settings');
     main.innerHTML = '<div class="card"><p class="muted">Loading settings...</p></div>';
@@ -7268,6 +7321,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const SET_TABS = [['caddy', 'Caddy'], ['requests', 'Requests'], ['threats', 'Threats'], ['health', 'Health'], ['stats', 'Stats'], ['geoip', 'GeoIP'], ['tunnel', 'SSH tunnel'], ['statsapi', 'Statistics API'], ['status', 'Status page'], ['notify', 'Notifications'], ['reqlog', 'Request history'], ['history', 'History &amp; backup'], ['webui', 'Web UI']].concat(isAdmin() ? [['sso', 'Single sign-on']] : []);
     main.innerHTML = `
       <div class="tabs settings-tabs" id="settings-tabs">${SET_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
+      <div id="settings-caddy-top" class="hidden">${supervisorCardHtml({ id: 'settings-supervisor-card', stats: true })}</div>
       <form id="settings-form"><fieldset ${editable ? '' : 'disabled'} class="plain-fieldset">
         <div class="tab-pane" data-pane="caddy">
         <div class="card">
@@ -7486,7 +7540,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="webui"><div id="webui-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
         <div class="tab-pane" data-pane="sso"><div id="sso-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
         ${editable ? '<div class="form-actions" id="settings-save-row"><button type="submit" class="btn btn-primary">Save settings</button><span class="muted small">Saves the settings on this tab.</span></div>' : ''}
-      </fieldset></form>`;
+      </fieldset></form>
+      <div id="settings-caddy-bottom" class="hidden">${logsCardHtml()}</div>`;
     const setTab = (tab) => {
       if (!SET_TABS.some(([k]) => k === tab)) tab = 'caddy';
       main.querySelectorAll('#settings-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
@@ -7497,6 +7552,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         localStorage.setItem('cmddy_settings_tab', tab);
         if (window.location.hash !== `#/settings/${tab}`) window.history.replaceState(null, '', `#/settings/${tab}`);
       }
+      showSettingsCaddyCards(tab === 'caddy');
       if (tab === 'notify') loadNotifyPane(editable);
       if (tab === 'history') loadHistoryPane(editable);
       if (tab === 'reqlog') loadReqlogPane(editable);
