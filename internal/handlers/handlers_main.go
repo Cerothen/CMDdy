@@ -19,6 +19,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/auth"
 	"github.com/Cerothen/CMDdy/internal/caddy"
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/certs"
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/hoststats"
@@ -29,13 +30,17 @@ import (
 	"github.com/Cerothen/CMDdy/internal/reqlog"
 	"github.com/Cerothen/CMDdy/internal/threat"
 	"github.com/Cerothen/CMDdy/internal/tunnel"
+	"github.com/Cerothen/CMDdy/internal/updater"
+	"github.com/Cerothen/CMDdy/internal/waflog"
 	"github.com/Cerothen/CMDdy/internal/webtls"
 )
 
 // Handler holds all application dependencies.
 type Handler struct {
-	certw      certWatch       // certificate reload and expiry watcher
-	uiTLS      *webtls.Manager // web UI certificate (nil = plain HTTP)
+	certw      certWatch          // certificate reload and expiry watcher
+	issuance   *certs.IssuanceLog // Caddy's certificate errors per name (from its log)
+	waf        *waflog.Log        // recent firewall events (from Coraza's log lines)
+	uiTLS      *webtls.Manager    // web UI certificate (nil = plain HTTP)
 	live       liveHub
 	routes     []apiRoute // registered API routes (for /api/openapi.json)
 	db         *database.DB
@@ -64,6 +69,8 @@ type Handler struct {
 	tunStop chan struct{}
 	// statsPath is where the statistics API answers (config.yaml stats_api_path).
 	statsPath string
+	updates   *updater.Manager // CMDdy's own update check
+	restart   func()           // shuts CMDdy down and starts it again (set by main)
 }
 
 // New creates a new Handler with all dependencies.
@@ -84,12 +91,17 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		threat:     threat.NewEngine(db, gen.DataDir()),
 	}
 	sup.AddLineHook(h.threat.HandleLogLine)
+	h.issuance = certs.NewIssuanceLog()
+	sup.AddLineHook(h.issuance.HandleLogLine)
+	h.waf = waflog.New(1000, caddyfile.WAFMarkerRuleID, caddyfile.WAFMarkerPrefix)
+	sup.AddLineHook(h.waf.HandleLogLine)
 	h.history = hoststats.New(db)
 	h.health = health.NewMonitor(db, gen.DataDir(), h.history)
 	sup.AddLineHook(h.history.HandleLogLine)
 	h.wireNotifications(sup)
 	h.health.OnPageShown = h.autoApplyForPage
 	h.setupTunnel()
+	h.setupUpdater()
 	gen.SetFeatures(func() (caddyfile.Features, bool) {
 		mods, err := plug.ListModules()
 		if err != nil || len(mods) == 0 {
@@ -118,6 +130,7 @@ func (h *Handler) StartThreatEngine() {
 	go h.runMaintenance(h.stopBg)
 	go h.runStatusPage(h.stopBg)
 	go h.runAutoApplyWatch(h.stopBg)
+	go h.updates.Run(h.stopBg)
 	h.tunStop = make(chan struct{})
 	go h.tunnel.Run(h.tunStop)
 	if h.reqlog != nil {
@@ -168,6 +181,10 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/me", authed(h.handleMe))
 	mux.Handle("GET /api/settings/sso", adminMw(h.handleGetSSOSettings))
 	mux.Handle("PUT /api/settings/sso", adminMw(h.handleSaveSSOSettings))
+	mux.Handle("GET /api/updates", adminMw(h.handleGetUpdates))
+	mux.Handle("PUT /api/updates/settings", adminMw(h.handleSaveUpdateSettings))
+	mux.Handle("POST /api/updates/check", adminMw(h.handleCheckUpdates))
+	mux.Handle("POST /api/updates/install", adminMw(h.handleInstallUpdate))
 	mux.Handle("POST /api/settings/sso/{id}/check", adminMw(h.handleCheckSSO))
 	mux.Handle("GET /api/me/passkeys", authMw(http.HandlerFunc(h.handleListPasskeys)))
 	mux.Handle("POST /api/me/passkeys/begin", authMw(http.HandlerFunc(h.handlePasskeyRegisterBegin)))
@@ -318,6 +335,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/stats/history/condense", editorMw(h.handleCondenseStats))
 	mux.Handle("GET /api/threat/waf", authed(h.handleGetWAF))
 	mux.Handle("PUT /api/threat/waf", editorMw(h.handleSaveWAF))
+	mux.Handle("GET /api/threat/waf/events", authed(h.handleWAFEvents))
+	mux.Handle("POST /api/threat/waf/exclusions", h.anyEditMw(h.handleCreateWAFExclusion))
+	mux.Handle("DELETE /api/threat/waf/exclusions/{id}", h.anyEditMw(h.handleDeleteWAFExclusion))
 	mux.Handle("GET /api/threat/settings", authed(h.handleGetThreatSettings))
 	mux.Handle("PUT /api/threat/settings", editorMw(h.handleSaveThreatSettings))
 	mux.Handle("GET /api/threat/bans", authed(h.handleListBans))

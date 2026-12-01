@@ -1,0 +1,11 @@
+{
+  "name": "cmddy-ui-tests",
+  "private": true,
+  "description": "Browser tests for the CMDdy web UI (see README.md)",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.0"
+  }
+}

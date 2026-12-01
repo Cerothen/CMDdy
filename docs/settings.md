@@ -1,6 +1,6 @@
 # Application settings
 
-The **Settings** page holds what applies to the whole installation. Its tabs are **Caddy**,
+The **Settings** page holds what applies to the whole installation. Its tabs are **Caddy**, **Updates**,
 **HTTPS & unknown hosts**, **SSH tunnel**, **Web UI**, **Single sign-on** and **History & backup**. Settings that
 belong to a feature (fail2ban, health checks, notifications…) live on that feature's page instead, so each
 setting has one home. Every tab is split into titled sections, and sections that need a plugin say so in
@@ -9,6 +9,9 @@ their title.
 Some settings are only in `config.yaml` because CMDdy needs them before the database opens (listen address,
 paths, the superuser). See [config.yaml](../README.md#configyaml) in the README.
 
+The colour theme is not a setting: the **◐ / ☀ / ☾** button in the top bar cycles System (follows the
+operating system), Light and Dark, and each browser remembers its own choice.
+
 ## Caddy
 
 - **Caddy process:** start, stop, restart and reload Caddy; start Caddy automatically when CMDdy starts; restart
@@ -16,6 +19,24 @@ paths, the superuser). See [config.yaml](../README.md#configyaml) in the README.
 - **Listening ports:** the main HTTP and HTTPS ports (80 and 443 by default). Each host can add its own
   [listeners](sites-and-hosts.md#listeners).
 - **Applying changes:** show the changes and check them with Caddy before applying (recommended).
+
+## Updates
+
+Administrators only. CMDdy checks the releases of [github.com/Cerothen/CMDdy](https://github.com/Cerothen/CMDdy/releases).
+
+- **When a new release is out:** *Off* (check only with **Check for updates**), *Check and notify* (default:
+  the audit log and the **A new CMDdy release is available** notification event, once per release) or
+  *Check and install automatically*.
+- **Channel:** stable releases only, or pre-releases (beta, rc) as well.
+- **Check every:** 1 to 720 hours (default 24). The first check runs a couple of minutes after start.
+- **Update now** is enabled when a newer release is known. CMDdy downloads the archive for its OS and
+  architecture, checks it against the release's `SHA256SUMS`, runs it once with `--version`, replaces its
+  executable (the old one is kept as `cmddy.old` until the next start on Windows), and restarts with Caddy.
+  Under systemd, launchd and rc.d the process keeps its PID; a Windows service is restarted by its recovery
+  actions.
+- Installs CMDdy does not own are only notified, with how to update them: .deb, .rpm, Arch, Alpine and OPNsense
+  packages (use the new package), Flatpak, containers (pull the new image) and folders CMDdy's account can't
+  write to. Development builds (`dev`) never see a release as newer.
 
 ## HTTPS & unknown hosts
 

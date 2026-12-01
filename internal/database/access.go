@@ -221,6 +221,19 @@ func (db *DB) SaveStatusPageSettings(s models.StatusPageSettings) error {
 	return nil
 }
 
+// GetUpdateSettings returns the settings of CMDdy's own update check.
+func (db *DB) GetUpdateSettings() models.UpdateSettings {
+	s := models.DefaultUpdateSettings()
+	db.getJSONSetting("update_settings", &s)
+	return s.Normalized()
+}
+
+// SaveUpdateSettings stores the settings of CMDdy's own update check.
+func (db *DB) SaveUpdateSettings(s models.UpdateSettings) error {
+	_, err := db.conn.Exec(`UPDATE global_settings SET update_settings = ? WHERE id = 1`, marshalJSON(s.Normalized()))
+	return err
+}
+
 // GetSSOSettings returns the single sign-on settings for CMDdy's own sign-in.
 func (db *DB) GetSSOSettings() models.SSOSettings {
 	var s models.SSOSettings

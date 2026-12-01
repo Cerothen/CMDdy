@@ -7,6 +7,45 @@ All notable changes to CMDdy are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-01
+
+### Changed
+- OPNsense package: web UI on port 10440 instead of 8443 (existing default configs are moved on upgrade).
+- `--init-config` honours `--listen`.
+
+### Fixed
+- OPNsense package: install no longer fails and the service starts when `/var/log` is full; all directories
+  are created at install and logging falls back to `/var/db/cmddy/log`, then syslog.
+
+## [0.1.0-beta.3] - 2026-12-01
+
+### Added
+- Update check in **Settings > Updates** (second tab): scheduled checks of the GitHub releases (interval 1 to
+  720 hours, or off), stable or pre-release channel, notify or install automatically, **Check for updates** and
+  **Update now**.
+- Self-update for release archives: the archive for the running OS and architecture is verified against the
+  release's `SHA256SUMS`, test-run with `--version`, swapped in, and CMDdy restarts (exec in place on Unix,
+  service recovery on Windows). Package, Flatpak and container installs are notify-only.
+- `update_available` notification event and `GET/PUT/POST /api/updates…` API (admins only).
+
+## [0.1.0-beta.2] - 2026-12-01
+
+### Added
+- 31 DNS-01 providers (was 6), among them Azure, Google Cloud DNS, Hetzner, OVHcloud, Gandi, GoDaddy, IONOS,
+  deSEC, PowerDNS and RFC 2136. The TLS page, the Build Center and the missing-plugin notes share one catalogue.
+- Certificate issuance diagnostics: hostnames without a certificate show as Obtaining or Not issued, and
+  certificates that are not issued, not renewing or expired show Caddy's last ACME error (with secrets removed).
+- Firewall events and false-positive tuning: Threat Blocking lists the requests Coraza scored, explains which
+  rules matched and where, and adds a narrow exclusion (host, path prefix, variable) in one click.
+- Light and dark themes. The switch in the top bar cycles System, Light and Dark; System follows the operating
+  system and the choice is kept per browser.
+- Brand identity: logo on the sign-in page, icon in the sidebar and browser tab, brand colour palette.
+
+### Changed
+- A release is published by pushing `docs/releases/<tag>.md` to `dev`; the workflow creates the tag.
+
+## [0.1.0-beta.1] - 2026-12-01
+
 ### Security
 - DNS provider credentials and the settings that hold client secrets, tokens and passwords are encrypted at
   rest (AES-256-GCM, key in `secret.key` next to the database). Existing values are encrypted on their next
@@ -25,9 +64,16 @@ All notable changes to CMDdy are recorded here. The format follows
 
 ### Fixed
 - Data race when the web UI listener closed.
+- `docker build` failed because the embedded docs were not copied into the image.
 
 ### Added
 - Continuous integration: tests on Linux, Windows and macOS, linting, `govulncheck`, `gosec`, CodeQL,
   cross-builds and Caddyfile validation against real Caddy builds. Dependabot for dependencies.
 - Tests that walk every API route for authentication and permission checks, and tests for sign-in, logout,
   cross-site request refusal and two-factor sign-in.
+- Security tests for API token scopes, lockout, session fixation, path traversal, SQL injection probes,
+  oversized bodies and secret leaks.
+- End-to-end tests that drive a real Caddy through CMDdy (proxying, IP lists, rate limits, WAF, basic auth,
+  refused configuration injection) and Playwright browser tests of the web UI.
+- Release workflow that builds every binary and package on GitHub and publishes the Docker image to GitHub
+  Packages.

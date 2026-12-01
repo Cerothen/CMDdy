@@ -13,9 +13,10 @@ pkg add ./cmddy-<version>.pkg
 The install:
 
 - creates the `cmddy` account (no login), the data directory `/var/db/cmddy` and the log
-  folder `/var/log/cmddy`;
+  folder `/var/log/cmddy` (if `/var/log` is full or read-only, CMDdy logs to
+  `/var/db/cmddy/log/cmddy.log` instead);
 - creates `/usr/local/etc/cmddy/config.yaml` with user `admin` and a random password, which
-  is printed once during the install, and Caddy's ports set to **10080 (HTTP) and 10443
+  is printed once during the install, the web UI on port **10440**, and Caddy's ports set to **10080 (HTTP) and 10443
   (HTTPS)**, because OPNsense itself uses 80 and 443;
 - enables the service (`/etc/rc.conf.d/cmddy`) and starts it. It also starts at boot;
 - adds **Services > CMDdy (Caddy)** to the OPNsense menu: a page with the service status,
@@ -30,7 +31,7 @@ The package is built for OPNsense releases based on FreeBSD 14 (amd64).
 
 ## Use
 
-Open `https://<firewall address>:8443`. Add a firewall rule that allows TCP 8443 from your LAN
+Open `https://<firewall address>:10440`. Add a firewall rule that allows TCP 10440 from your LAN
 only. CMDdy needs a Caddy binary: build one in the Build Center (Go is downloaded into the data
 directory) or install one with `pkg install caddy` and leave `caddy_bin: caddy` in config.yaml.
 
@@ -43,7 +44,7 @@ Settings > Caddy.
 
 ```sh
 service cmddy status|start|stop|restart
-tail -f /var/log/cmddy/cmddy.log
+tail -f /var/log/cmddy/cmddy.log   # or /var/db/cmddy/log/cmddy.log
 ```
 
 ## Remove

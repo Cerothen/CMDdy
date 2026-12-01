@@ -24,7 +24,6 @@ load_rc_config $name
 : ${cmddy_config:="/usr/local/etc/cmddy/config.yaml"}
 
 pidfile="/var/run/${name}.pid"
-logfile="/var/log/${name}/${name}.log"
 start_cmd="${name}_start"
 stop_cmd="${name}_stop"
 status_cmd="${name}_status"
@@ -37,10 +36,22 @@ cmddy_start()
 		return 0
 	fi
 	install -d -o ${cmddy_user} -g ${cmddy_user} -m 0700 ${cmddy_datadir} ${cmddy_datadir}/home
-	install -d -o ${cmddy_user} -g ${cmddy_user} -m 0750 /var/log/${name}
+	install -d -m 0755 /var/run
+	# Log to /var/log/cmddy; if that can't be written (OPNsense may keep /var/log on a
+	# small RAM disk that fills up), log under the data directory, else to syslog.
+	logout="-S -T ${name}"
+	for d in /var/log/${name} ${cmddy_datadir}/log; do
+		if install -d -o ${cmddy_user} -g ${cmddy_user} -m 0750 "$d" 2>/dev/null &&
+			touch "$d/${name}.log" 2>/dev/null; then
+			chown ${cmddy_user}:${cmddy_user} "$d/${name}.log"
+			logout="-o $d/${name}.log -H"
+			[ "$d" = /var/log/${name} ] || echo "${name}: /var/log/${name} is not writable (full?); logging to $d/${name}.log"
+			break
+		fi
+	done
 	echo "Starting ${name}."
 	# daemon(8) runs CMDdy as the cmddy account and restarts it if it stops.
-	env HOME=${cmddy_datadir}/home /usr/sbin/daemon -r -R 5 -P ${pidfile} -t ${name} -o ${logfile} -H \
+	env HOME=${cmddy_datadir}/home /usr/sbin/daemon -r -R 5 -P ${pidfile} -t ${name} ${logout} \
 		-u ${cmddy_user} /usr/local/bin/cmddy --config ${cmddy_config} --datadir ${cmddy_datadir}
 }
 

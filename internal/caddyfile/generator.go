@@ -877,7 +877,7 @@ func formatACMEDNS(provider, credsJSON string) string {
 
 	keys := make([]string, 0, len(creds))
 	for k, v := range creds {
-		if v != "" && k != "" && !strings.ContainsAny(k, " \t\r\n{}\"`#") {
+		if v != "" && k != "" && !strings.ContainsAny(k, " \t\r\n{}\"`#") && models.DNSFieldAllowed(provider, k) {
 			keys = append(keys, k)
 		}
 	}
@@ -1158,7 +1158,7 @@ func (g *Generator) renderHostBaseMarked(host *models.Host, gs *models.GlobalSet
 	if err != nil {
 		return "", err
 	}
-	hostWAF := g.wafText(g.effectiveWAF(host, nil), hostLabel(host), ri)
+	hostWAF := g.wafText(g.effectiveWAF(host, nil), host.ID, hostLabel(host), ri)
 	preStr = hostWAF + preStr
 	var overrides bool
 	for i := range routes {
@@ -1460,7 +1460,7 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 	if err != nil {
 		return "", err
 	}
-	hostWAF := g.wafText(g.effectiveWAF(host, nil), hostLabel(host), bi)
+	hostWAF := g.wafText(g.effectiveWAF(host, nil), host.ID, hostLabel(host), bi)
 	pushSrc(buf, "CMDdy (keeps this host's rules in the listed order; some routes have their own access control)")
 	buf.WriteString(in + "route {\n")
 	popSrc(buf)
@@ -1469,7 +1469,7 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 		pre := scoped(hostPre, fmt.Sprintf("r%d", r.ID), false)
 		waf := hostWAF
 		if r.OwnWAF() {
-			waf = g.wafText(g.effectiveWAF(host, r), hostLabel(host)+" > route "+r.PathMatcher, bi)
+			waf = g.wafText(g.effectiveWAF(host, r), host.ID, hostLabel(host)+" > route "+r.PathMatcher, bi)
 		}
 		if r.Overrides() {
 			acc := host.WithAccess(r.Access)

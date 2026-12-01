@@ -15,6 +15,9 @@ RUN go mod download
 COPY main.go ./
 COPY internal ./internal
 COPY frontend ./frontend
+# Embedded into the binary for the built-in Help viewer.
+COPY README.md README-linux.md CHANGES.md ./
+COPY docs ./docs
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/cmddy .
 

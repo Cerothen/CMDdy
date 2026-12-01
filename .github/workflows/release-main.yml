@@ -1,0 +1,24 @@
+name: Release (main)
+
+# Updating main (merging a pull request) publishes a full release: the version of the
+# newest docs/releases notes without its pre-release suffix (v0.1.0-beta.2 -> v0.1.0),
+# unless that tag exists already. The tag is created by the workflow.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: ./.github/workflows/release.yml
+    with:
+      stable: true
+    secrets: inherit

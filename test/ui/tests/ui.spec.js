@@ -1,0 +1,202 @@
+const { test, expect } = require('@playwright/test');
+const { ADMIN, watchErrors, signIn, api } = require('./helpers');
+
+const ROUTES = ['dashboard', 'sites', 'templates', 'access', 'threats', 'certs', 'monitoring', 'logs',
+  'requests', 'build', 'users', 'audit', 'settings', 'help', 'account'];
+
+test('first-run setup guide opens for an admin and can be closed', async ({ page }) => {
+  await page.goto('/');
+  await page.fill('#login-username', ADMIN.user);
+  await page.fill('#login-password', ADMIN.pass);
+  await page.locator('#login-form button[type=submit]').click();
+  await expect(page.locator('#app-shell')).toBeVisible();
+  const hosts = await api(page, 'GET', '/api/hosts');
+  test.skip((hosts.data || []).length > 0, 'the guide only opens while there are no hosts');
+  const overlay = page.locator('.modal-overlay');
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(0);
+});
+
+test('wrong password shows an error and no session', async ({ page }) => {
+  await page.goto('/');
+  await page.fill('#login-username', ADMIN.user);
+  await page.fill('#login-password', 'definitely-wrong');
+  await page.locator('#login-form button[type=submit]').click();
+  await expect(page.locator('#login-error')).toBeVisible();
+  await expect(page.locator('#login-error')).not.toBeEmpty();
+  await expect(page.locator('#app-shell')).toBeHidden();
+  const cookies = await page.context().cookies();
+  expect(cookies.find((c) => c.name === 'cmddy_session' && c.value)).toBeFalsy();
+});
+
+test('session cookie is HttpOnly and SameSite=Strict', async ({ page }) => {
+  await signIn(page);
+  const ck = (await page.context().cookies()).find((c) => c.name === 'cmddy_session');
+  expect(ck).toBeTruthy();
+  expect(ck.httpOnly).toBe(true);
+  expect(ck.sameSite).toBe('Strict');
+  // Not readable from page scripts.
+  expect(await page.evaluate(() => document.cookie)).not.toContain('cmddy_session');
+});
+
+test('every page renders without script errors', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  for (const r of ROUTES) {
+    await page.goto(`/#/${r}`);
+    await expect(page.locator('#page-title')).not.toBeEmpty();
+    await expect(page.locator('#main-content')).not.toBeEmpty();
+    await page.waitForTimeout(400); // the dashboard keeps a live connection open, so never "network idle"
+  }
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('create a host through the UI', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/sites');
+  await page.click('#btn-add-site');
+  await page.fill('#h-name', 'UI Test Host');
+  await page.fill('#h-hostnames', 'ui-test.example.com');
+  if (await page.locator('#h-upstreams .ep-host').count() === 0) await page.click('#h-up-add');
+  await page.locator('#h-upstreams .ep-host').first().fill('127.0.0.1');
+  await page.locator('#h-upstreams .ep-pt').first().fill('9000');
+  await page.getByRole('button', { name: 'Create host' }).click();
+  await expect(page.locator('.site-card', { hasText: 'UI Test Host' })).toBeVisible();
+
+  const hosts = await api(page, 'GET', '/api/hosts');
+  const h = hosts.data.find((x) => x.name === 'UI Test Host');
+  expect(h).toBeTruthy();
+  expect(h.hostnames).toContain('ui-test.example.com');
+  expect(h.pending).toBe(true);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('stored XSS in host fields does not run', async ({ page }) => {
+  await signIn(page);
+  const payload = '<img src=x onerror="window.__xss=1">';
+  const res = await api(page, 'POST', '/api/hosts', {
+    name: `xss ${payload}`, hostnames: 'xss.example.com', type: 'reverse_proxy', enabled: true, port_80: true,
+    dest_scheme: 'http', dest_host: '127.0.0.1', dest_port: '9001', notes: payload,
+  });
+  expect(res.status).toBe(201);
+  await page.goto('/#/sites');
+  await expect(page.locator('.site-card', { hasText: 'xss' })).toBeVisible();
+  await page.goto('/#/dashboard');
+  await page.goto('/#/sites');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  expect(await page.locator('.site-card img[src="x"]').count()).toBe(0);
+});
+
+test('content security policy blocks inline scripts', async ({ page }) => {
+  const resp = await page.goto('/');
+  const csp = resp.headers()['content-security-policy'] || '';
+  expect(csp).toContain("script-src");
+  expect(csp).not.toContain("'unsafe-inline' 'unsafe-eval'");
+  const ran = await page.evaluate(() => {
+    const s = document.createElement('script');
+    s.textContent = 'window.__inline = 1';
+    document.body.appendChild(s);
+    return window.__inline === 1;
+  });
+  expect(ran).toBe(false);
+});
+
+test('viewers see no edit controls and are refused by the API', async ({ page, browser }) => {
+  await signIn(page);
+  const u = await api(page, 'POST', '/api/users', { username: 'ui-viewer', password: 'viewer-pass-123', role: 'viewer' });
+  expect([201, 409]).toContain(u.status);
+
+  const ctx = await browser.newContext();
+  const vp = await ctx.newPage();
+  await signIn(vp, 'ui-viewer', 'viewer-pass-123');
+  await vp.goto('/#/sites');
+  await expect(vp.locator('#main-content')).not.toBeEmpty();
+  await expect(vp.locator('#btn-add-site')).toHaveCount(0);
+  const r = await api(vp, 'POST', '/api/users', { username: 'evil', password: 'x'.repeat(12), role: 'admin' });
+  expect(r.status).toBe(403);
+  await ctx.close();
+});
+
+test('logout returns to the sign-in page and ends the session', async ({ page }) => {
+  await signIn(page);
+  await page.click('#btn-logout');
+  await expect(page.locator('#login-form')).toBeVisible();
+  const me = await api(page, 'GET', '/api/me');
+  expect(me.status).toBe(401);
+});
+
+test('theme switch cycles system, light and dark and is remembered', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await signIn(page);
+  const html = page.locator('html');
+  const btn = page.locator('#btn-theme');
+  await expect(html).toHaveAttribute('data-theme', 'dark'); // system, following the OS
+  await btn.click();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(bg).toBe('rgb(245, 248, 250)');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await btn.click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await btn.click(); // back to system
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(html).toHaveAttribute('data-theme', 'light');
+});
+
+test('Settings > Updates is the second tab and saves the update check', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/settings/updates');
+  await expect(page.locator('#cat-tabs .tab-btn').nth(1)).toHaveAttribute('data-tab', 'updates');
+  await expect(page.locator('#upd-status-card')).toBeVisible();
+  // Nothing newer is known before a check, so Update now stays off.
+  await expect(page.locator('#btn-upd-install')).toBeDisabled();
+  await page.selectOption('#upd-mode', 'off');
+  await page.selectOption('#upd-channel', 'prerelease');
+  await page.fill('#upd-interval', '12');
+  await page.locator('#upd-form button[type=submit]').click();
+  await expect.poll(async () => (await api(page, 'GET', '/api/updates')).data.settings)
+    .toEqual({ mode: 'off', channel: 'prerelease', interval_hours: 12 });
+  await api(page, 'PUT', '/api/updates/settings', { mode: 'notify', channel: 'stable', interval_hours: 24 });
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('Build Center groups plugins by category, searches them, and keeps quick picks by Build', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/build');
+  const wrap = page.locator('#supported-plugins');
+  await expect(wrap.locator('tr.sp-cat').first()).toBeVisible();
+  for (const c of ['access', 'threats', 'traffic', 'layer4']) await expect(wrap.locator(`tr.sp-cat[data-cat="${c}"]`)).toHaveCount(1);
+  // Each category header comes before its rows.
+  const cats = await wrap.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => [tr.className, tr.dataset.cat]));
+  const seen = new Set();
+  for (const [cls, cat] of cats) {
+    if (cls.includes('sp-cat')) seen.add(cat);
+    else expect(seen.has(cat)).toBe(true);
+  }
+
+  await page.fill('#sp-search', 'fail2ban');
+  await expect(wrap.locator('tr.sp-row:visible')).toHaveCount(1);
+  await expect(wrap.locator('tr.sp-cat:visible')).toHaveCount(1);
+  await expect(wrap.locator('tr.sp-cat[data-cat="threats"]')).toBeVisible();
+  await page.fill('#sp-search', 'no-such-plugin-xyz');
+  await expect(wrap.locator('tr.sp-row:visible')).toHaveCount(0);
+  await expect(page.locator('#sp-empty')).toBeVisible();
+  await page.fill('#sp-search', '');
+  await expect(page.locator('#sp-empty')).toBeHidden();
+
+  // Quick picks share the Build button's row and style; Build keeps the primary colour.
+  const row = page.locator('.sp-quick');
+  await expect(row.locator('#btn-build-caddy')).toHaveClass(/btn-primary/);
+  for (const id of ['#sp-all-features', '#sp-all', '#sp-none']) {
+    await expect(row.locator(id)).toHaveClass(/btn-secondary/);
+    await expect(row.locator(id)).toHaveClass(/btn-sm/);
+  }
+  await expect(row.locator('#sp-none')).toHaveText('Clear selection');
+  expect(errors, errors.join('\n')).toEqual([]);
+});

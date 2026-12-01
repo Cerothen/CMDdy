@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/Cerothen/CMDdy/internal/models"
 )
 
 // PluginModules names the Go module that provides each optional feature (what the
@@ -82,7 +84,7 @@ func (g *Generator) MissingPlugins() []MissingPlugin {
 		m := MissingPlugin{Feature: f, Name: FeatureNames[f], Module: PluginModules[f], UsedBy: []string{}}
 		if p, ok := strings.CutPrefix(f, "dns:"); ok {
 			m.Name = "DNS-01 provider " + p
-			m.Module = "github.com/caddy-dns/" + p
+			m.Module = models.DNSProviderModule(p)
 		}
 		for w := range where {
 			m.UsedBy = append(m.UsedBy, w)

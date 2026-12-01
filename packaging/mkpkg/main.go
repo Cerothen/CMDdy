@@ -207,16 +207,17 @@ Description: Caddy web server supervisor and web UI
 
 const pkgMessage = `CMDdy is installed and running.
 
-  Web UI:        https://<firewall address>:8443  (the admin password was printed above;
+  Web UI:        https://<firewall address>:10440  (the admin password was printed above;
                  config: /usr/local/etc/cmddy/config.yaml)
   Caddy ports:   10080 (HTTP) and 10443 (HTTPS), because OPNsense itself uses 80 and 443.
                  Change them in CMDdy under Global Settings > Caddy.
-  Data:          /var/db/cmddy     Log: /var/log/cmddy/cmddy.log
+  Data:          /var/db/cmddy
+  Log:           /var/log/cmddy/cmddy.log (or /var/db/cmddy/log/cmddy.log if /var/log is full)
   Service:       service cmddy start|stop|restart|status
                  (or configctl cmddy start|stop|restart|status)
   Monitoring:    enable Services > Monit; the cmddy check restarts it if it stops.
 
-To serve sites from the internet, allow TCP 8443 only from your LAN, and add
+To serve sites from the internet, allow TCP 10440 only from your LAN, and add
 Firewall > NAT > Port Forward rules from WAN 80 and 443 to 127.0.0.1 ports 10080 and
 10443 (or move the OPNsense web GUI off 443 first). Firewall rules are not changed by
 this package.

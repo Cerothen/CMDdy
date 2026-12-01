@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -67,7 +68,7 @@ xcaddy_bin: xcaddy
 # Default main ports Caddy serves hosts on (Settings > Caddy can change them).
 %s
 # Web UI listen address
-listen_addr: ":8443"
+listen_addr: "%s"
 
 # Serve the web UI over HTTPS with this certificate and key (PEM files; relative paths are
 # next to this file). Without them the web UI is plain HTTP: keep it on a trusted network.
@@ -82,14 +83,20 @@ func CreateFirstRun(dataDir string) (path, password string, err error) {
 		return "", "", err
 	}
 	path = filepath.Join(dataDir, "config.yaml")
-	password, err = CreateConfig(path, 0, 0)
+	password, err = CreateConfig(path, 0, 0, "")
 	return path, password, err
 }
 
 // CreateConfig writes a new config.yaml at path with user "admin", a random password
-// (returned so it can be shown once) and, when non-zero, the default main ports. It
-// never overwrites a file.
-func CreateConfig(path string, httpPort, httpsPort int) (password string, err error) {
+// (returned so it can be shown once), when non-zero the default main ports and, when not
+// empty, the web UI listen address (default ":8443"). It never overwrites a file.
+func CreateConfig(path string, httpPort, httpsPort int, listenAddr string) (password string, err error) {
+	if listenAddr == "" {
+		listenAddr = ":8443"
+	}
+	if strings.ContainsAny(listenAddr, "\"\r\n#") {
+		return "", fmt.Errorf("invalid listen address %q", listenAddr)
+	}
 	password, err = RandomPassword(20)
 	if err != nil {
 		return "", err
@@ -115,7 +122,7 @@ func CreateConfig(path string, httpPort, httpsPort int) (password string, err er
 		}
 		return "", err
 	}
-	if _, err := fmt.Fprintf(f, firstRunTemplate, string(hash), ports); err != nil {
+	if _, err := fmt.Fprintf(f, firstRunTemplate, string(hash), ports, listenAddr); err != nil {
 		f.Close()
 		return "", err
 	}

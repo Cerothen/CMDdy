@@ -38,10 +38,29 @@ those tests (CI does this):
 | `CADDY_STOCK_BIN` | plain Caddy, no plugins |
 | `CADDY_L4_BIN`, `CADDY_SEC_BIN`, `CADDY_FULL_BIN`, `CADDY_WAF_BIN` | Caddy with the plugins CMDdy supports (see `ci.yml`) |
 
-## Releases
+Two more suites run in CI:
 
-Versions follow [Semantic Versioning](https://semver.org/). Releases are tagged `vX.Y.Z` (`vX.Y.Z-beta.N` while
-in beta) and every release has an entry in [CHANGELOG.md](CHANGELOG.md).
+- `test/e2e` (`go test -tags e2e ./test/e2e`, needs `CADDY_FULL_BIN`) starts CMDdy with a real Caddy and checks
+  traffic through it: proxying, IP lists, rate limits, the web application firewall, basic auth and refused
+  configuration injection.
+- `test/ui` runs Playwright browser tests against a running CMDdy (see `test/ui/README.md`).
+
+Add or update tests with every change that needs them.
+
+## Branches and releases
+
+Work goes to the `dev` branch; `main` holds reviewed releases. Versions follow
+[Semantic Versioning](https://semver.org/). To release, push the release notes as `docs/releases/<tag>.md`
+(for example `docs/releases/v0.1.0-beta.3.md`, short lists under **New**, **Improved** and **Fixed**) to `dev`, and
+add the same changes to [CHANGELOG.md](CHANGELOG.md). `.github/workflows/release.yml` then creates the tag on that
+commit, tests and builds every binary and package (Windows, Linux, macOS and FreeBSD executables; .deb, .rpm,
+Arch, Alpine, OPNsense and Flatpak packages) on GitHub, publishes them as a release (a pre-release when the tag
+has a `-` suffix), and pushes the Docker image to GitHub Packages. Nobody has to create tags by hand. Pushing a
+`v*` tag or running the workflow by hand with a tag also publishes; running it by hand without one is a dry run.
+
+Updating `main` (merging a pull request from `dev`) publishes the full release: the version of the newest notes
+file without its pre-release suffix (`v0.1.0-beta.2` becomes `v0.1.0`), with `docs/releases/v0.1.0.md` as notes if
+it exists, otherwise the newest pre-release notes. If that tag already exists nothing is published.
 
 ## Security issues
 
