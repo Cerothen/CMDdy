@@ -7,6 +7,22 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.01.2011] - 2026-12-01
+
+### Added
+- Several DNS-01 providers (default + per wildcard); certificate import with expiry notifications; delete certificates; renew wildcards; renewal window setting.
+- Sites & Routes list options (Settings > Web UI) and nested routes in the list.
+- Request History explains why a request was blocked or let through.
+- Sticky build progress away from the Build Center.
+- Admin controls for a user's theme, language, API tokens and two-factor sign-in.
+
+### Changed
+- Granite is the default theme; language is saved per user.
+- Missing-plugin banners at the top of global settings tabs; GeoIP country filter card; route health on a Monitoring tab; Monitoring tab order; host Force HTTPS greyed out when forced globally; selected hosts stay visible while filtering; API token scope selects; centred help.
+
+### Fixed
+- Setup guide closable before Caddy was built; dashboard log colours; clipped sidebar brand.
+
 ## [2026.12.01.1610] - 2026-12-01
 
 ### Added
