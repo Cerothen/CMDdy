@@ -3973,6 +3973,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               ${['traffic', 'performance', 'health', 'requests', 'threats'].map((t) => `<label class="toggle-label block"><input type="checkbox" class="h-sapi-t" value="${t}" ${((h.stats_api || {}).types || []).includes(t) ? 'checked' : ''}> ${esc(statsTypeLabel(t))}</label>`).join('')}
             </div></div>
           </fieldset>
+          ${(h.import_notes || '').trim() ? `<fieldset class="fieldset" id="h-import-box"><legend>Record Import Information</legend>
+          <p class="muted small">What the import could not convert. Not written to the Caddyfile; clear it once dealt with.</p>
+          <div class="form-group"><textarea id="h-import-notes" rows="6" class="code-input">${esc(h.import_notes)}</textarea></div>
+          </fieldset>` : ''}
         </div>
 
         <!-- ADVANCED -->
@@ -4242,7 +4246,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         request_log: { mode: v('#h-rq-mode'), categories: readCats(ov.el, 'hrq') },
         lan_only: c('#h-lan-only'), ip_match_type: v('#h-ip-type'), ip_match_not: v('#h-ip-not') === '1', ip_match_values: $('#h-ip-values').value.trim(),
         forward_auth_id: null, basic_auth_group_id: null, auth_bypass_paths: '',
-        color: v('#h-color'), notes: $('#h-notes').value.trim(), security_tag: tagsOf(v('#h-tag')).join('\n'),
+        color: v('#h-color'), notes: $('#h-notes').value.trim(), import_notes: $('#h-import-notes') ? $('#h-import-notes').value.trim() : (h.import_notes || ''), security_tag: tagsOf(v('#h-tag')).join('\n'),
         stats_api: { mode: v('#h-sapi-mode'), types: [...ov.$$('.h-sapi-t')].filter((x) => x.checked).map((x) => x.value) },
         crowdsec_enabled: c('#h-crowdsec'), fail2ban_enabled: type !== 'l4' && c('#h-fail2ban'), fail2ban_file: v('#h-fail2ban-file'),
         health: healthIn,

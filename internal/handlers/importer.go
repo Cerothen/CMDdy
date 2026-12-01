@@ -159,10 +159,10 @@ func (h *Handler) handleImportApply(w http.ResponseWriter, r *http.Request) {
 		order++
 		if len(p.Notes) > 0 {
 			note := "Imported from " + p.Source + ".\n- " + strings.Join(p.Notes, "\n- ")
-			if host.Notes != "" {
-				note += "\n\n" + host.Notes
+			if host.ImportNotes != "" {
+				note += "\n\n" + host.ImportNotes
 			}
-			host.Notes = note
+			host.ImportNotes = note
 		}
 		if err := h.importRefs(r, &p.Candidate, &host); err != nil {
 			skipped = append(skipped, host.Name+": "+err.Error())
