@@ -6429,6 +6429,23 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (key.startsWith('dns:')) return Array.isArray(state.caps.dns_providers) && state.caps.dns_providers.includes(key.slice(4));
     return Boolean(state.caps[key]);
   }
+  // Hides supported-plugin rows (and empty category headers) that don't match the search box.
+  function filterSupportedPlugins() {
+    const wrap = document.getElementById('supported-plugins');
+    const box = document.getElementById('sp-search');
+    if (!wrap || !box) return;
+    const terms = box.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = new Set();
+    wrap.querySelectorAll('tr.sp-row').forEach((tr) => {
+      const text = tr.textContent.toLowerCase();
+      const ok = terms.every((t) => text.includes(t));
+      tr.classList.toggle('hidden', !ok);
+      if (ok) shown.add(tr.dataset.cat);
+    });
+    wrap.querySelectorAll('tr.sp-cat').forEach((tr) => tr.classList.toggle('hidden', !shown.has(tr.dataset.cat)));
+    const empty = wrap.querySelector('#sp-empty');
+    if (empty) empty.classList.toggle('hidden', shown.size > 0);
+  }
   async function loadSupportedPlugins() {
     const wrap = document.getElementById('supported-plugins');
     if (!wrap) return;
@@ -6449,12 +6466,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <td>${inBin ? '<span class="badge badge-accent">in this binary</span>' : '<span class="badge badge-muted">not installed</span>'}</td></tr>`;
       }).join('')}`;
       }).join('')}</tbody></table></div>
+      <p class="muted hidden" id="sp-empty">No plugins match the search.</p>
       <p class="muted small">Ticked plugins are in the next build. Every feature works without them: options that need a plugin are shown greyed out with its name until a Caddy with it is running.</p>
       ${editable ? `<div class="btn-row sp-quick">
         <button type="button" class="btn btn-secondary btn-sm" id="sp-all-features" title="caddy-l4, GeoIP, fail2ban, CrowdSec, caddy-security, rate limits, remote host, and the DNS provider set on the TLS page">Select all feature plugins</button>
         <button type="button" class="btn btn-ghost btn-sm" id="sp-all" title="Also every DNS provider; makes a bigger binary">Select everything (all DNS providers)</button>
         <button type="button" class="btn btn-ghost btn-sm" id="sp-none">Clear these</button>
         <span class="muted small" id="sp-quick-msg"></span></div>` : ''}`;
+    filterSupportedPlugins();
     // Quick picks: add (or remove) many supported plugins at once.
     const bulk = async (want, btn) => {
       const msg = wrap.querySelector('#sp-quick-msg');
@@ -8629,7 +8648,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <button id="btn-build-caddy" class="btn btn-primary btn-sm">Build Caddy</button>
           </div>` : ''}
         </div>
-        <h4>Plugins CMDdy supports</h4>
+        <div class="sp-head"><h4>Plugins CMDdy supports</h4>
+          <input type="search" id="sp-search" class="input-sm" placeholder="Search plugins..." aria-label="Search plugins"></div>
         <div id="supported-plugins"><p class="muted">Loading...</p></div>
         ${editable ? `
           <h4>Other modules</h4>
@@ -8655,6 +8675,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>`;
 
     document.getElementById('btn-refresh-caps').onclick = async () => { await loadCapabilities(); renderPlugins(); };
+    document.getElementById('sp-search').oninput = filterSupportedPlugins;
     const addPlugin = async (path, version = '') => {
       try {
         let v = version;
