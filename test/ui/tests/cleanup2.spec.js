@@ -227,3 +227,39 @@ test('IP access lists accept list URLs with a refresh interval and show their do
   expect(mine.rules[0]).toMatchObject({ type: 'url', action: 'deny', refresh_hours: 6 });
   await api(page, 'DELETE', `/api/access-lists/${mine.id}`);
 });
+
+test('Settings > Updates lists recent releases with install buttons and warns before a downgrade', async ({ page }) => {
+  const errors = watchErrors(page);
+  const releases = Array.from({ length: 8 }, (_, i) => {
+    const tag = `v2026.0${8 - i}.01.0000`;
+    return { tag, url: `https://github.com/Cerothen/CMDdy/releases/tag/${tag}`, notes: `### New\n- Thing ${i}`, prerelease: i % 2 === 0,
+      published: `2026-0${8 - i}-01T00:00:00Z`, installed: i === 3, older: i > 3 };
+  });
+  let installed = null;
+  await page.route('**/api/updates/releases', (route) => route.fulfill({ json: { current: '2026.05.01.0000', releases, install: { kind: 'portable', self_update: true } } }));
+  await page.route('**/api/updates/install', (route) => { installed = route.request().postDataJSON(); return route.fulfill({ status: 409, json: { error: 'test stop' } }); });
+  await signIn(page);
+  await page.goto('/#/settings/updates');
+  const card = page.locator('#upd-releases-card');
+  const rows = card.locator('.rel-row');
+  await expect(rows).toHaveCount(8);
+  await expect(rows.nth(0).locator('.rel-link')).toHaveAttribute('href', releases[0].url);
+  await expect(rows.nth(0)).toContainText('pre-release');
+  await expect(rows.nth(1)).toContainText('release');
+  await expect(rows.nth(3).locator('.rel-install')).toHaveCount(0); // the running version
+  await expect(rows.nth(3)).toContainText('installed');
+  await rows.nth(0).locator('.rel-notes summary').click();
+  await expect(rows.nth(0).locator('.rel-notes')).toContainText('Thing 0');
+
+  // Older release: a downgrade warning; cancelling installs nothing.
+  await rows.nth(5).locator('.rel-install').click();
+  const dlg = page.locator('.modal-card', { hasText: 'Downgrade CMDdy?' });
+  await expect(dlg).toContainText('not supported');
+  await dlg.locator('[data-act="no"]').click();
+  expect(installed).toBeNull();
+  // Newer release: installs that tag.
+  await rows.nth(0).locator('.rel-install').click();
+  await page.locator('[data-act="yes"]').click();
+  await expect.poll(() => installed).toEqual({ tag: releases[0].tag });
+  expect(errors.filter((e) => !e.includes('409')), errors.join('\n')).toEqual([]);
+});
