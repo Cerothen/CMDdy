@@ -909,7 +909,9 @@ option:disabled { color: var(--text-muted); }
 
 /* bulk actions */
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 6px 2px 10px; }
-.bulk-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bulk-actions.hidden { display: none; }
+.bulk-menu .menu-pop { left: 0; right: auto; }
 .bulk-sel { align-self: center; margin: 0 2px 0 0; width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 .bulk-field { display: grid; grid-template-columns: 210px 1fr; gap: 10px; align-items: start; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .bulk-field .form-group { margin: 0; }

@@ -2883,16 +2883,23 @@
         ${editable ? `<div class="bulk-bar" id="bulk-bar">
           <label class="toggle-label"><input type="checkbox" id="bulk-all"> <span id="bulk-count">Select hosts for bulk actions</span></label>
           <span class="bulk-actions hidden" id="bulk-actions">
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="enable">Enable</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="disable">Disable</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="maint_on" title="Show visitors a maintenance page">Maintenance on</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="maint_off">Maintenance off</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="add_tag">Add tag</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="remove_tag">Remove tag</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="health">Health check...</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="color">Colour...</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="export">Export</button>
-            <button type="button" class="btn btn-danger btn-sm" data-bulk="delete">Delete</button>
+            <div class="menu-wrap bulk-menu"><button type="button" class="btn btn-primary btn-sm menu-btn" id="bulk-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="bulk-menu">Bulk Actions &#9662;</button>
+              <div class="menu-pop hidden" role="menu" id="bulk-menu">
+                <button type="button" role="menuitem" class="menu-item" data-bulk="enable">Enable</button>
+                <button type="button" role="menuitem" class="menu-item" data-bulk="disable">Disable</button>
+                <div class="menu-sep" role="separator"></div>
+                <button type="button" role="menuitem" class="menu-item" data-bulk="maint_on" title="Show visitors a maintenance page">Maintenance on</button>
+                <button type="button" role="menuitem" class="menu-item" data-bulk="maint_off">Maintenance off</button>
+                <div class="menu-sep" role="separator"></div>
+                <button type="button" role="menuitem" class="menu-item" data-bulk="add_tag">Add tag...</button>
+                <button type="button" role="menuitem" class="menu-item" data-bulk="remove_tag">Remove tag...</button>
+                <div class="menu-sep" role="separator"></div>
+                <button type="button" role="menuitem" class="menu-item" data-bulk="export">Export (as one file)</button>
+                <button type="button" role="menuitem" class="menu-item" data-bulk="export_zip">Export (as zip)</button>
+                <button type="button" role="menuitem" class="menu-item" data-bulk="color">Colour...</button>
+                <div class="menu-sep" role="separator"></div>
+                <button type="button" role="menuitem" class="menu-item menu-danger" data-bulk="delete">Delete</button>
+              </div></div>
             <button type="button" class="btn btn-ghost btn-sm" id="bulk-clear">Clear selection</button>
           </span>
         </div>` : ''}
@@ -3101,7 +3108,8 @@
       document.querySelectorAll('#sites-list .bulk-sel').forEach((cb) => { cb.checked = false; });
       syncBulkBar();
     };
-    document.querySelectorAll('#bulk-actions [data-bulk]').forEach((b) => { b.onclick = () => runBulk(b.dataset.bulk); });
+    bindMenus(document.getElementById('bulk-bar'));
+    document.querySelectorAll('#bulk-actions [data-bulk]').forEach((b) => { b.onclick = () => { closeMenus(); runBulk(b.dataset.bulk); }; });
   }
 
   async function runBulk(action, extra = {}) {
@@ -3115,7 +3123,6 @@
       if (!tag || !tag.trim()) return;
       body.tag = tag.trim();
     }
-    if (action === 'health' && !extra.health) { openBulkHealth(); return; }
     if (action === 'color' && !('color' in extra)) { openBulkColour(); return; }
     if (action === 'maint_on' && !await confirmAction(`Put ${ids.length} host(s) into maintenance? Visitors see a maintenance page until you end it.
 
@@ -3125,16 +3132,17 @@ ${list}`)) return;
 ${list}
 
 A snapshot of the current settings is kept in Settings → History & backup after your last apply.`)) return;
-    if (action === 'export') {
+    if (action === 'export' || action === 'export_zip') {
       try {
         const res = await fetch('/api/hosts/bulk', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Export failed (${res.status})`); }
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
-        const a = document.createElement('a'); a.href = url; a.download = `hosts-${new Date().toISOString().slice(0, 10)}.hosts.json`;
+        const day = new Date().toISOString().slice(0, 10);
+        const a = document.createElement('a'); a.href = url; a.download = action === 'export_zip' ? `hosts-${day}.zip` : `hosts-${day}.hosts.json`;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 2000);
-        Toast.show(`Exported ${ids.length} host(s). Import the file with "Import hosts".`, 'success');
+        Toast.show(action === 'export_zip' ? `Exported ${ids.length} host(s), one file each. Import a file with "Import hosts".` : `Exported ${ids.length} host(s). Import the file with "Import hosts".`, 'success');
       } catch (e) { Toast.show(e.message, 'error'); }
       return;
     }
@@ -3148,70 +3156,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       afterHostChange();
       validateSoon();
     } catch (e) { Toast.show(e.message, 'error'); }
-  }
-
-  async function openBulkHealth() {
-    const g = await API.get('/api/health/settings').catch(() => ({}));
-    const n = state.selectedHosts.size;
-    const row = (key, label, input) => `<div class="bulk-field"><label class="toggle-label"><input type="checkbox" class="bh-on" data-key="${key}"> ${label}</label><div class="bulk-input">${input}</div></div>`;
-    const ov = openOverlay(`Health check for ${n} host${n === 1 ? '' : 's'}`, `
-      <p class="muted">Tick the settings to change; the others stay as they are on each host. Blank values go back to the global default.</p>
-      ${row('mode', 'Check type', `<select id="bh-mode">${opt('', `Global default (${g.mode || 'tcp'})`, '')}${opt('tcp', 'TCP connect', '')}${opt('ping', 'Ping', '')}${opt('http', 'HTTP(S) request', '')}${opt('off', 'Off', '')}</select>`)}
-      ${row('target', 'Target', '<input type="text" id="bh-target" placeholder="blank = each host\'s upstream, or a path like /health">')}
-      ${row('interval_sec', 'Check every', `<div class="form-group">${durField('bh-interval', null, { placeholder: `${durStr(g.interval_sec || 30)} (global)`, min: 5, max: 86400 })}</div>`)}
-      ${row('timeout_sec', 'Timeout', `<div class="form-group">${durField('bh-timeout', null, { placeholder: `${durStr(g.timeout_sec || 5)} (global)`, min: 1, max: 600 })}</div>`)}
-      ${row('expect_status', 'Expected status (HTTP)', `<input type="text" id="bh-status" placeholder="${esc(g.expect_status || '200-399')} (global)">`)}
-      ${row('down_page', 'Show the down page', `<select id="bh-page">${opt('', `Global default (${g.down_page ? 'on' : 'off'})`, '')}${opt('on', 'On', '')}${opt('off', 'Off', '')}</select>`)}
-      ${row('down_after_sec', 'Down page after', `<div class="form-group">${durField('bh-after', null, { placeholder: `${durStr(g.down_after_sec ?? 120)} (global)`, max: 86400 })}</div>`)}
-      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="bh-cancel">Cancel</button><button type="button" class="btn btn-primary" id="bh-go">Apply to ${n} host${n === 1 ? '' : 's'}</button></div>`, { large: true });
-    bindDurInputs(ov.el);
-    ov.$$('.bulk-input input, .bulk-input select').forEach((el) => {
-      el.addEventListener('input', () => { const cb = el.closest('.bulk-field').querySelector('.bh-on'); cb.checked = true; });
-      el.addEventListener('change', () => { const cb = el.closest('.bulk-field').querySelector('.bh-on'); cb.checked = true; });
-    });
-    ov.$('#bh-cancel').onclick = ov.close;
-    ov.$('#bh-go').onclick = async () => {
-      const fields = [...ov.$$('.bh-on:checked')].map((c) => c.dataset.key);
-      if (!fields.length) { Toast.show('Tick at least one setting to change', 'error'); return; }
-      let health;
-      try {
-        health = {
-          mode: ov.$('#bh-mode').value, target: ov.$('#bh-target').value.trim(),
-          interval_sec: readDur(ov.el, 'bh-interval'), timeout_sec: readDur(ov.el, 'bh-timeout'),
-          expect_status: ov.$('#bh-status').value.trim(), down_page: ov.$('#bh-page').value, down_after_sec: readDur(ov.el, 'bh-after'),
-        };
-      } catch (err) { Toast.show(err.message, 'error'); return; }
-      ov.close();
-      runBulk('health', { health, health_fields: fields });
-    };
-  }
-
-  function afterHostChange() {
-    loadSitesList();
-    refreshTopbarStatus();
-  }
-
-  async function saveHostOrder(ids) {
-    try {
-      await API.put('/api/hosts/reorder', { ids });
-      Toast.show('Order updated (pending apply)', 'info');
-    } catch (e) { Toast.show(e.message, 'error'); }
-    afterHostChange();
-  }
-
-  // hostOrderInsertBefore moves the selected ids (keeping their order) to just above target.
-  function hostOrderInsertBefore(ids, selected, target) {
-    const moving = ids.filter((id) => selected.has(id));
-    const rest = ids.filter((id) => !selected.has(id));
-    const at = rest.indexOf(target);
-    if (!moving.length || at < 0) return ids;
-    return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
-  }
-
-  function insertSelectedBefore(targetId) {
-    const ids = (state.siteHosts || []).map((h) => h.id);
-    const next = hostOrderInsertBefore(ids, state.selectedHosts, targetId);
-    if (next.join() !== ids.join()) saveHostOrder(next);
   }
 
   function openBulkColour() {

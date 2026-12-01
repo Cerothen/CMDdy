@@ -450,3 +450,32 @@ test('API reference is one table grouped by section headers, with filtering', as
   await expect(page.locator('#api-empty')).toBeVisible();
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('sites: Bulk Actions dropdown appears with a selection and deletes after confirming', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const r = await api(page, 'POST', '/api/hosts', { name: 'bulk-menu', hostnames: `bulk-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
+  const id = r.data.id;
+  await page.goto('/#/sites');
+  await expect(page.locator('#bulk-menu-btn')).toBeHidden();
+  await page.locator(`.site-card[data-id="${id}"] .bulk-sel`).check();
+  await expect(page.locator('#bulk-menu-btn')).toHaveText(/Bulk Actions/);
+  await page.locator('#bulk-menu-btn').click();
+  const menu = page.locator('#bulk-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.locator('[data-bulk]')).toHaveText(['Enable', 'Disable', 'Maintenance on', 'Maintenance off', 'Add tag...', 'Remove tag...',
+    'Export (as one file)', 'Export (as zip)', 'Colour...', 'Delete']);
+  const del = menu.locator('[data-bulk="delete"]');
+  await expect(del).toHaveClass(/menu-danger/);
+  await del.click();
+  const dlg = page.locator('.modal-card', { hasText: 'Delete 1 host(s)' });
+  await expect(dlg.locator('[data-act="yes"]')).toHaveClass(/btn-danger/);
+  await dlg.locator('[data-act="no"]').click();
+  expect((await api(page, 'GET', `/api/hosts/${id}`)).status).toBe(200);
+  await page.locator('#bulk-menu-btn').click();
+  await menu.locator('[data-bulk="delete"]').click();
+  await page.locator('.modal-card [data-act="yes"]').click();
+  await expect.poll(async () => (await api(page, 'GET', `/api/hosts/${id}`)).status).toBe(404);
+  await expect(page.locator('#bulk-menu-btn')).toBeHidden();
+  expect(errors).toEqual([]);
+});
