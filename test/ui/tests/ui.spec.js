@@ -536,13 +536,16 @@ test('route editor has load balancing, upstreams, headers and its own health che
   await page.click('#btn-add-route');
   const dlg = page.locator('#route-form');
   await expect(dlg.locator('legend', { hasText: 'Load balancer' })).toBeVisible();
+  await expect(dlg.locator('legend', { hasText: 'Upstream request headers' })).toHaveCount(1); // not nested in a second section
   await expect(dlg.locator('legend', { hasText: 'Upstream request headers' })).toBeVisible();
+  await expect(page.locator('#rh-mode')).toBeHidden(); // health check lives on the Monitoring tab
   await page.fill('#r-path', '/api/*');
   await dlg.locator('#r-upstreams .ep-host').first().fill('10.0.0.20');
   await dlg.locator('#r-upstreams .ep-pt').first().fill('9000');
   await page.click('#r-up-add');
   await dlg.locator('#r-upstreams .ep-host').nth(1).fill('10.0.0.21');
   await page.selectOption('#rl-lb-policy', 'round_robin');
+  await page.locator('.tab-btn[data-tab="health"]').last().click();
   await expect(page.locator('#rh-target')).toBeHidden();
   await page.selectOption('#rh-mode', 'http');
   await page.fill('#rh-target', '/api/health');
