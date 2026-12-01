@@ -140,3 +140,23 @@ test('Settings > Caddy shows the supervisor on top, live logs at the bottom and 
   await expect(page.locator('#settings-supervisor-card')).toBeHidden();
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Settings > SSH tunnel: statistics open in a dialog from a card at the top, the log stays at the bottom', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/settings/tunnel');
+  const cards = page.locator('#tunnel-pane > .card');
+  await expect(cards.first()).toHaveAttribute('id', 'tn-top-card');
+  await expect(cards.last()).toContainText('Tunnel log');
+  await expect(page.locator('#tunnel-pane #tn-status')).toHaveCount(0);
+  await expect(page.locator('#tunnel-pane #tn-hist')).toHaveCount(0);
+  await page.click('#tn-stats-btn');
+  const dlg = page.locator('.modal-card', { hasText: 'Tunnel stats' });
+  await expect(dlg.locator('#tn-status')).toBeVisible();
+  await expect(dlg.locator('#tn-hist')).not.toContainText('Loading...');
+  await dlg.locator('#tn-ranges .tab-btn[data-range="hour"]').click();
+  await expect(dlg.locator('#tn-ranges .tab-btn[data-range="hour"]')).toHaveClass(/active/);
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
