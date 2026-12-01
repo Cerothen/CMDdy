@@ -353,6 +353,7 @@ tbody tr:hover { background: var(--row-hover); }
 .toast-container { z-index: 10000; }
 .toast-warning { border-left: 4px solid var(--warning); }
 .btn-xs { padding: 1px 7px; font-size: 0.72rem; }
+.sp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .sp-cat th { background: var(--bg-elevated); color: var(--text); text-transform: none; font-size: 0.85rem; padding-top: 10px; }
 .btn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .input-sm { padding: 5px 10px !important; font-size: 0.82rem !important; width: 180px !important; }
