@@ -5,7 +5,10 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
+	"os/exec"
 	"runtime"
+	"strconv"
 	"sync"
 	"time"
 
@@ -143,6 +146,23 @@ func (m *Manager) Install() error {
 func (m *Manager) install(rel Release) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
+	if in := m.info(); in.Kind == KindPackage {
+		// The package manager replaces CMDdy and restarts the service: hand the update to
+		// "cmddy --update" running outside this service, which stops it first.
+		err := Detach(PackageUpdateCommand(m.Exe, rel.Tag, os.Geteuid() == 0))
+		if err != nil {
+			log.Printf("update to %s failed: %v", rel.Tag, err)
+			m.mu.Lock()
+			m.st.Installing, m.st.InstallError = false, err.Error()
+			m.mu.Unlock()
+			return
+		}
+		log.Printf("started the %s update of %s to %s", in.Manager, m.Version, rel.Tag)
+		if m.OnInstalled != nil {
+			m.OnInstalled(m.Version, rel.Tag)
+		}
+		return
+	}
 	bin, err := Download(ctx, m.client(), &rel, runtime.GOOS, runtime.GOARCH, m.ua())
 	if err == nil {
 		err = Replace(m.Exe, bin, rel.Tag)
@@ -193,4 +213,21 @@ func (m *Manager) Run(stop <-chan struct{}) {
 			}
 		}
 	}
+}
+
+// PackageUpdateCommand is the command that installs tag with "cmddy --update" outside
+// the running service: through systemd-run where systemd runs (so stopping the service
+// doesn't stop the update) and through sudo when not running as root.
+func PackageUpdateCommand(exe, tag string, root bool) []string {
+	argv := []string{exe, "--update", "--update-to", tag}
+	if _, err := os.Stat("/run/systemd/system"); err == nil {
+		if _, err := exec.LookPath("systemd-run"); err == nil {
+			unit := "cmddy-update-" + strconv.FormatInt(time.Now().Unix(), 10)
+			argv = append([]string{"systemd-run", "--collect", "--quiet", "--unit", unit, "--"}, argv...)
+		}
+	}
+	if !root {
+		argv = append([]string{"sudo", "-n"}, argv...)
+	}
+	return argv
 }

@@ -296,3 +296,69 @@ func TestReplace(t *testing.T) {
 		}
 	}
 }
+
+func TestPackageManagerAndAssets(t *testing.T) {
+	no := func(string) bool { return false }
+	noGlob := func(string) ([]string, error) { return nil, nil }
+	noRead := func(string) ([]byte, error) { return nil, os.ErrNotExist }
+	if pm := packageManager("freebsd", no, noGlob, noRead, no); pm != PMPkg {
+		t.Errorf("freebsd = %q", pm)
+	}
+	if pm := packageManager("linux", func(p string) bool { return p == "/var/lib/dpkg/info/cmddy.list" }, noGlob, noRead, no); pm != PMDpkg {
+		t.Errorf("dpkg = %q", pm)
+	}
+	if pm := packageManager("linux", no, func(string) ([]string, error) { return []string{"x"}, nil }, noRead, no); pm != PMPacman {
+		t.Errorf("pacman = %q", pm)
+	}
+	apk := func(string) ([]byte, error) { return []byte("C:x\nP:cmddy\nV:1\n"), nil }
+	if pm := packageManager("linux", no, noGlob, apk, no); pm != PMApk {
+		t.Errorf("apk = %q", pm)
+	}
+	if pm := packageManager("linux", no, noGlob, noRead, func(n string) bool { return n == "rpm" }); pm != PMRpm {
+		t.Errorf("rpm = %q", pm)
+	}
+	r := Release{Tag: "v2026.12.01.0512", Assets: []Asset{
+		{Name: "cmddy_2026.12.01.0512_amd64.deb"}, {Name: "cmddy-2026.12.01.0512-1.x86_64.rpm"},
+		{Name: "cmddy-2026.12.01.0512-1-x86_64.pkg.tar.zst"}, {Name: "cmddy_2026.12.01.0512-r1_x86_64.apk"},
+		{Name: "cmddy-2026.12.01.0512-opnsense-amd64.pkg"},
+	}}
+	for pm, want := range map[string]string{
+		PMDpkg: "cmddy_2026.12.01.0512_amd64.deb", PMRpm: "cmddy-2026.12.01.0512-1.x86_64.rpm",
+		PMPacman: "cmddy-2026.12.01.0512-1-x86_64.pkg.tar.zst", PMApk: "cmddy_2026.12.01.0512-r1_x86_64.apk",
+		PMPkg: "cmddy-2026.12.01.0512-opnsense-amd64.pkg",
+	} {
+		if a, ok := r.PackageAsset(pm, "amd64"); !ok || a.Name != want {
+			t.Errorf("%s asset = %q, want %q", pm, a.Name, want)
+		}
+		if InstallCommand(pm, "/x") == nil {
+			t.Errorf("%s has no install command", pm)
+		}
+	}
+	if _, ok := r.PackageAsset(PMDpkg, "arm64"); ok {
+		t.Error("no arm64 .deb in this release")
+	}
+}
+
+func TestPackageInfoPermission(t *testing.T) {
+	in := InstallInfo{Kind: KindPackage}
+	got := packageInfo(in, PMDpkg, false, "cmddy")
+	if got.SelfUpdate || !strings.Contains(got.Reason, "lacks the permission") || got.Manager != PMDpkg {
+		t.Errorf("no permission: %+v", got)
+	}
+	if got := packageInfo(in, PMDpkg, true, "root"); !got.SelfUpdate || got.Reason != "" {
+		t.Errorf("root: %+v", got)
+	}
+	if got := packageInfo(in, "", true, "root"); got.SelfUpdate {
+		t.Errorf("unknown manager must not self-update: %+v", got)
+	}
+}
+
+func TestPackageUpdateCommand(t *testing.T) {
+	argv := PackageUpdateCommand("/usr/bin/cmddy", "v2026.12.01.0512", false)
+	if argv[0] != "sudo" || argv[len(argv)-1] != "v2026.12.01.0512" || argv[len(argv)-3] != "--update" {
+		t.Errorf("argv = %v", argv)
+	}
+	if argv := PackageUpdateCommand("/usr/bin/cmddy", "v1", true); argv[0] == "sudo" {
+		t.Errorf("root must not use sudo: %v", argv)
+	}
+}
