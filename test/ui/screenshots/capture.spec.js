@@ -61,8 +61,10 @@ test('seed demo data', async ({ page }) => {
   await api(page, 'POST', '/api/tokens', { name: 'Backup script', admin: true });
   await api(page, 'POST', '/api/threat/bans', { ip: '203.0.113.7', duration: 86400, reason: 'too many failed sign-ins' });
   await api(page, 'POST', '/api/threat/bans', { ip: '198.51.100.23', duration: 0, reason: 'scanner' });
-  const start = await api(page, 'POST', '/api/caddy/start');
-  expect(start.status, JSON.stringify(start.data)).toBeLessThan(300);
+  // CMDdy starts Caddy itself; reload so it serves the demo hosts.
+  let res = await api(page, 'POST', '/api/caddy/reload');
+  if (res.status >= 300) res = await api(page, 'POST', '/api/caddy/start');
+  expect(res.status, JSON.stringify(res.data)).toBeLessThan(300);
 });
 
 test('login page', async ({ page }) => {
