@@ -4697,9 +4697,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>Prepend path prefix</label><input type="text" id="r-prepend" value="${esc(r.prepend_prefix)}"></div>
             </div>
           </fieldset>
-          <fieldset class="fieldset rt-section" data-type="reverse_proxy"><legend>Upstream request headers</legend>
-            ${proxyHeadersHtml('r', r.proxy_headers, { websocket: r.websocket })}
-          </fieldset>
+          <div class="rt-section" data-type="reverse_proxy">${proxyHeadersHtml('r', r.proxy_headers, { websocket: r.websocket })}</div>
           <fieldset class="fieldset rt-section" data-type="reverse_proxy">${routeHealthHtml(r.health, host)}</fieldset>
           <fieldset class="fieldset rt-section" data-type="static"><legend>Target</legend>
             <div class="form-row">
