@@ -5,12 +5,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +48,7 @@ type certWatch struct {
 	mu       sync.Mutex
 	fileMods map[string]time.Time // custom certificate files and their last modification time
 	lastSeen []certInUse
+	missing  []certInUse // hostnames in use with no certificate yet (Cert is nil)
 	lastRun  time.Time
 }
 
@@ -195,7 +198,7 @@ func (h *Handler) checkCertificates() {
 		return best
 	}
 
-	var seen []certInUse
+	var seen, missing []certInUse
 	byFP := map[string]int{}
 	customByName := map[string]string{}
 	for f, ho := range custom {
@@ -220,6 +223,9 @@ func (h *Handler) checkCertificates() {
 			}
 		}
 		if cert == nil {
+			if file == "" {
+				missing = append(missing, certInUse{Hostnames: []string{name}, Hosts: hostList, AutoRenews: true})
+			}
 			continue
 		}
 		// Caddy still serves an older certificate than the renewed one in storage.
@@ -243,6 +249,8 @@ func (h *Handler) checkCertificates() {
 	}
 	h.certw.mu.Lock()
 	h.certw.lastSeen = seen
+	sort.Slice(missing, func(i, j int) bool { return missing[i].Hostnames[0] < missing[j].Hostnames[0] })
+	h.certw.missing = missing
 	h.certw.lastRun = time.Now()
 	h.certw.mu.Unlock()
 
@@ -291,6 +299,9 @@ func (h *Handler) notifyCertExpiry(seen []certInUse) {
 		ev := notify.Event{Kind: models.NotifyCertExpiry, Key: "cert:" + fingerprint(c) + ":" + strconv.Itoa(bucket)}
 		why := "Caddy should already have renewed it, so renewal is failing: check the Caddy log (Logs page) for ACME errors, " +
 			"that the hostnames still point at this server (or the DNS-01 credentials are valid), and that Caddy is running."
+		if st, ok := h.issuanceFor(e.Hostnames); ok && st.Failing() {
+			why += " Caddy's last error: " + st.LastError
+		}
 		if !e.AutoRenews {
 			why = "It is a certificate file set on the host (" + e.File + "), which Caddy cannot renew. Replace the file " +
 				"with a renewed certificate: CMDdy reloads Caddy automatically when the file changes."
@@ -340,13 +351,76 @@ type certInUseView struct {
 	Source     string    `json:"source"`
 	File       string    `json:"file,omitempty"`
 	AutoRenews bool      `json:"auto_renews"`
-	Status     string    `json:"status"` // ok, renew_due (Caddy renews soon), failing, expired
+	// ok, renew_due (Caddy renews soon), failing, expired, obtaining (no certificate yet,
+	// Caddy is trying) or not_issued (no certificate and Caddy failed or gave no sign of trying)
+	Status      string    `json:"status"`
+	LastError   string    `json:"last_error,omitempty"` // Caddy's last issuance error, sanitized
+	LastErrorAt time.Time `json:"last_error_at,omitempty"`
+	LastAttempt time.Time `json:"last_attempt,omitempty"`
+}
+
+// issuanceGrace is how long a missing certificate counts as "obtaining" after Caddy
+// started or last tried, before it is reported as not issued.
+const issuanceGrace = 15 * time.Minute
+
+// issuanceFor returns what Caddy last logged for any of the names, the latest first,
+// with the error made safe to show.
+func (h *Handler) issuanceFor(names []string) (certs.IssuanceState, bool) {
+	if h.issuance == nil {
+		return certs.IssuanceState{}, false
+	}
+	var best certs.IssuanceState
+	found := false
+	for _, n := range names {
+		st, ok := h.issuance.Lookup(n)
+		if !ok {
+			continue
+		}
+		if !found || st.LastErrorAt.After(best.LastErrorAt) || st.LastAttempt.After(best.LastAttempt) {
+			best, found = st, true
+		}
+	}
+	if found && best.LastError != "" {
+		best.LastError = certs.SanitizeIssuanceError(best.LastError, h.dnsSecretValues())
+	}
+	return best, found
+}
+
+// dnsSecretValues are the stored DNS provider credentials, removed from errors shown.
+func (h *Handler) dnsSecretValues() []string {
+	tc, err := h.db.GetTLSConfig()
+	if err != nil || tc == nil || strings.TrimSpace(tc.DNSCredentials) == "" {
+		return nil
+	}
+	creds := map[string]string{}
+	if json.Unmarshal([]byte(tc.DNSCredentials), &creds) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(creds))
+	for _, v := range creds {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// missingStatus decides between obtaining and not_issued for a name with no certificate.
+func missingStatus(st certs.IssuanceState, running bool, startedAt, now time.Time) string {
+	if st.Failing() {
+		return "not_issued"
+	}
+	if running && (now.Sub(startedAt) < issuanceGrace || now.Sub(st.LastAttempt) < issuanceGrace) {
+		return "obtaining"
+	}
+	return "not_issued"
 }
 
 func (h *Handler) certsInUseView() map[string]any {
 	h.certw.mu.Lock()
-	seen, at := h.certw.lastSeen, h.certw.lastRun
+	seen, missing, at := h.certw.lastSeen, h.certw.missing, h.certw.lastRun
 	h.certw.mu.Unlock()
+	status := h.supervisor.Status()
 	days := h.db.GetNotifySettings().CertDays
 	out := []certInUseView{}
 	now := time.Now()
@@ -362,6 +436,20 @@ func (h *Handler) certsInUseView() map[string]any {
 			v.Status = "failing"
 		case e.AutoRenews && left <= c.NotAfter.Sub(c.NotBefore)/3:
 			v.Status = "renew_due"
+		}
+		if v.Status != "ok" && e.AutoRenews {
+			if st, ok := h.issuanceFor(e.Hostnames); ok && st.Failing() {
+				v.LastError, v.LastErrorAt = st.LastError, st.LastErrorAt
+			}
+		}
+		out = append(out, v)
+	}
+	for _, e := range missing {
+		st, _ := h.issuanceFor(e.Hostnames)
+		v := certInUseView{Hostnames: e.Hostnames, Hosts: uniq(e.Hosts), AutoRenews: true, Source: "none",
+			Status: missingStatus(st, status.Running, status.StartedAt, now), LastAttempt: st.LastAttempt}
+		if st.Failing() {
+			v.LastError, v.LastErrorAt = st.LastError, st.LastErrorAt
 		}
 		out = append(out, v)
 	}

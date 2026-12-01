@@ -19,6 +19,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/auth"
 	"github.com/Cerothen/CMDdy/internal/caddy"
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/certs"
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/hoststats"
@@ -34,8 +35,9 @@ import (
 
 // Handler holds all application dependencies.
 type Handler struct {
-	certw      certWatch       // certificate reload and expiry watcher
-	uiTLS      *webtls.Manager // web UI certificate (nil = plain HTTP)
+	certw      certWatch          // certificate reload and expiry watcher
+	issuance   *certs.IssuanceLog // Caddy's certificate errors per name (from its log)
+	uiTLS      *webtls.Manager    // web UI certificate (nil = plain HTTP)
 	live       liveHub
 	routes     []apiRoute // registered API routes (for /api/openapi.json)
 	db         *database.DB
@@ -84,6 +86,8 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		threat:     threat.NewEngine(db, gen.DataDir()),
 	}
 	sup.AddLineHook(h.threat.HandleLogLine)
+	h.issuance = certs.NewIssuanceLog()
+	sup.AddLineHook(h.issuance.HandleLogLine)
 	h.history = hoststats.New(db)
 	h.health = health.NewMonitor(db, gen.DataDir(), h.history)
 	sup.AddLineHook(h.history.HandleLogLine)

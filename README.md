@@ -173,6 +173,8 @@ workflow exercises it on every change; "limited tests" means some unit tests but
   lists every certificate in Caddy's storage, with names, issuer, key type, expiry, renewal
   status and the hosts that use it. Export a certificate, or a key (admins only, logged in the audit log).
   Re-issue a certificate (the old one is kept), and export the local CA root for your devices.
+- **Why a certificate is not issued:** hostnames without a certificate show as Obtaining or Not issued, with
+  Caddy's last ACME error (secrets removed) under the status. Certificates that are not renewing show it too.
 
 ### Access control
 
