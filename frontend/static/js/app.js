@@ -287,13 +287,15 @@
       document.removeEventListener('keydown', onKey);
       if (opts.onClose) opts.onClose();
     };
+    // User-initiated closing (X, Escape, backdrop) can be refused with opts.canClose.
+    const tryClose = () => { if (!opts.canClose || opts.canClose()) close(); };
     const onKey = (e) => {
-      if (e.key === 'Escape' && overlay === overlayStack[overlayStack.length - 1]) close();
+      if (e.key === 'Escape' && overlay === overlayStack[overlayStack.length - 1]) tryClose();
     };
     document.addEventListener('keydown', onKey);
-    overlay.querySelector('.modal-x').onclick = close;
+    overlay.querySelector('.modal-x').onclick = tryClose;
     overlay.addEventListener('mousedown', (e) => {
-      if (e.target === overlay && !opts.sticky) close();
+      if (e.target === overlay && !opts.sticky) tryClose();
     });
     return {
       el: overlay, close, $: (sel) => overlay.querySelector(sel), $$: (sel) => overlay.querySelectorAll(sel),
@@ -1001,10 +1003,52 @@
     const publicNow = tc.cert_authority !== 'local' && Boolean(tc.acme_email || tc.dns_provider);
     const w = { reach: tunOn ? 'tunnel' : (publicNow ? 'direct' : 'local'), email: tc.acme_email || '', ca: ['production', 'staging', 'zerossl'].includes(tc.cert_authority) ? tc.cert_authority : 'production' };
     let step = 0;
+    // No Caddy executable yet: the guide starts by building a standard Caddy and
+    // can't be clicked through (or closed while the build runs) until it is ready.
+    const needCaddy = Boolean(state.lastStatus && state.lastStatus.caddy_available === false);
+    let cb = { state: 'idle' };
+    let cbTimer = null;
+    const cbReady = () => cb.state === 'done' || cb.caddy_available === true;
     const ov = openOverlay('Setup guide', '<div id="wz-body"></div><div class="wz-nav"><button type="button" class="btn btn-secondary" id="wz-back">Back</button><span class="muted small" id="wz-step"></span><button type="button" class="btn btn-primary" id="wz-next">Next</button></div>', {
-      large: true, onClose: () => localStorage.setItem('cmddy_setup_seen', '1'),
+      large: true,
+      sticky: needCaddy,
+      canClose: () => !needCaddy || cb.state !== 'running',
+      onClose: () => { clearTimeout(cbTimer); localStorage.setItem('cmddy_setup_seen', '1'); },
     });
     const $ = (s) => ov.el.querySelector(s);
+    const showCaddyBuild = (r) => {
+      cb = r || cb;
+      const st = $('#wz-cb-state');
+      if (!st) return;
+      const out = $('#wz-cb-out');
+      if (out && cb.output !== undefined) {
+        const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 20;
+        out.textContent = cb.output;
+        if (atEnd) out.scrollTop = out.scrollHeight;
+      }
+      st.innerHTML = cbReady()
+        ? '<span class="badge badge-accent">Caddy is ready</span> Continue with Next.'
+        : (cb.state === 'failed'
+          ? `<span class="form-error">${esc(cb.error || 'The build failed.')}</span>`
+          : 'Building Caddy (this can take several minutes)...');
+      $('#wz-cb-retry-row').classList.toggle('hidden', cb.state !== 'failed');
+      if (step === 0) $('#wz-next').disabled = !cbReady();
+    };
+    const pollCaddyBuild = async () => {
+      clearTimeout(cbTimer);
+      try { showCaddyBuild(await API.get('/api/setup/caddy-build')); } catch { /* transient; keep polling */ }
+      if (cb.state === 'running' || (cb.state === 'idle' && !cbReady())) { cbTimer = setTimeout(pollCaddyBuild, 1000); return; }
+      if (cbReady()) {
+        Toast.show(`Caddy built and in use${cb.name ? ` (${cb.name})` : ''}`, 'success');
+        await refreshTopbarStatus();
+        if (state.currentRoute === 'build') navigate('#/dashboard');
+      }
+    };
+    const startCaddyBuild = async () => {
+      if (cb.state === 'running' || cbReady()) { showCaddyBuild(); return; }
+      try { showCaddyBuild(await API.post('/api/setup/caddy-build')); } catch (e) { showCaddyBuild({ state: 'failed', error: e.message, output: cb.output }); return; }
+      pollCaddyBuild();
+    };
     const steps = [
       {
         title: 'How will people reach your sites?',
@@ -1051,7 +1095,7 @@
         },
       },
       {
-        title: w.reach === 'tunnel' ? 'The SSH tunnel' : 'Getting traffic here',
+        title: () => (w.reach === 'tunnel' ? 'The SSH tunnel' : 'Getting traffic here'),
         html: () => (w.reach === 'tunnel'
           ? `<p>${tunOn ? '<span class="badge badge-accent">Tunnel on</span> ' : ''}Set the public server's address, user and key in <a href="#/settings/tunnel" class="wz-link">Settings &rarr; SSH tunnel</a>. The page shows the one-time sshd settings the server needs (GatewayPorts) and tests the connection.</p>
              <p class="muted small">Then point your hostnames' DNS at the public server. The built-in client passes visitors' real IPs to Caddy.</p>`
@@ -1074,21 +1118,36 @@
         },
       },
     ];
+    if (needCaddy) {
+      steps.unshift({
+        title: 'Installing Caddy',
+        html: () => `<p>No Caddy executable was found, so CMDdy is building a standard Caddy for this machine and will start using it straight away. The guide continues once it is ready.</p>
+          <p id="wz-cb-state" class="small"></p>
+          <pre id="wz-cb-out" class="log-viewer build-output"></pre>
+          <div class="btn-row hidden" id="wz-cb-retry-row"><button type="button" class="btn btn-primary" id="wz-cb-retry">Try again</button><a href="#/build" class="wz-link">Open the Build Center</a></div>`,
+        bind: () => {
+          $('#wz-cb-retry').onclick = () => { cb = { state: 'idle', output: cb.output }; startCaddyBuild(); };
+          startCaddyBuild();
+        },
+        blocked: () => !cbReady(),
+      });
+    }
     const render = () => {
       const s = steps[step];
       $('#wz-body').innerHTML = `<h3 class="wz-title">${esc(typeof s.title === 'function' ? s.title() : s.title)}</h3>${s.html()}`;
       $('#wz-step').textContent = `Step ${step + 1} of ${steps.length}`;
       $('#wz-back').disabled = step === 0;
       $('#wz-next').textContent = step === steps.length - 1 ? 'Done' : 'Next';
+      $('#wz-next').disabled = Boolean(s.blocked && s.blocked());
       ov.el.querySelectorAll('.wz-link').forEach((a) => { a.addEventListener('click', () => ov.close()); });
       if (s.bind) s.bind();
     };
     $('#wz-back').onclick = () => { if (step > 0) { step--; render(); } };
     $('#wz-next').onclick = async () => {
+      if (steps[step].blocked && steps[step].blocked()) return;
       try { if (steps[step].save) await steps[step].save(); } catch (e) { Toast.show(e.message, 'error'); return; }
       if (step === steps.length - 1) { ov.close(); return; }
       step++;
-      steps[2].title = w.reach === 'tunnel' ? 'The SSH tunnel' : 'Getting traffic here';
       render();
     };
     render();
