@@ -6,7 +6,7 @@
   var KEY = 'cmddy_theme';
   // key: [name, base scheme]
   var THEMES = {
-    system: ['System (Harbour Night / Seafoam Day)', ''],
+    system: ['System (Granite / Seafoam Day)', ''],
     harbour: ['Harbour Night', 'dark'],
     seafoam: ['Seafoam Day', 'light'],
     ember: ['Midnight Ember', 'dark'],
@@ -24,21 +24,23 @@
     blossom: ['Cherry Blossom', 'light'],
     glacier: ['Glacier Day', 'light'],
   };
+  // Granite is the default theme and the dark half of System.
+  var DEFAULT = 'granite';
   var CHOICES = Object.keys(THEMES);
   var LEGACY = { dark: 'harbour', light: 'seafoam' };
   var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
 
   function get() {
-    var v = 'system';
-    try { v = window.localStorage.getItem(KEY) || 'system'; } catch (e) { /* storage blocked */ }
+    var v = DEFAULT;
+    try { v = window.localStorage.getItem(KEY) || DEFAULT; } catch (e) { /* storage blocked */ }
     v = LEGACY[v] || v;
-    return THEMES[v] ? v : 'system';
+    return THEMES[v] ? v : DEFAULT;
   }
   // resolve returns the named theme actually shown ("system" follows the OS).
   function resolve(choice) {
     choice = LEGACY[choice] || choice;
     if (THEMES[choice] && choice !== 'system') return choice;
-    return media && media.matches ? 'seafoam' : 'harbour';
+    return media && media.matches ? 'seafoam' : 'granite';
   }
   function base(choice) { return THEMES[resolve(choice)][1]; }
   function apply() {
@@ -49,7 +51,7 @@
   }
   function set(choice) {
     choice = LEGACY[choice] || choice;
-    if (!THEMES[choice]) choice = 'system';
+    if (!THEMES[choice]) choice = DEFAULT;
     try { window.localStorage.setItem(KEY, choice); } catch (e) { /* storage blocked */ }
     apply();
     try { document.dispatchEvent(new CustomEvent('cmddy-theme', { detail: { choice: choice } })); } catch (e) { /* old browser */ }
@@ -68,5 +70,5 @@
     else if (media.addListener) media.addListener(onChange);
   }
   apply();
-  window.CMDdyTheme = { get: get, set: set, next: next, resolve: resolve, base: base, list: list, choices: CHOICES.slice() };
+  window.CMDdyTheme = { get: get, set: set, next: next, resolve: resolve, base: base, list: list, choices: CHOICES.slice(), defaultTheme: DEFAULT };
 })();
