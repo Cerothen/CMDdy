@@ -471,7 +471,8 @@ tbody tr:hover { background: var(--row-hover); }
 }
 
 /* ===== CMDdy additions ===== */
-:root:not([data-theme="light"]) { --pending: #f5a623; --pending-soft: rgba(245, 166, 35, 0.10); }
+:root:not([data-theme="light"]) { --pending: #f5a623; --pending-soft: rgba(245, 166, 35, 0.10); --selected-bg: rgba(130, 120, 255, 0.16); }
+:root[data-theme="light"] { --selected-bg: rgba(90, 80, 230, 0.09); }
 .small { font-size: 0.78rem; }
 .nowrap { white-space: nowrap; }
 .toast-container { z-index: 10000; }
@@ -538,8 +539,11 @@ input[type="search"], input[type="url"] {
 /* Site cards: colour stripe, pending highlight, drag */
 .site-card { position: relative; padding-left: 12px; align-items: flex-start; }
 .site-card.has-color { border-left: 5px solid var(--host-color); }
-.site-card.pending { background: var(--pending-soft); border-color: rgba(245, 166, 35, 0.55); }
+/* Pending apply: only the border, twice as thick (inset shadow, so nothing shifts). */
+.site-card.pending, .site-card.pending:hover { border-color: var(--pending); box-shadow: inset 0 0 0 1px var(--pending); }
 .site-card.pending.has-color { border-left-color: var(--host-color); }
+/* Selected for bulk actions: a background of its own hue. */
+.site-card.selected { background: var(--selected-bg); }
 .site-card.disabled .site-info { opacity: 0.6; }
 .site-card.dragging { opacity: 0.4; }
 .site-card.drop-before { box-shadow: 0 -3px 0 0 var(--accent); }

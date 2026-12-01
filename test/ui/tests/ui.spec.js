@@ -319,6 +319,14 @@ test('sites: insert selected hosts before another host', async ({ page }) => {
   await page.goto('/#/sites');
   const card = (id) => page.locator(`.site-card[data-id="${id}"]`);
   await card(made[2]).locator('.bulk-sel').check();
+  await expect(card(made[2])).toHaveClass(/\bselected\b/);
+  await expect(card(made[0])).not.toHaveClass(/\bselected\b/);
+  // A pending host is marked by a thicker border only, not its background.
+  await expect(card(made[0])).toHaveClass(/\bpending\b/);
+  const bg = await card(made[0]).evaluate((el) => getComputedStyle(el).backgroundColor);
+  const cardBg = await card(made[1]).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(bg).toBe(cardBg);
+  expect(await card(made[0]).evaluate((el) => getComputedStyle(el).boxShadow)).toContain('inset');
   await expect(card(made[2]).locator('.btn-insert-before')).toBeHidden();
   await expect(card(made[0]).locator('.btn-insert-before')).toBeVisible();
   await card(made[0]).locator('.btn-insert-before').click();

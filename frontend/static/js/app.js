@@ -3069,8 +3069,10 @@
     cnt.textContent = n ? `${n} host${n === 1 ? '' : 's'} selected` : 'Select hosts for bulk actions';
     document.getElementById('bulk-actions').classList.toggle('hidden', n === 0);
     document.querySelectorAll('#sites-list .site-card').forEach((card) => {
+      const sel = state.selectedHosts.has(Number(card.dataset.id));
+      card.classList.toggle('selected', sel);
       const b = card.querySelector('.btn-insert-before');
-      if (b) b.classList.toggle('hidden', n === 0 || state.selectedHosts.has(Number(card.dataset.id)));
+      if (b) b.classList.toggle('hidden', n === 0 || sel);
     });
     const visible = [...document.querySelectorAll('#sites-list .site-card:not(.hidden) .bulk-sel')];
     const all = document.getElementById('bulk-all');
