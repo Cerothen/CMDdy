@@ -1246,3 +1246,10 @@ option:disabled { color: var(--text-muted); }
 .site-route .site-title { font-weight: 500; gap: 6px; }
 .site-route.disabled { opacity: 0.6; }
 .route-arrow { color: var(--text-muted); }
+
+/* A selected host hidden by the filter stays as a slim, name-only row. */
+.site-card.filtered-selected { padding-top: 2px; padding-bottom: 2px; font-size: 0.78rem; opacity: 0.8; align-items: center; }
+.site-card.filtered-selected .site-title { font-weight: 500; }
+.site-card.filtered-selected .drag-handle, .site-card.filtered-selected .site-meta, .site-card.filtered-selected .site-notes,
+.site-card.filtered-selected .site-stats, .site-card.filtered-selected .site-routes, .site-card.filtered-selected .site-actions,
+.site-card.filtered-selected .order-num, .site-card.filtered-selected .site-title > :not(.site-name) { display: none; }

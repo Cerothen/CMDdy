@@ -232,3 +232,30 @@ test('Settings > Web UI chooses what host items show, and nested routes can be l
     await api(page, 'DELETE', `/api/hosts/${id}`);
   }
 });
+
+test('sites: a selected host the filter would hide stays as a slim name-only row until unselected', async ({ page }) => {
+  await signIn(page);
+  const stamp = Date.now();
+  const a = (await api(page, 'POST', '/api/hosts', { name: `keep-${stamp}`, hostnames: `keep-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' })).data.id;
+  const b = (await api(page, 'POST', '/api/hosts', { name: `other-${stamp}`, hostnames: `other-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' })).data.id;
+  try {
+    await page.goto('/#/sites');
+    const ca = page.locator(`.site-card[data-id="${a}"]`);
+    const cb = page.locator(`.site-card[data-id="${b}"]`);
+    await ca.locator('.bulk-sel').check();
+    await page.fill('#sites-filter', `other-${stamp}`);
+    await expect(cb).toBeVisible();
+    await expect(ca).toBeVisible();
+    await expect(ca).toHaveClass(/filtered-selected/);
+    await expect(ca.locator('.site-name')).toBeVisible();
+    await expect(ca.locator('.site-meta')).toBeHidden();
+    await expect(ca.locator('.site-actions')).toBeHidden();
+    const [small, normal] = await Promise.all([ca, cb].map((l) => l.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))));
+    expect(small).toBeLessThan(normal);
+    await ca.locator('.bulk-sel').uncheck();
+    await expect(ca).toBeHidden();
+  } finally {
+    await api(page, 'DELETE', `/api/hosts/${a}`);
+    await api(page, 'DELETE', `/api/hosts/${b}`);
+  }
+});
