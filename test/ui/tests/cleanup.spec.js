@@ -19,3 +19,12 @@ test('sidebar brand name is not clipped at the bottom', async ({ page }) => {
   const overflow = await page.locator('.sidebar-header .brand-title').evaluate((el) => getComputedStyle(el).overflowY);
   expect(overflow).toBe('visible');
 });
+
+test('help viewer is centred in the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await signIn(page);
+  await page.goto('/#/help');
+  const doc = await page.locator('#help-doc').boundingBox();
+  const main = await page.locator('#main-content').boundingBox();
+  expect(Math.abs((doc.x + doc.width / 2) - (main.x + main.width / 2))).toBeLessThanOrEqual(24);
+});
