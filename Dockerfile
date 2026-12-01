@@ -12,7 +12,7 @@ FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY main.go ./
+COPY *.go ./
 COPY internal ./internal
 COPY frontend ./frontend
 # Embedded into the binary for the built-in Help viewer.
