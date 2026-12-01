@@ -206,6 +206,9 @@ workflow exercises it on every change; "limited tests" means some unit tests but
   cross-site scripting, path traversal and other attacks. Set it globally, per host or per route: off,
   detect only (log) or block, with paranoia level, anomaly threshold, rule exclusions and extra SecLang
   directives.
+- **Firewall events and false-positive tuning:** each request the firewall scored, with the rules that matched,
+  the matched part of the request and why it was blocked. **This was a false positive** adds the narrowest
+  exclusion (host, path prefix, variable).
 - **GeoIP country filters** per host and route, with the DB-IP or MaxMind country database.
 - **Threat Blocking page:** tabs for Overview (request tester), fail2ban (bans and rules), CrowdSec
   (decisions and connection), Web firewall and GeoIP. Active bans show time left, unban, manual bans, ban

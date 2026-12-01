@@ -569,6 +569,109 @@
     }
   }
 
+  // ---------- Firewall events: why a request was blocked, and false-positive exclusions ----------
+  const wafEvents = { blocked: false };
+  async function loadWAFEvents() {
+    const el = document.getElementById('thr-waf-events');
+    if (!el) return;
+    let d;
+    try { d = await API.get(`/api/threat/waf/events${wafEvents.blocked ? '?blocked=1' : ''}`); } catch (e) { el.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    const events = d.events || [];
+    const excl = d.exclusions || [];
+    const scoring = (e) => (e.rules || []).filter((r) => r.scoring);
+    const action = (e) => (e.blocked ? '<span class="badge badge-danger">Blocked</span>' : '<span class="badge badge-warning">Detected</span>');
+    const evRows = events.map((e, i) => `<tr>
+        <td class="nowrap small">${esc(formatTime(e.time))}</td>
+        <td>${esc(e.host_name || (e.host_id ? `#${e.host_id}` : '—'))}</td>
+        <td class="mono small">${esc(e.client_ip || '')}</td>
+        <td class="mono small waf-uri" title="${esc(e.uri || '')}">${esc(e.uri || '')}</td>
+        <td>${action(e)} <span class="muted small">score ${Number(e.score) || 0}</span></td>
+        <td class="small">${scoring(e).map((r) => `<span class="badge badge-muted" title="${esc(r.msg)}">${Number(r.id)}</span>`).join(' ')}</td>
+        <td><button type="button" class="btn btn-secondary btn-sm waf-explain" data-i="${i}">Explain</button></td></tr>`).join('');
+    const top = (d.top_rules || []).map((r) => `<li><span class="mono">${Number(r.id)}</span> ${esc(r.msg)} ${r.category ? `<span class="muted small">(${esc(r.category)})</span>` : ''} <strong>${formatNum(r.count)}</strong></li>`).join('');
+    const exRows = excl.map((x) => `<tr>
+        <td class="mono">${Number(x.rule_id)}</td>
+        <td>${x.host_id ? esc(x.host_name || `#${x.host_id}`) : '<em>Every host</em>'}</td>
+        <td class="mono small">${x.path ? `${esc(x.path)}…` : '<span class="muted">all paths</span>'}</td>
+        <td class="mono small">${x.variable ? esc(x.variable) : '<span class="muted">whole rule</span>'}</td>
+        <td class="small">${esc(x.note || '')}<div class="muted small">${esc(x.created_by || '')} ${esc(formatTime(x.created_at))}</div></td>
+        <td>${x.can_edit ? `<button type="button" class="btn btn-danger btn-sm waf-ex-del" data-id="${Number(x.id)}">Remove</button>` : ''}</td></tr>`).join('');
+    el.innerHTML = `<div class="card-header"><div><h3>Firewall events</h3>
+        <p class="muted">Requests the firewall scored since CMDdy started (the last 1,000). <strong>Explain</strong> shows which rules matched and why; if the request was legitimate, add a narrow exclusion from there.</p></div>
+        <div class="btn-row"><label class="small"><input type="checkbox" id="waf-ev-blocked" ${wafEvents.blocked ? 'checked' : ''}> Blocked only</label>
+        <button type="button" class="btn btn-secondary btn-sm" id="waf-ev-refresh">Refresh</button></div></div>
+      ${events.length ? `${top ? `<h4>Most frequent rules</h4><ul class="plain-list">${top}</ul>` : ''}
+        <div class="table-wrap"><table class="table"><thead><tr><th>Time</th><th>Host</th><th>Client</th><th>Request</th><th>Result</th><th>Rules</th><th></th></tr></thead><tbody>${evRows}</tbody></table></div>`
+    : `<p class="muted">${d.available ? 'No firewall events yet. Hosts with the firewall in Detect only or Block mode show their matches here.' : 'The running Caddy has no firewall plugin.'}</p>`}
+      <h4>Rule exclusions</h4>
+      ${excl.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Rule</th><th>Host</th><th>Path</th><th>Variable</th><th>Note</th><th></th></tr></thead><tbody>${exRows}</tbody></table></div>`
+    : '<p class="muted">None. Exclusions you add from an event appear here and take effect on Apply.</p>'}`;
+    el.querySelector('#waf-ev-refresh').onclick = loadWAFEvents;
+    el.querySelector('#waf-ev-blocked').onchange = (ev) => { wafEvents.blocked = ev.target.checked; loadWAFEvents(); };
+    el.querySelectorAll('.waf-explain').forEach((b) => { b.onclick = () => explainWAFEvent(events[Number(b.dataset.i)]); });
+    el.querySelectorAll('.waf-ex-del').forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await API.del(`/api/threat/waf/exclusions/${b.dataset.id}`);
+          Toast.show('Exclusion removed (pending apply)', 'success');
+          refreshTopbarStatus();
+          loadWAFEvents();
+        } catch (e) { Toast.show(e.message, 'error'); b.disabled = false; }
+      };
+    });
+  }
+
+  function explainWAFEvent(e) {
+    if (!e) return;
+    const rules = (e.rules || []).filter((r) => r.scoring);
+    const thr = state.wafGlobal ? Number(state.wafGlobal.anomaly_threshold) : 0;
+    const why = e.blocked
+      ? `The request reached an anomaly score of <strong>${Number(e.score) || 0}</strong>, at or above the host's threshold, so the firewall answered 403.`
+      : `The request scored <strong>${Number(e.score) || 0}</strong>. It was let through: the host is in Detect only mode, or the score stayed under its threshold${thr ? ` (global default ${thr})` : ''}.`;
+    const ruleHtml = rules.map((r, i) => `<div class="waf-rule">
+        <div><span class="badge badge-muted mono">${Number(r.id)}</span> <strong>${esc(r.msg)}</strong> ${r.category ? `<span class="muted small">${esc(r.category)}</span>` : ''} ${r.severity ? `<span class="badge badge-info">${esc(r.severity)}</span>` : ''}</div>
+        ${r.variable ? `<div class="small">Matched in <span class="mono">${esc(r.variable)}</span></div>` : ''}
+        ${r.data ? `<div class="mono small waf-data">${esc(r.data)}</div>` : ''}
+        ${e.can_exclude ? `<button type="button" class="btn btn-secondary btn-sm waf-fp" data-i="${i}">This was a false positive</button>` : ''}
+        <div class="waf-fp-form" id="waf-fp-${i}"></div></div>`).join('');
+    const ov = openOverlay('Why the firewall matched this request', `
+      <p><span class="mono">${esc(e.uri || '')}</span> from <span class="mono">${esc(e.client_ip || '')}</span> on ${esc(e.host_name || 'an unknown host')}, ${esc(formatTime(e.time))}.</p>
+      <p>${why}</p>
+      ${rules.length ? `<h4>Rules that added to the score</h4>${ruleHtml}` : '<p class="muted">No scoring rule was logged for this request.</p>'}
+      <p class="muted small">Only add an exclusion when the request was legitimate. The narrowest one (this host, this path, this variable) keeps the rule working everywhere else.</p>`, { large: true });
+    ov.$$('.waf-fp').forEach((b) => {
+      b.onclick = () => {
+        const r = rules[Number(b.dataset.i)];
+        const box = ov.$(`#waf-fp-${b.dataset.i}`);
+        b.classList.add('hidden');
+        box.innerHTML = `<div class="form-row">
+            <div class="form-group"><label>Where</label><select class="waf-fp-host">${e.host_id ? `<option value="${Number(e.host_id)}">${esc(e.host_name || 'This host')} only</option>` : ''}<option value="0">Every host</option></select></div>
+            <div class="form-group"><label>Paths starting with <span class="muted small">(empty: all paths)</span></label><input type="text" class="waf-fp-path mono" value="${esc(e.suggested_path || '')}"></div>
+            <div class="form-group"><label>Only for <span class="muted small">(empty: the whole rule)</span></label><input type="text" class="waf-fp-var mono" value="${esc(r.variable || '')}" placeholder="ARGS:name"></div>
+          </div>
+          <div class="form-group"><label>Note</label><input type="text" class="waf-fp-note" placeholder="Why this is safe"></div>
+          <div class="btn-row"><button type="button" class="btn btn-primary btn-sm waf-fp-add">Add exclusion for rule ${Number(r.id)}</button>
+          <button type="button" class="btn btn-ghost btn-sm waf-fp-cancel">Cancel</button></div>`;
+        box.querySelector('.waf-fp-cancel').onclick = () => { box.innerHTML = ''; b.classList.remove('hidden'); };
+        box.querySelector('.waf-fp-add').onclick = async (btn) => {
+          btn.target.disabled = true;
+          try {
+            await API.post('/api/threat/waf/exclusions', {
+              rule_id: Number(r.id), host_id: Number(box.querySelector('.waf-fp-host').value),
+              path: box.querySelector('.waf-fp-path').value.trim(), variable: box.querySelector('.waf-fp-var').value.trim(),
+              note: box.querySelector('.waf-fp-note').value.trim(),
+            });
+            Toast.show(`Exclusion for rule ${Number(r.id)} added (pending apply)`, 'success');
+            refreshTopbarStatus();
+            box.innerHTML = '<p class="small">Added. It takes effect when you apply the configuration.</p>';
+            loadWAFEvents();
+          } catch (err) { Toast.show(err.message, 'error', 7000); btn.target.disabled = false; }
+        };
+      };
+    });
+  }
+
   // ---------- live traffic (WebSocket, one sample per second) ----------
   const live = { ws: null, samples: [], hover: false, retry: null };
   function closeLiveSocket() {
@@ -7442,8 +7545,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </fieldset>
         <div id="thr-cs-list"></div>
       </div>
-      <div class="card" id="thr-waf-card"><p class="muted">Loading the firewall...</p></div>`;
+      <div class="card" id="thr-waf-card"><p class="muted">Loading the firewall...</p></div>
+      <div class="card" id="thr-waf-events"><p class="muted">Loading firewall events...</p></div>`;
     loadWAFCard(canEditAll);
+    loadWAFEvents();
     bindRequestTester(main, 'thr-t', () => Number((document.getElementById('thr-t-host') || {}).value) || 0);
 
     let hosts = [];

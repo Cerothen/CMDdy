@@ -338,6 +338,16 @@ func (db *DB) migrate() error {
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		)`,
+		`CREATE TABLE IF NOT EXISTS waf_exclusions (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			host_id INTEGER NOT NULL DEFAULT 0,
+			rule_id INTEGER NOT NULL,
+			path TEXT NOT NULL DEFAULT '',
+			variable TEXT NOT NULL DEFAULT '',
+			note TEXT NOT NULL DEFAULT '',
+			created_by TEXT NOT NULL DEFAULT '',
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
 		`CREATE TABLE IF NOT EXISTS audit_logs (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_id INTEGER,
@@ -866,6 +876,7 @@ func (db *DB) UpdateHost(h *models.Host) error {
 func (db *DB) DeleteHost(id int64) error {
 	_, err := db.conn.Exec(`DELETE FROM hosts WHERE id = ?`, id)
 	if err == nil {
+		_ = db.DeleteWAFExclusionsForHost(id)
 		_ = db.SetPendingReload(true)
 	}
 	return err

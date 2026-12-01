@@ -18,7 +18,7 @@ func (g *Generator) effectiveWAF(host *models.Host, route *models.Route) models.
 
 // wafText renders the coraza_waf handler (OWASP Core Rule Set) for one scope, or a
 // note when the Caddy build lacks the plugin.
-func (g *Generator) wafText(w models.WAFSettings, where, indent string) string {
+func (g *Generator) wafText(w models.WAFSettings, hostID int64, where, indent string) string {
 	if !w.On() {
 		return ""
 	}
@@ -44,8 +44,23 @@ func (g *Generator) wafText(w models.WAFSettings, where, indent string) string {
 	b.WriteString(in3 + "Include @crs-setup.conf.example\n")
 	fmt.Fprintf(&b, "%sSecAction \"id:900000,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level=%d\"\n", in3, w.Paranoia)
 	fmt.Fprintf(&b, "%sSecAction \"id:900110,phase:1,pass,t:none,nolog,setvar:tx.inbound_anomaly_score_threshold=%d\"\n", in3, w.AnomalyThreshold)
+	excl := g.wafExclusions(hostID)
+	for _, e := range excl {
+		if e.Path != "" { // path-scoped: switched off per request before the rules run
+			fmt.Fprintf(&b, "%s%s\n", in3, wafExclusionCtl(e))
+		}
+	}
 	b.WriteString(in3 + "Include @owasp_crs/*.conf\n")
 	b.WriteString(in3 + "SecRuleEngine " + engine + "\n")
+	for _, e := range excl {
+		if e.Path == "" {
+			fmt.Fprintf(&b, "%s%s\n", in3, wafExclusionStatic(e))
+		}
+	}
+	// Marks every request the rules scored with this host, so CMDdy's firewall events can
+	// name the host (Coraza's own log lines only carry the server address).
+	fmt.Fprintf(&b, "%sSecRule TX:BLOCKING_INBOUND_ANOMALY_SCORE \"@gt 0\" \"id:%d,phase:5,pass,log,severity:NOTICE,msg:'%s%d score %%{TX.BLOCKING_INBOUND_ANOMALY_SCORE}'\"\n",
+		in3, WAFMarkerRuleID, WAFMarkerPrefix, hostID)
 	if ex := strings.Fields(strings.ReplaceAll(w.ExcludeRules, ",", " ")); len(ex) > 0 {
 		b.WriteString(in3 + "SecRuleRemoveById " + strings.Join(ex, " ") + "\n")
 	}
@@ -58,4 +73,45 @@ func (g *Generator) wafText(w models.WAFSettings, where, indent string) string {
 	b.WriteString(in + "}\n")
 	b.WriteString(indent + "}\n")
 	return b.String()
+}
+
+// WAFMarkerRuleID is the id of the rule that tags scored requests with their host, and
+// WAFMarkerPrefix starts its message ("CMDdy host 12 score 10").
+const (
+	WAFMarkerRuleID = 9999
+	WAFMarkerPrefix = "CMDdy host "
+)
+
+// wafExclusionBaseID is added to an exclusion's id to give its SecLang rule a unique id.
+const wafExclusionBaseID = 10000
+
+func (g *Generator) wafExclusions(hostID int64) []models.WAFExclusion {
+	all, err := g.db.ListWAFExclusions()
+	if err != nil {
+		return nil
+	}
+	out := []models.WAFExclusion{}
+	for _, e := range all {
+		if (e.HostID == 0 || e.HostID == hostID) && e.Validate() == nil {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// wafExclusionCtl turns a rule (or one variable of it) off for paths under e.Path.
+func wafExclusionCtl(e models.WAFExclusion) string {
+	ctl := fmt.Sprintf("ctl:ruleRemoveById=%d", e.RuleID)
+	if e.Variable != "" {
+		ctl = fmt.Sprintf("ctl:ruleRemoveTargetById=%d;%s", e.RuleID, e.Variable)
+	}
+	return fmt.Sprintf("SecRule REQUEST_FILENAME \"@beginsWith %s\" \"id:%d,phase:1,pass,nolog,%s\"", e.Path, wafExclusionBaseID+e.ID, ctl)
+}
+
+// wafExclusionStatic turns a rule (or one variable of it) off everywhere on the host.
+func wafExclusionStatic(e models.WAFExclusion) string {
+	if e.Variable != "" {
+		return fmt.Sprintf("SecRuleUpdateTargetById %d \"!%s\"", e.RuleID, e.Variable)
+	}
+	return fmt.Sprintf("SecRuleRemoveById %d", e.RuleID)
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/reqlog"
 	"github.com/Cerothen/CMDdy/internal/threat"
 	"github.com/Cerothen/CMDdy/internal/tunnel"
+	"github.com/Cerothen/CMDdy/internal/waflog"
 	"github.com/Cerothen/CMDdy/internal/webtls"
 )
 
@@ -37,6 +38,7 @@ import (
 type Handler struct {
 	certw      certWatch          // certificate reload and expiry watcher
 	issuance   *certs.IssuanceLog // Caddy's certificate errors per name (from its log)
+	waf        *waflog.Log        // recent firewall events (from Coraza's log lines)
 	uiTLS      *webtls.Manager    // web UI certificate (nil = plain HTTP)
 	live       liveHub
 	routes     []apiRoute // registered API routes (for /api/openapi.json)
@@ -88,6 +90,8 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	sup.AddLineHook(h.threat.HandleLogLine)
 	h.issuance = certs.NewIssuanceLog()
 	sup.AddLineHook(h.issuance.HandleLogLine)
+	h.waf = waflog.New(1000, caddyfile.WAFMarkerRuleID, caddyfile.WAFMarkerPrefix)
+	sup.AddLineHook(h.waf.HandleLogLine)
 	h.history = hoststats.New(db)
 	h.health = health.NewMonitor(db, gen.DataDir(), h.history)
 	sup.AddLineHook(h.history.HandleLogLine)
@@ -322,6 +326,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/stats/history/condense", editorMw(h.handleCondenseStats))
 	mux.Handle("GET /api/threat/waf", authed(h.handleGetWAF))
 	mux.Handle("PUT /api/threat/waf", editorMw(h.handleSaveWAF))
+	mux.Handle("GET /api/threat/waf/events", authed(h.handleWAFEvents))
+	mux.Handle("POST /api/threat/waf/exclusions", h.anyEditMw(h.handleCreateWAFExclusion))
+	mux.Handle("DELETE /api/threat/waf/exclusions/{id}", h.anyEditMw(h.handleDeleteWAFExclusion))
 	mux.Handle("GET /api/threat/settings", authed(h.handleGetThreatSettings))
 	mux.Handle("PUT /api/threat/settings", editorMw(h.handleSaveThreatSettings))
 	mux.Handle("GET /api/threat/bans", authed(h.handleListBans))
