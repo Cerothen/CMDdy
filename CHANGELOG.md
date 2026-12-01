@@ -7,6 +7,16 @@ All notable changes to CMDdy are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-01
+
+### Changed
+- OPNsense package: web UI on port 10440 instead of 8443 (existing default configs are moved on upgrade).
+- `--init-config` honours `--listen`.
+
+### Fixed
+- OPNsense package: install no longer fails and the service starts when `/var/log` is full; all directories
+  are created at install and logging falls back to `/var/db/cmddy/log`, then syslog.
+
 ## [0.1.0-beta.3] - 2026-12-01
 
 ### Added
