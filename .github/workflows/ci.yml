@@ -47,8 +47,8 @@ jobs:
         # Linux runs the Caddy validation tests against the prebuilt test Caddy
         # and records per-package coverage for the job summary.
         run: |
-          go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./... 2>&1 | tee test.log
-          { echo '### Coverage'; echo '```'; grep -E 'coverage:' test.log | sed -E 's#github.com/Cerothen/CMDdy/?##'; go tool cover -func=coverage.out | tail -n 1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          go test -race -count=1 -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./... 2>&1 | tee test.log
+          { echo '### Coverage'; echo '```'; grep -E 'coverage:' test.log | sed -E 's/ of statements in .*//' | sed -E 's#github.com/Cerothen/CMDdy/?##'; go tool cover -func=coverage.out | tail -n 1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         env:
           CMDDY_TEST_CADDY_REQUIRED: "1"
         if: runner.os == 'Linux'
