@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cerothen/CMDdy/internal/testcaddy"
+
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/models"
 )
@@ -130,10 +132,7 @@ func TestScenarioContent(t *testing.T) {
 // TestCaddyValidate adapts and validates the scenario with a real Caddy binary built with caddy-l4.
 // Set CADDY_L4_BIN to run it.
 func TestCaddyValidate(t *testing.T) {
-	bin := os.Getenv("CADDY_L4_BIN")
-	if bin == "" {
-		t.Skip("CADDY_L4_BIN not set")
-	}
+	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_L4_BIN")
 	_, gen, tmp := buildScenario(t)
 	out, err := gen.Generate()
 	if err != nil {

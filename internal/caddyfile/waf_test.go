@@ -1,11 +1,12 @@
 package caddyfile
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Cerothen/CMDdy/internal/testcaddy"
 
 	"github.com/Cerothen/CMDdy/internal/models"
 )
@@ -102,10 +103,7 @@ func TestWAFMissingPlugin(t *testing.T) {
 }
 
 func TestWAFCaddyValidate(t *testing.T) {
-	bin := os.Getenv("CADDY_WAF_BIN")
-	if bin == "" {
-		t.Skip("CADDY_WAF_BIN not set (a Caddy build with coraza-caddy)")
-	}
+	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_WAF_BIN")
 	gen, tmp := wafScenario(t)
 	gen.SetFeatures(func() (Features, bool) { return Features{WAF: true, DNS: map[string]bool{}}, true })
 	out, err := gen.Generate()

@@ -1,11 +1,12 @@
 package caddyfile
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Cerothen/CMDdy/internal/testcaddy"
 )
 
 // Custom main ports: Caddy's global options carry them, bare site addresses use them,
@@ -37,7 +38,7 @@ func TestMainPorts(t *testing.T) {
 	if strings.Contains(out, ":443") && !strings.Contains(out, ":8443") {
 		t.Errorf("still uses 443:\n%s", out)
 	}
-	if bin := os.Getenv("CADDY_FULL_BIN"); bin != "" {
+	if bin := testcaddy.Path(testcaddy.Full, "CADDY_FULL_BIN"); bin != "" {
 		res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
 		if err != nil {
 			t.Fatalf("caddy rejects it: %v\n%s\n%s", err, res, out)
@@ -59,7 +60,7 @@ func TestACMEProfile(t *testing.T) {
 	if !strings.Contains(out, "cert_issuer acme https://acme-staging-v02.api.letsencrypt.org/directory {\n\t\tprofile shortlived") || strings.Contains(out, "acme_ca") {
 		t.Fatalf("profile issuer missing:\n%s", out[:600])
 	}
-	if bin := os.Getenv("CADDY_FULL_BIN"); bin != "" {
+	if bin := testcaddy.Path(testcaddy.Full, "CADDY_FULL_BIN"); bin != "" {
 		if res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput(); err != nil {
 			t.Fatalf("caddy rejects it: %v\n%s", err, res)
 		}
