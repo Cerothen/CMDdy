@@ -29,6 +29,12 @@ func (db *DB) SnapshotConfig(path string) error {
 		return err
 	}
 	defer func() { _, _ = c.ExecContext(ctx, `DETACH DATABASE snap`) }()
+	// Tables are copied one by one, so a host can be copied before the access list it
+	// links to: check foreign keys only once the copy is complete.
+	if _, err := c.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer func() { _, _ = c.ExecContext(ctx, `PRAGMA foreign_keys = ON`) }()
 	for _, t := range ConfigTables {
 		var ddl string
 		if err := c.QueryRowContext(ctx, `SELECT sql FROM main.sqlite_master WHERE type='table' AND name=?`, t).Scan(&ddl); err != nil {
@@ -130,6 +136,10 @@ func (db *DB) RestoreConfig(path string) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO main.`+quoteIdent(t)+` (`+list+`) SELECT `+list+` FROM snap.`+quoteIdent(t)); err != nil {
 			return fmt.Errorf("restore %s: %w", t, err)
 		}
+	}
+	// A snapshot is self-consistent, but drop links that still point nowhere.
+	if err := cleanOrphans(ctx, tx); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET pending = 1`); err != nil {
 		return err
