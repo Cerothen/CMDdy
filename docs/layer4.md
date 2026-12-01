@@ -105,6 +105,9 @@ caddy-l4 is built in the Build Center.
 In CMDdy: a Layer 4 host with **Match protocol** `ssh`, **Transport** TCP, a listener on `2222` and an upstream
 `10.0.0.9` port `22`.
 
+**Official documentation:** [caddy-l4](https://github.com/mholt/caddy-l4) (matchers, handlers and the Caddyfile
+syntax CMDdy writes for Layer 4 hosts).
+
 ## Related
 
 - [Sites and hosts](sites-and-hosts.md) · [Configuration examples](examples.md#ssh-and-a-tls-service-on-the-same-port)
