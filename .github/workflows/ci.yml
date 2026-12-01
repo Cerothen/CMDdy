@@ -44,11 +44,20 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: go test
-        # Linux runs the Caddy validation tests against the prebuilt test Caddy.
-        run: go test -race -count=1 ./...
+        # Linux runs the Caddy validation tests against the prebuilt test Caddy
+        # and records per-package coverage for the job summary.
+        run: |
+          go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./... 2>&1 | tee test.log
+          { echo '### Coverage'; echo '```'; grep -E 'coverage:' test.log | sed -E 's#github.com/Cerothen/CMDdy/?##'; go tool cover -func=coverage.out | tail -n 1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
         env:
           CMDDY_TEST_CADDY_REQUIRED: "1"
         if: runner.os == 'Linux'
+      - uses: actions/upload-artifact@v5
+        if: runner.os == 'Linux'
+        with:
+          name: coverage
+          path: coverage.out
+          retention-days: 7
       - name: go test
         run: go test -count=1 ./...
         if: runner.os != 'Linux'
@@ -65,9 +74,10 @@ jobs:
         run: |
           out="$(gofmt -l .)"
           if [ -n "$out" ]; then echo "Not gofmt-formatted:"; echo "$out"; exit 1; fi
+      - uses: ./.github/actions/go-tools
       - name: golangci-lint
-        # Built from source so it matches the Go version in go.mod.
-        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
+        # Built from source (cached) so it matches the Go version in go.mod.
+        run: golangci-lint run ./...
       - name: Frontend syntax check
         run: |
           node --check frontend/static/js/app.js
@@ -81,7 +91,8 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - uses: ./.github/actions/go-tools
+      - run: govulncheck ./...
 
   gosec:
     name: gosec (report only)
@@ -94,9 +105,10 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: ./.github/actions/go-tools
       - name: gosec
         # Findings go to the Security tab for triage; they don't fail the build.
-        run: go run github.com/securego/gosec/v2/cmd/gosec@latest -no-fail -fmt sarif -out gosec.sarif ./...
+        run: gosec -no-fail -fmt sarif -out gosec.sarif ./...
       - uses: github/codeql-action/upload-sarif@v4
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
@@ -130,6 +142,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: test/ui/package-lock.json
       - uses: ./.github/actions/test-caddy
       - name: Build CMDdy
         run: go build -o "$RUNNER_TEMP/cmddy" .
@@ -149,11 +163,16 @@ jobs:
           nohup "$RUNNER_TEMP/cmddy" --config "$RUNNER_TEMP/config.yaml" --datadir "$RUNNER_TEMP/data" > "$RUNNER_TEMP/cmddy.log" 2>&1 &
           for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:18443/ && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/cmddy.log"; exit 1
+      - uses: actions/cache@v4
+        id: pw
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('test/ui/package-lock.json') }}
       - name: Install Playwright
         working-directory: test/ui
         run: |
-          npm install --no-audit --no-fund
-          npx playwright install --with-deps chromium
+          npm ci --no-audit --no-fund
+          if [ "${{ steps.pw.outputs.cache-hit }}" = true ]; then npx playwright install-deps chromium; else npx playwright install --with-deps chromium; fi
       - name: Run UI tests
         working-directory: test/ui
         env:
