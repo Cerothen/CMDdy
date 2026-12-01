@@ -62,8 +62,8 @@ type Handler struct {
 	configFile string // config.yaml in use, for backups
 
 	applyMu sync.Mutex // serialises generate + reload/start
-	// setupBuild is the setup guide's background Caddy build.
-	setupBuild setupBuildJob
+	// buildJob is the background Caddy build (setup guide or Build Center).
+	buildJob buildJob
 	autoMu     sync.Mutex // one automatic apply at a time
 	reqlog     *reqlog.Store
 	stopBg     chan struct{}
@@ -355,7 +355,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/settings/stats-api/token", adminMw(h.handleNewStatsToken))
 	mux.Handle("GET /api/settings/status-page", adminMw(h.handleGetStatusPage))
 	mux.Handle("GET /api/setup/dns", adminMw(h.handleSetupDNS))
-	mux.Handle("GET /api/setup/caddy-build", adminMw(h.handleSetupBuildStatus))
+	mux.Handle("GET /api/setup/caddy-build", adminMw(h.handleBuildStatus))
 	mux.Handle("POST /api/setup/caddy-build", adminMw(h.handleSetupBuildStart))
 	mux.Handle("PUT /api/settings/status-page", adminMw(h.handleSaveStatusPage))
 	mux.Handle("GET /api/dashboard/stats", authed(h.handleDashboardStats))
@@ -393,6 +393,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/plugins/geoip-support", authed(h.handleGeoIPSupport))
 	mux.Handle("GET /api/plugins/capabilities", authed(h.handleCapabilities))
 	mux.Handle("POST /api/plugins/build", adminMw(h.handleBuildCaddy))
+	mux.Handle("GET /api/plugins/build", adminMw(h.handleBuildStatus))
 	mux.Handle("POST /api/plugins/ensure", adminMw(h.handleEnsurePlugins))
 	mux.Handle("GET /api/plugins/toolchain", editorMw(h.handleToolchain))
 	mux.Handle("POST /api/plugins/clean", adminMw(h.handleCleanBuild))
