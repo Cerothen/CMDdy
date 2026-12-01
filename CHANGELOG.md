@@ -7,6 +7,21 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.01.1451] - 2026-12-01
+
+### Added
+- Caddy-run HTTP(S) health checks read from Caddy's metrics; TCP/ping/L4 stay with CMDdy.
+- Internal health-checked forward-auth proxy per provider (Unix socket, loopback on Windows); sign-in down page and state.
+- Host states up / partial / sign-in down / down in dashboard, sites, status page and API.
+- Routes: load balancer, upstreams, upstream request headers, health check.
+- Bulk Actions menu on Sites & Routes, including zip export.
+- Per-host status page options; global include-all/none default.
+- Forward-auth health check path.
+
+### Changed
+- Statistics API moved to /api/stats in the automation API; static key is read-only to statistics.
+- API reference as one sectioned table.
+
 ## [2026.12.01.0520] - 2026-12-01
 
 ### Added
