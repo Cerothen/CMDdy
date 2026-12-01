@@ -77,14 +77,17 @@ type ProxyHeaders struct {
 
 // Host represents a Caddy site/server block (HTTP/HTTPS or L4 TCP/UDP).
 type Host struct {
-	ID               int64          `json:"id"`
-	Name             string         `json:"name"`
-	Hostnames        string         `json:"hostnames"`
-	Type             string         `json:"type"` // "reverse_proxy", "static", "custom", "l4"
-	Enabled          bool           `json:"enabled"`
-	Pending          bool           `json:"pending"`
-	Color            string         `json:"color"`
-	Notes            string         `json:"notes"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Hostnames string `json:"hostnames"`
+	Type      string `json:"type"` // "reverse_proxy", "static", "custom", "l4"
+	Enabled   bool   `json:"enabled"`
+	Pending   bool   `json:"pending"`
+	Color     string `json:"color"`
+	Notes     string `json:"notes"`
+	// ImportNotes holds what an import (Caddyfile / Nginx Proxy Manager) could not
+	// convert, kept apart from the user's own notes.
+	ImportNotes      string         `json:"import_notes"`
 	SecurityTag      string         `json:"security_tag"`
 	Port80           bool           `json:"port_80"`
 	Port443          bool           `json:"port_443"`

@@ -333,8 +333,8 @@ func TestParseNPMAccess(t *testing.T) {
 	if h.DestHost != "10.0.0.2" || h.PrependPrefix != "/app" || h.ProxyHeaders.Custom != "X-Api-Key secret" || h.ProxyHeaders.CustomDown != "X-Robots-Tag noindex" {
 		t.Errorf("host: %+v", h)
 	}
-	if !strings.Contains(h.Notes, "client_max_body_size") {
-		t.Errorf("kept config: %q", h.Notes)
+	if !strings.Contains(h.ImportNotes, "client_max_body_size") || h.Notes != "" {
+		t.Errorf("kept config: import %q notes %q", h.ImportNotes, h.Notes)
 	}
 	if c[0].AccessList == nil || c[0].AccessList.Rules[0].Value != "192.168.1.0/24" || c[0].BasicAuth == nil || c[0].BasicAuth.Users[0].Password != "pw1" {
 		t.Errorf("access: %+v %+v", c[0].AccessList, c[0].BasicAuth)
