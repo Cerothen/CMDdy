@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -36,6 +37,21 @@ func New(dbPath string) (*DB, error) {
 		return nil, fmt.Errorf("secret key: %w", err)
 	}
 	db := &DB{conn: conn, path: dbPath, key: key}
+	existed, version, err := db.schemaState()
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("read database schema: %w", err)
+	}
+	if existed && version < SchemaVersion {
+		bak, err := db.backupBeforeMigrate(SchemaVersion)
+		if err != nil {
+			conn.Close()
+			return nil, fmt.Errorf("back up database before upgrading it: %w", err)
+		}
+		if bak != "" {
+			log.Printf("database schema v%d will be upgraded to v%d; backup: %s", version, SchemaVersion, bak)
+		}
+	}
 	if err := db.migrate(); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
@@ -43,6 +59,10 @@ func New(dbPath string) (*DB, error) {
 	if err := db.MigrateRouteForwardAuth(); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("migrate route access: %w", err)
+	}
+	if err := db.upgradeSchema(version, !existed); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("upgrade database schema: %w", err)
 	}
 	return db, nil
 }
@@ -877,7 +897,24 @@ func marshalProxyHeaders(ph models.ProxyHeaders) string {
 	return string(b)
 }
 
+// linkID stores a missing or non-positive link as NULL (foreign keys reject 0).
+func linkID(p *int64) *int64 {
+	if p == nil || *p <= 0 {
+		return nil
+	}
+	return p
+}
+
+// linkError explains a host save that links to a deleted record.
+func linkError(err error) error {
+	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
+		return fmt.Errorf("the linked forward auth provider, basic auth group or access list no longer exists: %w", err)
+	}
+	return err
+}
+
 func (db *DB) CreateHost(h *models.Host) (int64, error) {
+	h.ForwardAuthID, h.BasicAuthGroupID, h.AccessListID = linkID(h.ForwardAuthID), linkID(h.BasicAuthGroupID), linkID(h.AccessListID)
 	phJSON := marshalProxyHeaders(h.ProxyHeaders)
 	res, err := db.conn.Exec(
 		`INSERT INTO hosts (name, hostnames, type, enabled, pending, color, notes, security_tag,
@@ -901,7 +938,7 @@ func (db *DB) CreateHost(h *models.Host) (int64, error) {
 		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ImportNotes, marshalJSON(h.StatusPage),
 	)
 	if err != nil {
-		return 0, err
+		return 0, linkError(err)
 	}
 	_ = db.SetPendingReload(true)
 	return res.LastInsertId()
@@ -942,6 +979,7 @@ func (db *DB) SetHostMaintenance(id int64, m models.HostMaintenance) error {
 }
 
 func (db *DB) UpdateHost(h *models.Host) error {
+	h.ForwardAuthID, h.BasicAuthGroupID, h.AccessListID = linkID(h.ForwardAuthID), linkID(h.BasicAuthGroupID), linkID(h.AccessListID)
 	phJSON := marshalProxyHeaders(h.ProxyHeaders)
 	_, err := db.conn.Exec(
 		`UPDATE hosts SET name=?, hostnames=?, type=?, enabled=?, pending=1, color=?, notes=?, security_tag=?,
@@ -967,7 +1005,7 @@ func (db *DB) UpdateHost(h *models.Host) error {
 	if err == nil {
 		_ = db.SetPendingReload(true)
 	}
-	return err
+	return linkError(err)
 }
 
 func (db *DB) DeleteHost(id int64) error {
@@ -1256,6 +1294,7 @@ func (db *DB) ReorderRoutes(hostID int64, ids []int64) error {
 // ========== Custom Blocks ==========
 
 func (db *DB) CreateCustomBlock(cb *models.CustomBlock) (int64, error) {
+	cb.RouteID = linkID(cb.RouteID)
 	res, err := db.conn.Exec(
 		`INSERT INTO custom_blocks (host_id, route_id, anchor_ref, line_index, content) VALUES (?, ?, ?, ?, ?)`,
 		cb.HostID, cb.RouteID, cb.AnchorRef, cb.LineIndex, cb.Content,

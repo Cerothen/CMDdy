@@ -66,16 +66,3 @@ func (db *DB) TOTPUsers() map[string]bool {
 	}
 	return out
 }
-
-// RenameUserTOTP moves a two-factor setup to the user's new name.
-func (db *DB) RenameUserTOTP(from, to string) error {
-	from, to = strings.ToLower(from), strings.ToLower(to)
-	if from == to {
-		return nil
-	}
-	if _, err := db.conn.Exec(`DELETE FROM user_totp WHERE username = ?`, to); err != nil {
-		return err
-	}
-	_, err := db.conn.Exec(`UPDATE user_totp SET username = ? WHERE username = ?`, to, from)
-	return err
-}

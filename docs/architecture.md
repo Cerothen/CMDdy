@@ -37,6 +37,13 @@ Settings, hosts, routes, users, statistics and audit entries are kept in an embe
 (`cmddy.db`). Request history has its own database (`requests.db`) so it can grow and be trimmed without
 touching your settings. No database server is needed.
 
+The database has a schema version. When a new CMDdy version changes the schema, it first copies the
+database to `cmddy.db.pre-v<N>-<time>.bak` next to it (the newest 5 copies are kept) and then upgrades it
+step by step; a failed step is rolled back and CMDdy does not start. Hosts are linked to forward auth
+providers, basic auth groups and access lists with foreign keys, and a user's two-factor secret, passkeys,
+API tokens and sign-ins follow a rename and are removed with the user. Audit entries older than a year are
+removed.
+
 ### Caddyfile generator
 
 The generator turns the database into a Caddyfile. Its design rules:

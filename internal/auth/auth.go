@@ -181,8 +181,7 @@ func (s *AuthService) UpdateUser(id int64, username, password, role string, perm
 		}
 		passwordHash = string(hash)
 	}
-	old, err := s.db.GetUserByID(id)
-	if err != nil {
+	if _, err := s.db.GetUserByID(id); err != nil {
 		return err
 	}
 	if s.superUser != "" && username == s.superUser {
@@ -195,9 +194,8 @@ func (s *AuthService) UpdateUser(id int64, username, password, role string, perm
 	if passwordHash != "" {
 		_ = s.db.DeleteUserSessions(id)
 	}
-	if username != "" && username != old.Username {
-		_ = s.db.RenameUserTOTP(old.Username, username)
-	}
+	// The user's two-factor secret, passkeys, API tokens and sign-ins follow the
+	// rename in the database (see database/schema.go).
 	if len(perms) > 0 && perms[0] != nil {
 		return s.db.SetUserPermissions(id, perms[0])
 	}
