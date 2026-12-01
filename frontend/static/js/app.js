@@ -2315,6 +2315,7 @@
       </div>`;
   }
   async function bindLogsCard() {
+    if (!document.getElementById('log-viewer')) return; // the page changed meanwhile
     document.getElementById('btn-clear-logs').onclick = () => { document.getElementById('log-viewer').innerHTML = ''; };
     document.getElementById('chk-log-scroll').onchange = (e) => { state.logAutoScroll = e.target.checked; };
     document.getElementById('chk-log-access').onchange = (e) => {
@@ -2438,6 +2439,8 @@
         <div class="dw-tools" role="toolbar" aria-label="${esc(d.title)} widget">
           <span class="dw-grip" draggable="true" title="Drag to move" aria-hidden="true">&#x2630;</span>
           <span class="dw-name">${esc(d.title)}</span>
+          <button type="button" class="btn btn-ghost btn-sm dw-prev" title="Move earlier" aria-label="Move ${esc(d.title)} earlier">&#8593;</button>
+          <button type="button" class="btn btn-ghost btn-sm dw-next" title="Move later" aria-label="Move ${esc(d.title)} later">&#8595;</button>
           <select class="dw-width input-sm" title="Width" aria-label="Width">${DASH_WIDTHS.map(([n, l]) => opt(n, l, x.w)).join('')}</select>
           <button type="button" class="btn btn-ghost btn-sm dw-autoh" title="Automatic height" ${x.h ? '' : 'disabled'}>Auto height</button>
           <button type="button" class="btn btn-ghost btn-sm dw-remove" title="Remove widget" aria-label="Remove ${esc(d.title)}">&times;</button>
@@ -2496,6 +2499,18 @@
       el.querySelector('.dw-remove').onclick = () => { x.hidden = true; apply(x); save(); };
       el.querySelector('.dw-width').onchange = (e) => { x.w = Number(e.target.value); apply(x); save(); };
       el.querySelector('.dw-autoh').onclick = () => { x.h = 0; apply(x); save(); };
+      // Buttons move a widget past the next visible one (keyboard friendly alternative to dragging).
+      const step = (d) => {
+        const vis = [...grid.querySelectorAll('.dw:not(.dw-hidden)')];
+        const other = vis[vis.indexOf(el) + d];
+        if (!other) return;
+        if (d < 0) other.before(el); else other.after(el);
+        const order = [...grid.querySelectorAll('.dw')].map((n) => n.dataset.w);
+        layout.sort((p, q) => order.indexOf(p.id) - order.indexOf(q.id));
+        save();
+      };
+      el.querySelector('.dw-prev').onclick = () => step(-1);
+      el.querySelector('.dw-next').onclick = () => step(1);
       const grip = el.querySelector('.dw-grip');
       grip.addEventListener('dragstart', (e) => {
         e.dataTransfer.effectAllowed = 'move';
@@ -2576,8 +2591,10 @@
     }
     bindRefreshSelector('dash-refresh', 'dashboard', updateDashboardData);
 
+    const logsReady = bindLogsCard();
     await updateDashboardData();
-    await bindLogsCard();
+    await logsReady;
+    if (state.currentRoute !== 'dashboard') return;
     loadMissingBanner();
     openLiveSocket();
     let missingAt = Date.now();
