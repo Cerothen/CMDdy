@@ -90,3 +90,8 @@ $RECYCLE.BIN/
 *.apk
 *.pkg.tar.zst
 *.flatpak
+
+# Prebuilt test Caddy binaries (test/caddy/build.sh)
+/test/caddy/caddy-stock*
+/test/caddy/caddy-full*
+/test/caddy/.gobin/
