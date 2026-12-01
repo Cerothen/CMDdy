@@ -1977,9 +1977,9 @@
       { k: 'health', l: 'Health checks', help: 'docs/monitoring.md#health-checks', feat: 'settings', src: [{ settings: 'health' }] },
       { k: 'notify', l: 'Notifications', help: 'docs/monitoring.md#notifications', feat: 'settings', src: [{ settings: 'notify' }] },
       { k: 'stats', l: 'Statistics', help: 'docs/monitoring.md#statistics', feat: 'settings', src: [{ settings: 'stats' }] },
-      { k: 'reqlog', l: 'Request history', help: 'docs/monitoring.md#request-history', feat: 'settings', src: [{ settings: 'reqlog' }] },
       { k: 'statsapi', l: 'Statistics API', help: 'docs/monitoring.md#statistics-api', feat: 'settings', src: [{ settings: 'statsapi' }] },
       { k: 'status', l: 'Status page', help: 'docs/monitoring.md#status-page', feat: 'settings', src: [{ settings: 'status' }] },
+      { k: 'reqlog', l: 'Request history', help: 'docs/monitoring.md#request-history', feat: 'settings', src: [{ settings: 'reqlog' }] },
     ],
     settings: [
       { k: 'caddy', l: 'Caddy', help: 'docs/settings.md#caddy', feat: 'settings', src: [{ settings: 'caddy' }] },

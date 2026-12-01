@@ -45,3 +45,11 @@ test('new API token scopes use a select per feature and create a scoped token', 
   const t = toks.find((x) => x.name === 'select-scopes');
   expect(Object.values(t.scopes).every((v) => v === 'view')).toBe(true);
 });
+
+test('Monitoring & Alerts keeps Statistics, Statistics API and Status page side by side', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/monitoring');
+  const keys = await page.locator('#cat-tabs .tab-btn').evaluateAll((bs) => bs.map((b) => b.dataset.tab));
+  const i = keys.indexOf('stats');
+  expect(keys.slice(i, i + 3)).toEqual(['stats', 'statsapi', 'status']);
+});
