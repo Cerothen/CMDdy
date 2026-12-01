@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/audit"
@@ -63,6 +64,9 @@ type Handler struct {
 	bans       banDigest
 	maint      maintState
 	configFile string // config.yaml in use, for backups
+	// installed mirrors config.yaml's installed flag: false until the first-run setup
+	// wizard is completed.
+	installed atomic.Bool
 
 	applyMu sync.Mutex // serialises generate + reload/start
 	// buildJob is the background Caddy build (setup guide or Build Center).
@@ -149,6 +153,9 @@ func (h *Handler) StartThreatEngine() {
 
 // SetConfigFile records which config.yaml is in use (included in full backups).
 func (h *Handler) SetConfigFile(p string) { h.configFile = p }
+
+// SetInstalled records whether the first-run setup wizard has been completed.
+func (h *Handler) SetInstalled(v bool) { h.installed.Store(v) }
 
 // Shutdown writes buffered statistics.
 func (h *Handler) Shutdown() {
@@ -373,6 +380,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/setup/dns", adminMw(h.handleSetupDNS))
 	mux.Handle("GET /api/setup/caddy-build", adminMw(h.handleBuildStatus))
 	mux.Handle("POST /api/setup/caddy-build", adminMw(h.handleSetupBuildStart))
+	mux.Handle("POST /api/setup/complete", adminMw(h.handleSetupComplete))
 	mux.Handle("PUT /api/settings/status-page", adminMw(h.handleSaveStatusPage))
 	mux.Handle("GET /api/dashboard/stats", authed(h.handleDashboardStats))
 	mux.Handle("GET /api/settings/tunnel", authed(h.handleGetTunnel))
@@ -571,6 +579,7 @@ func (h *Handler) meInfo(sess *models.Session) map[string]interface{} {
 		"effective":    h.auth.Effective(sess),
 		"theme":        h.db.GetUserTheme(sess.UserID),
 		"language":     h.db.GetUserLanguage(sess.UserID),
+		"installed":    h.installed.Load(),
 	}
 }
 
