@@ -50,12 +50,13 @@ Add or update tests with every change that needs them.
 ## Branches and releases
 
 Work goes to the `dev` branch; `main` holds reviewed releases. Versions follow
-[Semantic Versioning](https://semver.org/). Pushing a tag `vX.Y.Z` (`vX.Y.Z-beta.N` for a pre-release) runs
-`.github/workflows/release.yml`, which tests and builds every binary and package (Windows, Linux, macOS and
-FreeBSD executables; .deb, .rpm, Arch, Alpine, OPNsense and Flatpak packages) on GitHub, publishes them as a
-release, and pushes the Docker image to GitHub Packages. Run it by hand (Actions → Release → Run workflow) for a
-dry run that builds without publishing. Write the release notes in `docs/releases/<tag>.md` as short lists
-under **New**, **Improved** and **Fixed**, and add the same changes to [CHANGELOG.md](CHANGELOG.md).
+[Semantic Versioning](https://semver.org/). To release, push the release notes as `docs/releases/<tag>.md`
+(for example `docs/releases/v0.1.0-beta.3.md`, short lists under **New**, **Improved** and **Fixed**) to `dev`, and
+add the same changes to [CHANGELOG.md](CHANGELOG.md). `.github/workflows/release.yml` then creates the tag on that
+commit, tests and builds every binary and package (Windows, Linux, macOS and FreeBSD executables; .deb, .rpm,
+Arch, Alpine, OPNsense and Flatpak packages) on GitHub, publishes them as a release (a pre-release when the tag
+has a `-` suffix), and pushes the Docker image to GitHub Packages. Nobody has to create tags by hand. Pushing a
+`v*` tag or running the workflow by hand with a tag also publishes; running it by hand without one is a dry run.
 
 ## Security issues
 
