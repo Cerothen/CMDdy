@@ -18,6 +18,10 @@ All notable changes to CMDdy are recorded here. The format follows
   rules matched and where, and adds a narrow exclusion (host, path prefix, variable) in one click.
 - Light and dark themes. The switch in the top bar cycles System, Light and Dark; System follows the operating
   system and the choice is kept per browser.
+- Brand identity: logo on the sign-in page, icon in the sidebar and browser tab, brand colour palette.
+
+### Changed
+- A release is published by pushing `docs/releases/<tag>.md` to `dev`; the workflow creates the tag.
 
 ## [0.1.0-beta.1] - 2026-12-01
 

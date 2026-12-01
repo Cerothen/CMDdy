@@ -4,16 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CMDdy</title>
+  <link rel="icon" href="/static/brand/favicon.ico" sizes="any">
+  <link rel="icon" href="/static/brand/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/brand/icon-256.png">
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/theme.js"></script>
 </head>
 <body>
+  <div id="boot-loader" class="boot-loader" aria-hidden="true"><img src="/static/brand/loading.svg" width="56" height="56" alt=""></div>
   <!-- Login Overlay -->
   <div id="login-overlay" class="login-overlay hidden">
     <div class="login-card">
       <div class="login-brand">
-        <div class="brand-logo">CM</div>
-        <h1>CMDdy</h1>
+        <h1 class="login-lockup">
+          <img class="brand-on-light" src="/static/brand/logo-light.svg" width="220" alt="CMDdy">
+          <img class="brand-on-dark" src="/static/brand/logo-dark.svg" width="220" alt="CMDdy">
+        </h1>
         <p class="muted">Sign in to supervise &amp; configure Caddy</p>
       </div>
       <form id="login-form">
@@ -42,8 +48,11 @@
   <div id="app-shell" class="app-shell hidden">
     <aside id="sidebar" class="sidebar" aria-label="Main navigation">
       <div class="sidebar-header">
-        <div class="brand-logo small">CM</div>
-        <span class="brand-title">CMDdy</span>
+        <span class="brand-logo small">
+          <img class="brand-on-light" src="/static/brand/icon.svg" alt="">
+          <img class="brand-on-dark" src="/static/brand/icon-dark.svg" alt="">
+        </span>
+        <span class="brand-title">CMD<span class="brand-dy">dy</span></span>
         <button id="sidebar-collapse" class="btn btn-ghost btn-icon sidebar-collapse" title="Collapse sidebar" aria-label="Collapse sidebar">&#171;</button>
       </div>
 

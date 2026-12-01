@@ -1647,7 +1647,9 @@
     if (st.enabled) showOn(); else showOff();
   }
 
+  const hideBootLoader = () => { const b = document.getElementById('boot-loader'); if (b) b.remove(); };
   function showLogin() {
+    hideBootLoader();
     stopTimers();
     closeLogStream();
     state.user = null;
@@ -1703,6 +1705,7 @@
   }
 
   async function showApp(user) {
+    hideBootLoader();
     state.user = user;
     document.getElementById('login-overlay').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
