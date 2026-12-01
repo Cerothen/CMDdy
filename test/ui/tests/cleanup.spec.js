@@ -172,3 +172,30 @@ test('clicking a request shows why it was blocked as the decision steps', async 
   await expect(box.locator('.tester-steps li')).toHaveCount(2);
   await expect(box.locator('.tester-block')).toContainText('IP access list "Office"');
 });
+
+test('admins edit a user\'s theme and language, tokens and two-factor sign-in in the user dialog', async ({ page }) => {
+  await signIn(page);
+  const name = `acct${Date.now()}`;
+  await api(page, 'POST', '/api/users', { username: name, password: 'acct-password-1', role: 'viewer' });
+  const users = (await api(page, 'GET', '/api/users')).data;
+  const u = users.find((x) => x.username === name);
+  await page.goto('/#/users');
+  await page.locator(`.btn-edit-user[data-id="${u.id}"]`).click();
+  const box = page.locator('#u-account');
+  await expect(box.locator('#u-theme')).toBeVisible();
+  await box.locator('#u-lang').selectOption('de');
+  await expect.poll(async () => (await api(page, 'GET', `/api/users/${u.id}/account`)).data.language).toBe('de');
+  await expect(box).toContainText('No API tokens.');
+  await page.keyboard.press('Escape');
+  await api(page, 'DELETE', `/api/users/${u.id}`);
+});
+
+test('the language picked in My account is saved to the profile', async ({ page }) => {
+  await signIn(page);
+  await page.click('#btn-account');
+  await expect(page.locator('#acc-lang')).toBeVisible();
+  await expect(page.locator('#account-pane')).toContainText('Saved to your account');
+  const r = await api(page, 'PUT', '/api/me/language', { language: 'en' });
+  expect(r.status).toBe(200);
+  expect((await api(page, 'GET', '/api/me')).data.language).toBe('en');
+});

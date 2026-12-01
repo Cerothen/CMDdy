@@ -185,6 +185,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 
 	mux.Handle("GET /api/me", authed(h.handleMe))
 	mux.Handle("PUT /api/me/theme", authMw(http.HandlerFunc(h.handleSetTheme)))
+	mux.Handle("PUT /api/me/language", authMw(http.HandlerFunc(h.handleSetLanguage)))
 	mux.Handle("GET /api/settings/sso", adminMw(h.handleGetSSOSettings))
 	mux.Handle("PUT /api/settings/sso", adminMw(h.handleSaveSSOSettings))
 	mux.Handle("GET /api/updates", adminMw(h.handleGetUpdates))
@@ -428,6 +429,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/users", adminMw(h.handleCreateUser))
 	mux.Handle("PUT /api/users/{id}", adminMw(h.handleUpdateUser))
 	mux.Handle("DELETE /api/users/{id}", adminMw(h.handleDeleteUser))
+	mux.Handle("GET /api/users/{id}/account", adminMw(h.handleUserAccount))
+	mux.Handle("PUT /api/users/{id}/prefs", adminMw(h.handleSetUserPrefs))
+	mux.Handle("DELETE /api/users/{id}/2fa", adminMw(h.handleResetUser2FA))
 	mux.Handle("GET /api/security-tags", authed(h.handleListSecurityTags))
 
 	// Audit log
@@ -558,6 +562,7 @@ func (h *Handler) meInfo(sess *models.Session) map[string]interface{} {
 		"can_edit_any": canEditAny,
 		"effective":    h.auth.Effective(sess),
 		"theme":        h.db.GetUserTheme(sess.UserID),
+		"language":     h.db.GetUserLanguage(sess.UserID),
 	}
 }
 

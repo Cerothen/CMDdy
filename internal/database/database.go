@@ -471,7 +471,8 @@ func (db *DB) migrate() error {
 		{"sso_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"waf_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"update_settings", "TEXT NOT NULL DEFAULT ''"},
-		{"admin_theme", "TEXT NOT NULL DEFAULT ''"}, // theme of the config.yaml admin (user id 0)
+		{"admin_theme", "TEXT NOT NULL DEFAULT ''"},    // theme of the config.yaml admin (user id 0)
+		{"admin_language", "TEXT NOT NULL DEFAULT ''"}, // language of the config.yaml admin (user id 0)
 	} {
 		if err := addColumnIfMissing(tx, "global_settings", c[0], c[1]); err != nil {
 			return err
@@ -502,6 +503,9 @@ func (db *DB) migrate() error {
 		return err
 	}
 	if err := addColumnIfMissing(tx, "tls_config", "acme_profile", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(tx, "users", "language", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
 	if err := addColumnIfMissing(tx, "users", "theme", "TEXT NOT NULL DEFAULT ''"); err != nil {
@@ -582,6 +586,27 @@ func (db *DB) GetUserTheme(id int64) string {
 	}
 	_ = db.conn.QueryRow(`SELECT theme FROM users WHERE id = ?`, id).Scan(&t)
 	return t
+}
+
+// GetUserLanguage returns the user's interface language ("" = not chosen yet).
+func (db *DB) GetUserLanguage(id int64) string {
+	var l string
+	if id == 0 {
+		_ = db.conn.QueryRow(`SELECT admin_language FROM global_settings WHERE id = 1`).Scan(&l)
+		return l
+	}
+	_ = db.conn.QueryRow(`SELECT language FROM users WHERE id = ?`, id).Scan(&l)
+	return l
+}
+
+// SetUserLanguage saves the user's interface language.
+func (db *DB) SetUserLanguage(id int64, lang string) error {
+	if id == 0 {
+		_, err := db.conn.Exec(`UPDATE global_settings SET admin_language = ? WHERE id = 1`, lang)
+		return err
+	}
+	_, err := db.conn.Exec(`UPDATE users SET language = ? WHERE id = ?`, lang, id)
+	return err
 }
 
 // SetUserTheme saves the user's colour theme.
