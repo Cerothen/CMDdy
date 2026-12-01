@@ -112,7 +112,7 @@ type Host struct {
 	IPMatchType      string         `json:"ip_match_type"` // "", "remote_ip", "remote_ip_list"
 	IPMatchNot       bool           `json:"ip_match_not"`
 	IPMatchValues    string         `json:"ip_match_values"` // IPs/CIDRs or list file path
-	GeoIPMode        string         `json:"geoip_mode"`
+	GeoIPMode        string         `json:"geoip_mode"`      // "" = inherit the global filter, "none", "whitelist", "blacklist"
 	GeoIPCountries   string         `json:"geoip_countries"`
 	Fail2BanEnabled  bool           `json:"fail2ban_enabled"`   // block IPs in the fail2ban ban file
 	Fail2BanFile     string         `json:"fail2ban_file"`      // "" = global default ban file
@@ -272,6 +272,10 @@ type GlobalSettings struct {
 	UnknownHostRedirectURL string `json:"unknown_host_redirect_url"`
 	UnknownHostHTML        string `json:"unknown_host_html"`
 	GeoIPDBPath            string `json:"geoip_db_path"`
+	// GeoIPMode / GeoIPCountries are the global country filter every host inherits
+	// unless it sets its own ("" = off, "whitelist" or "blacklist").
+	GeoIPMode      string `json:"geoip_mode"`
+	GeoIPCountries string `json:"geoip_countries"`
 	// fail2ban (github.com/Javex/caddy-fail2ban): default ban file for hosts that enable it
 	Fail2BanFile string `json:"fail2ban_file"`
 	// CrowdSec bouncer app (github.com/hslatman/caddy-crowdsec-bouncer)
@@ -374,3 +378,28 @@ func SplitTags(s string) []string {
 
 // JoinLines normalises a multi-value field to one value per line.
 func JoinLines(vals []string) string { return strings.Join(vals, "\n") }
+
+// EffectiveGeoIP resolves a host's (or route's) country filter: "" / "inherit" use the
+// global filter, "none" turns it off. Returns the normalised mode ("whitelist" or
+// "blacklist") and the countries, or "" when no filter applies.
+func EffectiveGeoIP(mode, countries string, gs *GlobalSettings) (string, string) {
+	m := strings.ToLower(strings.TrimSpace(mode))
+	if m == "" || m == "inherit" {
+		if gs == nil {
+			return "", ""
+		}
+		m, countries = strings.ToLower(strings.TrimSpace(gs.GeoIPMode)), gs.GeoIPCountries
+	}
+	switch m {
+	case "whitelist", "allow":
+		m = "whitelist"
+	case "blacklist", "deny":
+		m = "blacklist"
+	default:
+		return "", ""
+	}
+	if strings.TrimSpace(countries) == "" {
+		return "", ""
+	}
+	return m, countries
+}

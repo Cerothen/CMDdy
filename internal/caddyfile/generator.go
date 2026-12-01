@@ -1795,10 +1795,10 @@ func (g *Generator) writeAccessControl(buf *strings.Builder, host *models.Host, 
 		}
 	}
 
-	if host.GeoIPMode != "" && host.GeoIPCountries != "" {
+	if mode, countries := models.EffectiveGeoIP(host.GeoIPMode, host.GeoIPCountries, gs); mode != "" {
 		if f.GeoIP {
-			g.writeGeoIPBlock(buf, host, indent)
-		} else if m := strings.ToLower(host.GeoIPMode); m == "whitelist" || m == "allow" {
+			g.writeGeoIPBlock(buf, mode, countries, indent)
+		} else if mode == "whitelist" {
 			// An allow-list that cannot be checked must not let everyone in.
 			g.noteMissing("geoip", hostLabel(host))
 			buf.WriteString(indent + "# WARNING: GeoIP allow-list cannot be checked (this Caddy build lacks caddy-maxmind-geolocation): LAN only\n")
@@ -1835,9 +1835,9 @@ func (g *Generator) geoIPDBPath() string {
 	return filepath.Join(g.dataDir, "GeoLite2-Country.mmdb")
 }
 
-func (g *Generator) writeGeoIPBlock(buf *strings.Builder, host *models.Host, indent string) {
+func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, indent string) {
 	var codes []string
-	for _, c := range parseCSV(host.GeoIPCountries) {
+	for _, c := range parseCSV(countries) {
 		if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
 			codes = append(codes, c)
 		}
@@ -1847,10 +1847,10 @@ func (g *Generator) writeGeoIPBlock(buf *strings.Builder, host *models.Host, ind
 	}
 	dbPath := quoteIfNeeded(filepath.ToSlash(g.geoIPDBPath()))
 	key := ""
-	switch strings.ToLower(host.GeoIPMode) {
-	case "whitelist", "allow":
+	switch mode {
+	case "whitelist":
 		key = "allow_countries"
-	case "blacklist", "deny":
+	case "blacklist":
 		key = "deny_countries"
 	default:
 		return

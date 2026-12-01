@@ -64,11 +64,11 @@ type Handler struct {
 	applyMu sync.Mutex // serialises generate + reload/start
 	// buildJob is the background Caddy build (setup guide or Build Center).
 	buildJob buildJob
-	autoMu     sync.Mutex // one automatic apply at a time
-	reqlog     *reqlog.Store
-	stopBg     chan struct{}
-	tunnel     *tunnel.Manager
-	tunStop    chan struct{}
+	autoMu   sync.Mutex // one automatic apply at a time
+	reqlog   *reqlog.Store
+	stopBg   chan struct{}
+	tunnel   *tunnel.Manager
+	tunStop  chan struct{}
 	// statsPath is where the statistics API answers (config.yaml stats_api_path).
 	statsPath string
 	updates   *updater.Manager // CMDdy's own update check
@@ -1044,6 +1044,18 @@ func normalizeHost(host *models.Host) error {
 	host.AuthBypassPaths = models.JoinLines(strings.Fields(strings.ReplaceAll(host.AuthBypassPaths, ",", " ")))
 	host.IPMatchValues = models.JoinLines(strings.Fields(strings.ReplaceAll(host.IPMatchValues, ",", " ")))
 	host.GeoIPCountries = strings.Join(models.SplitList(strings.ToUpper(host.GeoIPCountries)), ",")
+	switch m := strings.ToLower(strings.TrimSpace(host.GeoIPMode)); m {
+	case "", "inherit":
+		host.GeoIPMode = ""
+	case "none", "whitelist", "blacklist":
+		host.GeoIPMode = m
+	case "allow":
+		host.GeoIPMode = "whitelist"
+	case "deny":
+		host.GeoIPMode = "blacklist"
+	default:
+		return fmt.Errorf("unknown GeoIP mode %q: use inherit, none, whitelist or blacklist", host.GeoIPMode)
+	}
 	if host.Name == "" {
 		return fmt.Errorf("name is required")
 	}

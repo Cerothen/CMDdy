@@ -2729,7 +2729,8 @@
     }
     if (h.lan_only) b.push('<span class="badge badge-warning">LAN only</span>');
     if (h.ip_match_type && h.ip_match_values) b.push(`<span class="badge badge-warning">IP ${h.ip_match_not ? 'block' : 'allow'} list</span>`);
-    if (h.geoip_mode) b.push(`<span class="badge badge-warning">GeoIP ${esc(h.geoip_mode)}</span>`);
+    if (h.geoip_mode === 'none') b.push('<span class="badge badge-muted" title="Ignores the global GeoIP filter">GeoIP off</span>');
+    else if (h.geoip_mode) b.push(`<span class="badge badge-warning">GeoIP ${esc(h.geoip_mode)}</span>`);
     if (h.route_count) b.push(`<span class="badge badge-info" title="This host has nested routes">${h.route_count} route${h.route_count === 1 ? '' : 's'}</span>`);
     return b.join('');
   }
@@ -3540,6 +3541,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       API.get('/api/geoip/status').catch(() => (state.caps.geoip_db || { exists: false })),
       API.get('/api/health/settings').catch(() => ({})),
     ]);
+    state.globalGeo = { mode: (gsAll && gsAll.geoip_mode) || '', countries: (gsAll && gsAll.geoip_countries) || '' };
     const gsFail2BanFile = (gsAll && gsAll.fail2ban_file) || '';
     const ht = h.threat || {};
     const crowdOk = (x) => x.crowdsec_enabled || (x.type === 'l4' ? state.caps.crowdsec_l4 : state.caps.crowdsec) || state.caps.crowdsec || state.caps.crowdsec_l4;
@@ -3860,9 +3862,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-row">
                 <div class="form-group"><label>Mode</label>
                   <select id="h-geoip-mode">
-                    ${opt('', 'Disabled', h.geoip_mode)}
-                    ${opt('whitelist', 'Allow only listed countries', h.geoip_mode === 'allow' ? 'whitelist' : h.geoip_mode)}
-                    ${opt('blacklist', 'Block listed countries', h.geoip_mode === 'deny' ? 'blacklist' : h.geoip_mode)}
+                    ${geoModeOpts(h.geoip_mode)}
                   </select></div>
                 <div class="form-group"><label>Countries</label>
                   ${countryPickerHtml('h-geoip-countries', h.geoip_countries)}</div>
@@ -4336,7 +4336,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (a.forward_auth_id) parts.push(`forward auth ${names.fa[a.forward_auth_id] || ''}`.trim());
     else if (a.security_policy_id) parts.push(`caddy-security policy ${names.sec[a.security_policy_id] || ''}`.trim());
     else if (a.basic_auth_group_id) parts.push(`basic auth ${names.ba[a.basic_auth_group_id] || ''}`.trim());
-    if (a.geoip_mode && a.geoip_countries) parts.push(`${a.geoip_mode === 'whitelist' || a.geoip_mode === 'allow' ? 'allows' : 'blocks'} ${a.geoip_countries}`);
+    if (a.geoip_mode === 'none') parts.push('no GeoIP filter');
+    else if (a.geoip_mode && a.geoip_countries) parts.push(`${a.geoip_mode === 'whitelist' || a.geoip_mode === 'allow' ? 'allows' : 'blocks'} ${a.geoip_countries}`);
     if (a.fail2ban_enabled) parts.push('fail2ban');
     if (a.crowdsec_enabled) parts.push('CrowdSec');
     const rl = (a.rate_limit || {}).mode;
@@ -4422,7 +4423,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <fieldset class="plain-fieldset" ${state.caps.geoip ? '' : 'disabled'}>
           <div class="form-row">
             <div class="form-group"><label>Mode</label>
-              <select id="${p}-geoip-mode">${opt('', 'Disabled', a.geoip_mode || '')}${opt('whitelist', 'Allow only listed countries', a.geoip_mode === 'allow' ? 'whitelist' : a.geoip_mode)}${opt('blacklist', 'Block listed countries', a.geoip_mode === 'deny' ? 'blacklist' : a.geoip_mode)}</select></div>
+              <select id="${p}-geoip-mode">${geoModeOpts(a.geoip_mode)}</select></div>
             <div class="form-group"><label>Countries</label>${countryPickerHtml(`${p}-geoip-countries`, a.geoip_countries)}</div>
           </div>
         </fieldset>
@@ -6891,6 +6892,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="geo-dl-mm" class="btn btn-secondary">Download GeoLite2</button></div>
           </div>
           <p class="muted small">Free account at maxmind.com → GeoIP / GeoLite → Manage license keys.</p>
+          <h4 class="sub-head" id="gs-geo-filter">Global country filter</h4>
+          <p class="muted small">Applies to every host and route set to <em>Inherit global</em> (the default). A host can override it with its own list or turn it off.</p>
+          <div class="form-row">
+            <div class="form-group"><label>Mode</label>
+              <select id="gs-geoip-mode">${opt('', 'None (no global filter)', gs.geoip_mode || '')}${opt('whitelist', 'Only allow listed countries', gs.geoip_mode || '')}${opt('blacklist', 'Block listed countries', gs.geoip_mode || '')}</select></div>
+            <div class="form-group"><label>Countries</label>${countryPickerHtml('gs-geoip-countries', gs.geoip_countries || '')}</div>
+          </div>
           <p class="muted small geo-attrib">Attribution: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Country data is approximate.</p>
           </fieldset>
         </div>
@@ -7011,6 +7019,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       btn.disabled = false;
     };
     document.getElementById('geo-dl-dbip').onclick = (e) => geoDownload(e.target, 'dbip');
+    bindCountryPicker(document, 'gs-geoip-countries');
     document.getElementById('geo-dl-mm').onclick = (e) => geoDownload(e.target, 'maxmind');
     const csTest = document.getElementById('cs-test');
     if (csTest) csTest.onclick = async () => {
@@ -7031,6 +7040,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         unknown_host_redirect_url: document.getElementById('gs-redirect-url').value.trim(),
         unknown_host_html: document.getElementById('gs-html').value,
         geoip_db_path: document.getElementById('gs-geoip').value.trim(),
+        geoip_mode: document.getElementById('gs-geoip-mode').value,
+        geoip_countries: document.getElementById('gs-geoip-countries').value,
         fail2ban_file: document.getElementById('gs-f2b-file').value.trim(),
         crowdsec_api_url: document.getElementById('gs-cs-url').value.trim(),
         crowdsec_api_key: document.getElementById('gs-cs-key').value.trim(),
@@ -8595,6 +8606,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>
       <div class="cp-chips"></div>
     </div>`;
+  }
+
+  // GeoIP mode choices for hosts and routes: '' inherits the global filter.
+  function geoModeOpts(mode) {
+    const m = mode === 'allow' ? 'whitelist' : mode === 'deny' ? 'blacklist' : (mode || '');
+    const g = state.globalGeo;
+    const inh = !g ? 'Inherit global' : g.mode ? `Inherit global (${g.mode === 'whitelist' ? 'allow' : 'block'} ${g.countries || ''})` : 'Inherit global (off)';
+    return `<option value=""${m === '' ? ' selected' : ''}>${esc(inh)}</option>`
+      + `<option value="none"${m === 'none' ? ' selected' : ''}>None (no country filter)</option>`
+      + `<option value="whitelist"${m === 'whitelist' ? ' selected' : ''}>Only allow listed countries</option>`
+      + `<option value="blacklist"${m === 'blacklist' ? ' selected' : ''}>Block listed countries</option>`;
   }
 
   function bindCountryPicker(root, id) {

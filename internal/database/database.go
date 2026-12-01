@@ -489,8 +489,10 @@ func (db *DB) migrate() error {
 			return err
 		}
 	}
-	if err := addColumnIfMissing(tx, "global_settings", "geoip_db_path", "TEXT NOT NULL DEFAULT ''"); err != nil {
-		return err
+	for _, c := range []string{"geoip_db_path", "geoip_mode", "geoip_countries"} {
+		if err := addColumnIfMissing(tx, "global_settings", c, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit()
@@ -1480,10 +1482,10 @@ func (db *DB) GetGlobalSettings() (*models.GlobalSettings, error) {
 	gs := &models.GlobalSettings{}
 	var threatJSON string
 	err := db.conn.QueryRow(
-		`SELECT id, global_force_https, unknown_host_action, unknown_host_redirect_url, unknown_host_html, geoip_db_path,
+		`SELECT id, global_force_https, unknown_host_action, unknown_host_redirect_url, unknown_host_html, geoip_db_path, geoip_mode, geoip_countries,
 			fail2ban_file, crowdsec_api_url, crowdsec_api_key, crowdsec_ticker_interval, storage_dir, threat_settings,
 			auto_start_caddy, auto_restart_caddy, restart_max_attempts, restart_delay_seconds, caddy_binary, pending_reload, http_port, https_port FROM global_settings WHERE id = 1`,
-	).Scan(&gs.ID, &gs.GlobalForceHTTPS, &gs.UnknownHostAction, &gs.UnknownHostRedirectURL, &gs.UnknownHostHTML, &gs.GeoIPDBPath,
+	).Scan(&gs.ID, &gs.GlobalForceHTTPS, &gs.UnknownHostAction, &gs.UnknownHostRedirectURL, &gs.UnknownHostHTML, &gs.GeoIPDBPath, &gs.GeoIPMode, &gs.GeoIPCountries,
 		&gs.Fail2BanFile, &gs.CrowdSecAPIURL, &gs.CrowdSecAPIKey, &gs.CrowdSecTickerInterval, &gs.StorageDir, &threatJSON,
 		&gs.AutoStartCaddy, &gs.AutoRestartCaddy, &gs.RestartMaxAttempts, &gs.RestartDelaySeconds, &gs.CaddyBinary, &gs.PendingReload, &gs.HTTPPort, &gs.HTTPSPort)
 	if err != nil {
@@ -1517,9 +1519,9 @@ func marshalJSON(v interface{}) string {
 
 func (db *DB) SaveGlobalSettings(gs *models.GlobalSettings) error {
 	_, err := db.conn.Exec(
-		`UPDATE global_settings SET global_force_https=?, unknown_host_action=?, unknown_host_redirect_url=?, unknown_host_html=?, geoip_db_path=?,
+		`UPDATE global_settings SET global_force_https=?, unknown_host_action=?, unknown_host_redirect_url=?, unknown_host_html=?, geoip_db_path=?, geoip_mode=?, geoip_countries=?,
 			fail2ban_file=?, crowdsec_api_url=?, crowdsec_api_key=?, crowdsec_ticker_interval=?, storage_dir=?, http_port=?, https_port=?, pending_reload=1 WHERE id=1`,
-		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.UnknownHostRedirectURL, gs.UnknownHostHTML, gs.GeoIPDBPath,
+		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.UnknownHostRedirectURL, gs.UnknownHostHTML, gs.GeoIPDBPath, gs.GeoIPMode, gs.GeoIPCountries,
 		gs.Fail2BanFile, gs.CrowdSecAPIURL, gs.CrowdSecAPIKey, gs.CrowdSecTickerInterval, gs.StorageDir, gs.HTTPPort, gs.HTTPSPort,
 	)
 	if err == nil {
