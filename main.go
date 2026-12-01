@@ -331,6 +331,7 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	h.SetUITLS(uiTLS)
 	h.RegisterRoutes(mux)
 	h.SetConfigFile(cfg.LoadedFrom)
+	h.SetInstalled(installedState(cfg, db))
 	h.SetTunnelBinaries(cfg.SSHBin, cfg.PlinkBin)
 	restartCh := make(chan struct{}, 1)
 	h.SetRestart(func() {
@@ -546,4 +547,24 @@ func serveHelpFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(b)
+}
+
+// installedState says whether the first-run setup wizard has been completed. A config
+// from before the installed flag has no installed key: such an installation counts as
+// set up when its database already has users or hosts, so an upgrade isn't sent back
+// through the wizard, and the answer is written to config.yaml.
+func installedState(cfg *config.Config, db *database.DB) bool {
+	if cfg.Installed != nil {
+		return *cfg.Installed
+	}
+	has, err := db.HasUsersOrHosts()
+	if err != nil {
+		log.Printf("could not check for an existing setup: %v", err)
+	}
+	if cfg.LoadedFrom != "" {
+		if err := config.SetInstalled(cfg.LoadedFrom, has); err != nil {
+			log.Printf("could not save installed: %t in %s: %v", has, cfg.LoadedFrom, err)
+		}
+	}
+	return has
 }

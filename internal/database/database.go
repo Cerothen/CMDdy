@@ -1935,3 +1935,11 @@ func (db *DB) SetUserRole(id int64, role string) error {
 	_, err := db.conn.Exec(`UPDATE users SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, role, id)
 	return err
 }
+
+// HasUsersOrHosts reports whether any database user or host exists. It decides whether
+// an installation from before config.yaml's installed flag was already set up.
+func (db *DB) HasUsersOrHosts() (bool, error) {
+	var n int
+	err := db.conn.QueryRow(`SELECT (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM hosts)`).Scan(&n)
+	return n > 0, err
+}

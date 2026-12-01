@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Cerothen/CMDdy/internal/config"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/plugins"
 )
@@ -187,4 +188,28 @@ func (h *Handler) handleBuildCaddy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	middleware.JSONResponse(w, http.StatusAccepted, h.caddyBuildStatus())
+}
+
+// POST /api/setup/complete (admin): the first-run setup wizard is finished (or its
+// optional steps were skipped). Refused until a Caddy executable is available, since
+// building the first Caddy is the one step that can't be skipped. Saves installed: true
+// in config.yaml so the wizard is not shown again.
+func (h *Handler) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
+	if !h.CaddyAvailable() {
+		middleware.ErrorResponse(w, http.StatusConflict, "build Caddy first: the first setup step can't be skipped")
+		return
+	}
+	if h.installed.Load() {
+		middleware.JSONResponse(w, http.StatusOK, map[string]bool{"installed": true})
+		return
+	}
+	h.installed.Store(true)
+	_ = h.audit.LogSystem("setup_complete", "First-run setup wizard completed")
+	if h.configFile != "" {
+		if err := config.SetInstalled(h.configFile, true); err != nil {
+			middleware.ErrorResponse(w, http.StatusInternalServerError, fmt.Sprintf("setup is complete, but config.yaml could not be updated (the wizard will show again after a restart): %v", err))
+			return
+		}
+	}
+	middleware.JSONResponse(w, http.StatusOK, map[string]bool{"installed": true})
 }
