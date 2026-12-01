@@ -70,6 +70,8 @@ The server needs `AllowTcpForwarding yes` and `GatewayPorts clientspecified` in 
 
 - The web interface certificate: CMDdy's local CA (download `ca.crt` here and trust it on your devices), or
   your own certificate and key files.
+- **Sites & Routes list:** which parts of each host the list shows (notes, badges, ports, host type,
+  destination, quick stats) and whether nested routes are listed under their host.
 
 ## Single sign-on
 
