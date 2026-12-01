@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/database"
@@ -43,6 +44,8 @@ type Manager struct {
 	xcaddyBin string
 	caddyBin  string
 	dataDir   string
+	// busy is set while a build or a build-file cleanup runs; only one may run at a time.
+	busy atomic.Bool
 }
 
 // New creates a new plugins Manager.

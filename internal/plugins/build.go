@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -158,6 +159,10 @@ func (m *Manager) Build(modules []string, cleanup bool) (BuildResult, error) {
 // BuildLive is Build that also copies the build log to live as it is written,
 // so callers can show progress while xcaddy runs.
 func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (BuildResult, error) {
+	if !m.busy.CompareAndSwap(false, true) {
+		return BuildResult{}, ErrBuildRunning
+	}
+	defer m.busy.Store(false)
 	var buf bytes.Buffer
 	var out io.Writer = &buf
 	if live != nil {
@@ -257,8 +262,19 @@ func (m *Manager) cleanBuildFiles(out io.Writer, goBin string, env []string) {
 	}
 }
 
+// ErrBuildRunning is returned when a build or cleanup is started while another runs.
+var ErrBuildRunning = errors.New("a Caddy build is already running")
+
+// Building reports whether a build or a build-file cleanup is running.
+func (m *Manager) Building() bool { return m.busy.Load() }
+
 // CleanBuildFiles is the on-demand version of the post-build cleanup.
-func (m *Manager) CleanBuildFiles(includeToolchain bool) string {
+// It refuses to run while a build is running.
+func (m *Manager) CleanBuildFiles(includeToolchain bool) (string, error) {
+	if !m.busy.CompareAndSwap(false, true) {
+		return "", ErrBuildRunning
+	}
+	defer m.busy.Store(false)
 	var out bytes.Buffer
 	tc := m.ResolveToolchain()
 	if tc.GoBin != "" {
@@ -274,5 +290,5 @@ func (m *Manager) CleanBuildFiles(includeToolchain bool) string {
 			fmt.Fprintln(&out, "  removed build/tools (xcaddy is reinstalled on the next build if needed)")
 		}
 	}
-	return out.String()
+	return out.String(), nil
 }
