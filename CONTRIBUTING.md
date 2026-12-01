@@ -38,10 +38,22 @@ those tests (CI does this):
 | `CADDY_STOCK_BIN` | plain Caddy, no plugins |
 | `CADDY_L4_BIN`, `CADDY_SEC_BIN`, `CADDY_FULL_BIN`, `CADDY_WAF_BIN` | Caddy with the plugins CMDdy supports (see `ci.yml`) |
 
-## Releases
+Two more suites run in CI:
 
-Versions follow [Semantic Versioning](https://semver.org/). Releases are tagged `vX.Y.Z` (`vX.Y.Z-beta.N` while
-in beta) and every release has an entry in [CHANGELOG.md](CHANGELOG.md).
+- `test/e2e` (`go test -tags e2e ./test/e2e`, needs `CADDY_FULL_BIN`) starts CMDdy with a real Caddy and checks
+  traffic through it: proxying, IP lists, rate limits, the web application firewall, basic auth and refused
+  configuration injection.
+- `test/ui` runs Playwright browser tests against a running CMDdy (see `test/ui/README.md`).
+
+Add or update tests with every change that needs them.
+
+## Branches and releases
+
+Work goes to the `dev` branch; `main` holds reviewed releases. Versions follow
+[Semantic Versioning](https://semver.org/). Pushing a tag `vX.Y.Z` (`vX.Y.Z-beta.N` for a pre-release) runs
+`.github/workflows/release.yml`, which tests, builds the Windows and Linux amd64 binaries, the Debian package and
+the OPNsense package, and publishes them. Write the release notes in `docs/releases/<tag>.md` as short lists
+under **New**, **Improved** and **Fixed**, and add the same changes to [CHANGELOG.md](CHANGELOG.md).
 
 ## Security issues
 

@@ -1,0 +1,58 @@
+name: Release
+
+# Push a tag like v0.1.0-beta.1 to publish a release. Tags with a "-" suffix
+# (beta, rc) are published as pre-releases. Release notes come from
+# docs/releases/<tag>.md (New / Improved / Fixed); without that file GitHub
+# generates them from the commits.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test -count=1 ./...
+      - name: Build binaries and packages
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          V="${TAG#v}"
+          mkdir -p dist
+          ld="-s -w -X main.version=${V}"
+          for t in linux/amd64 windows/amd64 freebsd/amd64; do
+            os="${t%/*}"; arch="${t#*/}"; out="dist/cmddy-${os}-${arch}"
+            [ "$os" = windows ] && out="${out}.exe"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "$ld" -o "$out" .
+          done
+          extras="LICENSE NOTICE THIRD_PARTY_LICENSES.md README.md config.yaml.example"
+          # Windows: zip with the exe and the license files.
+          mkdir -p stage/win && cp dist/cmddy-windows-amd64.exe stage/win/cmddy.exe && cp $extras stage/win/
+          (cd stage/win && zip -q -r "../../dist/cmddy-${V}-windows-amd64.zip" .)
+          # Linux: tarball with the binary, service file and license files.
+          mkdir -p stage/linux && cp dist/cmddy-linux-amd64 stage/linux/cmddy && cp $extras cmddy.service README-linux.md stage/linux/
+          tar -C stage/linux -czf "dist/cmddy-${V}-linux-amd64.tar.gz" .
+          # Debian/Ubuntu (~ sorts pre-releases before the final version).
+          go run ./packaging/mkpkg deb -bin dist/cmddy-linux-amd64 -arch amd64 -version "${V//-/\~}" -out "dist/cmddy_${V}_amd64.deb"
+          # OPNsense (FreeBSD pkg versions can't contain "-").
+          go run ./packaging/mkpkg opnsense -bin dist/cmddy-freebsd-amd64 -version "${V//-/.}" -out "dist/cmddy-${V}-opnsense-amd64.pkg"
+          rm dist/cmddy-linux-amd64 dist/cmddy-windows-amd64.exe dist/cmddy-freebsd-amd64
+          (cd dist && sha256sum * > SHA256SUMS)
+          ls -la dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          args=(--title "CMDdy ${TAG}" --verify-tag)
+          [[ "$TAG" == *-* ]] && args+=(--prerelease)
+          if [ -f "docs/releases/${TAG}.md" ]; then args+=(--notes-file "docs/releases/${TAG}.md"); else args+=(--generate-notes); fi
+          gh release create "$TAG" "${args[@]}" dist/*
