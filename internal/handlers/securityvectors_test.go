@@ -55,10 +55,15 @@ func TestAPITokenScopesEnforced(t *testing.T) {
 		}
 	}
 	// Revoked tokens stop working at once.
-	var list []struct{ ID int64 }
+	var list struct {
+		Tokens []struct{ ID int64 } `json:"tokens"`
+	}
 	_ = json.Unmarshal(doJSON(mux, "GET", "/api/tokens", "", admin, nil).Body.Bytes(), &list)
-	for _, l := range list {
-		doJSON(mux, "DELETE", "/api/tokens/"+itoa(l.ID), "", admin, nil)
+	if len(list.Tokens) != 1 {
+		t.Fatalf("token list: %+v", list)
+	}
+	if rec := doJSON(mux, "DELETE", "/api/tokens/"+itoa(list.Tokens[0].ID), "", admin, nil); rec.Code != http.StatusOK && rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke: %d %s", rec.Code, rec.Body.String())
 	}
 	if got := bearer(mux, "GET", "/api/hosts", tok.Token, "").Code; got != http.StatusUnauthorized {
 		t.Errorf("revoked token: got %d, want 401", got)
@@ -69,11 +74,13 @@ func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
 
 func TestLoginLockout(t *testing.T) {
 	_, mux := routeTestServer(t)
-	t.Cleanup(func() {
+	reset := func() {
 		loginThrottle.mu.Lock()
 		loginThrottle.fails = map[string][]time.Time{}
 		loginThrottle.mu.Unlock()
-	})
+	}
+	reset() // other tests' failed sign-ins share the package-level throttle
+	t.Cleanup(reset)
 	try := func(pw string) int {
 		req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"username":"viewer1","password":"`+pw+`"}`))
 		req.RemoteAddr = "198.51.100.77:4000"
@@ -139,7 +146,11 @@ func TestPathTraversalRefused(t *testing.T) {
 }
 
 func TestInjectionProbesDoNotBreakQueries(t *testing.T) {
-	_, mux := routeTestServer(t)
+	h, mux := routeTestServer(t)
+	if err := h.SetRequestsDB(filepath.Join(t.TempDir(), "requests.db")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.reqlog.Close() }) // Windows can't remove an open file
 	admin := login(t, mux, "superadmin", "secret123")
 	probes := []string{"'", `' OR '1'='1`, "1; DROP TABLE users;--", `") UNION SELECT password_hash FROM users--`, "%00", "\\"}
 	for _, base := range []string{"/api/requests?q=", "/api/requests?host=", "/api/audit?q=", "/api/audit?user=", "/api/requests/export?q="} {
