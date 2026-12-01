@@ -30,19 +30,19 @@ govulncheck ./...
 node --check frontend/static/js/app.js
 ```
 
-The Caddyfile tests can also check the output with real Caddy binaries. Point these variables at them to run
-those tests (CI does this):
+The Caddyfile tests also check the output with real Caddy binaries. Build them once with
+`test/caddy/build.sh`: it puts `caddy-stock` (no plugins) and `caddy-full` (every plugin in
+`test/caddy/plugins.txt`) in `test/caddy/`, and the tests find them there. CI builds them in the
+"Prepare test Caddy" job, caches them for a week, and every test job reuses that build. Tests skip when
+the binaries are missing, unless `CMDDY_TEST_CADDY_REQUIRED` is set (as in CI). To use other binaries, set
+`CADDY_STOCK_BIN` or `CADDY_FULL_BIN` (`CADDY_L4_BIN`, `CADDY_SEC_BIN` and `CADDY_WAF_BIN` still work).
 
-| Variable | Caddy build |
-| --- | --- |
-| `CADDY_STOCK_BIN` | plain Caddy, no plugins |
-| `CADDY_L4_BIN`, `CADDY_SEC_BIN`, `CADDY_FULL_BIN`, `CADDY_WAF_BIN` | Caddy with the plugins CMDdy supports (see `ci.yml`) |
+Two more suites run in CI, both against the prebuilt `caddy-full`:
 
-Two more suites run in CI:
-
-- `test/e2e` (`go test -tags e2e ./test/e2e`, needs `CADDY_FULL_BIN`) starts CMDdy with a real Caddy and checks
-  traffic through it: proxying, IP lists, rate limits, the web application firewall, basic auth and refused
-  configuration injection.
+- `test/e2e` (`go test -tags e2e ./test/e2e`) starts CMDdy with a real Caddy and checks traffic through
+  it: hosts with and without routes, forward auth, IP rules and access lists, fail2ban, rate limits, the web
+  application firewall (per host and inherited), basic auth, unknown-host settings and refused configuration
+  injection.
 - `test/ui` runs Playwright browser tests against a running CMDdy (see `test/ui/README.md`).
 
 Add or update tests with every change that needs them.
