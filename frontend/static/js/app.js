@@ -3020,10 +3020,15 @@
     startPageTimer('sites', () => { if (!anyOverlayOpen() && !state.dragging) loadSitesList(); });
   }
 
+  // A selected host that the filter would hide stays listed, shrunk to its name, so the
+  // selection (and where "Insert before" moves it) stays visible. Unselected, it hides.
   function applySiteFilter() {
     const q = (document.getElementById('sites-filter')?.value || '').trim().toLowerCase();
     document.querySelectorAll('#sites-list .site-card').forEach((c) => {
-      c.classList.toggle('hidden', q !== '' && !c.dataset.search.includes(q));
+      const miss = q !== '' && !c.dataset.search.includes(q);
+      const keep = miss && state.selectedHosts.has(Number(c.dataset.id));
+      c.classList.toggle('hidden', miss && !keep);
+      c.classList.toggle('filtered-selected', keep);
     });
     if (document.getElementById('bulk-all')) syncBulkBar();
   }
@@ -3170,7 +3175,7 @@
     const ids = new Set(hosts.map((h) => h.id));
     [...state.selectedHosts].forEach((id) => { if (!ids.has(id)) state.selectedHosts.delete(id); });
     listEl.querySelectorAll('.bulk-sel').forEach((cb) => {
-      cb.onchange = () => { const id = Number(cb.dataset.id); if (cb.checked) state.selectedHosts.add(id); else state.selectedHosts.delete(id); syncBulkBar(); };
+      cb.onchange = () => { const id = Number(cb.dataset.id); if (cb.checked) state.selectedHosts.add(id); else state.selectedHosts.delete(id); applySiteFilter(); };
       cb.addEventListener('mousedown', (e) => e.stopPropagation());
     });
     state.siteHosts = hosts;
@@ -3190,7 +3195,7 @@
       const b = card.querySelector('.btn-insert-before');
       if (b) b.classList.toggle('hidden', n === 0 || sel);
     });
-    const visible = [...document.querySelectorAll('#sites-list .site-card:not(.hidden) .bulk-sel')];
+    const visible = [...document.querySelectorAll('#sites-list .site-card:not(.hidden):not(.filtered-selected) .bulk-sel')];
     const all = document.getElementById('bulk-all');
     all.checked = visible.length > 0 && visible.every((c) => c.checked);
     all.indeterminate = !all.checked && visible.some((c) => c.checked);
@@ -3198,7 +3203,7 @@
 
   function bindBulkBar() {
     document.getElementById('bulk-all').onchange = (e) => {
-      document.querySelectorAll('#sites-list .site-card:not(.hidden) .bulk-sel').forEach((cb) => {
+      document.querySelectorAll('#sites-list .site-card:not(.hidden):not(.filtered-selected) .bulk-sel').forEach((cb) => {
         cb.checked = e.target.checked;
         const id = Number(cb.dataset.id);
         if (cb.checked) state.selectedHosts.add(id); else state.selectedHosts.delete(id);
@@ -3208,7 +3213,7 @@
     document.getElementById('bulk-clear').onclick = () => {
       state.selectedHosts.clear();
       document.querySelectorAll('#sites-list .bulk-sel').forEach((cb) => { cb.checked = false; });
-      syncBulkBar();
+      applySiteFilter();
     };
     bindMenus(document.getElementById('bulk-bar'));
     document.querySelectorAll('#bulk-actions [data-bulk]').forEach((b) => { b.onclick = () => { closeMenus(); runBulk(b.dataset.bulk); }; });
