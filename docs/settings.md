@@ -9,9 +9,9 @@ their title.
 Some settings are only in `config.yaml` because CMDdy needs them before the database opens (listen address,
 paths, the superuser). See [config.yaml](../README.md#configyaml) in the README.
 
-The colour theme is not a setting: pick it from the theme list in the top bar (System, Harbour Night, Seafoam
-Day, Midnight Ember, Forest Canopy, Arctic Frost, Lavender Dusk, Phosphor Terminal or Sandstone Paper). System
-follows the operating system; each browser remembers its own choice.
+The colour theme is not a setting: each user picks it under **My account** (the username badge at the bottom
+of the sidebar). There are sixteen named themes, including AMOLED Black, Obsidian and Granite, plus System,
+which follows the operating system. The choice is saved to the user's account and follows them to every browser.
 
 ## Caddy
 

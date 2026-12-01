@@ -309,8 +309,8 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 
 ### Usability
 
-- **Colour themes:** eight named light and dark themes (or System, following the operating system), picked in the
-  top bar and remembered per browser.
+- **Colour themes:** sixteen named light and dark themes (or System, following the operating system), picked in
+  My account and saved per user.
 - Setup guide for new installs, responsive layout from phones to desktops, collapsible sidebar, and durations
   entered as text (`90s`, `1h30m`, `30d`).
 - **Strict inputs:** ports accept only 1–65535, hostname and IP fields refuse spaces and invalid characters as you

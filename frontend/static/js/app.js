@@ -1502,10 +1502,14 @@
         <p>${st.enabled ? '<span class="badge badge-accent">On</span> Signing in needs a code from your authenticator app.' : 'Off. Signing in needs only your password.'}</p>
         <div class="form-actions"><button type="button" class="btn btn-secondary" id="acc-2fa">${st.enabled ? 'Manage' : 'Set up'} two-factor sign-in</button></div></div>
       <div id="passkeys-card"></div>
+      <div class="card"><div class="card-header"><h3>Theme</h3></div>
+        <p class="muted small">Saved to your account, so it follows you to every browser.</p>
+        <div class="form-group" style="max-width:20rem">${themeSelectHtml('acc-theme')}</div></div>
       <div class="card"><div class="card-header"><h3>Language</h3></div>
         <p class="muted small">Saved in this browser. Text that has no translation yet stays in English.</p>
         <div class="form-group" style="max-width:20rem">${languageSelectHtml('acc-lang')}</div></div>`;
     bindLanguageSelect('acc-lang');
+    bindThemeSelect('acc-theme');
     pane.querySelector('#acc-2fa').onclick = () => openTwoFactor();
     loadPasskeysCard(pane.querySelector('#passkeys-card'));
   }
@@ -1781,6 +1785,7 @@
   async function showApp(user) {
     hideBootLoader();
     state.user = user;
+    if (user.theme && window.CMDdyTheme && user.theme !== window.CMDdyTheme.get()) window.CMDdyTheme.set(user.theme);
     document.getElementById('login-overlay').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
     document.getElementById('current-user-name').textContent = user.username;
@@ -2055,15 +2060,20 @@
     return false;
   }
 
-  // Theme picker in the top bar (theme.js applies and remembers the choice).
-  function initThemeToggle() {
-    const sel = document.getElementById('theme-select');
+  // Colour theme picker (My account). theme.js applies the choice; it is saved per user.
+  function themeSelectHtml(id) {
+    if (!window.CMDdyTheme) return '';
+    return `<select id="${id}" aria-label="Colour theme">${window.CMDdyTheme.list().map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join('')}</select>`;
+  }
+  function bindThemeSelect(id) {
+    const sel = document.getElementById(id);
     if (!sel || !window.CMDdyTheme) return;
-    sel.innerHTML = window.CMDdyTheme.list().map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join('');
-    const show = () => { sel.value = window.CMDdyTheme.get(); };
-    sel.onchange = () => window.CMDdyTheme.set(sel.value);
-    document.addEventListener('cmddy-theme', show);
-    show();
+    sel.value = window.CMDdyTheme.get();
+    sel.onchange = async () => {
+      window.CMDdyTheme.set(sel.value);
+      if (state.user) state.user.theme = sel.value;
+      try { await API.put('/api/me/theme', { theme: sel.value }); } catch (e) { Toast.show(e.message, 'error'); }
+    };
   }
 
   function navigate(hash) {
@@ -9723,7 +9733,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       showLogin();
     };
     document.getElementById('btn-logout').onclick = logout;
-    initThemeToggle();
     document.getElementById('btn-logout-side').onclick = logout;
 
     try {

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -181,6 +182,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	}
 
 	mux.Handle("GET /api/me", authed(h.handleMe))
+	mux.Handle("PUT /api/me/theme", authMw(http.HandlerFunc(h.handleSetTheme)))
 	mux.Handle("GET /api/settings/sso", adminMw(h.handleGetSSOSettings))
 	mux.Handle("PUT /api/settings/sso", adminMw(h.handleSaveSSOSettings))
 	mux.Handle("GET /api/updates", adminMw(h.handleGetUpdates))
@@ -542,7 +544,32 @@ func (h *Handler) meInfo(sess *models.Session) map[string]interface{} {
 		"permissions":  perms,
 		"can_edit_any": canEditAny,
 		"effective":    h.auth.Effective(sess),
+		"theme":        h.db.GetUserTheme(sess.UserID),
 	}
+}
+
+// themeName limits a saved theme to a short key; the browser ignores unknown ones.
+var themeName = regexp.MustCompile(`^[a-z0-9-]{0,32}$`)
+
+// handleSetTheme saves the signed-in user's colour theme (PUT /api/me/theme).
+func (h *Handler) handleSetTheme(w http.ResponseWriter, r *http.Request) {
+	sess := h.session(r)
+	if sess == nil {
+		middleware.ErrorResponse(w, http.StatusUnauthorized, "not authenticated")
+		return
+	}
+	var in struct {
+		Theme string `json:"theme"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil || !themeName.MatchString(in.Theme) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid theme")
+		return
+	}
+	if err := h.db.SetUserTheme(sess.UserID, in.Theme); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	middleware.JSONResponse(w, http.StatusOK, map[string]string{"theme": in.Theme})
 }
 
 func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {

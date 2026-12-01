@@ -470,6 +470,9 @@ func (db *DB) migrate() error {
 	if err := addColumnIfMissing(tx, "tls_config", "acme_profile", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(tx, "users", "theme", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(tx, "user_permissions", "sections", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
@@ -531,6 +534,19 @@ func addColumnIfMissing(tx *sql.Tx, table, col, def string) error {
 }
 
 // ========== Users & Permissions ==========
+
+// GetUserTheme returns the colour theme the user picked ("" = not chosen yet).
+func (db *DB) GetUserTheme(id int64) string {
+	var t string
+	_ = db.conn.QueryRow(`SELECT theme FROM users WHERE id = ?`, id).Scan(&t)
+	return t
+}
+
+// SetUserTheme saves the user's colour theme.
+func (db *DB) SetUserTheme(id int64, theme string) error {
+	_, err := db.conn.Exec(`UPDATE users SET theme = ? WHERE id = ?`, theme, id)
+	return err
+}
 
 func (db *DB) CreateUser(username, passwordHash, role string) (int64, error) {
 	res, err := db.conn.Exec(
