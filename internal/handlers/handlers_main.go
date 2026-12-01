@@ -62,11 +62,13 @@ type Handler struct {
 	configFile string // config.yaml in use, for backups
 
 	applyMu sync.Mutex // serialises generate + reload/start
-	autoMu  sync.Mutex // one automatic apply at a time
-	reqlog  *reqlog.Store
-	stopBg  chan struct{}
-	tunnel  *tunnel.Manager
-	tunStop chan struct{}
+	// setupBuild is the setup guide's background Caddy build.
+	setupBuild setupBuildJob
+	autoMu     sync.Mutex // one automatic apply at a time
+	reqlog     *reqlog.Store
+	stopBg     chan struct{}
+	tunnel     *tunnel.Manager
+	tunStop    chan struct{}
 	// statsPath is where the statistics API answers (config.yaml stats_api_path).
 	statsPath string
 	updates   *updater.Manager // CMDdy's own update check
@@ -353,6 +355,8 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/settings/stats-api/token", adminMw(h.handleNewStatsToken))
 	mux.Handle("GET /api/settings/status-page", adminMw(h.handleGetStatusPage))
 	mux.Handle("GET /api/setup/dns", adminMw(h.handleSetupDNS))
+	mux.Handle("GET /api/setup/caddy-build", adminMw(h.handleSetupBuildStatus))
+	mux.Handle("POST /api/setup/caddy-build", adminMw(h.handleSetupBuildStart))
 	mux.Handle("PUT /api/settings/status-page", adminMw(h.handleSaveStatusPage))
 	mux.Handle("GET /api/dashboard/stats", authed(h.handleDashboardStats))
 	mux.Handle("GET /api/settings/tunnel", authed(h.handleGetTunnel))

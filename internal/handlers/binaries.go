@@ -233,15 +233,7 @@ func (h *Handler) handleBuildCaddy(w http.ResponseWriter, r *http.Request) {
 	}
 	h.auditLog(r, "caddy_build_complete", "Custom Caddy built: "+res.Path)
 	// With no usable Caddy before this build, start using the new one straight away.
-	activated := false
-	if !h.CaddyAvailable() {
-		if err := h.db.SetCaddyBinary(res.Name); err == nil {
-			h.useBinary(res.Path)
-			activated = true
-			_ = h.audit.LogSystem("caddy_binary_auto", "No Caddy binary was available; using new build "+res.Name)
-			go h.AutoStart()
-		}
-	}
+	activated := h.activateBuild(res)
 	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{
 		"status":    "built",
 		"activated": activated,
