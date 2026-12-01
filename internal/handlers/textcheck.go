@@ -129,7 +129,18 @@ func validateHostText(h *models.Host) error {
 }
 
 func validateRouteText(r *models.Route) error {
+	if r.Type != "l4" {
+		if err := r.NormalizeEndpoints(); err != nil {
+			return err
+		}
+	}
+	if !validHealthMode(r.Health.Mode, true) {
+		return fmt.Errorf("unknown health check type %q", r.Health.Mode)
+	}
 	checks := []error{
+		singleToken("health check target", r.Health.Target),
+		singleLine("health check expected text", r.Health.ExpectBody),
+		singleToken("health check expected status", r.Health.ExpectStatus),
 		tokensOf("path", r.PathMatcher),
 		singleToken("target host", r.DestHost),
 		singleToken("target port", r.DestPort),

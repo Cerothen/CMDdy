@@ -186,6 +186,13 @@ type Route struct {
 	Notes string `json:"notes"`
 	// WAF: the route's firewall (inherits the host's unless set).
 	WAF WAFSettings `json:"waf"`
+	// Upstreams and LoadBalance work like the host's (several backends, load balancing,
+	// passive health). DestScheme/DestHost/DestPort mirror the enabled upstreams.
+	Upstreams   []Upstream  `json:"upstreams,omitempty"`
+	LoadBalance LoadBalance `json:"load_balance"`
+	// Health is the route's backend health check. Mode "" follows the host's check; a route
+	// whose upstreams are the host's is covered by the host's check and isn't checked again.
+	Health HostHealth `json:"health"`
 	// Disabled routes stay saved but are left out of the Caddyfile.
 	Disabled  bool      `json:"disabled"`
 	SortOrder int       `json:"sort_order"`
@@ -214,7 +221,9 @@ type ForwardAuthProvider struct {
 	TrustHeaders string `json:"trust_headers"`
 	ProxyPaths   string `json:"proxy_paths"`  // paths sent straight to the auth server on every protected host (e.g. /outpost.goauthentik.io/*)
 	HealthCheck  bool   `json:"health_check"` // check the auth server and show a "sign-in unavailable" page when it is down
-	Preset       string `json:"preset"`
+	// HealthPath is the path Caddy checks on the auth server ("" = the preset's, or passive checks only).
+	HealthPath string `json:"health_path"`
+	Preset     string `json:"preset"`
 	// LoginRedirect sends visitors the auth server answers 401 for to this URL (oauth2-proxy style).
 	LoginRedirect string `json:"login_redirect"`
 	// ExtraConfig holds extra lines for the forward_auth block (e.g. header_up X-Forwarded-Uri {uri}).

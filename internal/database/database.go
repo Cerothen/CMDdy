@@ -419,6 +419,8 @@ func (db *DB) migrate() error {
 		{"access_override", "INTEGER NOT NULL DEFAULT 0"},
 		{"access", "TEXT NOT NULL DEFAULT '{}'"},
 		{"notes", "TEXT NOT NULL DEFAULT ''"},
+		{"endpoints_config", "TEXT NOT NULL DEFAULT ''"},
+		{"health_config", "TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, c := range routeCols {
 		if err := addColumnIfMissing(tx, "routes", c.name, c.def); err != nil {
@@ -489,6 +491,7 @@ func (db *DB) migrate() error {
 		{"preset", "TEXT NOT NULL DEFAULT ''"},
 		{"login_redirect", "TEXT NOT NULL DEFAULT ''"},
 		{"extra_config", "TEXT NOT NULL DEFAULT ''"},
+		{"health_path", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := addColumnIfMissing(tx, "forward_auth_providers", c[0], c[1]); err != nil {
 			return err
@@ -966,18 +969,27 @@ const routeSelectCols = `id, host_id, path_matcher, type, dest_scheme, dest_host
 	strip_prefix, prepend_prefix, websocket, proxy_headers, root_dir, browse_enabled, custom_config,
 	forward_auth_id, auth_bypass_paths,
 	l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
-	disabled, sort_order, created_at, updated_at, access_override, access, notes, waf`
+	disabled, sort_order, created_at, updated_at, access_override, access, notes, waf, endpoints_config, health_config`
 
 func scanRoute(scan func(...interface{}) error) (models.Route, error) {
 	var r models.Route
-	var phJSON, accJSON, wafJSON string
+	var phJSON, accJSON, wafJSON, epJSON, hcJSON string
 	err := scan(
 		&r.ID, &r.HostID, &r.PathMatcher, &r.Type, &r.DestScheme, &r.DestHost, &r.DestPort,
 		&r.StripPrefix, &r.PrependPrefix, &r.WebSocket, &phJSON, &r.RootDir, &r.BrowseEnabled, &r.CustomConfig,
 		&r.ForwardAuthID, &r.AuthBypassPaths,
 		&r.L4Protocol, &r.L4Matcher, &r.L4SNI, &r.L4ALPN, &r.L4RegexPattern, &r.L4RegexCount, &r.L4ProxyProtocol,
-		&r.Disabled, &r.SortOrder, &r.CreatedAt, &r.UpdatedAt, &r.AccessOverride, &accJSON, &r.Notes, &wafJSON,
+		&r.Disabled, &r.SortOrder, &r.CreatedAt, &r.UpdatedAt, &r.AccessOverride, &accJSON, &r.Notes, &wafJSON, &epJSON, &hcJSON,
 	)
+	if err == nil && epJSON != "" {
+		var ep models.HostEndpoints
+		if json.Unmarshal([]byte(epJSON), &ep) == nil {
+			r.Upstreams, r.LoadBalance = ep.Upstreams, ep.LoadBalance
+		}
+	}
+	if err == nil && hcJSON != "" {
+		_ = json.Unmarshal([]byte(hcJSON), &r.Health)
+	}
 	if err == nil && wafJSON != "" {
 		_ = json.Unmarshal([]byte(wafJSON), &r.WAF)
 	}
@@ -988,6 +1000,11 @@ func scanRoute(scan func(...interface{}) error) (models.Route, error) {
 		_ = json.Unmarshal([]byte(accJSON), &r.Access)
 	}
 	return r, err
+}
+
+// routeEndpointsJSON stores a route's upstreams and load balancing like a host's.
+func routeEndpointsJSON(r *models.Route) string {
+	return marshalJSON(models.HostEndpoints{Upstreams: r.Upstreams, LoadBalance: r.LoadBalance})
 }
 
 func marshalRouteAccess(a models.RouteAccess) string {
@@ -1066,13 +1083,14 @@ func (db *DB) CreateRoute(r *models.Route) (int64, error) {
 			strip_prefix, prepend_prefix, websocket, proxy_headers, root_dir, browse_enabled, custom_config,
 			forward_auth_id, auth_bypass_paths,
 			l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
-			disabled, sort_order, access_override, access, notes, waf)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			disabled, sort_order, access_override, access, notes, waf, endpoints_config, health_config)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.HostID, r.PathMatcher, r.Type, r.DestScheme, r.DestHost, r.DestPort,
 		r.StripPrefix, r.PrependPrefix, r.WebSocket, phJSON, r.RootDir, r.BrowseEnabled, r.CustomConfig,
 		r.ForwardAuthID, r.AuthBypassPaths,
 		r.L4Protocol, r.L4Matcher, r.L4SNI, r.L4ALPN, r.L4RegexPattern, r.L4RegexCount, r.L4ProxyProtocol,
 		r.Disabled, r.SortOrder, r.AccessOverride, marshalRouteAccess(r.Access), r.Notes, marshalJSON(r.WAF),
+		routeEndpointsJSON(r), marshalJSON(r.Health),
 	)
 	if err != nil {
 		return 0, err
@@ -1130,13 +1148,14 @@ func (db *DB) UpdateRoute(r *models.Route) error {
 			strip_prefix=?, prepend_prefix=?, websocket=?, proxy_headers=?, root_dir=?, browse_enabled=?, custom_config=?,
 			forward_auth_id=?, auth_bypass_paths=?,
 			l4_protocol=?, l4_matcher=?, l4_sni=?, l4_alpn=?, l4_regex_pattern=?, l4_regex_count=?, l4_proxy_protocol=?,
-			disabled=?, sort_order=?, access_override=?, access=?, notes=?, waf=?, updated_at=CURRENT_TIMESTAMP
+			disabled=?, sort_order=?, access_override=?, access=?, notes=?, waf=?, endpoints_config=?, health_config=?, updated_at=CURRENT_TIMESTAMP
 		WHERE id=?`,
 		r.PathMatcher, r.Type, r.DestScheme, r.DestHost, r.DestPort,
 		r.StripPrefix, r.PrependPrefix, r.WebSocket, phJSON, r.RootDir, r.BrowseEnabled, r.CustomConfig,
 		r.ForwardAuthID, r.AuthBypassPaths,
 		r.L4Protocol, r.L4Matcher, r.L4SNI, r.L4ALPN, r.L4RegexPattern, r.L4RegexCount, r.L4ProxyProtocol,
-		r.Disabled, r.SortOrder, r.AccessOverride, marshalRouteAccess(r.Access), r.Notes, marshalJSON(r.WAF), r.ID,
+		r.Disabled, r.SortOrder, r.AccessOverride, marshalRouteAccess(r.Access), r.Notes, marshalJSON(r.WAF),
+		routeEndpointsJSON(r), marshalJSON(r.Health), r.ID,
 	)
 	if err == nil {
 		_ = db.MarkHostPending(r.HostID)
@@ -1269,8 +1288,8 @@ func (db *DB) DeleteCustomBlock(id int64) error {
 
 func (db *DB) CreateForwardAuth(fa *models.ForwardAuthProvider) (int64, error) {
 	res, err := db.conn.Exec(
-		`INSERT INTO forward_auth_providers (name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		fa.Name, fa.URL, fa.AuthPath, fa.TrustHeaders, fa.ProxyPaths, fa.HealthCheck, fa.Preset, fa.LoginRedirect, fa.ExtraConfig,
+		`INSERT INTO forward_auth_providers (name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, health_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		fa.Name, fa.URL, fa.AuthPath, fa.TrustHeaders, fa.ProxyPaths, fa.HealthCheck, fa.Preset, fa.LoginRedirect, fa.ExtraConfig, fa.HealthPath,
 	)
 	if err != nil {
 		return 0, err
@@ -1282,9 +1301,9 @@ func (db *DB) CreateForwardAuth(fa *models.ForwardAuthProvider) (int64, error) {
 func (db *DB) GetForwardAuth(id int64) (*models.ForwardAuthProvider, error) {
 	fa := &models.ForwardAuthProvider{}
 	err := db.conn.QueryRow(
-		`SELECT id, name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, created_at, updated_at
+		`SELECT id, name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, health_path, created_at, updated_at
 		FROM forward_auth_providers WHERE id = ?`, id,
-	).Scan(&fa.ID, &fa.Name, &fa.URL, &fa.AuthPath, &fa.TrustHeaders, &fa.ProxyPaths, &fa.HealthCheck, &fa.Preset, &fa.LoginRedirect, &fa.ExtraConfig, &fa.CreatedAt, &fa.UpdatedAt)
+	).Scan(&fa.ID, &fa.Name, &fa.URL, &fa.AuthPath, &fa.TrustHeaders, &fa.ProxyPaths, &fa.HealthCheck, &fa.Preset, &fa.LoginRedirect, &fa.ExtraConfig, &fa.HealthPath, &fa.CreatedAt, &fa.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -1293,7 +1312,7 @@ func (db *DB) GetForwardAuth(id int64) (*models.ForwardAuthProvider, error) {
 
 func (db *DB) ListForwardAuths() ([]models.ForwardAuthProvider, error) {
 	rows, err := db.conn.Query(
-		`SELECT id, name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, created_at, updated_at FROM forward_auth_providers ORDER BY id`,
+		`SELECT id, name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, health_path, created_at, updated_at FROM forward_auth_providers ORDER BY id`,
 	)
 	if err != nil {
 		return nil, err
@@ -1303,7 +1322,7 @@ func (db *DB) ListForwardAuths() ([]models.ForwardAuthProvider, error) {
 	var providers []models.ForwardAuthProvider
 	for rows.Next() {
 		var fa models.ForwardAuthProvider
-		if err := rows.Scan(&fa.ID, &fa.Name, &fa.URL, &fa.AuthPath, &fa.TrustHeaders, &fa.ProxyPaths, &fa.HealthCheck, &fa.Preset, &fa.LoginRedirect, &fa.ExtraConfig, &fa.CreatedAt, &fa.UpdatedAt); err != nil {
+		if err := rows.Scan(&fa.ID, &fa.Name, &fa.URL, &fa.AuthPath, &fa.TrustHeaders, &fa.ProxyPaths, &fa.HealthCheck, &fa.Preset, &fa.LoginRedirect, &fa.ExtraConfig, &fa.HealthPath, &fa.CreatedAt, &fa.UpdatedAt); err != nil {
 			return nil, err
 		}
 		providers = append(providers, fa)
@@ -1313,8 +1332,8 @@ func (db *DB) ListForwardAuths() ([]models.ForwardAuthProvider, error) {
 
 func (db *DB) UpdateForwardAuth(fa *models.ForwardAuthProvider) error {
 	_, err := db.conn.Exec(
-		`UPDATE forward_auth_providers SET name=?, url=?, auth_path=?, trust_headers=?, proxy_paths=?, health_check=?, preset=?, login_redirect=?, extra_config=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		fa.Name, fa.URL, fa.AuthPath, fa.TrustHeaders, fa.ProxyPaths, fa.HealthCheck, fa.Preset, fa.LoginRedirect, fa.ExtraConfig, fa.ID,
+		`UPDATE forward_auth_providers SET name=?, url=?, auth_path=?, trust_headers=?, proxy_paths=?, health_check=?, preset=?, login_redirect=?, extra_config=?, health_path=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+		fa.Name, fa.URL, fa.AuthPath, fa.TrustHeaders, fa.ProxyPaths, fa.HealthCheck, fa.Preset, fa.LoginRedirect, fa.ExtraConfig, fa.HealthPath, fa.ID,
 	)
 	if err == nil {
 		_, _ = db.conn.Exec(`UPDATE hosts SET pending = 1 WHERE forward_auth_id = ?`, fa.ID)
