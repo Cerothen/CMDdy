@@ -48,6 +48,9 @@ func (h *Handler) setupUpdater() {
 	}
 }
 
+// Executable is the path of the running program (before any update replaced it).
+func (h *Handler) Executable() string { return h.updates.Exe }
+
 // SetRestart sets how CMDdy restarts itself after installing an update.
 func (h *Handler) SetRestart(fn func()) { h.restart = fn }
 

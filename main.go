@@ -28,6 +28,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/plugins"
 	"github.com/Cerothen/CMDdy/internal/service"
 	"github.com/Cerothen/CMDdy/internal/tunnel"
+	"github.com/Cerothen/CMDdy/internal/updater"
 	"github.com/Cerothen/CMDdy/internal/webtls"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -108,12 +109,19 @@ func main() {
 		// data directory and stop when the service is stopped.
 		closeLog := serviceLog(opts)
 		defer closeLog()
+		// After an update serve returns by itself; the service then reports a failure and
+		// the recovery actions start the new executable.
 		if err := service.Run(func(stop <-chan struct{}) { serve(opts, stop) }); err != nil {
 			log.Fatalf("service: %v", err)
 		}
 		return
 	}
-	serve(opts, nil)
+	if exe := serve(opts, nil); exe != "" {
+		// An update was installed: start the new executable (on Unix in this process).
+		if err := updater.Restart(exe); err != nil {
+			log.Fatalf("restart after update: %v (start CMDdy again by hand)", err)
+		}
+	}
 }
 
 // serveOptions are the command-line settings that pick the data and config.
@@ -208,8 +216,9 @@ func serviceCommand(o serveOptions, install bool, user string) error {
 	return service.Install(so)
 }
 
-// serve runs CMDdy until it gets SIGINT/SIGTERM or stop is closed.
-func serve(o serveOptions, stop <-chan struct{}) {
+// serve runs CMDdy until it gets SIGINT/SIGTERM or stop is closed. After an installed
+// update it shuts down the same way and returns the executable to start again.
+func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	configFlag, dataDirFlag, listenFlag := &o.configPath, &o.dataDir, &o.listen
 	dataDir := *dataDirFlag
 	if dataDir == "" {
@@ -303,6 +312,13 @@ func serve(o serveOptions, stop <-chan struct{}) {
 	h.RegisterRoutes(mux)
 	h.SetConfigFile(cfg.LoadedFrom)
 	h.SetTunnelBinaries(cfg.SSHBin, cfg.PlinkBin)
+	restartCh := make(chan struct{}, 1)
+	h.SetRestart(func() {
+		select {
+		case restartCh <- struct{}{}:
+		default:
+		}
+	})
 	statsPath := strings.TrimSpace(cfg.StatsAPIPath)
 	if statsPath == "" {
 		statsPath = "/api/v1/stats"
@@ -407,12 +423,17 @@ func serve(o serveOptions, stop <-chan struct{}) {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		select {
 		case sig := <-sigCh:
 			log.Printf("received signal %v, shutting down...", sig)
 		case <-stop:
 			log.Printf("service stop requested, shutting down...")
+		case <-restartCh:
+			log.Printf("update installed, restarting...")
+			restartExe = h.Executable()
 		}
 		h.Shutdown()
 		if sup.Status().Running {
@@ -436,12 +457,15 @@ func serve(o serveOptions, stop <-chan struct{}) {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("server error: %v", err)
 		}
-		return
+		<-shutdownDone
+		return restartExe
 	}
 	log.Printf("CMDdy %s listening on http://%s (data dir: %s)", version, cfg.ListenAddr, dataDir)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("server error: %v", err)
 	}
+	<-shutdownDone
+	return restartExe
 }
 
 // uiTLSFor sets up HTTPS for the web UI: configured certificate files, else the
