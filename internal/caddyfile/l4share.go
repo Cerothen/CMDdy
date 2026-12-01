@@ -18,7 +18,8 @@ import (
 
 // httpPortsFromBody lists the TCP ports the site blocks of a rendered Caddyfile body
 // listen on: explicit ports, the HTTPS port for hostnames (plus the HTTP port for
-// Caddy's automatic redirect) and the HTTP port for http:// addresses.
+// Caddy's automatic redirect) and the HTTP port for http:// addresses. HTTPS ports are
+// also listed as "udp/<port>": Caddy serves HTTP/3 (QUIC) there.
 func httpPortsFromBody(body, hp, sp string) map[string]bool {
 	out := map[string]bool{}
 	for _, line := range strings.Split(body, "\n") {
@@ -37,8 +38,11 @@ func httpPortsFromBody(body, hp, sp string) map[string]bool {
 			if i := strings.IndexByte(a, '/'); i >= 0 {
 				a = a[:i]
 			}
-			if _, p, err := net.SplitHostPort(a); err == nil && p != "" {
+			if host, p, err := net.SplitHostPort(a); err == nil && p != "" {
 				out[p] = true
+				if scheme == "https" || p == sp || (scheme == "" && host != "") {
+					out["udp/"+p] = true
+				}
 				continue
 			}
 			switch scheme {
@@ -46,6 +50,7 @@ func httpPortsFromBody(body, hp, sp string) map[string]bool {
 				out[hp] = true
 			default:
 				out[sp] = true
+				out["udp/"+sp] = true
 				out[hp] = true // automatic HTTP->HTTPS redirect
 			}
 		}
@@ -86,14 +91,12 @@ func L4CatchAll(matcher, sni, alpn, regexPattern, custom string) bool {
 	return false
 }
 
-// l4TCPPorts returns the TCP ports an L4 host listens on.
-func (g *Generator) l4TCPPorts(h *models.Host) []string {
+// l4PortKeys returns an L4 host's ports as "443" (TCP) and "udp/443" (UDP).
+func (g *Generator) l4PortKeys(h *models.Host) []string {
 	hp, sp := g.mainPorts(nil)
 	var out []string
 	for _, a := range l4Listens(h, hp, sp) {
-		if strings.HasPrefix(a, ":") {
-			out = append(out, strings.TrimPrefix(a, ":"))
-		}
+		out = append(out, strings.Replace(a, ":", "", 1))
 	}
 	return out
 }
@@ -118,9 +121,9 @@ func (g *Generator) L4SharedCatchAll(h *models.Host, routes []models.Route, port
 		ports = g.HTTPListenPorts()
 	}
 	var out []string
-	for _, p := range g.l4TCPPorts(h) {
+	for _, p := range g.l4PortKeys(h) {
 		if ports[p] {
-			out = append(out, p)
+			out = append(out, strings.Replace(p, "udp/", "UDP ", 1))
 		}
 	}
 	sort.Strings(out)
@@ -158,7 +161,7 @@ func (g *Generator) writeL4Wrapper(b *strings.Builder, port string, hosts []*mod
 	in := indent + "\t"
 	for _, h := range hosts {
 		if ps := g.L4SharedCatchAll(h, g.enabledRoutes(h), map[string]bool{port: true}); len(ps) > 0 {
-			b.WriteString(in + "# WARNING: this host matches every connection, so HTTP hosts on port " + port + " receive none\n")
+			b.WriteString(in + "# WARNING: this host matches every connection, so HTTP hosts on port " + strings.Replace(port, "udp/", "UDP ", 1) + " receive none\n")
 		}
 		if err := g.writeL4HostRoutes(b, h, in); err != nil {
 			b.WriteString(in + "# " + sanitizeComment(err.Error()) + "\n")
