@@ -2236,143 +2236,51 @@
   }
 
   // ========== Dashboard ==========
-  async function renderDashboard() {
-    const main = document.getElementById('main-content');
+  // ---------- Caddy Supervisor and Live Caddy logs cards (dashboard widgets and Settings > Caddy) ----------
+  function supervisorCardHtml(opts = {}) {
     const editable = canEditAnyHost();
     const fullControl = canEditGlobal();
-    main.innerHTML = `
-      <div id="dash-missing" class="hidden"></div>
-      <div class="card">
+    return `<div class="card" id="${opts.id || 'dash-supervisor-card'}">
         <div class="card-header">
           <div>
             <h3>Caddy Supervisor</h3>
             <p id="dash-status-detail" class="muted">Checking status...</p>
           </div>
           <div class="btn-row">
-            ${refreshSelectorHtml('dash-refresh')}
-            ${editable ? `<button id="btn-caddy-start" class="btn btn-primary btn-sm">Start Caddy</button>
-              <button id="btn-caddy-reload" class="btn btn-secondary btn-sm">Apply &amp; Reload</button>` : ''}
-            ${fullControl ? `<button id="btn-caddy-stop" class="btn btn-danger btn-sm">Stop Caddy</button>` : ''}
+            ${opts.refresh ? refreshSelectorHtml('dash-refresh') : ''}
+            ${editable ? `<button type="button" id="btn-caddy-start" class="btn btn-primary btn-sm">Start Caddy</button>
+              <button type="button" id="btn-caddy-reload" class="btn btn-secondary btn-sm">Apply &amp; Reload</button>` : ''}
+            ${fullControl ? '<button type="button" id="btn-caddy-stop" class="btn btn-danger btn-sm">Stop Caddy</button>' : ''}
+            ${opts.stats ? '<button type="button" id="btn-caddy-stats" class="btn btn-secondary btn-sm">Caddy stats</button>' : ''}
             ${!editable ? '<span class="badge badge-muted">Read-only</span>' : ''}
-            ${isAdmin() ? '<button id="btn-setup-guide" class="btn btn-secondary btn-sm" title="Certificates, going public, tunnel, first hosts">Setup guide</button>' : ''}
+            ${opts.setup && isAdmin() ? '<button type="button" id="btn-setup-guide" class="btn btn-secondary btn-sm" title="Certificates, going public, tunnel, first hosts">Setup guide</button>' : ''}
           </div>
         </div>
         <div id="dash-pending" class="pending-banner hidden"></div>
-      </div>
-
-      <div class="card" id="dash-live-card">
-        <div class="card-header">
-          <div><h3>Live traffic</h3><p class="muted small" id="live-status">Connecting...</p></div>
-        </div>
-        <div class="stat-tiles st-tiles" id="live-tiles"></div>
-        <div class="st-charts">
-          <div class="st-chart"><h4>Requests per second</h4><div id="live-rps-box"></div></div>
-          <div class="st-chart"><h4>Bandwidth</h4><div id="live-bw-box"></div></div>
-        </div>
-      </div>
-
-      <div class="card" id="dash-health-card">
-        <div class="card-header">
-          <div>
-            <h3>Backend health</h3>
-            <p class="muted">Every health-checked backend and sign-in server, with outages in the last 24 hours.</p>
-          </div>
-          <a class="btn btn-secondary btn-sm" href="#/monitoring/health">Health settings</a>
-        </div>
-        <div id="dash-health"><p class="muted">Loading...</p></div>
-      </div>
-
-      <div class="stats-grid">
-        <div class="stat-card"><div class="stat-label">Total requests</div><div class="stat-value" id="metric-requests">0</div><div class="stat-sub" id="metric-rps">– req/s</div></div>
-        <div class="stat-card"><div class="stat-label">Active connections</div><div class="stat-value" id="metric-conns">0</div><div class="stat-sub">Open upstream connections</div></div>
-        <div class="stat-card"><div class="stat-label">In-flight requests</div><div class="stat-value" id="metric-inflight">0</div><div class="stat-sub">Currently processing</div></div>
-        <div class="stat-card"><div class="stat-label">Bandwidth served</div><div class="stat-value" id="metric-bandwidth">0 B</div><div class="stat-sub" id="metric-bw-detail">In: 0 B / Out: 0 B</div></div>
-      </div>
-
-      <div class="stats-grid" id="dash-extra">
-        <div class="stat-card"><div class="stat-label">Hosts</div><div class="stat-value" id="dx-hosts">–</div><div class="stat-sub" id="dx-hosts-sub">&nbsp;</div></div>
-        <div class="stat-card"><div class="stat-label">Requests (24 h, history)</div><div class="stat-value" id="dx-req">–</div><div class="stat-sub" id="dx-req-sub">&nbsp;</div></div>
-        <div class="stat-card"><div class="stat-label">Response time (24 h)</div><div class="stat-value" id="dx-lat">–</div><div class="stat-sub" id="dx-lat-sub">&nbsp;</div></div>
-        <div class="stat-card"><div class="stat-label">Certificates</div><div class="stat-value" id="dx-cert">–</div><div class="stat-sub" id="dx-cert-sub">&nbsp;</div></div>
-      </div>
-
-      <div class="card hidden" id="dash-tunnel-card">
-        <div class="card-header">
-          <div><h3>SSH tunnel</h3><p class="muted" id="dash-tunnel-sub">Reverse tunnel to the public server.</p></div>
-          <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a>
-        </div>
-        <div id="dash-tunnel"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3>Threat blocking</h3>
-            <p class="muted">fail2ban bans made by CMDdy and CrowdSec decisions.</p>
-          </div>
-          <a class="btn btn-secondary btn-sm" href="#/threats">Manage bans</a>
-        </div>
-        <div id="dash-threats"><p class="muted">Loading...</p></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3>Caddy performance</h3>
-            <p class="muted" id="perf-sub">Runtime metrics collected from Caddy's admin API.</p>
-          </div>
-          ${fullControl ? `<div class="btn-row">
-            <span class="muted small">Download pprof:</span>
-            <button class="btn btn-secondary btn-sm btn-pprof" data-type="profile" data-seconds="10">CPU (10s)</button>
-            <button class="btn btn-secondary btn-sm btn-pprof" data-type="heap">Heap</button>
-            <button class="btn btn-secondary btn-sm btn-pprof" data-type="goroutine">Goroutines</button>
-            <button class="btn btn-secondary btn-sm btn-pprof" data-type="allocs">Allocs</button>
-          </div>` : ''}
-        </div>
-        <div id="perf-grid" class="perf-grid"><p class="muted">Loading performance data...</p></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3>Top sites</h3>
-            <p class="muted">Counted from Caddy's access logs since CMDdy started.</p>
-          </div>
-          ${fullControl ? '<button id="btn-reset-stats" class="btn btn-secondary btn-sm">Reset counters</button>' : ''}
-        </div>
-        <div id="dash-top-sites" class="top-grid"><p class="muted">Loading...</p></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><h3>Per-server telemetry</h3></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Server</th><th>Requests</th><th>Connections</th><th>In-flight</th><th>Bytes read</th><th>Bytes written</th></tr></thead>
-            <tbody id="per-service-body"><tr><td colspan="6" class="muted">Loading metrics...</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><div><h3>Caddy binary</h3>
-          <p class="muted">Read once each time the Caddy process starts.</p></div></div>
-        <div id="dash-binary"><p class="muted">Loading...</p></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3>Live Caddy logs</h3>
-          <div class="checkbox-row">
-            <label class="toggle-label"><input type="checkbox" id="chk-log-stream" ${checked(state.logStreaming)}> Live stream</label>
-            <label class="toggle-label"><input type="checkbox" id="chk-log-scroll" ${checked(state.logAutoScroll)}> Auto-scroll</label>
-            <label class="toggle-label"><input type="checkbox" id="chk-log-access" ${checked(state.hideAccessLogs)}> Hide access &amp; admin API logs</label>
-            <button id="btn-clear-logs" class="btn btn-secondary btn-sm">Clear</button>
-          </div>
-        </div>
-        <div id="log-viewer" class="log-viewer"></div>
-      </div>
-    `;
-
+      </div>`;
+  }
+  // Fills the supervisor card from /api/status.
+  function renderSupervisorStatus(st) {
+    if (!st) return;
+    const detail = document.getElementById('dash-status-detail');
+    if (detail) {
+      detail.innerHTML = st.running
+        ? `<span class="badge badge-accent">Running</span> &nbsp; PID <strong>${esc(st.pid)}</strong> · Uptime <strong>${esc(st.uptime || '0s')}</strong> · <span class="mono small">${esc(st.caddy_bin || '')}</span>`
+        : `<span class="badge badge-danger">Stopped</span> &nbsp; Caddy is not running. <span class="mono small">${esc(st.caddy_bin || '')}</span>`;
+      detail.innerHTML += supervisorNote(st.supervisor);
+    }
+    const startBtn = document.getElementById('btn-caddy-start');
+    const stopBtn = document.getElementById('btn-caddy-stop');
+    if (startBtn) startBtn.disabled = st.running;
+    if (stopBtn) stopBtn.disabled = !st.running;
+    const pend = document.getElementById('dash-pending');
+    if (pend) {
+      pend.classList.toggle('hidden', !st.pending_reload);
+      pend.innerHTML = `<strong>Changes not applied yet.</strong> ${st.pending_hosts ? `${st.pending_hosts} host(s) have edits that Caddy is not running.` : 'Global settings changed since the last apply.'} <a href="#/sites">Review in Sites &amp; Routes</a>`;
+    }
+  }
+  // Binds Start / Apply / Stop; after() refreshes whatever page shows the card.
+  function bindSupervisorCard(after) {
     const act = async (path, okMsg) => {
       try {
         await API.post(path);
@@ -2381,17 +2289,246 @@
         Toast.show(e.message, 'error', 8000);
         if (e.data && e.data.output) showOutput('Caddy output', e.data.output);
       }
-      updateDashboardData();
+      after();
       refreshTopbarStatus();
     };
-    if (editable) {
-      document.getElementById('btn-caddy-start').onclick = () => act('/api/caddy/start', 'Caddy started');
-      document.getElementById('btn-caddy-reload').onclick = async (e) => { await applyConfig(e.target); updateDashboardData(); };
-    }
+    const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+    on('btn-caddy-start', () => act('/api/caddy/start', 'Caddy started'));
+    on('btn-caddy-reload', async (e) => { await applyConfig(e.target); after(); });
+    on('btn-caddy-stop', async () => {
+      if (await confirmAction('Stop Caddy? All proxied sites will go offline.')) act('/api/caddy/stop', 'Caddy stopped');
+    });
+    on('btn-setup-guide', openSetupWizard);
+  }
+  function logsCardHtml() {
+    return `<div class="card" id="dash-logs-card">
+        <div class="card-header">
+          <h3>Live Caddy logs</h3>
+          <div class="checkbox-row">
+            <label class="toggle-label"><input type="checkbox" id="chk-log-stream" ${checked(state.logStreaming)}> Live stream</label>
+            <label class="toggle-label"><input type="checkbox" id="chk-log-scroll" ${checked(state.logAutoScroll)}> Auto-scroll</label>
+            <label class="toggle-label"><input type="checkbox" id="chk-log-access" ${checked(state.hideAccessLogs)}> Hide access &amp; admin API logs</label>
+            <button type="button" id="btn-clear-logs" class="btn btn-secondary btn-sm">Clear</button>
+          </div>
+        </div>
+        <div id="log-viewer" class="log-viewer"></div>
+      </div>`;
+  }
+  async function bindLogsCard() {
+    document.getElementById('btn-clear-logs').onclick = () => { document.getElementById('log-viewer').innerHTML = ''; };
+    document.getElementById('chk-log-scroll').onchange = (e) => { state.logAutoScroll = e.target.checked; };
+    document.getElementById('chk-log-access').onchange = (e) => {
+      state.hideAccessLogs = e.target.checked;
+      localStorage.setItem('cmddy_hide_access', state.hideAccessLogs ? '1' : '0');
+      loadInitialLogs();
+    };
+    document.getElementById('chk-log-stream').onchange = (e) => {
+      state.logStreaming = e.target.checked;
+      if (state.logStreaming) startLogStream(); else closeLogStream();
+    };
+    await loadInitialLogs();
+    if (state.logStreaming) startLogStream();
+  }
+
+  // ---------- Dashboard widgets ----------
+  // Every dashboard section is a widget: users add, remove, drag to reorder and resize them
+  // (width in twelfths, height in pixels or automatic). The layout is kept per user in this browser.
+  const statCard = (label, id, sub, subId) => `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value" id="${id}">${id.startsWith('metric') ? '0' : '–'}</div><div class="stat-sub"${subId ? ` id="${subId}"` : ''}>${sub}</div></div>`;
+  const DASH_WIDGETS = [
+    { id: 'supervisor', title: 'Caddy Supervisor', w: 12, html: () => supervisorCardHtml({ refresh: true, setup: true }) },
+    { id: 'live', title: 'Live traffic', w: 12, html: () => `<div class="card" id="dash-live-card"><div class="card-header"><div><h3>Live traffic</h3><p class="muted small" id="live-status">Connecting...</p></div></div><div class="stat-tiles st-tiles" id="live-tiles"></div></div>` },
+    { id: 'live-rps', title: 'Requests per second (live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Requests per second</h3></div><div id="live-rps-box"></div></div>' },
+    { id: 'live-bw', title: 'Bandwidth (live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Bandwidth</h3></div><div id="live-bw-box"></div></div>' },
+    { id: 'health', title: 'Backend health', w: 12, html: () => `<div class="card" id="dash-health-card"><div class="card-header"><div><h3>Backend health</h3>
+        <p class="muted">Every health-checked backend and sign-in server, with outages in the last 24 hours.</p></div>
+        <a class="btn btn-secondary btn-sm" href="#/monitoring/health">Health settings</a></div><div id="dash-health"><p class="muted">Loading...</p></div></div>` },
+    { id: 'm-requests', title: 'Total requests', w: 3, html: () => statCard('Total requests', 'metric-requests', '– req/s', 'metric-rps') },
+    { id: 'm-conns', title: 'Active connections', w: 3, html: () => statCard('Active connections', 'metric-conns', 'Open upstream connections') },
+    { id: 'm-inflight', title: 'In-flight requests', w: 3, html: () => statCard('In-flight requests', 'metric-inflight', 'Currently processing') },
+    { id: 'm-bandwidth', title: 'Bandwidth served', w: 3, html: () => statCard('Bandwidth served', 'metric-bandwidth', 'In: 0 B / Out: 0 B', 'metric-bw-detail') },
+    { id: 'x-hosts', title: 'Hosts', w: 3, html: () => statCard('Hosts', 'dx-hosts', '&nbsp;', 'dx-hosts-sub') },
+    { id: 'x-req', title: 'Requests (24 h)', w: 3, html: () => statCard('Requests (24 h, history)', 'dx-req', '&nbsp;', 'dx-req-sub') },
+    { id: 'x-lat', title: 'Response time (24 h)', w: 3, html: () => statCard('Response time (24 h)', 'dx-lat', '&nbsp;', 'dx-lat-sub') },
+    { id: 'x-cert', title: 'Certificates', w: 3, html: () => statCard('Certificates', 'dx-cert', '&nbsp;', 'dx-cert-sub') },
+    { id: 'tunnel', title: 'SSH tunnel', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-card"><div class="card-header">
+        <div><h3>SSH tunnel</h3><p class="muted" id="dash-tunnel-sub">Reverse tunnel to the public server.</p></div>
+        <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a></div><div id="dash-tunnel"></div></div>` },
+    { id: 'threats', title: 'Threat blocking', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Threat blocking</h3>
+        <p class="muted">fail2ban bans made by CMDdy and CrowdSec decisions.</p></div>
+        <a class="btn btn-secondary btn-sm" href="#/threats">Manage bans</a></div><div id="dash-threats"><p class="muted">Loading...</p></div></div>` },
+    { id: 'perf', title: 'Caddy performance', w: 12, html: () => perfCardHtml() },
+    { id: 'top-sites', title: 'Top sites', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Top sites</h3>
+        <p class="muted">Counted from Caddy's access logs since CMDdy started.</p></div>
+        ${canEditGlobal() ? '<button type="button" id="btn-reset-stats" class="btn btn-secondary btn-sm">Reset counters</button>' : ''}</div>
+        <div id="dash-top-sites" class="top-grid"><p class="muted">Loading...</p></div></div>` },
+    { id: 'servers', title: 'Per-server telemetry', w: 12, html: () => `<div class="card"><div class="card-header"><h3>Per-server telemetry</h3></div>
+        <div class="table-wrap"><table><thead><tr><th>Server</th><th>Requests</th><th>Connections</th><th>In-flight</th><th>Bytes read</th><th>Bytes written</th></tr></thead>
+        <tbody id="per-service-body"><tr><td colspan="6" class="muted">Loading metrics...</td></tr></tbody></table></div></div>` },
+    { id: 'binary', title: 'Caddy binary', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Caddy binary</h3>
+        <p class="muted">Read once each time the Caddy process starts.</p></div></div><div id="dash-binary"><p class="muted">Loading...</p></div></div>` },
+    { id: 'logs', title: 'Live Caddy logs', w: 12, html: () => logsCardHtml() },
+  ];
+  const DASH_WIDTHS = [[3, '¼'], [4, '⅓'], [6, '½'], [8, '⅔'], [9, '¾'], [12, 'Full']];
+  function perfCardHtml() {
+    return `<div class="card" id="dash-perf-card">
+        <div class="card-header">
+          <div>
+            <h3>Caddy performance</h3>
+            <p class="muted" id="perf-sub">Runtime metrics collected from Caddy's admin API.</p>
+          </div>
+          ${canEditGlobal() ? `<div class="btn-row">
+            <span class="muted small">Download pprof:</span>
+            <button type="button" class="btn btn-secondary btn-sm btn-pprof" data-type="profile" data-seconds="10">CPU (10s)</button>
+            <button type="button" class="btn btn-secondary btn-sm btn-pprof" data-type="heap">Heap</button>
+            <button type="button" class="btn btn-secondary btn-sm btn-pprof" data-type="goroutine">Goroutines</button>
+            <button type="button" class="btn btn-secondary btn-sm btn-pprof" data-type="allocs">Allocs</button>
+          </div>` : ''}
+        </div>
+        <div id="perf-grid" class="perf-grid"><p class="muted">Loading performance data...</p></div>
+      </div>`;
+  }
+  function dashLayoutKey() { return `cmddy_dash_layout:${(state.user && state.user.username) || ''}`; }
+  // The saved layout merged with the widget list: unknown ids dropped, new widgets appended.
+  function dashLayout() {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(dashLayoutKey()) || '[]'); } catch { saved = []; }
+    if (!Array.isArray(saved)) saved = [];
+    const byId = Object.fromEntries(DASH_WIDGETS.map((w) => [w.id, w]));
+    const out = [];
+    saved.forEach((x) => {
+      if (!x || !byId[x.id] || out.some((o) => o.id === x.id)) return;
+      const w = DASH_WIDTHS.some(([n]) => n === x.w) ? x.w : byId[x.id].w;
+      out.push({ id: x.id, w, h: Math.max(0, Math.min(2000, Number(x.h) || 0)), hidden: Boolean(x.hidden) });
+    });
+    DASH_WIDGETS.forEach((d) => { if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, w: d.w, h: 0, hidden: false }); });
+    return out;
+  }
+  function saveDashLayout(layout) {
+    try { localStorage.setItem(dashLayoutKey(), JSON.stringify(layout)); } catch { /* storage off: layout lasts for this page only */ }
+  }
+  function dashWidgetHtml(x) {
+    const d = DASH_WIDGETS.find((w) => w.id === x.id);
+    return `<section class="dw${x.hidden ? ' dw-hidden' : ''}${x.h ? ' dw-fixed' : ''}" data-w="${x.id}" style="--w:${x.w};${x.h ? `--h:${x.h}px` : ''}" aria-label="${esc(d.title)}">
+        <div class="dw-tools" role="toolbar" aria-label="${esc(d.title)} widget">
+          <span class="dw-grip" draggable="true" title="Drag to move" aria-hidden="true">&#x2630;</span>
+          <span class="dw-name">${esc(d.title)}</span>
+          <select class="dw-width input-sm" title="Width" aria-label="Width">${DASH_WIDTHS.map(([n, l]) => opt(n, l, x.w)).join('')}</select>
+          <button type="button" class="btn btn-ghost btn-sm dw-autoh" title="Automatic height" ${x.h ? '' : 'disabled'}>Auto height</button>
+          <button type="button" class="btn btn-ghost btn-sm dw-remove" title="Remove widget" aria-label="Remove ${esc(d.title)}">&times;</button>
+        </div>
+        ${d.html()}
+        <span class="dw-resize" title="Drag to resize" aria-hidden="true"></span>
+      </section>`;
+  }
+  // Edit mode: drag the grip to reorder, drag the corner (or pick a width) to resize, × to remove.
+  function bindDashWidgets(grid) {
+    let layout = dashLayout();
+    const toolbar = document.getElementById('dash-toolbar');
+    const save = () => { saveDashLayout(layout); refreshAddList(); };
+    const item = (id) => layout.find((x) => x.id === id);
+    const elOf = (id) => grid.querySelector(`.dw[data-w="${id}"]`);
+    const apply = (x) => {
+      const el = elOf(x.id);
+      el.style.setProperty('--w', x.w);
+      if (x.h) el.style.setProperty('--h', `${x.h}px`); else el.style.removeProperty('--h');
+      el.classList.toggle('dw-fixed', Boolean(x.h));
+      el.classList.toggle('dw-hidden', x.hidden);
+      el.querySelector('.dw-width').value = String(x.w);
+      el.querySelector('.dw-autoh').disabled = !x.h;
+    };
+    const refreshAddList = () => {
+      const sel = document.getElementById('dash-add');
+      const hidden = layout.filter((x) => x.hidden);
+      sel.innerHTML = `<option value="">${hidden.length ? 'Add widget...' : 'All widgets shown'}</option>${hidden.map((x) => opt(x.id, DASH_WIDGETS.find((d) => d.id === x.id).title, '')).join('')}`;
+      sel.disabled = !hidden.length;
+    };
+    refreshAddList();
+    document.getElementById('dash-add').onchange = (e) => {
+      const x = item(e.target.value);
+      if (!x) return;
+      x.hidden = false;
+      layout = layout.filter((o) => o !== x).concat(x); // added widgets go to the end
+      grid.appendChild(elOf(x.id));
+      apply(x);
+      save();
+    };
+    document.getElementById('dash-edit').onclick = () => {
+      const on = !grid.classList.contains('dash-editing');
+      grid.classList.toggle('dash-editing', on);
+      toolbar.classList.toggle('is-editing', on);
+      document.getElementById('dash-edit').textContent = on ? 'Done' : 'Customize';
+    };
+    document.getElementById('dash-reset').onclick = async () => {
+      if (!await confirmAction('Reset the dashboard to the default widgets and layout?', { ok: 'Reset' })) return;
+      try { localStorage.removeItem(dashLayoutKey()); } catch { /* ignore */ }
+      layout = dashLayout();
+      layout.forEach((x) => { grid.appendChild(elOf(x.id)); apply(x); });
+      refreshAddList();
+    };
+    grid.querySelectorAll('.dw').forEach((el) => {
+      const x = item(el.dataset.w);
+      el.querySelector('.dw-remove').onclick = () => { x.hidden = true; apply(x); save(); };
+      el.querySelector('.dw-width').onchange = (e) => { x.w = Number(e.target.value); apply(x); save(); };
+      el.querySelector('.dw-autoh').onclick = () => { x.h = 0; apply(x); save(); };
+      const grip = el.querySelector('.dw-grip');
+      grip.addEventListener('dragstart', (e) => {
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', x.id); e.dataTransfer.setDragImage(el, 20, 20); } catch { /* old browsers */ }
+        el.classList.add('dw-dragging');
+        grid.dataset.drag = x.id;
+      });
+      grip.addEventListener('dragend', () => { el.classList.remove('dw-dragging'); delete grid.dataset.drag; });
+      el.addEventListener('dragover', (e) => {
+        const from = grid.dataset.drag;
+        if (!from || from === x.id) return;
+        e.preventDefault();
+        const r = el.getBoundingClientRect();
+        const after = (e.clientY - r.top) / r.height > 0.5 || ((e.clientX - r.left) / r.width > 0.5 && e.clientY - r.top < r.height);
+        const src = elOf(from);
+        if (after) el.after(src); else el.before(src);
+      });
+      el.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const order = [...grid.querySelectorAll('.dw')].map((n) => n.dataset.w);
+        layout.sort((p, q) => order.indexOf(p.id) - order.indexOf(q.id));
+        save();
+      });
+      // Corner resize: width snaps to twelfths of the grid, height to 10 px steps.
+      el.querySelector('.dw-resize').addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const start = el.getBoundingClientRect();
+        const col = grid.getBoundingClientRect().width / 12;
+        const move = (ev) => {
+          const cols = Math.max(1, Math.min(12, Math.round((start.width + ev.clientX - e.clientX) / col)));
+          x.w = DASH_WIDTHS.reduce((best, [n]) => (Math.abs(n - cols) < Math.abs(best - cols) ? n : best), 12);
+          x.h = Math.max(80, Math.round((start.height + ev.clientY - e.clientY) / 10) * 10);
+          apply(x);
+        };
+        const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); save(); };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      });
+    });
+    grid.addEventListener('drop', (e) => e.preventDefault());
+    grid.addEventListener('dragover', (e) => { if (grid.dataset.drag) e.preventDefault(); });
+  }
+
+  async function renderDashboard() {
+    const main = document.getElementById('main-content');
+    const fullControl = canEditGlobal();
+    const layout = dashLayout();
+    main.innerHTML = `
+      <div id="dash-missing" class="hidden"></div>
+      <div class="dash-toolbar" id="dash-toolbar">
+        <select id="dash-add" class="input-sm dash-edit-only" aria-label="Add widget"></select>
+        <button type="button" id="dash-reset" class="btn btn-secondary btn-sm dash-edit-only">Reset layout</button>
+        <button type="button" id="dash-edit" class="btn btn-secondary btn-sm" title="Add, remove, move and resize dashboard widgets">Customize</button>
+      </div>
+      <div class="dash-grid" id="dash-grid">${layout.map(dashWidgetHtml).join('')}</div>
+    `;
+    bindDashWidgets(document.getElementById('dash-grid'));
+    bindSupervisorCard(updateDashboardData);
     if (fullControl) {
-      document.getElementById('btn-caddy-stop').onclick = async () => {
-        if (await confirmAction('Stop Caddy? All proxied sites will go offline.')) act('/api/caddy/stop', 'Caddy stopped');
-      };
       document.querySelectorAll('.btn-pprof').forEach((b) => {
         b.onclick = async () => {
           const t = b.dataset.type;
@@ -2411,24 +2548,10 @@
         try { await API.post('/api/stats/sites/reset'); updateDashboardData(); } catch (e) { Toast.show(e.message, 'error'); }
       };
     }
-
-    if (document.getElementById('btn-setup-guide')) document.getElementById('btn-setup-guide').onclick = openSetupWizard;
-    document.getElementById('btn-clear-logs').onclick = () => { document.getElementById('log-viewer').innerHTML = ''; };
-    document.getElementById('chk-log-scroll').onchange = (e) => { state.logAutoScroll = e.target.checked; };
-    document.getElementById('chk-log-access').onchange = (e) => {
-      state.hideAccessLogs = e.target.checked;
-      localStorage.setItem('cmddy_hide_access', state.hideAccessLogs ? '1' : '0');
-      loadInitialLogs();
-    };
-    document.getElementById('chk-log-stream').onchange = (e) => {
-      state.logStreaming = e.target.checked;
-      if (state.logStreaming) startLogStream(); else closeLogStream();
-    };
     bindRefreshSelector('dash-refresh', 'dashboard', updateDashboardData);
 
     await updateDashboardData();
-    await loadInitialLogs();
-    if (state.logStreaming) startLogStream();
+    await bindLogsCard();
     loadMissingBanner();
     openLiveSocket();
     let missingAt = Date.now();
@@ -2567,24 +2690,7 @@
     ]);
     if (state.currentRoute !== 'dashboard') return;
 
-    if (st) {
-      const detail = document.getElementById('dash-status-detail');
-      if (detail) {
-        detail.innerHTML = st.running
-          ? `<span class="badge badge-accent">Running</span> &nbsp; PID <strong>${esc(st.pid)}</strong> · Uptime <strong>${esc(st.uptime || '0s')}</strong> · <span class="mono small">${esc(st.caddy_bin || '')}</span>`
-          : `<span class="badge badge-danger">Stopped</span> &nbsp; Caddy is not running. <span class="mono small">${esc(st.caddy_bin || '')}</span>`;
-        detail.innerHTML += supervisorNote(st.supervisor);
-      }
-      const startBtn = document.getElementById('btn-caddy-start');
-      const stopBtn = document.getElementById('btn-caddy-stop');
-      if (startBtn) startBtn.disabled = st.running;
-      if (stopBtn) stopBtn.disabled = !st.running;
-      const pend = document.getElementById('dash-pending');
-      if (pend) {
-        pend.classList.toggle('hidden', !st.pending_reload);
-        pend.innerHTML = `<strong>Changes not applied yet.</strong> ${st.pending_hosts ? `${st.pending_hosts} host(s) have edits that Caddy is not running.` : 'Global settings changed since the last apply.'} <a href="#/sites">Review in Sites &amp; Routes</a>`;
-      }
-    }
+    renderSupervisorStatus(st);
 
     if (m) {
       const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
@@ -2619,7 +2725,7 @@
   async function loadDashExtra() {
     let d;
     try { d = await API.get('/api/dashboard/stats'); } catch { return; }
-    if (state.currentRoute !== 'dashboard' || !document.getElementById('dash-extra')) return;
+    if (state.currentRoute !== 'dashboard' || !document.getElementById('dx-hosts')) return;
     const g = d.global || {};
     const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
     const c = g.caddy || {};
@@ -2643,6 +2749,7 @@
     const t = g.tunnel;
     if (!card) return;
     card.classList.toggle('hidden', !t);
+    if (card.closest('.dw')) card.closest('.dw').classList.toggle('dw-empty', !t);
     if (!t) return;
     const tel = document.getElementById('dash-tunnel');
     if (!t.enabled) { tel.innerHTML = '<p class="muted">The tunnel is off. Turn it on in <a href="#/settings/tunnel">Settings &rarr; SSH tunnel</a> to publish your hosts through a public server without opening ports.</p>'; return; }
