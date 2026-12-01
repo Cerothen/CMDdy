@@ -55,18 +55,23 @@ test('setup guide builds Caddy first when none is found and blocks Next until it
   await expect(overlay.locator('.wz-title')).toHaveText('Installing Caddy');
   await expect(page.locator('#wz-cb-out')).toContainText('Preparing the Go toolchain');
   await expect(page.locator('#wz-next')).toBeDisabled();
-  // Can't be closed while building.
+  // Can't be closed while building: no close button, Escape does nothing.
+  await expect(overlay.locator('.modal-x')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(overlay).toHaveCount(1);
   finish = true;
 
-  // A failure shows the error and a retry; Next stays disabled.
+  // A failure shows the error and a retry; Next stays disabled and it still can't be closed.
   await expect(page.locator('#wz-cb-state')).toContainText('network down');
   await expect(page.locator('#wz-next')).toBeDisabled();
+  await expect(overlay.locator('.modal-x')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(overlay).toHaveCount(1);
   await page.click('#wz-cb-retry');
   await expect(page.locator('#wz-cb-state')).toContainText('Caddy is ready');
   expect(starts).toBe(2);
   await expect(page.locator('#wz-next')).toBeEnabled();
+  await expect(overlay.locator('.modal-x')).toBeVisible();
   await page.click('#wz-next');
   await expect(overlay.locator('.wz-title')).toHaveText('How will people reach your sites?');
   await page.click('#wz-back');
