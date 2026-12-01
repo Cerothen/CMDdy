@@ -1,25 +1,44 @@
 const { test, expect } = require('@playwright/test');
-const { ADMIN, watchErrors, signIn, api } = require('./helpers');
+const { ADMIN, watchErrors, signIn, setInstalled, api } = require('./helpers');
 
 const ROUTES = ['dashboard', 'sites', 'templates', 'access', 'threats', 'certs', 'monitoring', 'logs',
   'requests', 'build', 'users', 'audit', 'settings', 'help', 'account'];
 
-test('first-run setup guide opens for an admin and can be closed', async ({ page }) => {
+// Counts POST /api/setup/complete (the guide marking the installation as set up)
+// without changing the real config.yaml.
+async function watchSetupComplete(page) {
+  const seen = { n: 0 };
+  await page.route('**/api/setup/complete', (route) => { seen.n++; return route.fulfill({ json: { installed: true } }); });
+  return seen;
+}
+
+test('setup guide opens at sign-in until installed, and its optional steps can be skipped', async ({ page }) => {
+  await setInstalled(page, false);
+  const done = await watchSetupComplete(page);
   await page.goto('/');
   await page.fill('#login-username', ADMIN.user);
   await page.fill('#login-password', ADMIN.pass);
   await page.locator('#login-form button[type=submit]').click();
   await expect(page.locator('#app-shell')).toBeVisible();
-  const hosts = await api(page, 'GET', '/api/hosts');
-  test.skip((hosts.data || []).length > 0, 'the guide only opens while there are no hosts');
   const overlay = page.locator('.modal-overlay');
-  await expect(overlay).toBeVisible();
-  await page.keyboard.press('Escape');
+  // Caddy is available in CI, so the guide starts on the first optional step.
+  await expect(overlay.locator('.wz-title')).toHaveText('How will people reach your sites?');
+  await expect(page.locator('#wz-skip')).toBeVisible();
+  await page.click('#wz-skip');
   await expect(overlay).toHaveCount(0);
+  await expect.poll(() => done.n).toBe(1);
+});
+
+test('an installed admin does not get the setup guide', async ({ page }) => {
+  await signIn(page);
+  await page.waitForTimeout(500);
+  await expect(page.locator('.modal-overlay')).toHaveCount(0);
 });
 
 test('setup guide builds Caddy first when none is found and blocks Next until it is ready', async ({ page }) => {
   const errors = watchErrors(page);
+  await setInstalled(page, false);
+  const done = await watchSetupComplete(page);
   let caddy = false;
   let build = { state: 'idle', output: '', error: '', name: '', activated: false, caddy_available: false };
   let polls = 0;
@@ -57,6 +76,7 @@ test('setup guide builds Caddy first when none is found and blocks Next until it
   await expect(page.locator('#wz-next')).toBeDisabled();
   // Can't be closed while building: no close button, Escape does nothing.
   await expect(overlay.locator('.modal-x')).toBeHidden();
+  await expect(page.locator('#wz-skip')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(overlay).toHaveCount(1);
   finish = true;
@@ -77,6 +97,11 @@ test('setup guide builds Caddy first when none is found and blocks Next until it
   await page.click('#wz-back');
   await expect(page.locator('#wz-next')).toBeEnabled();
   expect(starts).toBe(2);
+  // Nothing was marked as set up while Caddy was missing; leaving now does.
+  expect(done.n).toBe(0);
+  await overlay.locator('.modal-x').click();
+  await expect(overlay).toHaveCount(0);
+  await expect.poll(() => done.n).toBe(1);
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
