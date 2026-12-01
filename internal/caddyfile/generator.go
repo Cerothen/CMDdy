@@ -767,8 +767,11 @@ func (g *Generator) serverWrapperBlocks(httpHosts []models.Host, gs *models.Glob
 			ports = append(ports, p)
 		}
 	}
-	for p := range l4 {
-		if !redirect[p] && !proxy[p] {
+	seen := map[string]bool{}
+	for k := range l4 {
+		p := strings.TrimPrefix(k, "udp/") // "udp/<port>": UDP routes shared with HTTP/3
+		if !redirect[p] && !proxy[p] && !seen[p] {
+			seen[p] = true
 			ports = append(ports, p)
 		}
 	}
@@ -786,7 +789,7 @@ func (g *Generator) serverWrapperBlocks(httpHosts []models.Host, gs *models.Glob
 		if proxy[p] {
 			fmt.Fprintf(&b, "\t# Port %s receives the SSH tunnel: visitors' addresses arrive in a PROXY header from this machine\n", p)
 		}
-		if len(l4[p]) > 0 {
+		if len(l4[p]) > 0 || len(l4["udp/"+p]) > 0 {
 			fmt.Fprintf(&b, "\t# Port %s is shared: layer 4 routes see each connection first, the rest goes to the HTTP sites\n", p)
 		}
 		fmt.Fprintf(&b, "\tservers :%s {\n", p)
@@ -803,7 +806,14 @@ func (g *Generator) serverWrapperBlocks(httpHosts []models.Host, gs *models.Glob
 		if redirect[p] {
 			b.WriteString("\t\t\thttp_redirect\n")
 		}
-		b.WriteString("\t\t\ttls\n\t\t}\n\t}")
+		b.WriteString("\t\t\ttls\n\t\t}\n")
+		if hs := l4["udp/"+p]; len(hs) > 0 {
+			// UDP flows (HTTP/3 uses QUIC on this port) are matched the same way.
+			b.WriteString("\t\tpacket_conn_wrappers {\n")
+			g.writeL4Wrapper(&b, "udp/"+p, hs, "\t\t\t")
+			b.WriteString("\t\t}\n")
+		}
+		b.WriteString("\t}")
 		out = append(out, b.String())
 	}
 	return out
@@ -2154,8 +2164,9 @@ func (g *Generator) writeL4Servers(buf *strings.Builder, hosts []models.Host, in
 		all := l4Listens(h, hp, sp)
 		var ls []string
 		for _, a := range all {
-			if p := strings.TrimPrefix(a, ":"); p != a && shared[p] {
-				wrapped[p] = append(wrapped[p], h)
+			if k := strings.Replace(a, ":", "", 1); shared[k] {
+				// ":443" -> "443", "udp/:443" -> "udp/443"
+				wrapped[k] = append(wrapped[k], h)
 				continue
 			}
 			ls = append(ls, a)

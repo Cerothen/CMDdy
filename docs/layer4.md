@@ -76,7 +76,8 @@ the normal HTTP/TLS handling and the site blocks.
   TLS or HTTP **with** a hostname, a regular expression, and so on. CMDdy refuses to save `any`, plain `tls` or
   plain `http` there, because it would take every connection from the sites.
 - The other ports of the same host stay ordinary `layer4` servers.
-- UDP is not wrapped: a UDP listener on 443 still competes with HTTP/3.
+- UDP works the same way: on an HTTPS port (where Caddy serves HTTP/3 over QUIC) UDP L4 routes become a
+  `layer4` entry under `packet_conn_wrappers`, and flows they don't match go on to HTTP/3.
 - Because L4 matching always happens first, **Sites & Routes** lists Layer 4 hosts in their own group above the
   HTTP(S) hosts. Hosts can be reordered only within their group.
 
