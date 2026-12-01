@@ -1013,16 +1013,27 @@
     let cb = { state: 'idle' };
     let cbTimer = null;
     const cbReady = () => cb.state === 'done' || cb.caddy_available === true;
-    const ov = openOverlay('Setup guide', '<div id="wz-body"></div><div class="wz-nav"><button type="button" class="btn btn-secondary" id="wz-back">Back</button><span class="muted small" id="wz-step"></span><button type="button" class="btn btn-primary" id="wz-next">Next</button></div>', {
+    // First run (config.yaml installed: false): building Caddy can't be skipped; once
+    // Caddy is ready, finishing or leaving the guide (the other steps are optional)
+    // marks the installation as set up so the guide isn't shown again.
+    const firstRun = Boolean(state.user && state.user.installed === false);
+    const locked = () => needCaddy && !cbReady();
+    const ov = openOverlay('Setup guide', '<div id="wz-body"></div><div class="wz-nav"><button type="button" class="btn btn-secondary" id="wz-back">Back</button><span class="muted small" id="wz-step"></span><span class="btn-row"><button type="button" class="btn btn-secondary hidden" id="wz-skip" title="Skip the remaining optional steps">Skip</button><button type="button" class="btn btn-primary" id="wz-next">Next</button></span></div>', {
       large: true,
-      sticky: needCaddy,
-      canClose: () => !needCaddy || cbReady(),
-      onClose: () => { clearTimeout(cbTimer); localStorage.setItem('cmddy_setup_seen', '1'); },
+      sticky: needCaddy || firstRun,
+      canClose: () => !locked(),
+      onClose: () => {
+        clearTimeout(cbTimer);
+        if (!firstRun || locked()) return;
+        API.post('/api/setup/complete').then(() => { state.user.installed = true; }).catch((e) => Toast.show(e.message, 'error'));
+      },
     });
     const $ = (s) => ov.el.querySelector(s);
     // The close button stays hidden until the first Caddy is built.
-    const lockClose = () => { const x = ov.el.querySelector('.modal-x'); x.disabled = needCaddy && !cbReady(); x.classList.toggle('hidden', x.disabled); };
-    lockClose();
+    const lockClose = () => {
+      const x = ov.el.querySelector('.modal-x'); x.disabled = locked(); x.classList.toggle('hidden', x.disabled);
+      const skip = ov.el.querySelector('#wz-skip'); if (skip) skip.classList.toggle('hidden', !firstRun || locked() || step === steps.length - 1);
+    };
     const showCaddyBuild = (r) => {
       cb = r || cb;
       const st = $('#wz-cb-state');
@@ -1132,7 +1143,7 @@
         html: () => `<p>No Caddy executable was found, so CMDdy is building a standard Caddy for this machine and will start using it straight away. The guide continues once it is ready.</p>
           <p id="wz-cb-state" class="small"></p>
           <pre id="wz-cb-out" class="log-viewer build-output"></pre>
-          <div class="btn-row hidden" id="wz-cb-retry-row"><button type="button" class="btn btn-primary" id="wz-cb-retry">Try again</button><a href="#/build" class="wz-link">Open the Build Center</a></div>`,
+          <div class="btn-row hidden" id="wz-cb-retry-row"><button type="button" class="btn btn-primary" id="wz-cb-retry">Try again</button>${firstRun ? '' : '<a href="#/build" class="wz-link">Open the Build Center</a>'}</div>`,
         bind: () => {
           $('#wz-cb-retry').onclick = () => { cb = { state: 'idle', output: cb.output }; startCaddyBuild(); };
           startCaddyBuild();
@@ -1147,9 +1158,11 @@
       $('#wz-back').disabled = step === 0;
       $('#wz-next').textContent = step === steps.length - 1 ? 'Done' : 'Next';
       $('#wz-next').disabled = Boolean(s.blocked && s.blocked());
-      ov.el.querySelectorAll('.wz-link').forEach((a) => { a.addEventListener('click', () => ov.close()); });
+      ov.el.querySelectorAll('.wz-link').forEach((a) => { a.addEventListener('click', (e) => { if (locked()) { e.preventDefault(); return; } ov.close(); }); });
+      lockClose();
       if (s.bind) s.bind();
     };
+    $('#wz-skip').onclick = () => { if (!locked()) ov.close(); };
     $('#wz-back').onclick = () => { if (step > 0) { step--; render(); } };
     $('#wz-next').onclick = async () => {
       if (steps[step].blocked && steps[step].blocked()) return;
@@ -1823,10 +1836,9 @@
     await refreshTopbarStatus();
     if (!state.statusTimer) state.statusTimer = setInterval(refreshTopbarStatus, 5000);
     navigate(window.location.hash || '#/dashboard');
-    // First run: an admin with no hosts gets the setup guide once.
-    if (user.role === 'admin' && !localStorage.getItem('cmddy_setup_seen')) {
-      API.get('/api/hosts').then((hs) => { if (!(hs || []).length) openSetupWizard(); }).catch(() => {});
-    }
+    // First run: until config.yaml says installed: true, admins get the setup guide at
+    // every sign-in (its first step, building Caddy, can't be skipped).
+    if (user.role === 'admin' && user.installed === false) openSetupWizard();
   }
 
   // Caddy's main HTTP and HTTPS ports (Settings > Caddy, else the installation's default).
