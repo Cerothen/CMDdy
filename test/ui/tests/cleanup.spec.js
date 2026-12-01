@@ -115,8 +115,10 @@ test('certificates tab offers importing certificates, and hosts pick a custom ce
   await signIn(page);
   await page.goto('/#/certs/certs');
   await expect(page.locator('#certs-custom-card h3')).toHaveText('Imported certificates');
+  await page.click('#btn-custom-import');
   await expect(page.locator('#custom-cert-file')).toBeAttached();
-  await expect(page.locator('#certs-custom-card')).toContainText('PKCS#12');
+  await expect(page.locator('.modal-card', { hasText: 'Import a certificate' })).toContainText('PKCS#12');
+  await page.keyboard.press('Escape');
   const r = await api(page, 'POST', '/api/hosts', { name: 'custom-cert', hostnames: `cc-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
   await page.goto('/#/sites');
   await page.locator(`.site-card[data-id="${r.data.id}"] .btn-edit-host`).click();
@@ -170,7 +172,7 @@ test('clicking a request shows why it was blocked as the decision steps', async 
   await expect(box.locator('legend')).toHaveText('Why was this blocked?');
   await expect(box.locator('.tester-verdict')).toContainText('Blocked (403)');
   await expect(box.locator('.tester-steps li')).toHaveCount(2);
-  await expect(box.locator('.tester-block')).toContainText('IP access list "Office"');
+  await expect(box.locator('.tester-steps li.tester-block')).toContainText('IP access list "Office"');
 });
 
 test('admins edit a user\'s theme and language, tokens and two-factor sign-in in the user dialog', async ({ page }) => {

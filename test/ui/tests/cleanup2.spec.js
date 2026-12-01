@@ -47,7 +47,7 @@ test('host dialog: route changes enable Save and are only stored with the host',
   await page.fill('#r-path', '/c/*');
   await page.locator('#route-form #r-upstreams .ep-host').first().fill('10.0.0.3');
   await page.locator('#route-form #r-upstreams .ep-pt').first().fill('83');
-  await page.getByRole('button', { name: 'Add route' }).click();
+  await page.getByRole('button', { name: 'Add route', exact: true }).click();
   await expect(page.locator('#routes-wrap tbody tr')).toHaveCount(3);
   expect(await routes()).toEqual(['/a/*', '/b/*']);
   await page.locator('#routes-wrap tr[data-i="0"] .r-del').click();
@@ -82,6 +82,7 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   expect(await widthOf('health')).toBeLessThan(full * 0.6);
 
   // Corner drag sets a fixed height; Auto height clears it.
+  await w('binary').locator('.dw-resize').scrollIntoViewIfNeeded();
   const box = await w('binary').locator('.dw-resize').boundingBox();
   await page.mouse.move(box.x + 5, box.y + 5);
   await page.mouse.down();
@@ -89,9 +90,22 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   await page.mouse.up();
   await expect(w('binary')).toHaveClass(/dw-fixed/);
 
-  // Drag the logs widget above the supervisor.
-  await w('logs').locator('.dw-grip').dragTo(w('supervisor'), { targetPosition: { x: 20, y: 5 } });
+  // Drag the logs widget onto the top half of the supervisor (HTML5 drag events), then use the move buttons.
+  await page.evaluate(() => {
+    const src = document.querySelector('.dw[data-w="logs"] .dw-grip');
+    const dst = document.querySelector('.dw[data-w="supervisor"]');
+    const dt = new DataTransfer();
+    const r = dst.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 20, clientY: r.top + 2 };
+    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent('dragover', at));
+    dst.dispatchEvent(new DragEvent('drop', at));
+    src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+  });
   await expect.poll(() => grid.locator('.dw').first().getAttribute('data-w')).toBe('logs');
+  await w('supervisor').locator('.dw-prev').click();
+  await expect(grid.locator('.dw').first()).toHaveAttribute('data-w', 'supervisor');
+  await w('supervisor').locator('.dw-next').click();
 
   await page.reload();
   await expect(grid.locator('.dw').first()).toHaveAttribute('data-w', 'logs');
