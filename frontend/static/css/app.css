@@ -1034,3 +1034,5 @@ option:disabled { color: var(--text-muted); }
 
 /* Theme switch in the top bar */
 .theme-toggle { font-size: 1rem; min-width: 34px; }
+.cert-issue-error { margin-top: 6px; max-width: 520px; white-space: normal; word-break: break-word; color: var(--danger); }
+.cert-issue-error .mono { color: var(--text); }

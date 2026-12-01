@@ -8117,7 +8117,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           : '<p class="muted">Not created yet. Caddy creates it the first time a host uses the internal CA.</p>'}
       </div>`;
 
-    const INUSE_STATUS = { ok: ['badge-accent', 'OK'], renew_due: ['badge-muted', 'Renewing soon'], failing: ['badge-warning', 'Not renewing'], expired: ['badge-danger', 'Expired'] };
+    const INUSE_STATUS = { ok: ['badge-accent', 'OK'], renew_due: ['badge-muted', 'Renewing soon'], failing: ['badge-warning', 'Not renewing'], expired: ['badge-danger', 'Expired'], obtaining: ['badge-info', 'Obtaining'], not_issued: ['badge-danger', 'Not issued'] };
+    const ISSUE_HINT = 'Check that the hostname points at this server and ports 80 and 443 reach Caddy (HTTP and TLS challenges), or that the DNS-01 provider credentials can edit the zone.';
+    const noCert = (c) => !c.not_after || String(c.not_after).startsWith('0001');
+    const issueCell = (c) => {
+      if (c.last_error) return `<div class="cert-issue-error small" title="${esc(ISSUE_HINT)}"><strong>Caddy's last error</strong> <span class="muted">(${esc(formatTime(c.last_error_at))})</span>: <span class="mono">${esc(c.last_error)}</span></div>`;
+      if (c.status === 'not_issued') return `<div class="muted small">Caddy has logged no attempt for this name. ${esc(ISSUE_HINT)}</div>`;
+      return '';
+    };
     const drawInUse = (d) => {
       const box = document.getElementById('certs-inuse');
       if (!box) return;
@@ -8130,10 +8137,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Hostnames</th><th>Status</th><th>Issuer</th><th>Expires</th><th>Lifetime</th><th>Renewal</th></tr></thead><tbody>
         ${rows.map((c) => { const [cls, label] = INUSE_STATUS[c.status] || ['badge-muted', c.status]; return `<tr>
           <td>${c.hostnames.map((n) => `<span class="mono">${esc(n)}</span>`).join(', ')}<div class="muted small">${esc((c.hosts || []).join(', '))}</div></td>
-          <td><span class="badge ${cls}">${esc(label)}</span></td>
+          <td><span class="badge ${cls}">${esc(label)}</span>${issueCell(c)}</td>
           <td class="small">${esc(c.issuer || '')}</td>
-          <td class="nowrap">${esc(formatTime(c.not_after))}</td>
-          <td class="nowrap">${esc(lifetime(c.lifetime_hours))}</td>
+          <td class="nowrap">${noCert(c) ? '—' : esc(formatTime(c.not_after))}</td>
+          <td class="nowrap">${noCert(c) ? '—' : esc(lifetime(c.lifetime_hours))}</td>
           <td class="small">${c.auto_renews ? 'Automatic (Caddy)' : `Certificate file${c.file ? `: <span class="mono">${esc(c.file)}</span>` : ''}; reloaded when replaced`}</td></tr>`; }).join('')}
         </tbody></table></div><p class="muted small">Last checked ${esc(formatTime(d.checked_at))}.</p>`;
     };

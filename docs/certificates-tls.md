@@ -57,6 +57,23 @@ use it. You can:
 - **Re-issue** a certificate (the old one is moved to `cert-backups/`);
 - see warnings before any certificate expires.
 
+### Why a certificate is not issued
+
+The **Certificates in use** list also shows every HTTPS hostname that has no certificate yet:
+
+- **Obtaining**: Caddy started or last tried less than 15 minutes ago.
+- **Not issued**: Caddy logged an error for the name, or gave no sign of trying for 15 minutes.
+
+CMDdy reads Caddy's certificate log lines (`tls.obtain`, `tls.renew`, `tls.issuance.*`) and shows the last error
+for the name, or for the wildcard that covers it, under the status. The same goes for certificates that are
+**Not renewing** or **Expired**, and the expiry notification includes the error too. Before it is shown, the
+error is cleaned up: DNS provider credentials, e-mail addresses and long tokens are removed, URLs keep only
+their scheme and host, and the text is cut to 300 characters. The errors are kept in memory, so they are empty
+again after CMDdy restarts until Caddy tries again.
+
+Common causes: the hostname does not point at this server, ports 80 and 443 do not reach Caddy (HTTP-01 and
+TLS-ALPN-01), the DNS-01 token cannot edit the zone, or the CA's rate limit was hit.
+
 ## Local CA
 
 Caddy's local CA signs certificates for internal names. Download its root certificate and install it on your
