@@ -430,6 +430,22 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	gs.Fail2BanFile = strings.TrimSpace(gs.Fail2BanFile)
 	gs.StorageDir = strings.TrimSpace(gs.StorageDir)
 	gs.GeoIPDBPath = strings.TrimSpace(gs.GeoIPDBPath)
+	switch m := strings.ToLower(strings.TrimSpace(gs.GeoIPMode)); m {
+	case "", "none":
+		gs.GeoIPMode = ""
+	case "whitelist", "allow":
+		gs.GeoIPMode = "whitelist"
+	case "blacklist", "deny":
+		gs.GeoIPMode = "blacklist"
+	default:
+		middleware.ErrorResponse(w, http.StatusBadRequest, "unknown GeoIP mode: use none, whitelist or blacklist")
+		return
+	}
+	gs.GeoIPCountries = strings.Join(models.SplitList(strings.ToUpper(gs.GeoIPCountries)), ",")
+	if err := validCountryCodes(gs.GeoIPCountries); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	for _, f := range []struct{ name, v string }{{"Redirect URL", gs.UnknownHostRedirectURL}, {"CrowdSec API URL", gs.CrowdSecAPIURL},
 		{"CrowdSec API key", gs.CrowdSecAPIKey}, {"CrowdSec ticker interval", gs.CrowdSecTickerInterval}} {
 		if err := singleToken(f.name, f.v); err != nil {
@@ -455,7 +471,7 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	// Only settings that change the generated Caddyfile mark hosts as pending.
 	caddyfileChanged := gs.GlobalForceHTTPS != prev.GlobalForceHTTPS || gs.UnknownHostAction != prev.UnknownHostAction ||
 		gs.UnknownHostRedirectURL != prev.UnknownHostRedirectURL || gs.UnknownHostHTML != prev.UnknownHostHTML ||
-		gs.GeoIPDBPath != prev.GeoIPDBPath || gs.Fail2BanFile != prev.Fail2BanFile ||
+		gs.GeoIPDBPath != prev.GeoIPDBPath || gs.GeoIPMode != prev.GeoIPMode || gs.GeoIPCountries != prev.GeoIPCountries || gs.Fail2BanFile != prev.Fail2BanFile ||
 		gs.CrowdSecAPIURL != prev.CrowdSecAPIURL || gs.CrowdSecAPIKey != prev.CrowdSecAPIKey ||
 		gs.CrowdSecTickerInterval != prev.CrowdSecTickerInterval || gs.StorageDir != prev.StorageDir ||
 		gs.HTTPPort != prev.HTTPPort || gs.HTTPSPort != prev.HTTPSPort
@@ -541,3 +557,16 @@ func l4MatcherList() []string {
 }
 
 var _ = plugins.Capabilities{}
+
+// validCountryCodes checks a comma-separated list of two-letter ISO country codes.
+func validCountryCodes(csv string) error {
+	for _, c := range strings.Split(csv, ",") {
+		if c == "" {
+			continue
+		}
+		if len(c) != 2 || c[0] < 'A' || c[0] > 'Z' || c[1] < 'A' || c[1] > 'Z' {
+			return fmt.Errorf("invalid country code %q (use two-letter ISO codes such as US or DE)", c)
+		}
+	}
+	return nil
+}

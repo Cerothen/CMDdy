@@ -294,7 +294,9 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 	}
 
 	// GeoIP
-	if host.Type != "l4" && host.GeoIPMode != "" && strings.TrimSpace(host.GeoIPCountries) != "" {
+	gsGeo, _ := h.db.GetGlobalSettings()
+	geoMode, geoCountries := models.EffectiveGeoIP(host.GeoIPMode, host.GeoIPCountries, gsGeo)
+	if host.Type != "l4" && geoMode != "" {
 		if isPrivate(ip) {
 			add("GeoIP country filter", "pass", "LAN addresses always pass the country filter.", "")
 		} else {
@@ -310,12 +312,12 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 			}
 			if c != "" {
 				listed := false
-				for _, x := range models.SplitList(strings.ToUpper(host.GeoIPCountries)) {
+				for _, x := range models.SplitList(strings.ToUpper(geoCountries)) {
 					if x == c {
 						listed = true
 					}
 				}
-				allow := host.GeoIPMode == "whitelist" || host.GeoIPMode == "allow"
+				allow := geoMode == "whitelist"
 				if allow != listed {
 					return block("GeoIP country filter", fmt.Sprintf("Country %s (%s) is %s.", c, src, map[bool]string{true: "not in the allowed list", false: "in the blocked list"}[allow]), "Host editor → Access Control")
 				}

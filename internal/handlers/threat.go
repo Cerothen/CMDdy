@@ -597,11 +597,14 @@ func (h *Handler) geoIPProblem() error {
 	if err != nil {
 		return nil
 	}
+	gs, _ := h.db.GetGlobalSettings()
 	var names []string
 	for _, host := range hosts {
-		uses := host.GeoIPMode != "" && strings.TrimSpace(host.GeoIPCountries) != ""
+		m, _ := models.EffectiveGeoIP(host.GeoIPMode, host.GeoIPCountries, gs)
+		uses := m != ""
 		for _, rt := range h.db.RoutesOverriding(host.ID) {
-			uses = uses || (rt.Access.GeoIPMode != "" && strings.TrimSpace(rt.Access.GeoIPCountries) != "")
+			rm, _ := models.EffectiveGeoIP(rt.Access.GeoIPMode, rt.Access.GeoIPCountries, gs)
+			uses = uses || rm != ""
 		}
 		if host.Enabled && host.Type != "l4" && uses {
 			names = append(names, host.Name)

@@ -701,7 +701,7 @@ func normalizeRouteAccess(rt *models.Route) error {
 	}
 	a.RateLimit.Zones = zs
 	switch strings.ToLower(a.GeoIPMode) {
-	case "", "whitelist", "allow", "blacklist", "deny":
+	case "", "inherit", "none", "whitelist", "allow", "blacklist", "deny":
 	default:
 		return fmt.Errorf("route access control: unknown GeoIP mode %q", a.GeoIPMode)
 	}
