@@ -473,6 +473,9 @@ func (db *DB) migrate() error {
 	if err := addColumnIfMissing(tx, "routes", "waf", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(tx, "tls_config", "renewal_window_ratio", "REAL NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(tx, "tls_config", "acme_profile", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
@@ -1503,8 +1506,8 @@ func (db *DB) DeleteBasicAuthGroup(id int64) error {
 func (db *DB) GetTLSConfig() (*models.TLSConfig, error) {
 	tc := &models.TLSConfig{}
 	err := db.conn.QueryRow(
-		`SELECT id, acme_email, cert_authority, dns_provider, dns_credentials, acme_profile FROM tls_config WHERE id = 1`,
-	).Scan(&tc.ID, &tc.AcmeEmail, &tc.CertAuthority, &tc.DNSProvider, &tc.DNSCredentials, &tc.ACMEProfile)
+		`SELECT id, acme_email, cert_authority, dns_provider, dns_credentials, acme_profile, renewal_window_ratio FROM tls_config WHERE id = 1`,
+	).Scan(&tc.ID, &tc.AcmeEmail, &tc.CertAuthority, &tc.DNSProvider, &tc.DNSCredentials, &tc.ACMEProfile, &tc.RenewalWindowRatio)
 	if err != nil {
 		return nil, err
 	}
@@ -1520,8 +1523,8 @@ func (db *DB) SaveTLSConfig(tc *models.TLSConfig) error {
 		return err
 	}
 	_, err = db.conn.Exec(
-		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=? WHERE id=1`,
-		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, creds, tc.ACMEProfile,
+		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=?, renewal_window_ratio=? WHERE id=1`,
+		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, creds, tc.ACMEProfile, tc.RenewalWindowRatio,
 	)
 	if err == nil {
 		_ = db.SetPendingReload(true)

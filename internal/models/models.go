@@ -261,6 +261,17 @@ type TLSConfig struct {
 	// ACMEProfile asks Let's Encrypt for a certificate profile: "" or "classic" (90 days),
 	// "tlsserver", or "shortlived" (about 6 days). Only used with Let's Encrypt.
 	ACMEProfile string `json:"acme_profile"`
+	// RenewalWindowRatio is Caddy's renewal_window_ratio: renew when this share of a
+	// certificate's lifetime is left (0 = Caddy's default, 1/3).
+	RenewalWindowRatio float64 `json:"renewal_window_ratio"`
+}
+
+// RenewRatio is the renewal window Caddy uses: the configured ratio or its default of 1/3.
+func (t *TLSConfig) RenewRatio() float64 {
+	if t == nil || t.RenewalWindowRatio <= 0 || t.RenewalWindowRatio >= 1 {
+		return 1.0 / 3
+	}
+	return t.RenewalWindowRatio
 }
 
 // ACMEProfiles lists the Let's Encrypt profiles CMDdy offers.

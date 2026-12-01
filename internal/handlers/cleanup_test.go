@@ -129,3 +129,37 @@ func TestStatusGlobalForceHTTPS(t *testing.T) {
 		t.Fatal("not reported as forced")
 	}
 }
+
+// The renewal window is saved, validated and kept when a client leaves it out.
+func TestTLSRenewalWindow(t *testing.T) {
+	mux, c := round20Server(t)
+	if code, b := call20(t, mux, c, "PUT", "/api/tls", `{"cert_authority":"production","renewal_window_ratio":0.5}`); code != http.StatusOK {
+		t.Fatalf("save: %d %s", code, b)
+	}
+	if code, _ := call20(t, mux, c, "PUT", "/api/tls", `{"cert_authority":"production","renewal_window_ratio":1.5}`); code != http.StatusBadRequest {
+		t.Fatalf("out of range accepted: %d", code)
+	}
+	if code, b := call20(t, mux, c, "PUT", "/api/tls", `{"cert_authority":"production","acme_email":"a@example.com"}`); code != http.StatusOK {
+		t.Fatalf("save without ratio: %d %s", code, b)
+	}
+	_, b := call20(t, mux, c, "GET", "/api/tls", "")
+	var tc struct {
+		Ratio float64 `json:"renewal_window_ratio"`
+	}
+	_ = json.Unmarshal(b, &tc)
+	if tc.Ratio != 0.5 {
+		t.Fatalf("ratio = %v, want 0.5 kept", tc.Ratio)
+	}
+}
+
+// A larger renewal window warns earlier, staying below the point where Caddy renews.
+func TestExpiryThresholdFollowsRenewalWindow(t *testing.T) {
+	now := time.Now()
+	c := &x509.Certificate{NotBefore: now, NotAfter: now.Add(100 * time.Hour)}
+	if got := expiryThreshold(c, 0, 0.5); got < 30*time.Hour-time.Second || got > 30*time.Hour+time.Second {
+		t.Fatalf("ratio 0.5: %v", got)
+	}
+	if got := expiryThreshold(c, 0, 1.0/3); got != 20*time.Hour {
+		t.Fatalf("default ratio: %v", got)
+	}
+}
