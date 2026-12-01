@@ -3384,6 +3384,64 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return rows;
   }
 
+  // Load balancer fields of a host (p = 'h') or a route (p = 'rl').
+  function lbFieldsHtml(p, lb) {
+    lb = lb || {};
+    return `
+              <div class="form-row">
+                <div class="form-group"><label>Load balancing policy <span class="muted small">(used with more than one upstream)</span></label>
+                  <select id="${p}-lb-policy">
+                    ${opt('', 'Caddy default (random)', lb.policy || '')}
+                    ${opt('round_robin', 'Round robin', lb.policy)}
+                    ${opt('least_conn', 'Least connections', lb.policy)}
+                    ${opt('first', 'First available (failover)', lb.policy)}
+                    ${opt('ip_hash', 'Client IP hash (sticky)', lb.policy)}
+                    ${opt('client_ip_hash', 'Real client IP hash (sticky, behind proxies)', lb.policy)}
+                    ${opt('uri_hash', 'URI hash', lb.policy)}
+                    ${opt('cookie', 'Cookie (sticky sessions)', lb.policy)}
+                    ${opt('header', 'Request header hash', lb.policy)}
+                    ${opt('query', 'Query parameter hash', lb.policy)}
+                    ${opt('random_choose', 'Random, pick the less busy of two', lb.policy)}
+                    ${opt('random', 'Random', lb.policy)}
+                  </select></div>
+                <div class="form-group" id="${p}-lb-arg-wrap"><label id="${p}-lb-arg-label">Name</label>
+                  <input type="text" id="${p}-lb-arg" value="${esc(lb.policy_arg || '')}" placeholder="lb"></div>
+              </div>
+              <div class="form-row">
+                <div class="form-group"><label>Retry for up to <span class="muted small">(lb_try_duration)</span></label>
+                  <input type="text" id="${p}-lb-try" value="${esc(lb.try_duration || '')}" placeholder="e.g. 5s (off)"></div>
+                <div class="form-group"><label>Wait between tries</label>
+                  <input type="text" id="${p}-lb-interval" value="${esc(lb.try_interval || '')}" placeholder="250ms"></div>
+                <div class="form-group"><label>Retries</label>
+                  <input type="number" id="${p}-lb-retries" min="0" max="100" value="${lb.retries || ''}" placeholder="0"></div>
+              </div>
+              <div class="form-row">
+                <div class="form-group"><label>Mark an upstream down after <span class="muted small">(failed requests)</span></label>
+                  <input type="number" id="${p}-lb-maxfails" min="0" max="1000" value="${lb.max_fails || ''}" placeholder="1"></div>
+                <div class="form-group"><label>For <span class="muted small">(fail_duration; blank = off)</span></label>
+                  <input type="text" id="${p}-lb-faildur" value="${esc(lb.fail_duration || '')}" placeholder="e.g. 30s"></div>
+              </div>
+`;
+  }
+  function bindLB(root, p) {
+    const sel = root.querySelector(`#${p}-lb-policy`);
+    const sync = () => {
+      const arg = { cookie: 'Cookie name', header: 'Header name', query: 'Query parameter' }[sel.value];
+      root.querySelector(`#${p}-lb-arg-wrap`).classList.toggle('hidden', !arg);
+      if (arg) root.querySelector(`#${p}-lb-arg-label`).textContent = arg;
+    };
+    sel.addEventListener('change', sync);
+    sync();
+    return sync;
+  }
+  function readLB(root, p) {
+    const v = (id) => (root.querySelector(`#${p}-lb-${id}`)?.value || '').trim();
+    return {
+      policy: v('policy'), policy_arg: v('arg'), try_duration: v('try'), try_interval: v('interval'),
+      retries: Number(v('retries')) || 0, max_fails: Number(v('maxfails')) || 0, fail_duration: v('faildur'),
+    };
+  }
+
   function hostUpstreamRows(h) {
     if (Array.isArray(h.upstreams) && h.upstreams.length) return h.upstreams.map((x) => ({ ...x }));
     const isL4 = h.type === 'l4';
@@ -3649,41 +3707,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
           <fieldset class="fieldset type-section" data-type="reverse_proxy l4">
             <legend>Load balancer</legend>
-            <div class="type-section" data-type="reverse_proxy">
-              <div class="form-row">
-                <div class="form-group"><label>Load balancing policy <span class="muted small">(used with more than one upstream)</span></label>
-                  <select id="h-lb-policy">
-                    ${opt('', 'Caddy default (random)', hlb.policy || '')}
-                    ${opt('round_robin', 'Round robin', hlb.policy)}
-                    ${opt('least_conn', 'Least connections', hlb.policy)}
-                    ${opt('first', 'First available (failover)', hlb.policy)}
-                    ${opt('ip_hash', 'Client IP hash (sticky)', hlb.policy)}
-                    ${opt('client_ip_hash', 'Real client IP hash (sticky, behind proxies)', hlb.policy)}
-                    ${opt('uri_hash', 'URI hash', hlb.policy)}
-                    ${opt('cookie', 'Cookie (sticky sessions)', hlb.policy)}
-                    ${opt('header', 'Request header hash', hlb.policy)}
-                    ${opt('query', 'Query parameter hash', hlb.policy)}
-                    ${opt('random_choose', 'Random, pick the less busy of two', hlb.policy)}
-                    ${opt('random', 'Random', hlb.policy)}
-                  </select></div>
-                <div class="form-group" id="h-lb-arg-wrap"><label id="h-lb-arg-label">Name</label>
-                  <input type="text" id="h-lb-arg" value="${esc(hlb.policy_arg || '')}" placeholder="lb"></div>
-              </div>
-              <div class="form-row">
-                <div class="form-group"><label>Retry for up to <span class="muted small">(lb_try_duration)</span></label>
-                  <input type="text" id="h-lb-try" value="${esc(hlb.try_duration || '')}" placeholder="e.g. 5s (off)"></div>
-                <div class="form-group"><label>Wait between tries</label>
-                  <input type="text" id="h-lb-interval" value="${esc(hlb.try_interval || '')}" placeholder="250ms"></div>
-                <div class="form-group"><label>Retries</label>
-                  <input type="number" id="h-lb-retries" min="0" max="100" value="${hlb.retries || ''}" placeholder="0"></div>
-              </div>
-              <div class="form-row">
-                <div class="form-group"><label>Mark an upstream down after <span class="muted small">(failed requests)</span></label>
-                  <input type="number" id="h-lb-maxfails" min="0" max="1000" value="${hlb.max_fails || ''}" placeholder="1"></div>
-                <div class="form-group"><label>For <span class="muted small">(fail_duration; blank = off)</span></label>
-                  <input type="text" id="h-lb-faildur" value="${esc(hlb.fail_duration || '')}" placeholder="e.g. 30s"></div>
-              </div>
-            </div>
+            <div class="type-section" data-type="reverse_proxy">${lbFieldsHtml('h', hlb)}</div>
             <div class="ep-head"><h4>Upstreams</h4>
               <button type="button" class="btn btn-secondary btn-sm btn-icon" id="h-up-add" title="Add an upstream">+ Add</button></div>
             <table class="ep-table" id="h-upstreams"><thead><tr><th class="ep-on" title="Enabled">On</th><th class="ep-scheme" id="h-up-scheme-head">Scheme</th><th>Host name or IP</th><th class="ep-port">Port</th><th class="ep-notecol">Note</th><th class="ep-x"></th></tr></thead><tbody></tbody></table>
@@ -4047,13 +4071,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       if (active && active.classList.contains('hidden')) activate('general');
     };
     $('#h-type').onchange = syncType;
-    const syncLB = () => {
-      const p = $('#h-lb-policy').value;
-      const arg = { cookie: 'Cookie name', header: 'Header name', query: 'Query parameter' }[p];
-      $('#h-lb-arg-wrap').classList.toggle('hidden', !arg);
-      if (arg) $('#h-lb-arg-label').textContent = arg;
-    };
-    $('#h-lb-policy').onchange = syncLB;
+    const syncLB = bindLB(ov.el, 'h');
 
     const syncTLS = () => {
       const m = $('#h-tls-mode').value;
@@ -4127,6 +4145,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const syncHealth = () => {
       const m = $('#hh-mode').value || (gsHealth && gsHealth.mode) || 'tcp';
       ov.$$('.hh-http').forEach((el) => el.classList.toggle('hidden', m !== 'http'));
+      ov.$$('.hh-probe').forEach((el) => el.classList.toggle('hidden', m === 'http'));
     };
     $('#hh-mode').addEventListener('change', syncHealth);
     syncHealth();
@@ -4225,10 +4244,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const payload = {
         name: v('#h-name'), hostnames: v('#h-hostnames'), type, enabled: c('#h-enabled'),
         ...ep.read(),
-        load_balance: {
-          policy: v('#h-lb-policy'), policy_arg: v('#h-lb-arg'), try_duration: v('#h-lb-try'), try_interval: v('#h-lb-interval'),
-          retries: Number(v('#h-lb-retries')) || 0, max_fails: Number(v('#h-lb-maxfails')) || 0, fail_duration: v('#h-lb-faildur'),
-        },
+        load_balance: readLB(ov.el, 'h'),
         strip_prefix: v('#h-strip-prefix'), prepend_prefix: v('#h-prepend-prefix'),
         websocket: c('#h-websocket'), proxy_headers: readProxyHeaders(ov.el, 'h'),
         root_dir: v('#h-root-dir'), browse_enabled: c('#h-browse'),
@@ -4621,18 +4637,22 @@ A snapshot of the current settings is kept in Settings → History & backup afte
                 <select id="r-type">${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, r.type)}${opt('static', TYPE_LABELS.static, r.type)}${opt('custom', 'Custom directives', r.type)}</select></div>
             </div>
           </fieldset>
-          <fieldset class="fieldset rt-section" data-type="reverse_proxy"><legend>Target</legend>
-            <div class="form-row">
-              <div class="form-group"><label>Upstream scheme</label><select id="r-dest-scheme">${opt('http', 'http', r.dest_scheme)}${opt('https', 'https', r.dest_scheme)}</select></div>
-              <div class="form-group"><label>Upstream host / IP</label><input type="text" id="r-dest-host" value="${esc(r.dest_host)}" placeholder="127.0.0.1"></div>
-              <div class="form-group"><label>Upstream port</label><input type="text" id="r-dest-port" value="${esc(r.dest_port)}" placeholder="8080"></div>
-            </div>
+          <fieldset class="fieldset rt-section" data-type="reverse_proxy"><legend>Load balancer</legend>
+            ${lbFieldsHtml('rl', r.load_balance)}
+            <div class="ep-head"><h4>Upstreams</h4>
+              <button type="button" class="btn btn-secondary btn-sm btn-icon" id="r-up-add" title="Add an upstream">+ Add</button></div>
+            <table class="ep-table" id="r-upstreams"><thead><tr><th class="ep-on" title="Enabled">On</th><th class="ep-scheme">Scheme</th><th>Host name or IP</th><th class="ep-port">Port</th><th class="ep-notecol">Note</th><th class="ep-x"></th></tr></thead><tbody></tbody></table>
+          </fieldset>
+          <fieldset class="fieldset rt-section" data-type="reverse_proxy"><legend>Path handling</legend>
             <div class="form-row">
               <div class="form-group"><label>Strip path prefix</label><input type="text" id="r-strip" value="${esc(r.strip_prefix)}" placeholder="/api"></div>
               <div class="form-group"><label>Prepend path prefix</label><input type="text" id="r-prepend" value="${esc(r.prepend_prefix)}"></div>
             </div>
+          </fieldset>
+          <fieldset class="fieldset rt-section" data-type="reverse_proxy"><legend>Upstream request headers</legend>
             ${proxyHeadersHtml('r', r.proxy_headers, { websocket: r.websocket })}
           </fieldset>
+          <fieldset class="fieldset rt-section" data-type="reverse_proxy">${routeHealthHtml(r.health, host)}</fieldset>
           <fieldset class="fieldset rt-section" data-type="static"><legend>Target</legend>
             <div class="form-row">
               <div class="form-group"><label>Root directory</label><input type="text" id="r-root" value="${esc(r.root_dir)}"></div>
@@ -4686,6 +4706,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const sync = () => ov.$$('.rt-section').forEach((sct) => sct.classList.toggle('hidden', sct.dataset.type !== $('#r-type').value));
     $('#r-type').onchange = sync;
     sync();
+    bindLB(ov.el, 'rl');
+    const rUps = bindRouteUpstreams(ov, r);
+    bindRouteHealth(ov.el, host);
     bindProxyHeaders(ov.el, 'r');
     bindRouteAccess(ov.el, 'ra');
     bindWAF(ov.el, 'rw');
@@ -4707,7 +4730,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const v = (id) => ($(id)?.value || '').trim();
       const own = (ov.el.querySelector('input[name="r-acc-src"]:checked') || {}).value === 'own';
       const payload = {
-        path_matcher: v('#r-path'), type: v('#r-type'), dest_scheme: v('#r-dest-scheme'), dest_host: v('#r-dest-host'), dest_port: v('#r-dest-port'),
+        path_matcher: v('#r-path'), type: v('#r-type'), ...rUps.read(), load_balance: readLB(ov.el, 'rl'), health: readRouteHealth(ov.el),
         strip_prefix: v('#r-strip'), prepend_prefix: v('#r-prepend'), websocket: Boolean($('#r-websocket')?.checked),
         proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
         custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
@@ -4729,6 +4752,104 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         if (onSaved) onSaved();
         refreshTopbarStatus();
       } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
+  // A route's upstreams table (same rows as a host's upstreams).
+  function bindRouteUpstreams(ov, r) {
+    let ups = hostUpstreamRows({ ...r, type: 'reverse_proxy' });
+    if (!ups.length) ups = [{ enabled: true, scheme: r.dest_scheme || 'http', host: '', port: '' }];
+    const tb = ov.$('#r-upstreams tbody');
+    const readRows = () => {
+      ups = [...tb.querySelectorAll('tr[data-i]')].map((tr) => ({
+        enabled: tr.querySelector('.ep-en').checked, scheme: tr.querySelector('.ep-sc').value, host: tr.querySelector('.ep-host').value.trim(),
+        port: tr.querySelector('.ep-pt').value.trim(), note: tr.querySelector('.ep-nt').value.replace(/\s+/g, ' ').trim().slice(0, 128),
+      }));
+    };
+    const render = () => {
+      tb.innerHTML = ups.length ? ups.map((u, i) => `<tr data-i="${i}" class="${u.enabled ? '' : 'ep-off'}">
+        <td class="ep-on"><input type="checkbox" class="ep-en" ${checked(u.enabled)} aria-label="Enabled" title="Enabled"></td>
+        <td class="ep-scheme"><select class="ep-sc" aria-label="Scheme">${opt('http', 'http', u.scheme)}${opt('https', 'https', u.scheme)}</select></td>
+        <td><input type="text" class="ep-host" value="${esc(u.host || '')}" placeholder="127.0.0.1" aria-label="Host name or IP"></td>
+        <td class="ep-port"><input type="text" class="ep-pt" inputmode="numeric" value="${esc(u.port || '')}" placeholder="8080" aria-label="Port"></td>
+        <td class="ep-notecol"><input type="text" class="ep-nt" maxlength="128" value="${esc(u.note || '')}" placeholder="Note" aria-label="Note (up to 128 characters)"></td>
+        <td class="ep-x"><button type="button" class="btn btn-ghost btn-sm btn-icon ep-del" title="Remove" aria-label="Remove">&#10005;</button></td>
+      </tr>`).join('') : '<tr class="ep-empty"><td colspan="6">No upstreams.</td></tr>';
+      tb.querySelectorAll('.ep-del').forEach((b) => {
+        b.onclick = () => { readRows(); ups.splice(Number(b.closest('tr').dataset.i), 1); render(); };
+      });
+      tb.querySelectorAll('.ep-en').forEach((c) => { c.onchange = () => c.closest('tr').classList.toggle('ep-off', !c.checked); });
+    };
+    ov.$('#r-up-add').onclick = () => {
+      readRows();
+      const last = ups[ups.length - 1];
+      ups.push({ enabled: true, scheme: last ? last.scheme : 'http', host: '', port: last ? last.port : '' });
+      render();
+      const inputs = tb.querySelectorAll('.ep-host');
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    };
+    render();
+    return {
+      read() {
+        readRows();
+        const list = ups.filter((u) => u.host || u.port);
+        const on = list.filter((u) => u.enabled && u.host);
+        const port = on.length ? on[0].port : '';
+        const hosts = on.map((u, i) => {
+          let a = u.host.includes(':') && !u.host.startsWith('[') ? `[${u.host}]` : u.host;
+          if (u.port && i > 0 && u.port !== port) a += `:${u.port}`;
+          return a;
+        });
+        return { upstreams: list, dest_scheme: on.length ? on[0].scheme : 'http', dest_host: hosts.join(','), dest_port: port };
+      },
+    };
+  }
+
+  // A route's health check: its own, or the host's check applied to the route's upstreams.
+  function routeHealthHtml(rh, host) {
+    rh = rh || {};
+    const hh = (host && host.health) || {};
+    const hostMode = { '': 'the host\'s check', off: 'off', tcp: 'TCP connect', ping: 'ping', http: 'HTTP(S) request' }[hh.mode || ''] || hh.mode;
+    return `<legend>Health check</legend>
+      <p class="muted small">A route whose upstreams are the host's is covered by the host's check and isn't checked twice. A failed route check is shown as a partial outage of the host; a failed host check is a full outage.</p>
+      <div class="form-row">
+        <div class="form-group"><label>Check type</label>
+          <select id="rh-mode">
+            ${opt('', `Same as the host (${hostMode})`, rh.mode || '')}
+            ${opt('http', 'HTTP(S) request (run by Caddy)', rh.mode)}
+            ${opt('tcp', 'TCP connect to the upstream port', rh.mode)}
+            ${opt('ping', 'Ping the upstream host', rh.mode)}
+            ${opt('off', 'Off', rh.mode)}
+          </select></div>
+        <div class="form-group rh-own"><label>Target <span class="muted small">(blank = the route's upstream)</span></label>
+          <input type="text" id="rh-target" value="${esc(rh.target || '')}" placeholder="/health or https://10.0.0.5/health"></div>
+      </div>
+      <div class="form-row rh-own rh-http">
+        <div class="form-group"><label>Expected status</label><input type="text" id="rh-status" value="${esc(rh.expect_status || '')}" placeholder="200-399"></div>
+        <div class="form-group"><label>Response must contain</label><input type="text" id="rh-body" value="${esc(rh.expect_body || '')}" placeholder="ok"></div>
+      </div>
+      <div class="form-row rh-own">
+        <div class="form-group"><label>Check every</label>${durField('rh-interval', rh.interval_sec || null, { placeholder: 'global default', min: 5, max: 86400 })}</div>
+        <div class="form-group"><label>Timeout</label>${durField('rh-timeout', rh.timeout_sec || null, { placeholder: 'global default', min: 1, max: 600 })}</div>
+      </div>`;
+  }
+  function bindRouteHealth(root) {
+    const sel = root.querySelector('#rh-mode');
+    const sync = () => {
+      const m = sel.value;
+      root.querySelectorAll('.rh-own').forEach((el) => el.classList.toggle('hidden', m === '' || m === 'off'));
+      root.querySelectorAll('.rh-http').forEach((el) => el.classList.toggle('hidden', m !== 'http'));
+    };
+    sel.addEventListener('change', sync);
+    sync();
+  }
+  function readRouteHealth(root) {
+    const v = (id) => (root.querySelector(id)?.value || '').trim();
+    const mode = v('#rh-mode');
+    if (mode === '' || mode === 'off') return { mode };
+    return {
+      mode, target: v('#rh-target'), expect_status: mode === 'http' ? v('#rh-status') : '', expect_body: mode === 'http' ? v('#rh-body') : '',
+      interval_sec: readDur(root, 'rh-interval'), timeout_sec: readDur(root, 'rh-timeout'),
     };
   }
 
@@ -4989,6 +5110,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     }
   }
 
+  // Health endpoints of the well-known sign-in servers (as the server uses them).
+  function faHealthPath(preset) {
+    const ping = '/ping'; // oauth2-proxy, also in front of Keycloak, Kanidm and Zitadel
+    return { authelia: '/api/health', authentik: '/-/health/live/', oauth2proxy: ping, keycloak: ping, kanidm: ping, zitadel: ping, tinyauth: '/api/healthz', pocketid: '/api/healthz' }[String(preset || '').toLowerCase()] || '';
+  }
+
   function openForwardAuthEditModal(provider, onSaved) {
     const isNew = !provider;
     const p = provider || { name: '', url: '', auth_path: '', trust_headers: '', proxy_paths: '', health_check: true, preset: '', login_redirect: '', extra_config: '' };
@@ -5020,7 +5147,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </div>
         </details>
         <label class="toggle-label block"><input type="checkbox" id="fa-health" ${checked(p.health_check !== false)}> Health-check this server and show a "sign-in unavailable" page while it is down</label>
-        <p class="muted small indent">Uses a TCP connect to the URL's host and port, with the timing and down-page settings from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>. Without it, visitors get Caddy's 502 error while the auth server is down.</p>
+        <div class="form-group indent fa-health-path"><label>Health check path <span class="muted small">(blank = the preset's, or passive checks only)</span></label>
+          <input type="text" id="fa-health-path" class="mono" value="${esc(p.health_path || '')}" placeholder="${esc(faHealthPath(p.preset) || '/health')}"></div>
+        <p class="muted small indent">Every host using this server signs in through one internal proxy, where Caddy checks the server (timing from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>). With no health path, a failed sign-in request marks it down for 30 seconds. Without the check, visitors get a plain 503 while the auth server is down.</p>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="fa-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary">${isNew ? 'Create provider' : 'Save provider'}</button>
@@ -5035,6 +5164,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const filled = ['#fa-url', '#fa-path', '#fa-headers', '#fa-proxy', '#fa-login', '#fa-extra'].some((id) => ov.$(id).value.trim());
       if (filled && x.id !== preset && !await confirmAction(`Fill in the ${x.name} defaults? This replaces the URL, path, headers and options in the form.`)) { presetSel.value = preset; return; }
       preset = x.id;
+      ov.$('#fa-health-path').placeholder = faHealthPath(x.id) || '/health';
       if (x.id !== 'custom') {
         if (!ov.$('#fa-name').value.trim()) ov.$('#fa-name').value = x.name.replace(/ \(.*\)$/, '');
         ov.$('#fa-url').value = x.url || '';
@@ -5054,7 +5184,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const payload = {
         name: ov.$('#fa-name').value.trim(), url: ov.$('#fa-url').value.trim(),
         auth_path: ov.$('#fa-path').value.trim(), trust_headers: ov.$('#fa-headers').value,
-        proxy_paths: ov.$('#fa-proxy').value, health_check: ov.$('#fa-health').checked, preset,
+        proxy_paths: ov.$('#fa-proxy').value, health_check: ov.$('#fa-health').checked, health_path: ov.$('#fa-health-path').value.trim(), preset,
         login_redirect: ov.$('#fa-login').value.trim(), extra_config: ov.$('#fa-extra').value,
       };
       try {
@@ -8075,11 +8205,20 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   const pct = (v) => `${(Math.round(Number(v) * 10) / 10).toFixed(Number(v) >= 99.95 || Number(v) === 0 ? 0 : 1)}%`;
   function healthBadge(st, withText = true, noun = 'Backend') {
+    // A host's overall state: its sign-in server down, or only a route's backend down.
+    if (st && (st.overall === 'auth_down' || st.overall === 'partial') && st.state !== 'down') {
+      const routes = (st.routes || []).filter((r) => r.state === 'down');
+      const tip = st.overall === 'auth_down'
+        ? `The sign-in server${st.auth_name ? ` ${st.auth_name}` : ''} is not responding, so visitors can't sign in to this site.`
+        : `Down: ${routes.map((r) => `${r.path || '/'} (${r.target}${r.last_error ? `: ${r.last_error}` : ''})`).join('; ')}. The host's own backend is up.`;
+      const label = st.overall === 'auth_down' ? 'Sign-in down' : 'Partial outage';
+      return `<span class="badge badge-warning health-badge" data-overall="${st.overall}" title="${esc(tip)}">&#9888; ${label}</span>`;
+    }
     if (!st || st.state === 'off' || !st.state) return withText ? '<span class="badge badge-muted" title="Health checks are off for this host">No health check</span>' : '';
     const map = { up: ['badge-accent', `${noun} up`], down: ['badge-danger', `${noun} down`], unknown: ['badge-muted', 'Checking…'] };
     let [cls, label] = map[st.state] || map.unknown;
     if (st.state === 'unknown' && st.failures > 0) { cls = 'badge-warning'; label = `Failing (${st.failures} check${st.failures === 1 ? '' : 's'})`; }
-    const tip = `${st.mode.toUpperCase()} ${st.target}${st.last_error ? ` · ${st.last_error}` : ''}${st.last_check ? ` · checked ${relTime(st.last_check)}` : ''}`;
+    const tip = `${st.mode.toUpperCase()} ${st.target}${st.checked_by === 'caddy' ? ' (checked by Caddy)' : ''}${st.last_error ? ` · ${st.last_error}` : ''}${st.last_check ? ` · checked ${relTime(st.last_check)}` : ''}`;
     const page = st.page_shown ? (st.page_applied ? ' · down page shown' : ' · down page needs Apply') : '';
     return `<span class="badge ${st.page_shown && !st.page_applied ? 'badge-warning' : cls} health-badge" title="${esc(tip)}${st.page_shown && !st.page_applied ? ' · Apply the configuration so Caddy can serve the down page.' : ''}">${st.state === 'down' ? '&#9888; ' : ''}${label}${page}</span>`;
   }
@@ -8131,7 +8270,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     ov.$('#st-body').innerHTML = `
       <div class="st-head">
         <div>${healthBadge(st)} ${st.state && st.state !== 'off' ? `<span class="muted small">${esc(st.mode.toUpperCase())} ${esc(st.target)} · every ${esc(durText(st.interval_sec))}${st.last_ms ? ` · ${esc(formatMs(st.last_ms))}` : ''}${st.since ? ` · since ${esc(relTime(st.since))}` : ''}</span>` : ''}
-          ${st.last_error ? `<div class="form-error small">${esc(st.last_error)}</div>` : ''}</div>
+          ${st.last_error ? `<div class="form-error small">${esc(st.last_error)}</div>` : ''}
+          ${st.auth_name ? `<div class="small muted">Sign-in server ${esc(st.auth_name)}: <span class="${st.auth_state === 'down' ? 'text-danger' : ''}">${esc(st.auth_state || 'unknown')}</span></div>` : ''}
+          ${(st.routes || []).map((r) => `<div class="small muted st-route">Route <span class="mono">${esc(r.path || '/')}</span> (${esc(r.target)}): <span class="${r.state === 'down' ? 'text-danger' : ''}">${esc(r.state)}</span>${r.last_error && r.state === 'down' ? ` · ${esc(r.last_error)}` : ''}</div>`).join('')}</div>
         <div class="btn-row">
           ${st.state && st.state !== 'off' ? '<button type="button" id="st-check" class="btn btn-secondary btn-sm">Check backend now</button>' : ''}
           ${d.can_edit ? '<button type="button" id="st-clear" class="btn btn-ghost btn-sm" title="Delete this host\'s stored history">Clear history</button>' : ''}
@@ -8200,7 +8341,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const gMode = { off: 'off', tcp: 'TCP connect', ping: 'ping', http: 'HTTP(S) request' }[g.mode] || g.mode;
     const ga = (v) => `data-global="${esc(v)}"`;
     return `<fieldset class="fieldset"><legend>Backend health check</legend>
-      <p class="muted">CMDdy checks that this host's backend answers and records the results in the host's statistics. Blank fields use the global defaults from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>; each field says where its value comes from.</p>
+      <p class="muted">Checks that this host's backend answers and records the results in the host's statistics. HTTP(S) checks are run by Caddy itself, so a backend going down or coming back needs no reload; TCP and ping checks are run by CMDdy. Blank fields use the global defaults from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>; each field says where its value comes from.</p>
       <div class="form-row">
         <div class="form-group"><label>Check type</label>
           <select id="hh-mode" ${ga(gMode)}>
@@ -8218,9 +8359,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <input type="text" id="hh-status" value="${esc(hh.expect_status || '')}" placeholder="${esc(g.expect_status || '200-399')}" ${ga(g.expect_status || '200-399')}></div>
         <div class="form-group"><label>Response must contain</label>
           <input type="text" id="hh-body" value="${esc(hh.expect_body || '')}" placeholder="${esc(g.expect_body || 'ok')}" ${ga(g.expect_body || 'anything')}></div>
-        <div class="form-group"><label>&nbsp;</label>
-          <label class="toggle-label"><input type="checkbox" id="hh-insecure" ${checked(hh.skip_tls_verify)}> Accept self-signed HTTPS</label></div>
       </div>
+      <p class="muted small hh-http">Caddy sends the check to each upstream with the host's upstream TLS settings, and shows the "backend down" page as soon as no upstream is healthy.</p>
       <div class="form-row">
         <div class="form-group"><label>Check every</label>
           ${durField('hh-interval', hh.interval_sec || null, { placeholder: durStr(g.interval_sec || 30), min: 5, max: 86400, attrs: ga(durStr(g.interval_sec || 30)) })}</div>
@@ -8233,7 +8373,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="form-row">
           <div class="form-group"><label>Show the page</label>
             <select id="hh-page" ${ga(g.down_page ? 'on' : 'off')}>${opt('', `Global default (${g.down_page ? 'on' : 'off'})`, hh.down_page || '')}${opt('on', 'On', hh.down_page)}${opt('off', 'Off', hh.down_page)}</select></div>
-          <div class="form-group"><label>After the backend is down for</label>
+          <div class="form-group hh-probe"><label>After the backend is down for</label>
             ${durField('hh-after', hh.down_after_sec > 0 ? hh.down_after_sec : null, { placeholder: durStr(g.down_after_sec ?? 120), max: 86400, attrs: ga(durStr(g.down_after_sec ?? 120)) })}</div>
         </div>
         <p class="muted small">While the backend is down, visitors get this page (HTTP 503) instead of a Caddy error. It switches back as soon as a check passes, without reloading Caddy. Changing the on/off setting needs an apply.</p>
