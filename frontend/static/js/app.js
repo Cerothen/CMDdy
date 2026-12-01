@@ -2755,6 +2755,22 @@
     </fieldset>`;
   }
 
+  // Host editor > Monitoring: this host's line on the public status page.
+  function statusPageHostHtml(h) {
+    const sp = h.status_page || {};
+    return `<fieldset class="fieldset" id="h-sp-box"><legend>Status page</legend>
+      <p class="muted small">How this host appears on the public status page (Monitoring &rarr; Status page). Only the public name, description and state are shown, never hostnames or addresses.</p>
+      <div class="form-row">
+        <div class="form-group"><label>Show on the status page</label>
+          <select id="h-sp-include">${opt('', 'Status page default', sp.include || '')}${opt('show', 'Always show this host', sp.include)}${opt('hide', 'Never show this host', sp.include)}</select></div>
+        <div class="form-group"><label>Public name <span class="muted small">(blank = host name)</span></label>
+          <input type="text" id="h-sp-name" maxlength="100" value="${esc(sp.name || '')}" placeholder="${esc(h.name || '')}"></div>
+      </div>
+      <div class="form-group"><label>Public description <span class="muted small">(optional, one line)</span></label>
+        <input type="text" id="h-sp-desc" maxlength="200" value="${esc(sp.description || '')}" placeholder="e.g. Media streaming"></div>
+    </fieldset>`;
+  }
+
   function hostBadges(h) {
     const b = [];
     b.push(`<span class="badge ${h.enabled ? 'badge-accent' : 'badge-muted'}">${h.enabled ? 'Enabled' : 'Disabled'}</span>`);
@@ -3905,7 +3921,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
 
         <!-- HEALTH -->
-        <div class="tab-pane" data-pane="health">${healthTabHtml(h, gsHealth)}${h.type === 'l4' ? '' : maintenanceHtml(h)}
+        <div class="tab-pane" data-pane="health">${healthTabHtml(h, gsHealth)}${h.type === 'l4' ? '' : maintenanceHtml(h)}${statusPageHostHtml(h)}
           <fieldset class="fieldset http-only">
             <legend>Request history</legend>
             <div class="form-group"><label>Record requests to this host</label>
@@ -4226,6 +4242,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         forward_auth_id: null, basic_auth_group_id: null, auth_bypass_paths: '',
         color: v('#h-color'), notes: $('#h-notes').value.trim(), import_notes: $('#h-import-notes') ? $('#h-import-notes').value.trim() : (h.import_notes || ''), security_tag: tagsOf(v('#h-tag')).join('\n'),
         stats_api: { mode: v('#h-sapi-mode'), types: [...ov.$$('.h-sapi-t')].filter((x) => x.checked).map((x) => x.value) },
+        status_page: { include: v('#h-sp-include'), name: v('#h-sp-name'), description: v('#h-sp-desc') },
         crowdsec_enabled: c('#h-crowdsec'), fail2ban_enabled: type !== 'l4' && c('#h-fail2ban'), fail2ban_file: v('#h-fail2ban-file'),
         health: healthIn,
         maintenance: $('#h-maint-box') ? {
@@ -5899,7 +5916,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try {
       [sp, hosts, health] = await Promise.all([API.get('/api/settings/status-page'), API.get('/api/hosts'), API.get('/api/health').catch(() => ({}))]);
     } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
-    const chosen = new Set((sp.host_ids || []).map(Number));
     const httpHosts = (hosts || []).filter((x) => x.type !== 'l4');
     const local = `${window.location.origin}/status`;
     wrap.innerHTML = `<div class="card">
@@ -5914,19 +5930,29 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <label class="toggle-label block"><input type="checkbox" id="sp-uptime" ${checked(sp.show_uptime)}> Show uptime percentages</label>
       <label class="toggle-label block"><input type="checkbox" id="sp-latency" ${checked(sp.show_latency)}> Show response times</label>
       <h4 class="sub-head">Services shown</h4>
-      <p class="muted small">Tick the hosts to list, and give them a public name if the host's own name shouldn't be shown. With nothing ticked, every enabled host with a health check is listed.</p>
-      <div class="table-wrap"><table><thead><tr><th></th><th>Host</th><th>Public name</th><th>Health check</th></tr></thead><tbody>
-        ${httpHosts.map((x) => `<tr><td><input type="checkbox" class="sp-host" value="${x.id}" ${chosen.has(x.id) ? 'checked' : ''}></td><td>${esc(x.name)}${x.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
-          <td><input type="text" class="sp-name" data-id="${x.id}" value="${esc((sp.names || {})[x.id] || '')}" placeholder="${esc(x.name)}" maxlength="100"></td>
-          <td class="small">${health && health[x.id] && health[x.id].state !== 'off' ? esc(health[x.id].state) : '<span class="muted">off: shows Operational unless disabled</span>'}</td></tr>`).join('')}
+      <div class="form-group"><label>Hosts by default</label>
+        <select id="sp-default">${opt('all', 'Include all hosts (every enabled host with a health check)', sp.default_include)}${opt('none', 'Include none (only hosts set to show)', sp.default_include)}</select></div>
+      <p class="muted small">Each host can override this, and set its public name and description, in the host editor's Monitoring tab under <b>Status page</b>.</p>
+      <div class="table-wrap"><table class="sp-overview"><thead><tr><th>Host</th><th>On the page</th><th>Public name</th><th>Health check</th></tr></thead><tbody>
+        ${httpHosts.map((x) => {
+          const inc = (x.status_page || {}).include || '';
+          const hasCheck = health && health[x.id] && health[x.id].state !== 'off';
+          const shown = inc === 'show' || (inc === '' && sp.default_include !== 'none' && x.enabled && hasCheck);
+          const why = inc === 'show' ? 'host setting' : inc === 'hide' ? 'host setting' : 'default';
+          return `<tr data-id="${x.id}"><td><button type="button" class="btn btn-link sp-edit" data-id="${x.id}" title="Open this host's Monitoring tab">${esc(x.name)}</button>${x.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
+          <td>${shown ? '<span class="badge badge-accent">shown</span>' : '<span class="badge badge-muted">hidden</span>'} <span class="muted small">(${why})</span></td>
+          <td>${esc((x.status_page || {}).name || '')}</td>
+          <td class="small">${hasCheck ? esc(health[x.id].state) : '<span class="muted">off</span>'}</td></tr>`;
+        }).join('')}
       </tbody></table></div>
       <div class="form-actions"><button type="button" class="btn btn-primary" id="sp-save">Save status page</button>
         <a class="btn btn-secondary" href="/status" target="_blank" rel="noopener" id="sp-preview">Open preview</a></div>
       <p class="muted small">Preview: <span class="mono">${esc(local)}</span> (also <span class="mono">/status.json</span>). ${sp.enabled && sp.hostname ? `Public address: <span class="mono">https://${esc(sp.hostname)}/</span>.` : 'Set a hostname to publish it through Caddy; point its DNS at this server (or the SSH tunnel\'s public server).'}</p>
     </div>`;
+    wrap.querySelectorAll('.sp-edit').forEach((b) => {
+      b.onclick = () => { const x = httpHosts.find((y) => y.id === Number(b.dataset.id)); if (x) openSiteModal(x, 'health'); };
+    });
     document.getElementById('sp-save').onclick = async () => {
-      const names = {};
-      wrap.querySelectorAll('.sp-name').forEach((i) => { if (i.value.trim()) names[i.dataset.id] = i.value.trim(); });
       const body = {
         enabled: document.getElementById('sp-enabled').checked,
         title: document.getElementById('sp-title').value.trim(),
@@ -5934,8 +5960,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         hostname: document.getElementById('sp-hostname').value.trim(),
         show_uptime: document.getElementById('sp-uptime').checked,
         show_latency: document.getElementById('sp-latency').checked,
-        host_ids: [...wrap.querySelectorAll('.sp-host')].filter((c) => c.checked).map((c) => Number(c.value)),
-        names,
+        default_include: document.getElementById('sp-default').value,
       };
       try {
         await API.put('/api/settings/status-page', body);

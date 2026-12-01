@@ -21,6 +21,7 @@ import (
 // statusEntry is one service on the public status page.
 type statusEntry struct {
 	Name      string   `json:"name"`
+	Desc      string   `json:"description,omitempty"`
 	State     string   `json:"state"` // up, down, degraded, maintenance, unknown
 	Label     string   `json:"label"`
 	LatencyMs *float64 `json:"latency_ms,omitempty"`
@@ -46,10 +47,6 @@ type statusDoc struct {
 func (h *Handler) buildStatus(sp models.StatusPageSettings) statusDoc {
 	doc := statusDoc{Title: sp.Title, Intro: sp.Intro, Updated: time.Now().UTC(), ShowLat: sp.ShowLatency, ShowUp: sp.ShowUptime, Services: []statusEntry{}}
 	hosts, _ := h.db.ListHosts()
-	want := map[int64]bool{}
-	for _, id := range sp.HostIDs {
-		want[id] = true
-	}
 	all := h.health.All()
 	now := time.Now()
 	down, maint, degraded := 0, 0, 0
@@ -57,18 +54,21 @@ func (h *Handler) buildStatus(sp models.StatusPageSettings) statusDoc {
 		hst := &hosts[i]
 		st, hasHealth := all[hst.ID]
 		checked := hasHealth && st.State != "off" && st.Mode != models.HealthOff
-		if len(want) > 0 {
-			if !want[hst.ID] {
+		switch hst.StatusPage.Include {
+		case "hide":
+			continue
+		case "show":
+		default:
+			// Following the page default: only enabled hosts that have a health check.
+			if sp.DefaultInclude == "none" || !hst.Enabled || !checked {
 				continue
 			}
-		} else if !hst.Enabled || !checked {
-			continue
 		}
 		name := hst.Name
-		if n := strings.TrimSpace(sp.Names[strconv.FormatInt(hst.ID, 10)]); n != "" {
+		if n := strings.TrimSpace(hst.StatusPage.Name); n != "" {
 			name = n
 		}
-		e := statusEntry{Name: name, State: "unknown", Label: "No data"}
+		e := statusEntry{Name: name, Desc: strings.TrimSpace(hst.StatusPage.Description), State: "unknown", Label: "No data"}
 		switch {
 		case hst.Maintenance.ActiveAt(now) && hst.Enabled:
 			e.State, e.Label = "maintenance", "Under maintenance"
@@ -152,8 +152,12 @@ func renderStatusHTML(d statusDoc) string {
 				extra = append(extra, `until <span class="t" data-t="`+html.EscapeString(e.Until)+`">`+t.Format("2006-01-02 15:04 UTC")+`</span>`)
 			}
 		}
-		fmt.Fprintf(&rows, `<li><span class="dot" style="background:%s"></span><span class="n">%s</span><span class="x">%s</span><span class="s" style="color:%s">%s</span></li>`,
-			statusColors[e.State], html.EscapeString(e.Name), strings.Join(extra, " · "), statusColors[e.State], html.EscapeString(e.Label))
+		desc := ""
+		if e.Desc != "" {
+			desc = `<span class="d">` + html.EscapeString(e.Desc) + `</span>`
+		}
+		fmt.Fprintf(&rows, `<li><span class="dot" style="background:%s"></span><span class="nm"><span class="n">%s</span>%s</span><span class="x">%s</span><span class="s" style="color:%s">%s</span></li>`,
+			statusColors[e.State], html.EscapeString(e.Name), desc, strings.Join(extra, " · "), statusColors[e.State], html.EscapeString(e.Label))
 	}
 	if len(d.Services) == 0 {
 		rows.WriteString(`<li class="empty">No services are listed yet.</li>`)
@@ -169,7 +173,7 @@ main{max-width:720px;margin:0 auto;padding:48px 20px}h1{font-size:1.6rem;margin:
 .banner{border-radius:10px;padding:16px 20px;font-weight:600;margin:20px 0;color:#fff}
 ul{list-style:none;padding:0;margin:0;border:1px solid #262d36;border-radius:10px;overflow:hidden}
 li{display:flex;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid #262d36}li:first-child{border-top:0}
-.dot{width:10px;height:10px;border-radius:50%;flex:none}.n{font-weight:600}.x{color:#8a94a3;font-size:.85rem;flex:1}.s{font-size:.9rem;font-weight:600}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}.nm{display:flex;flex-direction:column}.n{font-weight:600}.d{color:#8a94a3;font-size:.8rem}.x{color:#8a94a3;font-size:.85rem;flex:1}.s{font-size:.9rem;font-weight:600}
 .empty{color:#8a94a3}footer{color:#6b7480;font-size:.8rem;margin-top:16px}</style></head>
 <body><main><h1>` + html.EscapeString(d.Title) + `</h1>` + intro + `
 <div class="banner" style="background:` + statusColors[d.Overall] + `">` + html.EscapeString(d.Overview) + `</div>
@@ -272,11 +276,7 @@ func (h *Handler) handleSaveStatusPage(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "title or intro is too long")
 		return
 	}
-	for k, v := range in.Names {
-		if len(v) > 100 {
-			in.Names[k] = v[:100]
-		}
-	}
+	in.HostIDs, in.Names = nil, nil // per-host choices live on the hosts now
 	if err := h.db.SaveStatusPageSettings(in); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return

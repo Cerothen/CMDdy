@@ -462,6 +462,9 @@ func (db *DB) migrate() error {
 	if err := addColumnIfMissing(tx, "hosts", "import_notes", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(tx, "hosts", "status_page_config", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(tx, "hosts", "endpoints_config", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
@@ -747,11 +750,11 @@ const hostSelectCols = `id, name, hostnames, type, enabled, pending, color, note
 	geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled, threat_config, health_config,
 	l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
 	access_list_id, security_policy_id, ratelimit_config, reqlog_config, stats_api_config, maintenance_config,
-	sort_order, created_at, updated_at, waf_config, endpoints_config, import_notes`
+	sort_order, created_at, updated_at, waf_config, endpoints_config, import_notes, status_page_config`
 
 func scanHost(scan func(...interface{}) error) (models.Host, error) {
 	var h models.Host
-	var phJSON, threatJSON, healthJSON, rlJSON, logJSON, apiJSON, maintJSON, wafJSON, epJSON string
+	var phJSON, threatJSON, healthJSON, rlJSON, logJSON, apiJSON, maintJSON, wafJSON, epJSON, spJSON string
 	err := scan(
 		&h.ID, &h.Name, &h.Hostnames, &h.Type, &h.Enabled, &h.Pending, &h.Color, &h.Notes, &h.SecurityTag,
 		&h.Port80, &h.Port443, &h.CustomPorts, &h.ForceHTTPS,
@@ -761,8 +764,11 @@ func scanHost(scan func(...interface{}) error) (models.Host, error) {
 		&h.GeoIPMode, &h.GeoIPCountries, &h.Fail2BanEnabled, &h.Fail2BanFile, &h.CrowdSecEnabled, &threatJSON, &healthJSON,
 		&h.L4Protocol, &h.L4Matcher, &h.L4SNI, &h.L4ALPN, &h.L4RegexPattern, &h.L4RegexCount, &h.L4ProxyProtocol,
 		&h.AccessListID, &h.SecurityPolicyID, &rlJSON, &logJSON, &apiJSON, &maintJSON,
-		&h.SortOrder, &h.CreatedAt, &h.UpdatedAt, &wafJSON, &epJSON, &h.ImportNotes,
+		&h.SortOrder, &h.CreatedAt, &h.UpdatedAt, &wafJSON, &epJSON, &h.ImportNotes, &spJSON,
 	)
+	if err == nil && spJSON != "" {
+		_ = json.Unmarshal([]byte(spJSON), &h.StatusPage)
+	}
 	if err == nil && epJSON != "" {
 		var ep models.HostEndpoints
 		if json.Unmarshal([]byte(epJSON), &ep) == nil {
@@ -822,8 +828,8 @@ func (db *DB) CreateHost(h *models.Host) (int64, error) {
 			geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled, threat_config, health_config,
 			l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
 			access_list_id, security_policy_id, ratelimit_config, reqlog_config, stats_api_config, maintenance_config,
-			sort_order, waf_config, endpoints_config, import_notes)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			sort_order, waf_config, endpoints_config, import_notes, status_page_config)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.Name, h.Hostnames, h.Type, h.Enabled, true, h.Color, h.Notes, h.SecurityTag,
 		h.Port80, h.Port443, h.CustomPorts, h.ForceHTTPS,
 		h.DestScheme, h.DestHost, h.DestPort, h.StripPrefix, h.PrependPrefix, h.WebSocket, phJSON,
@@ -832,7 +838,7 @@ func (db *DB) CreateHost(h *models.Host) (int64, error) {
 		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanEnabled, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
 		h.L4Protocol, h.L4Matcher, h.L4SNI, h.L4ALPN, h.L4RegexPattern, h.L4RegexCount, h.L4ProxyProtocol,
 		h.AccessListID, h.SecurityPolicyID, marshalJSON(h.RateLimit), marshalJSON(h.RequestLog), marshalJSON(h.StatsAPI), marshalJSON(h.Maintenance),
-		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ImportNotes,
+		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ImportNotes, marshalJSON(h.StatusPage),
 	)
 	if err != nil {
 		return 0, err
@@ -886,7 +892,7 @@ func (db *DB) UpdateHost(h *models.Host) error {
 			geoip_mode=?, geoip_countries=?, fail2ban_enabled=?, fail2ban_file=?, crowdsec_enabled=?, threat_config=?, health_config=?,
 			l4_protocol=?, l4_matcher=?, l4_sni=?, l4_alpn=?, l4_regex_pattern=?, l4_regex_count=?, l4_proxy_protocol=?,
 			access_list_id=?, security_policy_id=?, ratelimit_config=?, reqlog_config=?, stats_api_config=?, maintenance_config=?,
-			sort_order=?, waf_config=?, endpoints_config=?, import_notes=?, updated_at=CURRENT_TIMESTAMP
+			sort_order=?, waf_config=?, endpoints_config=?, import_notes=?, status_page_config=?, updated_at=CURRENT_TIMESTAMP
 		WHERE id=?`,
 		h.Name, h.Hostnames, h.Type, h.Enabled, h.Color, h.Notes, h.SecurityTag,
 		h.Port80, h.Port443, h.CustomPorts, h.ForceHTTPS,
@@ -896,7 +902,7 @@ func (db *DB) UpdateHost(h *models.Host) error {
 		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanEnabled, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
 		h.L4Protocol, h.L4Matcher, h.L4SNI, h.L4ALPN, h.L4RegexPattern, h.L4RegexCount, h.L4ProxyProtocol,
 		h.AccessListID, h.SecurityPolicyID, marshalJSON(h.RateLimit), marshalJSON(h.RequestLog), marshalJSON(h.StatsAPI), marshalJSON(h.Maintenance),
-		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ImportNotes, h.ID,
+		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ImportNotes, marshalJSON(h.StatusPage), h.ID,
 	)
 	if err == nil {
 		_ = db.SetPendingReload(true)
