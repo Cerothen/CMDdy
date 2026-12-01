@@ -1229,3 +1229,8 @@ option:disabled { color: var(--text-muted); }
 
 .btn-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
 .btn-link:hover { text-decoration: underline; }
+
+/* Missing-plugin banners sit at the top of a global settings tab. */
+.tab-banners { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.tab-banners .pending-banner { margin: 0; }
+.card.banner-holder { background: none; border: 0; padding: 0; box-shadow: none; margin: 0; }
