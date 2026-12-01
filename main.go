@@ -64,10 +64,21 @@ func main() {
 	httpPortFlag := flag.Int("http-port", 0, "With --init-config: the default HTTP port Caddy serves hosts on (default 80)")
 	httpsPortFlag := flag.Int("https-port", 0, "With --init-config: the default HTTPS port Caddy serves hosts on (default 443)")
 	serviceUserFlag := flag.String("service-user", "", "Account the service runs as on Linux and FreeBSD (default cmddy, created if missing)")
+	updateFlag := flag.Bool("update", false, "Download the newest release, stop the CMDdy service, install it the way CMDdy was installed (package manager or executable), start the service again, then exit")
+	updateToFlag := flag.String("update-to", "", "With --update: install this release tag instead of the newest")
+	prereleaseFlag := flag.Bool("prerelease", false, "With --update: include pre-releases")
 	flag.Parse()
 
 	if *versionFlag {
 		fmt.Printf("cmddy %s\n", version)
+		return
+	}
+
+	if *updateFlag {
+		if err := updateCommand(*updateToFlag, *prereleaseFlag); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
+		}
 		return
 	}
 

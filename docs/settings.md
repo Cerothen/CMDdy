@@ -35,9 +35,14 @@ Administrators only. CMDdy checks the releases of [github.com/Cerothen/CMDdy](ht
   executable (the old one is kept as `cmddy.old` until the next start on Windows), and restarts with Caddy.
   Under systemd, launchd and rc.d the process keeps its PID; a Windows service is restarted by its recovery
   actions.
-- Installs CMDdy does not own are only notified, with how to update them: .deb, .rpm, Arch, Alpine and OPNsense
-  packages (use the new package), Flatpak, containers (pull the new image) and folders CMDdy's account can't
-  write to. Development builds (`dev`) never see a release as newer.
+- Package installs (.deb, .rpm, Arch, Alpine, OPNsense) update through the package manager when CMDdy runs as
+  root or has passwordless sudo: it starts `cmddy --update` outside the service. Otherwise the Updates tab says
+  CMDdy lacks the permission to install; run `sudo cmddy --update` on the server instead.
+- **`cmddy --update`** (command line) downloads and verifies the newest release (`--prerelease` to include
+  pre-releases, `--update-to <tag>` for a specific one), stops the CMDdy service, installs it the way CMDdy was
+  installed (package manager or executable replacement) and starts the service again.
+- Flatpak, containers (pull the new image) and folders CMDdy's account can't write to are only notified, with
+  how to update them. Development builds (`dev`) never see a release as newer.
 
 ## HTTPS & unknown hosts
 
