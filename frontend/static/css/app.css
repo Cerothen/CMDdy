@@ -1169,6 +1169,7 @@ option:disabled { color: var(--text-muted); }
 }
 
 /* Help viewer */
+.help-page { max-width: 980px; margin: 0 auto; } /* centre the help viewer */
 .help-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .help-bar .help-path { flex: 1 1 auto; overflow-wrap: anywhere; }
 .help-bar input[type="search"] { flex: 0 1 260px; min-width: 160px; }
