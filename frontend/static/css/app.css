@@ -1234,3 +1234,8 @@ option:disabled { color: var(--text-muted); }
 .tab-banners { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .tab-banners .pending-banner { margin: 0; }
 .card.banner-holder { background: none; border: 0; padding: 0; box-shadow: none; margin: 0; }
+
+/* Sticky Caddy build progress, shown on every page but the Build Center. */
+.build-sticky { position: fixed; right: 16px; bottom: 16px; z-index: 900; width: min(360px, calc(100vw - 32px)); padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--text); text-decoration: none; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+.build-sticky:hover { border-color: var(--accent); }
+.build-sticky .bp-head { margin-bottom: 6px; }

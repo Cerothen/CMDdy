@@ -1822,8 +1822,45 @@
     return { http: st.http_port || 80, https: st.https_port || 443, defHttp: st.default_http_port || 80, defHttps: st.default_https_port || 443 };
   }
 
+  // ---------- Build progress away from the Build Center ----------
+  // While a Caddy build runs, every other page shows a sticky bar with its stage and
+  // progress (admins only). Polled with the status: every tick while a build runs,
+  // otherwise every sixth (about 30 seconds) to notice builds started elsewhere.
+  let buildTick = 0;
+  async function refreshBuildSticky(force) {
+    if (!isAdmin()) return;
+    buildTick += 1;
+    if (!force && !state.buildActive && buildTick % 6 !== 1) return;
+    let b;
+    try { b = await API.get('/api/plugins/build'); } catch { return; }
+    const was = state.buildActive;
+    state.buildActive = b.state === 'running';
+    let bar = document.getElementById('build-sticky');
+    if (!bar) {
+      bar = document.createElement('a');
+      bar.id = 'build-sticky';
+      bar.className = 'build-sticky hidden';
+      bar.href = '#/build';
+      bar.setAttribute('role', 'status');
+      bar.innerHTML = '<div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong class="bs-stage">Building Caddy</strong><span class="muted small bs-meta"></span></div><div class="bp-bar"><div class="bp-fill"></div></div>';
+      document.body.appendChild(bar);
+    }
+    const show = state.buildActive && state.currentRoute !== 'build';
+    bar.classList.toggle('hidden', !show);
+    if (state.buildActive) {
+      const steps = b.steps || 6;
+      const step = Math.min(b.step || 1, steps);
+      bar.querySelector('.bs-stage').textContent = b.stage || 'Building Caddy';
+      bar.querySelector('.bs-meta').textContent = `Step ${step} of ${steps}`;
+      bar.querySelector('.bp-fill').style.width = `${Math.round(((step - 0.5) / steps) * 100)}%`;
+    } else if (was && state.currentRoute !== 'build' && (b.state === 'done' || b.state === 'failed')) {
+      Toast.show(b.state === 'done' ? `Caddy build finished${b.name ? ` (${b.name})` : ''}` : (b.error || 'The Caddy build failed'), b.state === 'done' ? 'success' : 'error', 8000);
+    }
+  }
+
   async function refreshTopbarStatus() {
     if (!state.user || document.hidden) return;
+    refreshBuildSticky();
     try {
       const st = await API.get('/api/status');
       state.lastStatus = st;
@@ -2114,6 +2151,8 @@
       window.history.replaceState(null, '', '#/build');
     }
     state.currentRoute = route;
+    const buildBar = document.getElementById('build-sticky');
+    if (buildBar) buildBar.classList.toggle('hidden', !state.buildActive || route === 'build');
 
     stopPageTimer();
     if (route !== 'dashboard') { closeLogStream(); closeLiveSocket(); }
@@ -9206,10 +9245,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       document.getElementById('btn-build-caddy').onclick = async () => {
         try {
           showBuild(await API.post('/api/plugins/build', { cleanup: cleanupChk.checked }), true);
+          state.buildActive = true;
         } catch (err) {
           if (!(err.status === 409 && err.data)) { Toast.show(err.message, 'error', 8000); return; }
           Toast.show('A Caddy build is already running', 'warning');
         }
+        // Jump down to the build log.
+        const pg = document.getElementById('build-progress');
+        if (pg && pg.scrollIntoView) pg.scrollIntoView({ behavior: 'smooth', block: 'start' });
         pollBuild(true);
       };
       if (state.subRoute === 'autobuild') {

@@ -127,3 +127,30 @@ test('certificates tab offers importing certificates, and hosts pick a custom ce
   await page.keyboard.press('Escape');
   await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
 });
+
+test('a running Caddy build shows a sticky progress bar away from the Build Center and jumps to the log when started', async ({ page }) => {
+  let build = { state: 'idle', output: '', steps: 6 };
+  await page.route('**/api/plugins/build', (route) => {
+    if (route.request().method() === 'POST') {
+      build = { state: 'running', source: 'build_center', output: 'go: downloading a\n', step: 3, steps: 6, stage: 'Downloading modules', elapsed: 5 };
+      return route.fulfill({ status: 202, json: build });
+    }
+    return route.fulfill({ json: build });
+  });
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await signIn(page);
+  await page.goto('/#/build');
+  await page.click('#btn-build-caddy');
+  await expect(page.locator('#build-progress')).toBeInViewport();
+  await expect(page.locator('#build-sticky')).toBeHidden(); // not on the Build Center itself
+  await page.goto('/#/dashboard');
+  const bar = page.locator('#build-sticky');
+  await expect(bar).toBeVisible();
+  await expect(bar.locator('.bs-stage')).toHaveText('Downloading modules');
+  await expect(bar.locator('.bs-meta')).toHaveText('Step 3 of 6');
+  // Back on the Build Center, the running build's progress is shown again.
+  await bar.click();
+  await expect(page.locator('#build-progress')).toBeVisible();
+  await expect(page.locator('#bp-stage')).toHaveText('Downloading modules');
+  build = { state: 'done', name: 'caddy_x', output: 'ok\n', steps: 6 };
+});
