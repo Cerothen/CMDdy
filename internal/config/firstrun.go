@@ -123,8 +123,7 @@ func CreateConfig(path string, httpPort, httpsPort int, listenAddr string) (pass
 		return "", err
 	}
 	if _, err := fmt.Fprintf(f, firstRunTemplate, string(hash), ports, listenAddr); err != nil {
-		f.Close()
-		return "", err
+		return "", errors.Join(err, f.Close())
 	}
 	return password, f.Close()
 }
