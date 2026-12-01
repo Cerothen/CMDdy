@@ -9731,10 +9731,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     document.getElementById('btn-account').onclick = () => openAccountDialog();
 
     const logout = async () => {
+      if (!await confirmAction('Sign out of CMDdy?', { title: 'Sign out', ok: 'Sign out' })) return;
       try { await API.post('/api/logout'); } catch {}
       showLogin();
     };
-    document.getElementById('btn-logout').onclick = logout;
     document.getElementById('btn-logout-side').onclick = logout;
 
     try {

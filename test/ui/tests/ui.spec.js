@@ -179,7 +179,13 @@ test('viewers see no edit controls and are refused by the API', async ({ page, b
 
 test('logout returns to the sign-in page and ends the session', async ({ page }) => {
   await signIn(page);
-  await page.click('#btn-logout');
+  await expect(page.locator('#btn-logout')).toHaveCount(0); // no sign-out button in the title bar
+  await page.click('#btn-logout-side');
+  // A confirmation comes first; cancelling keeps the session.
+  await page.locator('.modal-overlay [data-act="no"]').click();
+  await expect(page.locator('#app-shell')).toBeVisible();
+  await page.click('#btn-logout-side');
+  await page.locator('.modal-overlay [data-act="yes"]').click();
   await expect(page.locator('#login-form')).toBeVisible();
   const me = await api(page, 'GET', '/api/me');
   expect(me.status).toBe(401);
