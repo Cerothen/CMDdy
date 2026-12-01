@@ -457,3 +457,21 @@ func EffectiveGeoIP(mode, countries string, gs *GlobalSettings) (string, string)
 	}
 	return m, countries
 }
+
+// SiteListSettings choose which parts of each host the Sites & Routes list shows. The
+// selection checkbox, name, health badge and buttons are always shown.
+type SiteListSettings struct {
+	Notes       bool `json:"notes"`
+	Badges      bool `json:"badges"`
+	Ports       bool `json:"ports"`
+	Type        bool `json:"type"`
+	Destination bool `json:"destination"`
+	Stats       bool `json:"stats"`
+	// Routes lists each host's nested routes under it, with the same parts.
+	Routes bool `json:"routes"`
+}
+
+// DefaultSiteListSettings shows everything except the nested routes.
+func DefaultSiteListSettings() SiteListSettings {
+	return SiteListSettings{Notes: true, Badges: true, Ports: true, Type: true, Destination: true, Stats: true}
+}

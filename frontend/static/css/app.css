@@ -1239,3 +1239,10 @@ option:disabled { color: var(--text-muted); }
 .build-sticky { position: fixed; right: 16px; bottom: 16px; z-index: 900; width: min(360px, calc(100vw - 32px)); padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--text); text-decoration: none; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
 .build-sticky:hover { border-color: var(--accent); }
 .build-sticky .bp-head { margin-bottom: 6px; }
+
+/* Nested routes under a host in the Sites & Routes list. */
+.site-routes { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--border); }
+.site-route { font-size: 0.86rem; }
+.site-route .site-title { font-weight: 500; gap: 6px; }
+.site-route.disabled { opacity: 0.6; }
+.route-arrow { color: var(--text-muted); }

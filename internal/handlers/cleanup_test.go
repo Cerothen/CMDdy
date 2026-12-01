@@ -344,3 +344,38 @@ func TestUserLanguageAndAdminAccountControls(t *testing.T) {
 		t.Fatalf("reset 2fa: %d %s", code, b)
 	}
 }
+
+// The Sites & Routes list options are saved globally, and ?routes=1 adds route summaries.
+func TestSiteListSettingsAndRouteSummaries(t *testing.T) {
+	mux, c := round20Server(t)
+	_, b := call20(t, mux, c, "GET", "/api/site-list", "")
+	if !strings.Contains(string(b), `"notes":true`) || !strings.Contains(string(b), `"routes":false`) {
+		t.Fatalf("defaults: %s", b)
+	}
+	if code, b := call20(t, mux, c, "PUT", "/api/settings/site-list", `{"notes":false,"routes":true}`); code != http.StatusOK {
+		t.Fatalf("save: %d %s", code, b)
+	}
+	_, b = call20(t, mux, c, "GET", "/api/site-list", "")
+	if !strings.Contains(string(b), `"notes":false`) || !strings.Contains(string(b), `"routes":true`) || !strings.Contains(string(b), `"badges":true`) {
+		t.Fatalf("saved: %s", b)
+	}
+	code, b := call20(t, mux, c, "POST", "/api/hosts", `{"name":"App","hostnames":"app.example.com","type":"reverse_proxy","dest_host":"127.0.0.1","dest_port":"80"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("host: %d %s", code, b)
+	}
+	var host struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(b, &host)
+	if code, b := call20(t, mux, c, "POST", "/api/hosts/"+itoa(host.ID)+"/routes", `{"path_matcher":"/api/*","type":"reverse_proxy","dest_host":"10.0.0.2","dest_port":"9000"}`); code != http.StatusCreated {
+		t.Fatalf("route: %d %s", code, b)
+	}
+	_, b = call20(t, mux, c, "GET", "/api/hosts", "")
+	if strings.Contains(string(b), `"routes":[`) {
+		t.Fatalf("routes without ?routes=1: %s", b)
+	}
+	_, b = call20(t, mux, c, "GET", "/api/hosts?routes=1", "")
+	if !strings.Contains(string(b), `"path_matcher":"/api/*"`) || strings.Contains(string(b), `"access":`) {
+		t.Fatalf("route summaries: %s", b)
+	}
+}
