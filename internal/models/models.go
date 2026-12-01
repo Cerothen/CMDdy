@@ -128,6 +128,8 @@ type Host struct {
 	RequestLog       HostRequestLog `json:"request_log"`
 	// StatsAPI: what the statistics API shares about this host.
 	StatsAPI HostStatsAPI `json:"stats_api"`
+	// StatusPage: whether and how this host appears on the public status page.
+	StatusPage HostStatusPage `json:"status_page"`
 	// Maintenance: maintenance page, schedule and bypass addresses.
 	Maintenance HostMaintenance `json:"maintenance"`
 	// WAF: web application firewall (inherits Global Settings unless set).

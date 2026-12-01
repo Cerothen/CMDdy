@@ -59,7 +59,9 @@ you choose and is refused by every other API endpoint.
 ## Status page
 
 A public page with the services you choose, under public names, shown as operational, degraded, outage or
-maintenance, with uptime. Caddy serves it as static files, so nothing of CMDdy is exposed to the internet.
+maintenance, with uptime. In Monitoring > Status page choose whether hosts are included by default (all or
+none). Each host overrides that, and sets its public name and description, in the host editor's Monitoring
+tab under **Status page**. Caddy serves it as static files, so nothing of CMDdy is exposed to the internet.
 
 ## Related
 

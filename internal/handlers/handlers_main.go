@@ -101,6 +101,9 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	sup.AddLineHook(h.history.HandleLogLine)
 	h.wireNotifications(sup)
 	h.health.OnPageShown = h.autoApplyForPage
+	if err := db.MigrateStatusPageHosts(); err != nil {
+		log.Printf("moving status page hosts onto the hosts: %v", err)
+	}
 	h.setupTunnel()
 	h.setupUpdater()
 	gen.SetFeatures(func() (caddyfile.Features, bool) {
@@ -1069,6 +1072,7 @@ func normalizeHost(host *models.Host) error {
 	if err := normalizeMaintenance(&host.Maintenance); err != nil {
 		return err
 	}
+	host.StatusPage.Normalize()
 	if host.StatsAPI.Mode != "custom" && host.StatsAPI.Mode != "off" {
 		host.StatsAPI.Mode = ""
 	}

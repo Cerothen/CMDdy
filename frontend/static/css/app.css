@@ -1218,3 +1218,6 @@ option:disabled { color: var(--text-muted); }
 .app-shell.sidebar-collapsed .sidebar-header { padding: 0 6px; }
 .app-shell.sidebar-collapsed .sidebar-header .sidebar-collapse { position: static; transform: none; }
 .topbar { height: var(--header-h); }
+
+.btn-link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-align: left; }
+.btn-link:hover { text-decoration: underline; }
