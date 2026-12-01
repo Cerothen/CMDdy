@@ -681,7 +681,6 @@ input[type="search"], input[type="url"] {
   .topbar-right { gap: 8px; }
   .status-pill .status-text { display: none; }
   .status-pill { padding: 8px; }
-  #btn-logout { display: none; }
   .lbl-long { display: none; }
   .lbl-short { display: inline; }
   .main-content { padding: 14px 12px; }
