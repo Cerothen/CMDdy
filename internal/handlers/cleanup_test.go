@@ -310,3 +310,37 @@ func TestImportCustomCertificate(t *testing.T) {
 		t.Fatalf("imported for expiry checks = %+v", imp)
 	}
 }
+
+// The language is part of the user's profile, and an admin can set a user's theme and
+// language, see their tokens and remove their two-factor sign-in.
+func TestUserLanguageAndAdminAccountControls(t *testing.T) {
+	h, mux, c := handlerServer(t)
+	if code, b := call20(t, mux, c, "PUT", "/api/me/language", `{"language":"fr"}`); code != http.StatusOK {
+		t.Fatalf("me language: %d %s", code, b)
+	}
+	if code, _ := call20(t, mux, c, "PUT", "/api/me/language", `{"language":"<script>"}`); code != http.StatusBadRequest {
+		t.Fatalf("bad language accepted: %d", code)
+	}
+	_, b := call20(t, mux, c, "GET", "/api/me", "")
+	if !strings.Contains(string(b), `"language":"fr"`) {
+		t.Fatalf("me: %s", b)
+	}
+	if code, b := call20(t, mux, c, "POST", "/api/users", `{"username":"bob","password":"bob-password-1","role":"viewer"}`); code != http.StatusCreated {
+		t.Fatalf("create user: %d %s", code, b)
+	}
+	u, err := h.db.GetUserByUsername("bob")
+	if err != nil || u == nil {
+		t.Fatalf("user: %v", err)
+	}
+	id := itoa(u.ID)
+	if code, b := call20(t, mux, c, "PUT", "/api/users/"+id+"/prefs", `{"theme":"granite","language":"de"}`); code != http.StatusOK {
+		t.Fatalf("prefs: %d %s", code, b)
+	}
+	code, b := call20(t, mux, c, "GET", "/api/users/"+id+"/account", "")
+	if code != http.StatusOK || !strings.Contains(string(b), `"theme":"granite"`) || !strings.Contains(string(b), `"language":"de"`) || !strings.Contains(string(b), `"tokens":[]`) {
+		t.Fatalf("account: %d %s", code, b)
+	}
+	if code, b := call20(t, mux, c, "DELETE", "/api/users/"+id+"/2fa", ""); code != http.StatusOK {
+		t.Fatalf("reset 2fa: %d %s", code, b)
+	}
+}

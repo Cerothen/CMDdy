@@ -105,9 +105,14 @@
   function languageSelectHtml(id) {
     return `<select id="${id}" class="lang-select no-i18n" aria-label="Language">${LANGUAGES.map(([c, l]) => `<option value="${c}"${c === i18n.lang ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   }
-  function bindLanguageSelect(id) {
+  // save: also store the choice in the signed-in user's profile (My account).
+  function bindLanguageSelect(id, save) {
     const el = document.getElementById(id);
-    if (el) el.onchange = () => setLanguage(el.value, true);
+    if (!el) return;
+    el.onchange = async () => {
+      if (save) { try { await API.put('/api/me/language', { language: el.value }); if (state.user) state.user.language = el.value; } catch (e) { Toast.show(e.message, 'error'); } }
+      setLanguage(el.value, true);
+    };
   }
 
   // ========== State ==========
@@ -1509,9 +1514,9 @@
         <p class="muted small">Saved to your account, so it follows you to every browser.</p>
         <div class="form-group" style="max-width:20rem">${themeSelectHtml('acc-theme')}</div></div>
       <div class="card"><div class="card-header"><h3>Language</h3></div>
-        <p class="muted small">Saved in this browser. Text that has no translation yet stays in English.</p>
+        <p class="muted small">Saved to your account, so it follows you to every browser. Text that has no translation yet stays in English.</p>
         <div class="form-group" style="max-width:20rem">${languageSelectHtml('acc-lang')}</div></div>`;
-    bindLanguageSelect('acc-lang');
+    bindLanguageSelect('acc-lang', true);
     bindThemeSelect('acc-theme');
     pane.querySelector('#acc-2fa').onclick = () => openTwoFactor();
     loadPasskeysCard(pane.querySelector('#passkeys-card'));
@@ -1796,6 +1801,14 @@
     hideBootLoader();
     state.user = user;
     if (user.theme && window.CMDdyTheme && user.theme !== window.CMDdyTheme.get()) window.CMDdyTheme.set(user.theme);
+    // The language is saved in the user's profile; a choice made in this browser before
+    // that (or on the sign-in page) is moved there once.
+    if (user.language && user.language !== i18n.lang) setLanguage(user.language, true);
+    else if (!user.language) {
+      let saved = '';
+      try { saved = window.localStorage.getItem('cmddy_lang') || ''; } catch { /* storage blocked */ }
+      if (saved) API.put('/api/me/language', { language: saved }).then(() => { user.language = saved; }).catch(() => {});
+    }
     document.getElementById('login-overlay').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
     document.getElementById('current-user-name').textContent = user.username;
@@ -9675,6 +9688,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <button type="button" id="u-add-perm" class="btn btn-secondary btn-sm">+ Add host permission</button>
           </fieldset>
         </div>
+        ${!isNew && u.id ? '<fieldset class="fieldset" id="u-account"><legend>Account</legend><p class="muted">Loading...</p></fieldset>' : ''}
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="u-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary">${isNew ? 'Create user' : 'Save user'}</button>
@@ -9686,6 +9700,46 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     $('#u-role').onchange = syncRole;
     syncRole();
     $('#u-cancel').onclick = ov.close;
+    // Account: theme, language, two-factor sign-in and API tokens of an existing user.
+    let acct = null;
+    const loadAccount = async () => {
+      const box = $('#u-account');
+      if (!box) return;
+      try { acct = await API.get(`/api/users/${u.id}/account`); } catch (err) { box.innerHTML = `<legend>Account</legend><p class="form-error">${esc(err.message)}</p>`; return; }
+      const themes = window.CMDdyTheme ? window.CMDdyTheme.list() : [];
+      box.innerHTML = `<legend>Account</legend>
+        <div class="form-row">
+          <div class="form-group"><label for="u-theme">Theme</label><select id="u-theme" data-nodirty>${opt('', 'Not chosen (default)', acct.theme)}${themes.map((th) => opt(th.key, th.name, acct.theme)).join('')}</select></div>
+          <div class="form-group"><label for="u-lang">Language</label><select id="u-lang" class="no-i18n" data-nodirty>${opt('', 'Not chosen (browser language)', acct.language)}${LANGUAGES.map(([c, l]) => opt(c, l, acct.language)).join('')}</select></div>
+        </div>
+        <div class="form-group"><label>Two-factor sign-in</label>
+          <p>${acct.totp ? '<span class="badge badge-accent">Authenticator app</span> ' : ''}${acct.passkeys ? `<span class="badge badge-accent">${acct.passkeys} passkey${acct.passkeys === 1 ? '' : 's'}</span> ` : ''}${!acct.totp && !acct.passkeys ? '<span class="muted">Off</span>' : `<button type="button" class="btn btn-danger btn-sm" id="u-2fa-reset">Remove two-factor sign-in</button>`}</p></div>
+        <div class="form-group"><label>API tokens</label>
+          ${(acct.tokens || []).length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Name</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>${acct.tokens.map((tk) => `<tr><td>${esc(tk.name)}<div class="muted small mono">${esc(tk.prefix)}…</div></td>
+            <td>${tk.expires_at ? esc(formatTime(tk.expires_at)) : '<span class="muted">never</span>'}</td><td>${tk.last_used_at ? esc(formatTime(tk.last_used_at)) : '<span class="muted">never</span>'}</td>
+            <td><button type="button" class="btn btn-danger btn-sm u-tok-del" data-id="${tk.id}" data-name="${esc(tk.name)}">Revoke</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No API tokens.</p>'}</div>`;
+      const reset = box.querySelector('#u-2fa-reset');
+      if (reset) {
+        reset.onclick = async () => {
+          if (!await confirmAction(`Remove ${u.username}'s authenticator app and passkeys? They sign in with their password alone until they set two-factor sign-in up again.`)) return;
+          try { await API.del(`/api/users/${u.id}/2fa`); Toast.show('Two-factor sign-in removed', 'success'); loadAccount(); } catch (err) { Toast.show(err.message, 'error'); }
+        };
+      }
+      box.querySelectorAll('.u-tok-del').forEach((b) => {
+        b.onclick = async () => {
+          if (!await confirmAction(`Revoke ${u.username}'s token "${b.dataset.name}"? Anything using it stops working.`)) return;
+          try { await API.del(`/api/tokens/${b.dataset.id}`); Toast.show('Token revoked', 'success'); loadAccount(); } catch (err) { Toast.show(err.message, 'error'); }
+        };
+      });
+      // Theme and language are saved right away.
+      ['u-theme', 'u-lang'].forEach((id) => {
+        box.querySelector(`#${id}`).onchange = async () => {
+          const body = id === 'u-theme' ? { theme: box.querySelector('#u-theme').value } : { language: box.querySelector('#u-lang').value };
+          try { await API.put(`/api/users/${u.id}/prefs`, body); Toast.show('Saved', 'success'); } catch (err) { Toast.show(err.message, 'error'); }
+        };
+      });
+    };
+    loadAccount();
     $('#user-form').onsubmit = async (e) => {
       e.preventDefault();
       const role = $('#u-role').value;
