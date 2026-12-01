@@ -16,8 +16,9 @@ import (
 
 type bulkRequest struct {
 	IDs    []int64            `json:"ids"`
-	Action string             `json:"action"` // enable, disable, add_tag, remove_tag, health, delete, export
+	Action string             `json:"action"` // enable, disable, add_tag, remove_tag, health, color, delete, export
 	Tag    string             `json:"tag"`
+	Color  string             `json:"color"`
 	Health *models.HostHealth `json:"health"`
 	// HealthFields limits a health action to these fields (empty = replace the whole check).
 	HealthFields []string `json:"health_fields"`
@@ -71,6 +72,15 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 	case "add_tag", "remove_tag":
 		if in.Tag == "" {
 			middleware.ErrorResponse(w, http.StatusBadRequest, "enter a tag")
+			return
+		}
+	case "color":
+		in.Color = strings.TrimSpace(in.Color)
+		if in.Color != "" && !strings.HasPrefix(in.Color, "#") {
+			in.Color = "#" + in.Color
+		}
+		if err := colourValue(in.Color); err != nil {
+			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	case "health":
@@ -158,6 +168,8 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			upd.SecurityTag = strings.Join(keep, "\n")
+		case "color":
+			upd.Color = in.Color
 		case "health":
 			applyHealthFields(&upd.Health, *in.Health, in.HealthFields)
 		}

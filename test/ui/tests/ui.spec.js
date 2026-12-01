@@ -298,3 +298,25 @@ test('Build Center locks its controls and shows progress while a build runs', as
   await expect(page.locator('#btn-build-caddy')).toHaveText('Build Caddy');
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('sites: insert selected hosts before another host', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const made = [];
+  for (const n of ['ord-a', 'ord-b', 'ord-c']) {
+    const r = await api(page, 'POST', '/api/hosts', { name: n, hostnames: `${n}-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
+    made.push(r.data.id);
+  }
+  await page.goto('/#/sites');
+  const card = (id) => page.locator(`.site-card[data-id="${id}"]`);
+  await card(made[2]).locator('.bulk-sel').check();
+  await expect(card(made[2]).locator('.btn-insert-before')).toBeHidden();
+  await expect(card(made[0]).locator('.btn-insert-before')).toBeVisible();
+  await card(made[0]).locator('.btn-insert-before').click();
+  await expect.poll(async () => {
+    const hosts = (await api(page, 'GET', '/api/hosts')).data.map((h) => h.id).filter((id) => made.includes(id));
+    return hosts.join(',');
+  }).toBe([made[2], made[0], made[1]].join(','));
+  for (const id of made) await api(page, 'DELETE', `/api/hosts/${id}`);
+  expect(errors).toEqual([]);
+});
