@@ -9252,6 +9252,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${caps.error && !state.buildOnly ? `<p class="form-error">${esc(caps.error)}</p>` : ''}
       </div>
 
+      <div class="card">
+        <div class="card-header"><div><h3>Built Caddy binaries</h3>
+          <p class="muted">Pick which one runs here or in Settings > Caddy.</p></div></div>
+        <div id="binaries-list"><p class="muted">Loading...</p></div>
+      </div>
+
       ${editable ? `<div class="card">
         <div class="card-header"><div><h3>Build tools</h3>
           <p class="muted">Paths from config.yaml (<span class="mono">go_bin</span>, <span class="mono">xcaddy_bin</span>) win, then the data directory, PATH and the usual install folders. If Go is missing (or is a standalone go binary without its Go installation), a self-contained Go for this OS is downloaded into <span class="mono">data/build/go</span>; a missing xcaddy is installed into <span class="mono">data/build/tools</span>. Builds keep all caches and temp files in <span class="mono">data/build</span>.</p></div>
@@ -9289,12 +9295,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="bp-bar"><div class="bp-fill"></div></div>
         </div>
         <pre id="build-output" class="log-viewer hidden build-output"></pre>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><div><h3>Built Caddy binaries</h3>
-          <p class="muted">Pick which one runs here or in Settings > Caddy.</p></div></div>
-        <div id="binaries-list"><p class="muted">Loading...</p></div>
       </div>
 
       <div class="card ${state.buildOnly ? 'hidden' : ''}">
