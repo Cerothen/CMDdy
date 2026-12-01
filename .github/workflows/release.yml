@@ -3,7 +3,8 @@ name: Release
 # Push a tag like v0.1.0-beta.1 to publish a release. Tags with a "-" suffix
 # (beta, rc) are published as pre-releases. Release notes come from
 # docs/releases/<tag>.md (New / Improved / Fixed); without that file GitHub
-# generates them from the commits.
+# generates them from the commits. The Docker image is pushed to GitHub
+# Packages as ghcr.io/cerothen/cmddy:<version> (and :beta or :latest).
 
 on:
   push:
@@ -11,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   release:
@@ -56,3 +58,37 @@ jobs:
           [[ "$TAG" == *-* ]] && args+=(--prerelease)
           if [ -f "docs/releases/${TAG}.md" ]; then args+=(--notes-file "docs/releases/${TAG}.md"); else args+=(--generate-notes); fi
           gh release create "$TAG" "${args[@]}" dist/*
+
+  docker:
+    name: Docker image (GitHub Packages)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image tags
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          IMG="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          tags="${IMG}:${TAG#v}"
+          # Only final releases move :latest; pre-releases get :beta.
+          if [[ "$TAG" == *-* ]]; then tags="${tags},${IMG}:beta"; else tags="${tags},${IMG}:latest"; fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: VERSION=${{ steps.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=CMDdy: web UI that builds, configures and supervises Caddy
+            org.opencontainers.image.licenses=Apache-2.0
