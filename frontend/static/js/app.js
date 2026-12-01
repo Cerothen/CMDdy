@@ -2843,6 +2843,7 @@
             <button type="button" class="btn btn-secondary btn-sm" data-bulk="add_tag">Add tag</button>
             <button type="button" class="btn btn-secondary btn-sm" data-bulk="remove_tag">Remove tag</button>
             <button type="button" class="btn btn-secondary btn-sm" data-bulk="health">Health check...</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="color">Colour...</button>
             <button type="button" class="btn btn-secondary btn-sm" data-bulk="export">Export</button>
             <button type="button" class="btn btn-danger btn-sm" data-bulk="delete">Delete</button>
             <button type="button" class="btn btn-ghost btn-sm" id="bulk-clear">Clear selection</button>
@@ -2939,6 +2940,7 @@
             </div>` : (h.type === 'l4' ? '' : '<div class="site-stats muted">No traffic recorded yet</div>')}
           </div>
           <div class="site-actions">
+            ${h.can_edit ? '<button type="button" class="btn btn-warning btn-sm btn-insert-before hidden" title="Move the selected hosts to just above this one">Insert before</button>' : ''}
             <button class="btn btn-secondary btn-sm btn-stats-host" title="Traffic, errors, bandwidth and backend health history">Stats</button>
             <button class="btn btn-primary btn-sm btn-edit-host">${h.can_edit ? 'Edit' : 'View'}</button>
             ${menuHtml(`host-menu-${h.id}`, [
@@ -2966,6 +2968,7 @@
         try { await API.download(`/api/hosts/${h.id}/export`, `${h.name}.Caddyfile`); } catch (e) { Toast.show(e.message, 'error'); }
       };
       if (!h.can_edit) return;
+      card.querySelector('.btn-insert-before').onclick = () => insertSelectedBefore(h.id);
       card.querySelector('.btn-bundle-host').onclick = async () => {
         try { await API.download(`/api/hosts/${h.id}/bundle`, `${h.name}.host.json`); } catch (e) { Toast.show(e.message, 'error'); }
       };
@@ -3025,6 +3028,10 @@
     if (!cnt) return;
     cnt.textContent = n ? `${n} host${n === 1 ? '' : 's'} selected` : 'Select hosts for bulk actions';
     document.getElementById('bulk-actions').classList.toggle('hidden', n === 0);
+    document.querySelectorAll('#sites-list .site-card').forEach((card) => {
+      const b = card.querySelector('.btn-insert-before');
+      if (b) b.classList.toggle('hidden', n === 0 || state.selectedHosts.has(Number(card.dataset.id)));
+    });
     const visible = [...document.querySelectorAll('#sites-list .site-card:not(.hidden) .bulk-sel')];
     const all = document.getElementById('bulk-all');
     all.checked = visible.length > 0 && visible.every((c) => c.checked);
@@ -3060,6 +3067,7 @@
       body.tag = tag.trim();
     }
     if (action === 'health' && !extra.health) { openBulkHealth(); return; }
+    if (action === 'color' && !('color' in extra)) { openBulkColour(); return; }
     if (action === 'maint_on' && !await confirmAction(`Put ${ids.length} host(s) into maintenance? Visitors see a maintenance page until you end it.
 
 ${list}`)) return;
@@ -3140,6 +3148,36 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       Toast.show('Order updated (pending apply)', 'info');
     } catch (e) { Toast.show(e.message, 'error'); }
     afterHostChange();
+  }
+
+  // hostOrderInsertBefore moves the selected ids (keeping their order) to just above target.
+  function hostOrderInsertBefore(ids, selected, target) {
+    const moving = ids.filter((id) => selected.has(id));
+    const rest = ids.filter((id) => !selected.has(id));
+    const at = rest.indexOf(target);
+    if (!moving.length || at < 0) return ids;
+    return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+  }
+
+  function insertSelectedBefore(targetId) {
+    const ids = (state.siteHosts || []).map((h) => h.id);
+    const next = hostOrderInsertBefore(ids, state.selectedHosts, targetId);
+    if (next.join() !== ids.join()) saveHostOrder(next);
+  }
+
+  function openBulkColour() {
+    const n = state.selectedHosts.size;
+    const ov = openOverlay(`Colour for ${n} host${n === 1 ? '' : 's'}`, `
+      <div class="color-swatches" id="bc-swatches">
+        <button type="button" class="swatch swatch-none" data-color="" title="No colour">&#8856;</button>
+        ${COLOR_PRESETS.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" title="${c}"></button>`).join('')}
+        <input type="color" id="bc-picker" value="#3b82f6" title="Custom colour">
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="bc-cancel">Cancel</button></div>`);
+    const go = (color) => { ov.close(); runBulk('color', { color }); };
+    ov.$$('#bc-swatches .swatch').forEach((b) => { b.onclick = () => go(b.dataset.color); });
+    ov.$('#bc-picker').onchange = (e) => go(e.target.value);
+    ov.$('#bc-cancel').onclick = ov.close;
   }
 
   function moveHost(hosts, idx, delta) {
