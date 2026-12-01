@@ -58,6 +58,10 @@ Arch, Alpine, OPNsense and Flatpak packages) on GitHub, publishes them as a rele
 has a `-` suffix), and pushes the Docker image to GitHub Packages. Nobody has to create tags by hand. Pushing a
 `v*` tag or running the workflow by hand with a tag also publishes; running it by hand without one is a dry run.
 
+Updating `main` (merging a pull request from `dev`) publishes the full release: the version of the newest notes
+file without its pre-release suffix (`v0.1.0-beta.2` becomes `v0.1.0`), with `docs/releases/v0.1.0.md` as notes if
+it exists, otherwise the newest pre-release notes. If that tag already exists nothing is published.
+
 ## Security issues
 
 Don't open a public issue. See [SECURITY.md](SECURITY.md).
