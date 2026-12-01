@@ -450,6 +450,7 @@ func (db *DB) migrate() error {
 		{"sso_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"waf_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"update_settings", "TEXT NOT NULL DEFAULT ''"},
+		{"admin_theme", "TEXT NOT NULL DEFAULT ''"}, // theme of the config.yaml admin (user id 0)
 	} {
 		if err := addColumnIfMissing(tx, "global_settings", c[0], c[1]); err != nil {
 			return err
@@ -538,12 +539,20 @@ func addColumnIfMissing(tx *sql.Tx, table, col, def string) error {
 // GetUserTheme returns the colour theme the user picked ("" = not chosen yet).
 func (db *DB) GetUserTheme(id int64) string {
 	var t string
+	if id == 0 { // the config.yaml admin has no users row
+		_ = db.conn.QueryRow(`SELECT admin_theme FROM global_settings WHERE id = 1`).Scan(&t)
+		return t
+	}
 	_ = db.conn.QueryRow(`SELECT theme FROM users WHERE id = ?`, id).Scan(&t)
 	return t
 }
 
 // SetUserTheme saves the user's colour theme.
 func (db *DB) SetUserTheme(id int64, theme string) error {
+	if id == 0 {
+		_, err := db.conn.Exec(`UPDATE global_settings SET admin_theme = ? WHERE id = 1`, theme)
+		return err
+	}
 	_, err := db.conn.Exec(`UPDATE users SET theme = ? WHERE id = ?`, theme, id)
 	return err
 }
