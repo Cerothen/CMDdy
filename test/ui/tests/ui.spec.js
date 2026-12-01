@@ -550,7 +550,8 @@ test('route editor has load balancing, upstreams, headers and its own health che
   await page.selectOption('#rh-mode', 'http');
   await page.fill('#rh-target', '/api/health');
   await page.fill('#rh-body', 'ok');
-  await page.getByRole('button', { name: 'Create route' }).click();
+  await page.getByRole('button', { name: 'Add route' }).click();
+  await page.locator('#host-form button[type=submit], .modal-footer-fixed button[type=submit]').last().click();
   await expect.poll(async () => ((await api(page, 'GET', `/api/hosts/${id}/routes`)).data || []).length).toBe(1);
   const route = (await api(page, 'GET', `/api/hosts/${id}/routes`)).data[0];
   expect(route.upstreams.map((u) => u.host)).toEqual(['10.0.0.20', '10.0.0.21']);
