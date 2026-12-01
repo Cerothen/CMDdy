@@ -126,6 +126,17 @@ https_port: %d
 		e.post("/api/caddy/start", nil)
 		time.Sleep(500 * time.Millisecond)
 	}
+	// "running" is reported once the process starts; wait for its admin API too.
+	for {
+		if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", adminPort), time.Second); err == nil {
+			c.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Caddy's admin API did not answer within 30s")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 	return e
 }
 
