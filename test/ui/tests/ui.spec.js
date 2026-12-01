@@ -1,0 +1,115 @@
+const { test, expect } = require('@playwright/test');
+const { ADMIN, watchErrors, signIn, api } = require('./helpers');
+
+const ROUTES = ['dashboard', 'sites', 'templates', 'access', 'threats', 'certs', 'monitoring', 'logs',
+  'requests', 'build', 'users', 'audit', 'settings', 'help', 'account'];
+
+test('wrong password shows an error and no session', async ({ page }) => {
+  await page.goto('/');
+  await page.fill('#login-username', ADMIN.user);
+  await page.fill('#login-password', 'definitely-wrong');
+  await page.locator('#login-form button[type=submit]').click();
+  await expect(page.locator('#login-error')).toBeVisible();
+  await expect(page.locator('#login-error')).not.toBeEmpty();
+  await expect(page.locator('#app-shell')).toBeHidden();
+  const cookies = await page.context().cookies();
+  expect(cookies.find((c) => c.name === 'cmddy_session' && c.value)).toBeFalsy();
+});
+
+test('session cookie is HttpOnly and SameSite=Strict', async ({ page }) => {
+  await signIn(page);
+  const ck = (await page.context().cookies()).find((c) => c.name === 'cmddy_session');
+  expect(ck).toBeTruthy();
+  expect(ck.httpOnly).toBe(true);
+  expect(ck.sameSite).toBe('Strict');
+  // Not readable from page scripts.
+  expect(await page.evaluate(() => document.cookie)).not.toContain('cmddy_session');
+});
+
+test('every page renders without script errors', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  for (const r of ROUTES) {
+    await page.goto(`/#/${r}`);
+    await expect(page.locator('#page-title')).not.toBeEmpty();
+    await expect(page.locator('#main-content')).not.toBeEmpty();
+    await page.waitForLoadState('networkidle');
+  }
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('create a host through the UI', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/sites');
+  await page.click('#btn-add-site');
+  await page.fill('#h-name', 'UI Test Host');
+  await page.fill('#h-hostnames', 'ui-test.example.com');
+  if (await page.locator('#h-upstreams .ep-host').count() === 0) await page.click('#h-up-add');
+  await page.locator('#h-upstreams .ep-host').first().fill('127.0.0.1');
+  await page.locator('#h-upstreams .ep-pt').first().fill('9000');
+  await page.getByRole('button', { name: 'Create host' }).click();
+  await expect(page.locator('.site-card', { hasText: 'UI Test Host' })).toBeVisible();
+
+  const hosts = await api(page, 'GET', '/api/hosts');
+  const h = hosts.data.find((x) => x.name === 'UI Test Host');
+  expect(h).toBeTruthy();
+  expect(h.hostnames).toContain('ui-test.example.com');
+  expect(h.pending).toBe(true);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('stored XSS in host fields does not run', async ({ page }) => {
+  await signIn(page);
+  const payload = '<img src=x onerror="window.__xss=1">';
+  const res = await api(page, 'POST', '/api/hosts', {
+    name: `xss ${payload}`, hostnames: 'xss.example.com', type: 'reverse_proxy', enabled: true, port_80: true,
+    dest_scheme: 'http', dest_host: '127.0.0.1', dest_port: '9001', notes: payload,
+  });
+  expect(res.status).toBe(201);
+  await page.goto('/#/sites');
+  await expect(page.locator('.site-card', { hasText: 'xss' })).toBeVisible();
+  await page.goto('/#/dashboard');
+  await page.goto('/#/sites');
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  expect(await page.locator('.site-card img[src="x"]').count()).toBe(0);
+});
+
+test('content security policy blocks inline scripts', async ({ page }) => {
+  const resp = await page.goto('/');
+  const csp = resp.headers()['content-security-policy'] || '';
+  expect(csp).toContain("script-src");
+  expect(csp).not.toContain("'unsafe-inline' 'unsafe-eval'");
+  const ran = await page.evaluate(() => {
+    const s = document.createElement('script');
+    s.textContent = 'window.__inline = 1';
+    document.body.appendChild(s);
+    return window.__inline === 1;
+  });
+  expect(ran).toBe(false);
+});
+
+test('viewers see no edit controls and are refused by the API', async ({ page, browser }) => {
+  await signIn(page);
+  const u = await api(page, 'POST', '/api/users', { username: 'ui-viewer', password: 'viewer-pass-123', role: 'viewer' });
+  expect([201, 409]).toContain(u.status);
+
+  const ctx = await browser.newContext();
+  const vp = await ctx.newPage();
+  await signIn(vp, 'ui-viewer', 'viewer-pass-123');
+  await vp.goto('/#/sites');
+  await expect(vp.locator('#main-content')).not.toBeEmpty();
+  await expect(vp.locator('#btn-add-site')).toHaveCount(0);
+  const r = await api(vp, 'POST', '/api/users', { username: 'evil', password: 'x'.repeat(12), role: 'admin' });
+  expect(r.status).toBe(403);
+  await ctx.close();
+});
+
+test('logout returns to the sign-in page and ends the session', async ({ page }) => {
+  await signIn(page);
+  await page.click('#btn-logout');
+  await expect(page.locator('#login-form')).toBeVisible();
+  const me = await api(page, 'GET', '/api/me');
+  expect(me.status).toBe(401);
+});
