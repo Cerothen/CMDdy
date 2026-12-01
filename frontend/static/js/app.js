@@ -2656,9 +2656,8 @@
     const row = document.createElement('div');
     row.className = 'log-line';
     const timeStr = line.time ? new Date(line.time).toLocaleTimeString() : '';
-    let cls = line.stream === 'stderr' ? 'log-stream-stderr' : 'log-stream-stdout';
-    if (/"level":"(error|fatal)"/.test(line.content || '')) cls += ' log-error';
-    else if (/"level":"warn"/.test(line.content || '')) cls += ' log-warn';
+    // Colour by severity, not by stream (Caddy writes everything to stderr): info white, warn yellow, error/fatal red.
+    const cls = `log-sev-${logSeverity(line)}`;
     row.innerHTML = `<span class="log-time">[${esc(timeStr)}]</span><span class="${cls}">${esc(line.content)}</span>`;
     viewer.appendChild(row);
     while (viewer.childElementCount > 1000) viewer.firstElementChild.remove();
@@ -7663,6 +7662,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return o;
   }
   const LEVEL_RANK = { debug: 0, info: 1, warn: 2, error: 3, fatal: 4, panic: 4 };
+  // logSeverity maps a raw log line to info, warn or error for colouring.
+  function logSeverity(line) {
+    const lv = String(parseLogLine(line).level || 'info').toLowerCase();
+    if (lv === 'error' || lv === 'fatal' || lv === 'panic' || lv === 'dpanic') return 'error';
+    if (lv === 'warn' || lv === 'warning') return 'warn';
+    return 'info';
+  }
 
   async function renderLogs() {
     const main = document.getElementById('main-content');

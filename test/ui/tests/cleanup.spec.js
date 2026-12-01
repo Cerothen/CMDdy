@@ -1,0 +1,15 @@
+// UI checks for the December 2026 cleanup list.
+const { test, expect } = require('@playwright/test');
+const { signIn, api } = require('./helpers');
+
+test('dashboard live log colours lines by severity, not by stream', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/dashboard');
+  const lines = page.locator('#log-viewer .log-line');
+  await expect.poll(() => lines.count(), { timeout: 20000 }).toBeGreaterThan(0);
+  await expect(page.locator('#log-viewer .log-stream-stderr')).toHaveCount(0);
+  const info = page.locator('#log-viewer .log-sev-info').first();
+  await expect(info).toBeVisible();
+  const [infoColour, textColour] = await info.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(document.body).color]);
+  expect(infoColour).toBe(textColour);
+});
