@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/plugins"
@@ -13,21 +15,25 @@ import (
 // setupBuildOutputMax is how much of the build log the status endpoint returns (the tail).
 const setupBuildOutputMax = 64 << 10
 
-// setupBuildJob is the standard Caddy build the setup guide starts when no Caddy
-// executable is available. It runs in the background; the guide polls its status.
-type setupBuildJob struct {
+// buildJob is the one background Caddy build, started by the setup guide or the
+// Build Center. Only one runs at a time; both pages poll its status.
+type buildJob struct {
 	mu        sync.Mutex
 	state     string // "" (never started), "running", "done", "failed"
+	source    string // "setup" or "build_center"
 	out       bytes.Buffer
 	errMsg    string
 	name      string
+	path      string
 	activated bool
-	// build runs the build (tests replace it); nil means a standard xcaddy build.
-	build func(live io.Writer) (plugins.BuildResult, error)
+	started   time.Time
+	finished  time.Time
+	// build runs the build (tests replace it); nil means an xcaddy build.
+	build func(modules []string, cleanup bool, live io.Writer) (plugins.BuildResult, error)
 }
 
 // Write appends build output; it is the live writer handed to the build.
-func (j *setupBuildJob) Write(p []byte) (int, error) {
+func (j *buildJob) Write(p []byte) (int, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.out.Write(p)
@@ -47,73 +53,138 @@ func (h *Handler) activateBuild(res plugins.BuildResult) bool {
 	return true
 }
 
-func (h *Handler) setupBuildStatus() map[string]any {
-	j := &h.setupBuild
+// startBuild starts a background build unless one is already running (then it
+// returns false). The caller holds no lock.
+func (h *Handler) startBuild(r *http.Request, source string, modules []string, cleanup bool, msg string) bool {
+	j := &h.buildJob
 	j.mu.Lock()
-	defer j.mu.Unlock()
-	out := j.out.String()
-	if len(out) > setupBuildOutputMax {
-		out = out[len(out)-setupBuildOutputMax:]
-	}
-	state := j.state
-	if state == "" {
-		state = "idle"
-	}
-	return map[string]any{
-		"state":           state,
-		"output":          out,
-		"error":           j.errMsg,
-		"name":            j.name,
-		"activated":       j.activated,
-		"caddy_available": h.CaddyAvailable(),
-	}
-}
-
-// GET /api/setup/caddy-build (admin): progress of the setup guide's Caddy build.
-func (h *Handler) handleSetupBuildStatus(w http.ResponseWriter, r *http.Request) {
-	middleware.JSONResponse(w, http.StatusOK, h.setupBuildStatus())
-}
-
-// POST /api/setup/caddy-build (admin): build and use a standard Caddy (no plugins) when
-// none is available. Starting it again while it runs just returns the current status;
-// after a failure it starts a new attempt.
-func (h *Handler) handleSetupBuildStart(w http.ResponseWriter, r *http.Request) {
-	j := &h.setupBuild
-	j.mu.Lock()
-	if j.state == "running" {
+	if j.state == "running" || h.plugins.Building() {
 		j.mu.Unlock()
-		middleware.JSONResponse(w, http.StatusOK, h.setupBuildStatus())
-		return
+		return false
 	}
-	if h.CaddyAvailable() {
-		j.mu.Unlock()
-		middleware.JSONResponse(w, http.StatusOK, h.setupBuildStatus())
-		return
-	}
-	j.state, j.errMsg, j.name, j.activated = "running", "", "", false
+	j.state, j.source, j.errMsg, j.name, j.path, j.activated = "running", source, "", "", "", false
+	j.started, j.finished = time.Now(), time.Time{}
 	j.out.Reset()
 	j.out.WriteString("Preparing the Go toolchain and running xcaddy. The first build may also download Go (about 75 MB)...\n")
 	build := j.build
 	j.mu.Unlock()
 	if build == nil {
-		build = func(live io.Writer) (plugins.BuildResult, error) { return h.plugins.BuildLive(nil, true, live) }
+		build = h.plugins.BuildLive
 	}
 
-	h.auditLog(r, "caddy_build", "Setup guide: building a standard Caddy")
+	h.auditLog(r, "caddy_build", msg)
 	go func() {
-		res, err := build(j)
+		res, err := build(modules, cleanup, j)
 		activated := false
 		if err == nil {
 			activated = h.activateBuild(res)
-			_ = h.audit.LogSystem("caddy_build_complete", "Setup guide: Caddy built: "+res.Path)
+			_ = h.audit.LogSystem("caddy_build_complete", "Caddy built: "+res.Path)
 		}
 		j.mu.Lock()
 		defer j.mu.Unlock()
+		j.finished = time.Now()
 		if err != nil {
 			j.state, j.errMsg = "failed", "Build failed: "+err.Error()
 			return
 		}
-		j.state, j.name, j.activated = "done", res.Name, activated
+		j.state, j.name, j.path, j.activated = "done", res.Name, res.Path, activated
 	}()
-	middleware.JSONResponse(w, http.StatusAccepted, h.setupBuildStatus())
+	return true
+}
+
+// buildRunning reports whether a background build is running.
+func (h *Handler) buildRunning() bool {
+	h.buildJob.mu.Lock()
+	defer h.buildJob.mu.Unlock()
+	return h.buildJob.state == "running" || h.plugins.Building()
+}
+
+// caddyBuildStatus is the state of the background build, with the current stage while it runs.
+func (h *Handler) caddyBuildStatus() map[string]any {
+	j := &h.buildJob
+	j.mu.Lock()
+	full := j.out.String()
+	st := map[string]any{
+		"state":     j.state,
+		"source":    j.source,
+		"error":     j.errMsg,
+		"name":      j.name,
+		"path":      j.path,
+		"activated": j.activated,
+	}
+	started, finished := j.started, j.finished
+	j.mu.Unlock()
+
+	if st["state"] == "" {
+		st["state"] = "idle"
+	}
+	out := full
+	if len(out) > setupBuildOutputMax {
+		out = out[len(out)-setupBuildOutputMax:]
+	}
+	st["output"] = out
+	st["caddy_available"] = h.CaddyAvailable()
+	st["running"] = h.supervisor.Status().Running
+	st["steps"] = plugins.BuildSteps
+	if !started.IsZero() {
+		end := finished
+		if end.IsZero() {
+			end = time.Now()
+		}
+		st["elapsed"] = int(end.Sub(started).Seconds())
+	}
+	if st["state"] == "running" {
+		st["step"], st["stage"] = plugins.BuildProgress(full)
+	}
+	return st
+}
+
+// GET /api/setup/caddy-build and GET /api/plugins/build (admin): progress of the build.
+func (h *Handler) handleBuildStatus(w http.ResponseWriter, r *http.Request) {
+	middleware.JSONResponse(w, http.StatusOK, h.caddyBuildStatus())
+}
+
+// POST /api/setup/caddy-build (admin): build and use a standard Caddy (no plugins) when
+// none is available. Starting it again while a build runs just returns the current
+// status; after a failure it starts a new attempt.
+func (h *Handler) handleSetupBuildStart(w http.ResponseWriter, r *http.Request) {
+	if h.CaddyAvailable() || !h.startBuild(r, "setup", nil, true, "Setup guide: building a standard Caddy") {
+		middleware.JSONResponse(w, http.StatusOK, h.caddyBuildStatus())
+		return
+	}
+	middleware.JSONResponse(w, http.StatusAccepted, h.caddyBuildStatus())
+}
+
+// POST /api/plugins/build (admin): build a custom Caddy with the enabled plugins in the
+// background. Poll GET /api/plugins/build for progress. 409 while a build runs.
+func (h *Handler) handleBuildCaddy(w http.ResponseWriter, r *http.Request) {
+	req := struct {
+		Cleanup *bool `json:"cleanup"`
+	}{}
+	_ = decodeJSON(r, &req)
+	cleanup := req.Cleanup == nil || *req.Cleanup
+
+	plugs, err := h.plugins.ListPlugins()
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var modules []string
+	for _, p := range plugs {
+		if p.Enabled {
+			mod := p.ModulePath
+			if p.Version != "" {
+				mod += "@" + p.Version
+			}
+			modules = append(modules, mod)
+		}
+	}
+	msg := fmt.Sprintf("Building custom Caddy with %d modules (cleanup: %v)", len(modules), cleanup)
+	if !h.startBuild(r, "build_center", modules, cleanup, msg) {
+		st := h.caddyBuildStatus()
+		st["error"] = plugins.ErrBuildRunning.Error()
+		middleware.JSONResponse(w, http.StatusConflict, st)
+		return
+	}
+	middleware.JSONResponse(w, http.StatusAccepted, h.caddyBuildStatus())
 }

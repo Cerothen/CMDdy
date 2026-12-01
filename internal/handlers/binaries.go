@@ -197,6 +197,10 @@ func (h *Handler) handleCleanBuild(w http.ResponseWriter, r *http.Request) {
 		IncludeToolchain bool `json:"include_toolchain"`
 	}
 	_ = decodeJSON(r, &req)
+	if h.buildRunning() {
+		middleware.ErrorResponse(w, http.StatusConflict, plugins.ErrBuildRunning.Error())
+		return
+	}
 	out, err := h.plugins.CleanBuildFiles(req.IncludeToolchain)
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusConflict, err.Error())
@@ -204,48 +208,6 @@ func (h *Handler) handleCleanBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	h.auditLog(r, "caddy_build_clean", "Cleaned Caddy build files")
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "cleaned", "output": out})
-}
-
-func (h *Handler) handleBuildCaddy(w http.ResponseWriter, r *http.Request) {
-	req := struct {
-		Cleanup *bool `json:"cleanup"`
-	}{}
-	_ = decodeJSON(r, &req)
-	cleanup := req.Cleanup == nil || *req.Cleanup
-
-	plugs, err := h.plugins.ListPlugins()
-	if err != nil {
-		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	var modules []string
-	for _, p := range plugs {
-		if p.Enabled {
-			mod := p.ModulePath
-			if p.Version != "" {
-				mod += "@" + p.Version
-			}
-			modules = append(modules, mod)
-		}
-	}
-
-	h.auditLog(r, "caddy_build", fmt.Sprintf("Building custom Caddy with %d modules (cleanup: %v)", len(modules), cleanup))
-	res, err := h.plugins.Build(modules, cleanup)
-	if err != nil {
-		middleware.JSONResponse(w, http.StatusInternalServerError, map[string]string{"error": "Build failed: " + err.Error(), "output": res.Output})
-		return
-	}
-	h.auditLog(r, "caddy_build_complete", "Custom Caddy built: "+res.Path)
-	// With no usable Caddy before this build, start using the new one straight away.
-	activated := h.activateBuild(res)
-	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{
-		"status":    "built",
-		"activated": activated,
-		"output":    res.Output,
-		"name":      res.Name,
-		"path":      res.Path,
-		"running":   h.supervisor.Status().Running,
-	})
 }
 
 // handleEnsurePlugins adds (or re-enables) the plugins that configured features need,
