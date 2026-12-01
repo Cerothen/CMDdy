@@ -164,3 +164,39 @@ test('Settings > Updates is the second tab and saves the update check', async ({
   await api(page, 'PUT', '/api/updates/settings', { mode: 'notify', channel: 'stable', interval_hours: 24 });
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Build Center groups plugins by category, searches them, and keeps quick picks by Build', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/build');
+  const wrap = page.locator('#supported-plugins');
+  await expect(wrap.locator('tr.sp-cat').first()).toBeVisible();
+  for (const c of ['access', 'threats', 'traffic', 'layer4']) await expect(wrap.locator(`tr.sp-cat[data-cat="${c}"]`)).toHaveCount(1);
+  // Each category header comes before its rows.
+  const cats = await wrap.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => [tr.className, tr.dataset.cat]));
+  const seen = new Set();
+  for (const [cls, cat] of cats) {
+    if (cls.includes('sp-cat')) seen.add(cat);
+    else expect(seen.has(cat)).toBe(true);
+  }
+
+  await page.fill('#sp-search', 'fail2ban');
+  await expect(wrap.locator('tr.sp-row:visible')).toHaveCount(1);
+  await expect(wrap.locator('tr.sp-cat:visible')).toHaveCount(1);
+  await expect(wrap.locator('tr.sp-cat[data-cat="threats"]')).toBeVisible();
+  await page.fill('#sp-search', 'no-such-plugin-xyz');
+  await expect(wrap.locator('tr.sp-row:visible')).toHaveCount(0);
+  await expect(page.locator('#sp-empty')).toBeVisible();
+  await page.fill('#sp-search', '');
+  await expect(page.locator('#sp-empty')).toBeHidden();
+
+  // Quick picks share the Build button's row and style; Build keeps the primary colour.
+  const row = page.locator('.sp-quick');
+  await expect(row.locator('#btn-build-caddy')).toHaveClass(/btn-primary/);
+  for (const id of ['#sp-all-features', '#sp-all', '#sp-none']) {
+    await expect(row.locator(id)).toHaveClass(/btn-secondary/);
+    await expect(row.locator(id)).toHaveClass(/btn-sm/);
+  }
+  await expect(row.locator('#sp-none')).toHaveText('Clear selection');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
