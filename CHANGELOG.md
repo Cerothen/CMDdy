@@ -7,6 +7,20 @@ All notable changes to CMDdy are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.5] - 2026-12-01
+
+### Added
+- Global GeoIP country filter with per-host / per-route inherit, none, allow-list or block-list.
+- Sites & Routes: insert selected hosts before another host; bulk colour.
+- Named colour themes replacing the light/dark toggle.
+- SSH tunnel status in the sidebar.
+- Help links on global settings tabs.
+
+### Changed
+- Import findings go to a separate Record Import Information field, not the host's notes.
+- Username badge opens My account as a dialog.
+- Build Center: plugin categories and search, background builds with progress, setup guide builds Caddy first.
+
 ## [0.1.0-beta.4] - 2026-12-01
 
 ### Changed
