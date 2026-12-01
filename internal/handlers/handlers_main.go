@@ -98,6 +98,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	sup.AddLineHook(h.waf.HandleLogLine)
 	h.history = hoststats.New(db)
 	h.health = health.NewMonitor(db, gen.DataDir(), h.history)
+	h.health.SetUpstreamSource(met.UpstreamHealth)
 	sup.AddLineHook(h.history.HandleLogLine)
 	h.wireNotifications(sup)
 	h.health.OnPageShown = h.autoApplyForPage

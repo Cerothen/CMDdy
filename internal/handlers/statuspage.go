@@ -53,7 +53,7 @@ func (h *Handler) buildStatus(sp models.StatusPageSettings) statusDoc {
 	for i := range hosts {
 		hst := &hosts[i]
 		st, hasHealth := all[hst.ID]
-		checked := hasHealth && st.State != "off" && st.Mode != models.HealthOff
+		checked := hasHealth && st.Overall != "off" && st.Overall != ""
 		switch hst.StatusPage.Include {
 		case "hide":
 			continue
@@ -79,20 +79,35 @@ func (h *Handler) buildStatus(sp models.StatusPageSettings) statusDoc {
 		case !hst.Enabled:
 			e.State, e.Label = "down", "Offline"
 			down++
-		case checked && st.State == "down":
+		case checked && st.Overall == models.OverallDown:
 			e.State, e.Label = "down", "Outage"
 			down++
-		case checked && st.State == "up" && st.Failures > 0:
+		case checked && st.Overall == models.OverallAuthDown:
+			e.State, e.Label = "down", "Sign-in unavailable"
+			down++
+		case checked && st.Overall == models.OverallPartial:
+			e.State, e.Label = "degraded", "Partial outage"
+			degraded++
+		case checked && st.Overall == models.OverallUp && st.Failures > 0:
 			e.State, e.Label = "degraded", "Degraded"
 			degraded++
-		case checked && st.State == "up":
+		case checked && st.Overall == models.OverallUp:
 			e.State, e.Label = "up", "Operational"
 		case !checked:
 			e.State, e.Label = "up", "Operational"
 		}
-		if sp.ShowLatency && checked && st.State == "up" && st.LastMs > 0 {
-			v := round1(st.LastMs)
-			e.LatencyMs = &v
+		if sp.ShowLatency && checked && st.State == "up" {
+			ms := st.LastMs
+			if st.CheckedBy == "caddy" && h.history != nil {
+				// Caddy's checks don't time themselves: use the host's response time over the last hour.
+				if _, tot, err := h.history.History(hst.ID, "hour"); err == nil {
+					ms = tot.AvgMs
+				}
+			}
+			if ms > 0 {
+				v := round1(ms)
+				e.LatencyMs = &v
+			}
 		}
 		if sp.ShowUptime && checked {
 			for _, win := range []struct {

@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +43,14 @@ type Config struct {
 	SkipTLSVerify bool
 	PageEnabled   bool
 	DownAfter     time.Duration
+	// ByCaddy: Caddy runs this check (HTTP); CMDdy reads the result for Dials, the
+	// upstream addresses as Caddy reports them.
+	ByCaddy        bool
+	Dials          []string
+	URI            string // health_uri
+	HealthUpstream string // health_upstream (a target on another address)
+	// Covered: a route check left out because the host's check covers the same upstreams.
+	Covered bool
 }
 
 func defaultPort(scheme string) string {
@@ -157,6 +166,8 @@ func Effective(h *models.Host, gs models.HealthSettings) Config {
 			}
 		}
 	case models.HealthHTTP:
+		c.setCaddyTarget(target, gs.HTTPPath, ups)
+		c.FailThreshold = max(c.FailThreshold, 1)
 		if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
 			c.Targets = []string{target}
 		} else {
@@ -173,17 +184,33 @@ func Effective(h *models.Host, gs models.HealthSettings) Config {
 			}
 		}
 	}
-	if len(c.Targets) == 0 {
+	if len(c.Targets) == 0 || (c.ByCaddy && len(c.Dials) == 0) {
 		c.Mode = models.HealthOff
+		c.ByCaddy = false
 	}
 	return c
 }
 
-// PageEnabledFor reports whether the generated Caddyfile should include the down-page switch.
+// PageEnabledFor reports whether the generated Caddyfile should include the down-page
+// switch CMDdy turns on and off (TCP and ping checks).
 func PageEnabledFor(h *models.Host, gs models.HealthSettings) bool {
 	c := Effective(h, gs)
-	return c.Mode != models.HealthOff && c.PageEnabled && h.Type != "l4"
+	return c.Mode != models.HealthOff && !c.ByCaddy && c.PageEnabled && h.Type != "l4"
 }
+
+// CaddyPageFor reports whether the host's "backend down" page is served by Caddy's
+// error handling (HTTP checks run by Caddy): shown as soon as Caddy finds no healthy
+// upstream, with no switch from CMDdy.
+func CaddyPageFor(h *models.Host, gs models.HealthSettings) bool {
+	c := Effective(h, gs)
+	return c.ByCaddy && c.PageEnabled && h.Type == "reverse_proxy"
+}
+
+// CaddyPageFile is the static "backend down" page Caddy serves for a host.
+func CaddyPageFile(hostID int64) string { return fmt.Sprintf("host-%d.error.html", hostID) }
+
+// AuthCaddyPageFile is the static "sign-in unavailable" page Caddy serves for a provider.
+func AuthCaddyPageFile(providerID int64) string { return fmt.Sprintf("auth-%d.error.html", providerID) }
 
 // PageDir is where the down pages live.
 func PageDir(dataDir string) string { return filepath.Join(dataDir, "health") }
@@ -200,7 +227,8 @@ func PageFile(hostID int64) string {
 // AuthPageFile is the "sign-in unavailable" page of a forward-auth provider.
 func AuthPageFile(providerID int64) string { return fmt.Sprintf("auth-%d.down.html", providerID) }
 
-// ProviderConfig is the health check of a forward-auth provider (TCP to its URL).
+// ProviderConfig is the health check of a forward-auth provider. Caddy runs it on the
+// provider's internal proxy (see ProviderLines); CMDdy reads the result.
 func ProviderConfig(fa *models.ForwardAuthProvider, gs models.HealthSettings) Config {
 	gs = gs.Normalized()
 	c := Config{Mode: models.HealthOff, Interval: time.Duration(gs.IntervalSec) * time.Second, Timeout: time.Duration(gs.TimeoutSec) * time.Second,
@@ -211,20 +239,17 @@ func ProviderConfig(fa *models.ForwardAuthProvider, gs models.HealthSettings) Co
 	if !fa.HealthCheck {
 		return c
 	}
-	u, err := url.Parse(fa.URL)
-	if err != nil || u.Hostname() == "" {
+	dial, _, ok := ProviderDial(fa)
+	if !ok {
 		return c
 	}
-	p := u.Port()
-	if p == "" {
-		p = defaultPort(u.Scheme)
-	}
-	c.Mode = models.HealthTCP
-	c.Targets = []string{net.JoinHostPort(u.Hostname(), p)}
+	c.Mode, c.ByCaddy, c.Dials, c.FailThreshold = models.HealthHTTP, true, []string{dial}, 1
+	c.URI = ProviderHealthPath(fa)
+	c.Targets = []string{strings.TrimRight(fa.URL, "/") + c.URI}
 	return c
 }
 
-// AuthPageEnabledFor reports whether hosts using this provider get the "sign-in unavailable" switch.
+// AuthPageEnabledFor reports whether hosts using this provider get the "sign-in unavailable" page.
 func AuthPageEnabledFor(fa *models.ForwardAuthProvider, gs models.HealthSettings) bool {
 	c := ProviderConfig(fa, gs)
 	return c.Mode != models.HealthOff && c.PageEnabled
@@ -427,6 +452,11 @@ type hostState struct {
 	running   bool
 	downSince time.Time // start of the current failure streak
 	name      string
+	// Routes: the host the route belongs to, and its path.
+	hostID int64
+	path   string
+	// Hosts: the forward-auth server of the host (0 = none).
+	authID int64
 }
 
 // Monitor runs the checks for every host.
@@ -436,9 +466,14 @@ type Monitor struct {
 	stats   *hoststats.Recorder
 
 	mu       sync.Mutex
-	hosts    map[int64]*hostState
+	hosts    map[int64]*hostState // hosts by id, forward-auth servers by -id
+	routes   map[int64]*hostState // route checks by route id
 	settings models.HealthSettings
 	loadedAt time.Time
+
+	// upstreams reads Caddy's health result per upstream dial address (1 healthy, 0 not).
+	upstreams func() (map[string]float64, error)
+	caddyErr  string
 
 	// OnTransition is called (in its own goroutine) when a backend goes down or comes back up.
 	OnTransition func(Transition)
@@ -448,7 +483,24 @@ type Monitor struct {
 
 // NewMonitor creates a Monitor.
 func NewMonitor(db *database.DB, dataDir string, stats *hoststats.Recorder) *Monitor {
-	return &Monitor{db: db, dataDir: dataDir, stats: stats, hosts: map[int64]*hostState{}}
+	return &Monitor{db: db, dataDir: dataDir, stats: stats, hosts: map[int64]*hostState{}, routes: map[int64]*hostState{}}
+}
+
+// SetUpstreamSource sets how Caddy's upstream health is read (Caddy's metrics).
+func (m *Monitor) SetUpstreamSource(fn func() (map[string]float64, error)) {
+	m.mu.Lock()
+	m.upstreams = fn
+	m.mu.Unlock()
+}
+
+func checkedBy(c Config) string {
+	switch {
+	case c.Mode == models.HealthOff:
+		return ""
+	case c.ByCaddy:
+		return "caddy"
+	}
+	return "cmddy"
 }
 
 // Invalidate reloads hosts and settings on the next tick.
@@ -469,6 +521,7 @@ func (m *Monitor) reloadLocked() {
 	}
 	m.settings = m.db.GetHealthSettings()
 	seen := map[int64]bool{}
+	seenRoutes := map[int64]bool{}
 	for i := range hosts {
 		h := &hosts[i]
 		seen[h.ID] = true
@@ -485,6 +538,12 @@ func (m *Monitor) reloadLocked() {
 		changed := st.cfg.Mode != cfg.Mode || strings.Join(st.cfg.Targets, ",") != strings.Join(cfg.Targets, ",")
 		st.cfg = cfg
 		st.name = h.Name
+		st.status.CheckedBy = checkedBy(cfg)
+		st.authID = 0
+		if h.ForwardAuthID != nil && *h.ForwardAuthID > 0 && h.Type != "l4" {
+			st.authID = *h.ForwardAuthID
+		}
+		m.reloadRoutesLocked(h, seenRoutes)
 		st.status.Mode = cfg.Mode
 		st.status.Target = strings.Join(cfg.Targets, ", ")
 		st.status.IntervalSec = int(cfg.Interval.Seconds())
@@ -524,6 +583,7 @@ func (m *Monitor) reloadLocked() {
 			}
 			st.cfg = cfg
 			st.name = fa.Name
+			st.status.CheckedBy = checkedBy(cfg)
 			st.status.Mode = cfg.Mode
 			st.status.Target = strings.Join(cfg.Targets, ", ")
 			st.status.IntervalSec = int(cfg.Interval.Seconds())
@@ -541,6 +601,58 @@ func (m *Monitor) reloadLocked() {
 		if !seen[id] {
 			m.setPageLocked(id, st, false)
 			delete(m.hosts, id)
+		}
+	}
+	for id := range m.routes {
+		if !seenRoutes[id] {
+			delete(m.routes, id)
+		}
+	}
+}
+
+// reloadRoutesLocked refreshes the checks of a host's routes.
+func (m *Monitor) reloadRoutesLocked(h *models.Host, seen map[int64]bool) {
+	if h.Type == "l4" || !h.Enabled {
+		return
+	}
+	routes, err := m.db.ListEnabledRoutesByHost(h.ID)
+	if err != nil {
+		return
+	}
+	for i := range routes {
+		r := &routes[i]
+		cfg := RouteConfig(h, r, m.settings)
+		var authID int64
+		if r.AccessOverride && r.Access.ForwardAuthID != nil && *r.Access.ForwardAuthID > 0 {
+			authID = *r.Access.ForwardAuthID
+		}
+		if cfg.Mode == models.HealthOff && authID == 0 {
+			continue
+		}
+		seen[r.ID] = true
+		st := m.routes[r.ID]
+		if st == nil {
+			st = &hostState{status: models.HealthStatus{HostID: h.ID, State: "unknown"}}
+			m.routes[r.ID] = st
+		}
+		if st.cfg.Mode != cfg.Mode || strings.Join(st.cfg.Targets, ",") != strings.Join(cfg.Targets, ",") {
+			st.nextAt = time.Time{}
+			if cfg.Mode != models.HealthOff {
+				st.status.State = "unknown"
+			}
+		}
+		st.cfg = cfg
+		st.hostID, st.path, st.authID = h.ID, r.PathMatcher, authID
+		if st.path == "" {
+			st.path = "/"
+		}
+		st.name = h.Name + " " + st.path
+		st.status.Mode = cfg.Mode
+		st.status.CheckedBy = checkedBy(cfg)
+		st.status.Target = strings.Join(cfg.Targets, ", ")
+		st.status.IntervalSec = int(cfg.Interval.Seconds())
+		if cfg.Mode == models.HealthOff {
+			st.status.State = "off"
 		}
 	}
 }
@@ -564,19 +676,132 @@ func (m *Monitor) tick() {
 	now := time.Now()
 	m.mu.Lock()
 	m.reloadLocked()
-	var due []int64
+	var due, dueRoutes []int64
+	caddyDue := false
 	for id, st := range m.hosts {
 		if st.cfg.Mode == models.HealthOff || st.running || now.Before(st.nextAt) {
+			continue
+		}
+		if st.cfg.ByCaddy {
+			caddyDue = true
 			continue
 		}
 		st.running = true
 		st.nextAt = now.Add(st.cfg.Interval)
 		due = append(due, id)
 	}
+	for id, st := range m.routes {
+		if st.cfg.Mode == models.HealthOff || st.running || now.Before(st.nextAt) {
+			continue
+		}
+		if st.cfg.ByCaddy {
+			caddyDue = true
+			continue
+		}
+		st.running = true
+		st.nextAt = now.Add(st.cfg.Interval)
+		dueRoutes = append(dueRoutes, id)
+	}
+	src := m.upstreams
 	m.mu.Unlock()
 	for _, id := range due {
 		go m.check(id)
 	}
+	for _, id := range dueRoutes {
+		go m.checkRoute(id)
+	}
+	if caddyDue && src != nil {
+		m.readCaddy(src, now)
+	}
+}
+
+// readCaddy reads Caddy's upstream health once and records every check Caddy runs.
+func (m *Monitor) readCaddy(src func() (map[string]float64, error), now time.Time) {
+	m.mu.Lock()
+	for _, st := range m.hosts {
+		if st.cfg.ByCaddy && !now.Before(st.nextAt) {
+			st.nextAt = now.Add(caddyPoll)
+		}
+	}
+	for _, st := range m.routes {
+		if st.cfg.ByCaddy && !now.Before(st.nextAt) {
+			st.nextAt = now.Add(caddyPoll)
+		}
+	}
+	m.mu.Unlock()
+	health, err := src()
+	m.mu.Lock()
+	if err != nil {
+		m.caddyErr = "Caddy's health results can't be read: " + err.Error()
+	} else {
+		m.caddyErr = ""
+	}
+	type res struct {
+		id    int64
+		route bool
+		r     Result
+	}
+	var out []res
+	collect := func(id int64, st *hostState, route bool) {
+		if !st.cfg.ByCaddy || st.cfg.Mode == models.HealthOff {
+			return
+		}
+		if err != nil {
+			st.status.LastError = m.caddyErr
+			return
+		}
+		r, ok := CaddyResult(st.cfg, health)
+		if !ok {
+			// Not reported (yet): Caddy isn't running this configuration, or it was just
+			// reloaded and hasn't published the result. Keep the last state.
+			if st.status.State == "unknown" {
+				st.status.LastError = "waiting for Caddy's health check (apply the configuration if this stays)"
+			}
+			return
+		}
+		out = append(out, res{id, route, r})
+	}
+	for id, st := range m.hosts {
+		collect(id, st, false)
+	}
+	for id, st := range m.routes {
+		collect(id, st, true)
+	}
+	m.mu.Unlock()
+	for _, x := range out {
+		if x.route {
+			m.recordRoute(x.id, x.r)
+		} else {
+			m.record(x.id, x.r)
+		}
+	}
+}
+
+// CaddyResult turns Caddy's per-upstream health into a check result: up when any of the
+// check's upstreams is healthy (Caddy's load balancer can still use it). ok is false
+// when Caddy reports none of them.
+func CaddyResult(c Config, health map[string]float64) (Result, bool) {
+	seen := false
+	var downs []string
+	for _, d := range c.Dials {
+		v, found := health[d]
+		if !found {
+			continue
+		}
+		seen = true
+		if v >= 1 {
+			return Result{OK: true}, true
+		}
+		downs = append(downs, strings.TrimPrefix(d, "tcp/"))
+	}
+	if !seen {
+		return Result{}, false
+	}
+	what := "Caddy's health check fails"
+	if c.URI != "" {
+		what += " (" + c.URI + ")"
+	}
+	return Result{Error: what + " for " + strings.Join(downs, ", ")}, true
 }
 
 func (m *Monitor) check(id int64) {
@@ -595,6 +820,62 @@ func (m *Monitor) check(id int64) {
 	m.record(id, r)
 }
 
+func (m *Monitor) checkRoute(id int64) {
+	m.mu.Lock()
+	st := m.routes[id]
+	if st == nil {
+		m.mu.Unlock()
+		return
+	}
+	cfg := st.cfg
+	m.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout*time.Duration(len(cfg.Targets)+1))
+	r := CheckOnce(ctx, cfg)
+	cancel()
+	m.recordRoute(id, r)
+}
+
+// recordRoute updates a route's state; a route going down or up is notified but not
+// recorded as host downtime (the host is only partly affected).
+func (m *Monitor) recordRoute(id int64, r Result) {
+	now := time.Now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.routes[id]
+	if st == nil {
+		return
+	}
+	st.running = false
+	st.status.LastCheck = &now
+	st.status.LastMs = r.Ms
+	prev := st.status.State
+	threshold := st.cfg.FailThreshold
+	if st.cfg.ByCaddy || threshold < 1 {
+		threshold = 1
+	}
+	if r.OK {
+		st.status.Failures, st.status.LastError = 0, ""
+		if prev != "up" {
+			st.status.State, st.status.Since = "up", &now
+			if prev == "down" {
+				m.notify(Transition{ID: st.hostID, RouteID: id, Name: st.name, State: "up", Detail: "back up", Since: st.downSince})
+			}
+		}
+		st.downSince = time.Time{}
+		return
+	}
+	st.status.Failures++
+	st.status.LastError = r.Error
+	if st.downSince.IsZero() {
+		st.downSince = now
+	}
+	if st.status.Failures >= threshold && prev != "down" {
+		since := st.downSince
+		st.status.State, st.status.Since = "down", &since
+		m.notify(Transition{ID: st.hostID, RouteID: id, Name: st.name, State: "down", Detail: r.Error, Since: since})
+	}
+}
+
 // CheckNow runs a check immediately and returns the new status.
 func (m *Monitor) CheckNow(id int64) (models.HealthStatus, error) {
 	m.mu.Lock()
@@ -606,6 +887,16 @@ func (m *Monitor) CheckNow(id int64) (models.HealthStatus, error) {
 		return models.HealthStatus{HostID: id, State: "off"}, fmt.Errorf("health checks are off for this host")
 	}
 	cfg := st.cfg
+	src := m.upstreams
+	if cfg.ByCaddy {
+		st.nextAt = time.Time{}
+		m.mu.Unlock()
+		if src == nil {
+			return m.Status(id), fmt.Errorf("caddy's health results are not available")
+		}
+		m.readCaddy(src, time.Now())
+		return m.Status(id), nil
+	}
 	st.nextAt = time.Now().Add(cfg.Interval)
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout*time.Duration(len(cfg.Targets)+1))
@@ -663,7 +954,11 @@ func (m *Monitor) record(id int64, r Result) {
 	if st.downSince.IsZero() {
 		st.downSince = now
 	}
-	if st.status.Failures >= st.cfg.FailThreshold && prev != "down" {
+	threshold := st.cfg.FailThreshold
+	if st.cfg.ByCaddy {
+		threshold = 1 // Caddy already counted health_fails
+	}
+	if st.status.Failures >= threshold && prev != "down" {
 		st.status.State = "down"
 		since := st.downSince
 		st.status.Since = &since
@@ -673,7 +968,7 @@ func (m *Monitor) record(id int64, r Result) {
 		}
 	}
 	// A monitor that was "unknown" stays unknown until FailThreshold is reached.
-	if st.status.State == "down" && st.cfg.PageEnabled && now.Sub(st.downSince) >= st.cfg.DownAfter {
+	if st.status.State == "down" && st.cfg.PageEnabled && !st.cfg.ByCaddy && now.Sub(st.downSince) >= st.cfg.DownAfter {
 		m.setPageLocked(id, st, true)
 	}
 }
@@ -717,21 +1012,95 @@ func (m *Monitor) Status(id int64) models.HealthStatus {
 	defer m.mu.Unlock()
 	m.reloadLocked()
 	if st := m.hosts[id]; st != nil {
-		return st.status
+		return m.rollupLocked(id, st)
 	}
-	return models.HealthStatus{HostID: id, State: "off"}
+	return models.HealthStatus{HostID: id, State: "off", Overall: "off"}
 }
 
-// All returns every host's status.
+// All returns every host's status (forward-auth servers under negative ids).
 func (m *Monitor) All() map[int64]models.HealthStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.reloadLocked()
 	out := map[int64]models.HealthStatus{}
 	for id, st := range m.hosts {
-		out[id] = st.status
+		out[id] = m.rollupLocked(id, st)
 	}
 	return out
+}
+
+// authStateLocked is the state of a forward-auth server ("" when it isn't checked).
+func (m *Monitor) authStateLocked(id int64) (state, name string) {
+	st := m.hosts[-id]
+	if st == nil || st.cfg.Mode == models.HealthOff {
+		if st != nil {
+			name = st.name
+		}
+		return "", name
+	}
+	return st.status.State, st.name
+}
+
+// rollupLocked adds the routes and the sign-in server to a host's own state:
+// the host's backend down is a full loss (down), its sign-in server down is auth_down,
+// and only a route (or a route's own sign-in server) down is a partial loss.
+func (m *Monitor) rollupLocked(id int64, st *hostState) models.HealthStatus {
+	s := st.status
+	if id < 0 {
+		s.Overall = s.State
+		return s
+	}
+	s.Routes = nil
+	routeDown, routeUnknown, routesChecked := false, false, false
+	for rid, rs := range m.routes {
+		if rs.hostID != id {
+			continue
+		}
+		rh := models.RouteHealth{RouteID: rid, Path: rs.path, State: rs.status.State, Target: rs.status.Target, LastError: rs.status.LastError, Since: rs.status.Since}
+		if rs.cfg.Mode == models.HealthOff {
+			rh.State = "up"
+			rh.Target, rh.LastError = "", ""
+		}
+		if rs.authID > 0 {
+			if as, an := m.authStateLocked(rs.authID); as == "down" {
+				rh.State = models.OverallAuthDown
+				rh.LastError = "sign-in server " + an + " is down"
+			}
+		}
+		if rs.cfg.Mode == models.HealthOff && rh.State == "up" && rs.authID == 0 {
+			continue
+		}
+		routesChecked = true
+		switch rh.State {
+		case "down", models.OverallAuthDown:
+			routeDown = true
+		case "unknown":
+			routeUnknown = true
+		}
+		s.Routes = append(s.Routes, rh)
+	}
+	sort.Slice(s.Routes, func(i, j int) bool { return s.Routes[i].Path < s.Routes[j].Path })
+	authDown := false
+	if st.authID > 0 {
+		s.AuthID = st.authID
+		s.AuthState, s.AuthName = m.authStateLocked(st.authID)
+		authDown = s.AuthState == "down"
+	}
+	switch {
+	case s.State == "down":
+		s.Overall = models.OverallDown
+	case authDown:
+		s.Overall = models.OverallAuthDown
+	case routeDown:
+		s.Overall = models.OverallPartial
+	case s.State == "up" || (s.State == "off" && routesChecked && !routeUnknown):
+		s.Overall = models.OverallUp
+	case s.State == "off" && !routesChecked && s.AuthState == "":
+		s.Overall = "off"
+	default:
+		s.Overall = "unknown"
+	}
+	return s
 }
 
 // RenderPage builds the "backend down" page.
@@ -787,11 +1156,20 @@ func RenderAuthPage(s models.HealthSettings, since time.Time) string {
 
 // Transition is an up/down change reported to listeners (notifications).
 type Transition struct {
-	ID     int64 // host id, or -provider id for forward-auth servers
-	Name   string
-	State  string // up or down
-	Detail string
-	Since  time.Time
+	ID      int64 // host id, or -provider id for forward-auth servers
+	RouteID int64 // set for a route's backend (ID is then its host)
+	Name    string
+	State   string // up or down
+	Detail  string
+	Since   time.Time
+}
+
+// Key identifies what the transition is about (host, provider or route).
+func (t Transition) Key() string {
+	if t.RouteID > 0 {
+		return fmt.Sprintf("%d:r%d", t.ID, t.RouteID)
+	}
+	return strconv.FormatInt(t.ID, 10)
 }
 
 func (m *Monitor) notify(t Transition) {

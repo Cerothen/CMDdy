@@ -226,7 +226,7 @@ func (h *Handler) handleHealthProviders(w http.ResponseWriter, r *http.Request) 
 	prov := h.health.Providers()
 	data, _ := os.ReadFile(h.generator.CaddyfilePath())
 	for id, st := range prov {
-		st.PageApplied = strings.Contains(string(data), health.AuthPageFile(id))
+		st.PageApplied = strings.Contains(string(data), health.AuthCaddyPageFile(id))
 		prov[id] = st
 	}
 	middleware.JSONResponse(w, http.StatusOK, prov)

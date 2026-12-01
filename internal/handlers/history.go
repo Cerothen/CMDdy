@@ -132,7 +132,7 @@ func (h *Handler) handleCondenseStats(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) withApplied(list ...*models.HealthStatus) {
 	data, _ := os.ReadFile(h.generator.CaddyfilePath())
 	for _, st := range list {
-		st.PageApplied = strings.Contains(string(data), health.PageFile(st.HostID))
+		st.PageApplied = strings.Contains(string(data), health.PageFile(st.HostID)) || strings.Contains(string(data), health.CaddyPageFile(st.HostID))
 	}
 }
 
@@ -363,7 +363,7 @@ func (h *Handler) handleHealthSummary(w http.ResponseWriter, r *http.Request) {
 	rows := []healthSummaryRow{}
 	for _, host := range h.visibleHosts(r) {
 		st, ok := all[host.ID]
-		if !ok || st.State == "off" || st.Mode == models.HealthOff {
+		if !ok || st.Overall == "off" {
 			continue
 		}
 		h.withApplied(&st)
@@ -379,7 +379,7 @@ func (h *Handler) handleHealthSummary(w http.ResponseWriter, r *http.Request) {
 			if !ok || st.State == "off" {
 				continue
 			}
-			st.PageApplied = strings.Contains(string(applied), health.AuthPageFile(fa.ID))
+			st.PageApplied = strings.Contains(string(applied), health.AuthCaddyPageFile(fa.ID))
 			evs, _ := h.db.HealthEvents(-fa.ID, from, 1000)
 			o, d, last := downtime(evs, from, now, st.State == "down", st.Since)
 			rows = append(rows, healthSummaryRow{ID: fa.ID, Name: fa.Name, Kind: "auth", Enabled: true, Status: st, Outages: o, DownSeconds: d, LastOutage: last})

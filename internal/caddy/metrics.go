@@ -28,6 +28,9 @@ type Metrics struct {
 	TotalBytesRead    float64                   `json:"total_bytes_read"`
 	TotalBytesWritten float64                   `json:"total_bytes_written"`
 	PerService        map[string]ServiceMetrics `json:"per_service"`
+	// UpstreamsHealthy is Caddy's health result per reverse_proxy upstream dial address
+	// (1 healthy, 0 not), from caddy_reverse_proxy_upstreams_healthy.
+	UpstreamsHealthy map[string]float64 `json:"upstreams_healthy,omitempty"`
 	FetchedAt         time.Time                 `json:"fetched_at"`
 }
 
@@ -55,6 +58,19 @@ func NewMetricsCollector(adminAPI string) *MetricsCollector {
 // Results are cached for 5 seconds to avoid excessive polling.
 func (mc *MetricsCollector) Fetch() (*Metrics, error) {
 	return mc.fetch(false)
+}
+
+// UpstreamHealth returns Caddy's health result per upstream dial address.
+func (mc *MetricsCollector) UpstreamHealth() (map[string]float64, error) {
+	m, err := mc.fetch(false)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]float64, len(m.UpstreamsHealthy))
+	for k, v := range m.UpstreamsHealthy {
+		out[k] = v
+	}
+	return out, nil
 }
 
 // FetchFresh skips the cache (the live chart samples every second).
@@ -133,6 +149,20 @@ func parsePrometheusText(text string) *Metrics {
 		}
 
 		switch {
+		case name == "caddy_reverse_proxy_upstreams_healthy":
+			if up := extractLabel(labels, "upstream"); up != "" {
+				if m.UpstreamsHealthy == nil {
+					m.UpstreamsHealthy = map[string]float64{}
+				}
+				m.UpstreamsHealthy[up] = val
+			}
+			// Healthy upstreams have long been shown as the "active connections" count.
+			m.ActiveConnections += val
+			if service != "" {
+				sm := m.PerService[service]
+				sm.Connections += val
+				m.PerService[service] = sm
+			}
 		case name == "caddy_http_requests_total":
 			m.TotalRequests += val
 			if service != "" {
@@ -174,15 +204,6 @@ func parsePrometheusText(text string) *Metrics {
 			if service != "" {
 				sm := m.PerService[service]
 				sm.BytesRead += val
-				m.PerService[service] = sm
-			}
-
-		case name == "caddy_reverse_proxy_upstreams_healthy":
-			// Connection-related metric; count as active connections.
-			m.ActiveConnections += val
-			if service != "" {
-				sm := m.PerService[service]
-				sm.Connections += val
 				m.PerService[service] = sm
 			}
 		}
