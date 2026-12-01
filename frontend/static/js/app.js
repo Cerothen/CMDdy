@@ -6403,19 +6403,27 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   // ---------- Build Center: plugins CMDdy supports ----------
   const SUPPORTED_PLUGINS = [
-    { key: 'l4', path: 'github.com/mholt/caddy-l4', label: 'caddy-l4', desc: 'Layer 4 TCP/UDP hosts and protocol matchers (SSH, RDP, WireGuard...)' },
-    { key: 'geoip', path: 'github.com/porech/caddy-maxmind-geolocation', label: 'MaxMind GeoIP', desc: 'Country allow / block filters on hosts' },
-    { key: 'fail2ban', path: 'github.com/Javex/caddy-fail2ban@main', label: 'fail2ban', desc: 'Ban IPs that keep failing (built-in ban engine or your own fail2ban)' },
-    { key: 'crowdsec', path: 'github.com/hslatman/caddy-crowdsec-bouncer/http', label: 'CrowdSec (HTTP)', desc: 'Block HTTP clients with CrowdSec decisions' },
-    { key: 'crowdsec_l4', path: 'github.com/hslatman/caddy-crowdsec-bouncer/layer4', label: 'CrowdSec (Layer 4)', desc: 'Block TCP/UDP clients on L4 hosts (needs caddy-l4)' },
-    { key: 'security', path: 'github.com/greenpau/caddy-security', label: 'caddy-security', desc: 'Sign-in portals (local accounts, OIDC/OAuth) and authorization policies' },
-    { key: 'ratelimit', path: 'github.com/mholt/caddy-ratelimit', label: 'caddy-ratelimit', desc: 'Global and per-host rate limits (429 Too Many Requests)' },
-    { key: 'waf', path: 'github.com/corazawaf/coraza-caddy/v2', label: 'Coraza WAF', desc: 'Web application firewall with the OWASP Core Rule Set' },
-    { key: 'remote_host', path: 'github.com/muety/caddy-remote-host', label: 'caddy-remote-host', desc: 'Hostname (DNS) rules in IP access lists' },
+    { key: 'l4', cat: 'layer4', path: 'github.com/mholt/caddy-l4', label: 'caddy-l4', desc: 'Layer 4 TCP/UDP hosts and protocol matchers (SSH, RDP, WireGuard...)' },
+    { key: 'geoip', cat: 'access', path: 'github.com/porech/caddy-maxmind-geolocation', label: 'MaxMind GeoIP', desc: 'Country allow / block filters on hosts' },
+    { key: 'fail2ban', cat: 'threats', path: 'github.com/Javex/caddy-fail2ban@main', label: 'fail2ban', desc: 'Ban IPs that keep failing (built-in ban engine or your own fail2ban)' },
+    { key: 'crowdsec', cat: 'threats', path: 'github.com/hslatman/caddy-crowdsec-bouncer/http', label: 'CrowdSec (HTTP)', desc: 'Block HTTP clients with CrowdSec decisions' },
+    { key: 'crowdsec_l4', cat: 'threats', path: 'github.com/hslatman/caddy-crowdsec-bouncer/layer4', label: 'CrowdSec (Layer 4)', desc: 'Block TCP/UDP clients on L4 hosts (needs caddy-l4)' },
+    { key: 'security', cat: 'access', path: 'github.com/greenpau/caddy-security', label: 'caddy-security', desc: 'Sign-in portals (local accounts, OIDC/OAuth) and authorization policies' },
+    { key: 'ratelimit', cat: 'traffic', path: 'github.com/mholt/caddy-ratelimit', label: 'caddy-ratelimit', desc: 'Global and per-host rate limits (429 Too Many Requests)' },
+    { key: 'waf', cat: 'threats', path: 'github.com/corazawaf/coraza-caddy/v2', label: 'Coraza WAF', desc: 'Web application firewall with the OWASP Core Rule Set' },
+    { key: 'remote_host', cat: 'access', path: 'github.com/muety/caddy-remote-host', label: 'caddy-remote-host', desc: 'Hostname (DNS) rules in IP access lists' },
+  ];
+  // Table sections, in display order.
+  const PLUGIN_CATEGORIES = [
+    { id: 'access', label: 'Access control' },
+    { id: 'threats', label: 'Threat protection' },
+    { id: 'traffic', label: 'Traffic' },
+    { id: 'layer4', label: 'Layer 4' },
+    { id: 'dns', label: 'DNS providers' },
   ];
   // The fixed plugins plus one caddy-dns plugin per catalogue provider.
   const supportedPlugins = () => SUPPORTED_PLUGINS.concat(dnsCatalog().map((p) => ({
-    key: `dns:${p.id}`, path: p.module, label: `${p.name} DNS`, desc: `DNS-01 challenges and wildcard certificates via ${p.name}`,
+    key: `dns:${p.id}`, cat: 'dns', path: p.module, label: `${p.name} DNS`, desc: `DNS-01 challenges and wildcard certificates via ${p.name}`,
   })));
   function pluginInBinary(key) {
     if (key.startsWith('dns:')) return Array.isArray(state.caps.dns_providers) && state.caps.dns_providers.includes(key.slice(4));
@@ -6430,12 +6438,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const added = new Map(list.map((p) => [modBase(p.module_path), p]));
     wrap.innerHTML = `<div class="table-wrap"><table>
       <thead><tr><th>Include</th><th>Plugin</th><th>Enables</th><th>Current Caddy</th></tr></thead>
-      <tbody>${supportedPlugins().map((q) => {
+      <tbody>${PLUGIN_CATEGORIES.map((c) => {
+        const rows = supportedPlugins().filter((q) => q.cat === c.id);
+        if (!rows.length) return '';
+        return `<tr class="sp-cat" data-cat="${c.id}"><th colspan="4">${esc(c.label)} <span class="muted small">(${rows.length})</span></th></tr>${rows.map((q) => {
         const inList = added.has(modBase(q.path));
         const inBin = pluginInBinary(q.key);
-        return `<tr><td class="center"><input type="checkbox" class="sp-chk" data-path="${esc(q.path)}" ${checked(inList)} ${editable ? '' : 'disabled'}></td>
+        return `<tr class="sp-row" data-cat="${c.id}"><td class="center"><input type="checkbox" class="sp-chk" data-path="${esc(q.path)}" ${checked(inList)} ${editable ? '' : 'disabled'}></td>
           <td><strong>${esc(q.label)}</strong><div class="muted mono small">${esc(q.path.split('@')[0])}</div></td><td class="small">${esc(q.desc)}</td>
           <td>${inBin ? '<span class="badge badge-accent">in this binary</span>' : '<span class="badge badge-muted">not installed</span>'}</td></tr>`;
+      }).join('')}`;
       }).join('')}</tbody></table></div>
       <p class="muted small">Ticked plugins are in the next build. Every feature works without them: options that need a plugin are shown greyed out with its name until a Caddy with it is running.</p>
       ${editable ? `<div class="btn-row sp-quick">
