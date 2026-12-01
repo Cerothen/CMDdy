@@ -10,6 +10,8 @@ All notable changes to CMDdy are recorded here. The format follows
 ### Added
 - 31 DNS-01 providers (was 6), among them Azure, Google Cloud DNS, Hetzner, OVHcloud, Gandi, GoDaddy, IONOS,
   deSEC, PowerDNS and RFC 2136. The TLS page, the Build Center and the missing-plugin notes share one catalogue.
+- Light and dark themes. The switch in the top bar cycles System, Light and Dark; System follows the operating
+  system and the choice is kept per browser.
 
 ## [0.1.0-beta.1] - 2026-12-01
 

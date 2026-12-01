@@ -127,3 +127,22 @@ test('logout returns to the sign-in page and ends the session', async ({ page })
   const me = await api(page, 'GET', '/api/me');
   expect(me.status).toBe(401);
 });
+
+test('theme switch cycles system, light and dark and is remembered', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await signIn(page);
+  const html = page.locator('html');
+  const btn = page.locator('#btn-theme');
+  await expect(html).toHaveAttribute('data-theme', 'dark'); // system, following the OS
+  await btn.click();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(bg).toBe('rgb(243, 244, 249)');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await btn.click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await btn.click(); // back to system
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(html).toHaveAttribute('data-theme', 'light');
+});

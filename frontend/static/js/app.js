@@ -1855,6 +1855,21 @@
     return false;
   }
 
+  // Theme switch in the top bar: System → Light → Dark (theme.js keeps the choice).
+  const THEME_LABEL = { system: ['\u25D0', 'Theme: follow the system'], light: ['\u2600', 'Theme: light'], dark: ['\u263E', 'Theme: dark'] };
+  function initThemeToggle() {
+    const btn = document.getElementById('btn-theme');
+    if (!btn || !window.CMDdyTheme) return;
+    const show = () => {
+      const [icon, label] = THEME_LABEL[window.CMDdyTheme.get()] || THEME_LABEL.system;
+      btn.textContent = icon;
+      btn.title = `${label} (click to change)`;
+    };
+    btn.onclick = () => { window.CMDdyTheme.next(); show(); };
+    document.addEventListener('cmddy-theme', show);
+    show();
+  }
+
   function navigate(hash) {
     let clean = (hash || '#/dashboard').replace(/^#\/?/, '') || 'dashboard';
     const slash = clean.indexOf('/');
@@ -7565,10 +7580,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Host statistics & health ==========
-  // Chart colours (dark theme): series blue; 4xx/5xx and uptime use the status palette.
+  function themeColor(name, fallback) {
+    try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; } catch { return fallback; }
+  }
+  // Chart colours: series blue; 4xx/5xx and uptime use the status palette.
   const CH = {
     blue: '#338ced', aqua: '#00a888', warn: '#f18a59', crit: '#dc3c3d', good: '#0aac23',
-    grid: '#303030', axis: '#474747', ink: '#9c9c9c',
+    // Grid, axis and label colours follow the light or dark theme (CSS variables).
+    get grid() { return themeColor('--ch-grid', '#303030'); },
+    get axis() { return themeColor('--ch-axis', '#474747'); },
+    get ink() { return themeColor('--ch-ink', '#9c9c9c'); },
   };
   const STAT_RANGES = [['hour', 'Last hour', 'per minute'], ['day', 'Last 24 hours', 'per hour'], ['quarter', 'Last 3 months', 'per day'], ['years', 'Last 2 years', 'per week']];
 
@@ -9262,6 +9283,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       showLogin();
     };
     document.getElementById('btn-logout').onclick = logout;
+    initThemeToggle();
     document.getElementById('btn-logout-side').onclick = logout;
 
     try {
