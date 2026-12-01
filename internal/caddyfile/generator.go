@@ -852,6 +852,11 @@ func (g *Generator) writeGlobalOptions(buf *strings.Builder, tc *models.TLSConfi
 	if publicACME && tc.AcmeEmail != "" {
 		opts = append(opts, "\temail "+quoteIfNeeded(strings.TrimSpace(tc.AcmeEmail)))
 	}
+	// Renew earlier (or later) than Caddy's default of a third of the lifetime left. This
+	// applies to every certificate Caddy manages: ACME, wildcards and the local CA's.
+	if r := tc.RenewalWindowRatio; r > 0 && r < 1 {
+		opts = append(opts, "\trenewal_window_ratio "+strconv.FormatFloat(r, 'f', -1, 64))
+	}
 	leProfile := ""
 	if publicACME && (tc.CertAuthority == "production" || tc.CertAuthority == "staging" || tc.CertAuthority == "") {
 		switch tc.ACMEProfile {

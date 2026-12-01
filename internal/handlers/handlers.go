@@ -189,6 +189,15 @@ func (h *Handler) handleSaveTLS(w http.ResponseWriter, r *http.Request) {
 			tc.ACMEProfile = old.ACMEProfile // clients that don't send it keep the saved profile
 		}
 	}
+	if !jsonHasKey(raw, "renewal_window_ratio") {
+		if old, err := h.db.GetTLSConfig(); err == nil {
+			tc.RenewalWindowRatio = old.RenewalWindowRatio
+		}
+	}
+	if r := tc.RenewalWindowRatio; r != 0 && (r < 0.05 || r > 0.9) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "renewal window must be between 0.05 and 0.9 of a certificate's lifetime (0 = Caddy's default)")
+		return
+	}
 	profileOK := false
 	for _, p := range models.ACMEProfiles {
 		profileOK = profileOK || tc.ACMEProfile == p

@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -67,11 +68,15 @@ func (h *Handler) runCertExpiryChecks(stop <-chan struct{}) {
 }
 
 // expiryThreshold is how close to expiry a certificate may get before something is
-// wrong: Caddy renews ACME certificates when a third of their lifetime is left, so
-// warn at a fifth (and never later than the configured number of days for long ones).
-func expiryThreshold(c *x509.Certificate, certDays int) time.Duration {
+// wrong: Caddy renews when its renewal window is left (a third of the lifetime by
+// default, see TLSConfig.RenewalWindowRatio), so warn at 60% of that window: a fifth
+// by default (and never later than the configured number of days for long ones).
+func expiryThreshold(c *x509.Certificate, certDays int, ratio ...float64) time.Duration {
 	life := c.NotAfter.Sub(c.NotBefore)
 	t := life / 5
+	if len(ratio) > 0 && ratio[0] > 0 && ratio[0] < 1 && math.Abs(ratio[0]-1.0/3) > 1e-9 {
+		t = time.Duration(float64(life) * ratio[0] * 0.6)
+	}
 	if d := time.Duration(certDays) * 24 * time.Hour; d > 0 && d < t {
 		t = d
 	}
@@ -279,11 +284,13 @@ func (h *Handler) notifyCertExpiry(seen []certInUse) {
 	if !s.Events[models.NotifyCertExpiry] {
 		return
 	}
+	tc, _ := h.db.GetTLSConfig()
+	ratio := tc.RenewRatio()
 	now := time.Now()
 	for _, e := range seen {
 		c := e.Cert
 		left := c.NotAfter.Sub(now)
-		if left > expiryThreshold(c, s.CertDays) {
+		if left > expiryThreshold(c, s.CertDays, ratio) {
 			continue
 		}
 		if e.AutoRenews && isLocalCA(c) {
@@ -423,6 +430,8 @@ func (h *Handler) certsInUseView() map[string]any {
 	status := h.supervisor.Status()
 	days := h.db.GetNotifySettings().CertDays
 	out := []certInUseView{}
+	tc, _ := h.db.GetTLSConfig()
+	ratio := tc.RenewRatio()
 	now := time.Now()
 	for _, e := range seen {
 		c := e.Cert
@@ -432,9 +441,9 @@ func (h *Handler) certsInUseView() map[string]any {
 		switch {
 		case left <= 0:
 			v.Status = "expired"
-		case left <= expiryThreshold(c, days) && !(e.AutoRenews && isLocalCA(c)):
+		case left <= expiryThreshold(c, days, ratio) && !(e.AutoRenews && isLocalCA(c)):
 			v.Status = "failing"
-		case e.AutoRenews && left <= c.NotAfter.Sub(c.NotBefore)/3:
+		case e.AutoRenews && left <= time.Duration(float64(c.NotAfter.Sub(c.NotBefore))*ratio):
 			v.Status = "renew_due"
 		}
 		if v.Status != "ok" && e.AutoRenews {

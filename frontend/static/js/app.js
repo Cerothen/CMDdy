@@ -6846,6 +6846,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-group tls-le-only"><label>Let's Encrypt certificate lifetime</label>
               <select id="tls-profile">${opt('', 'Classic: 90 days (default)', tc.acme_profile || '')}${opt('tlsserver', 'TLS server profile (Let\'s Encrypt\'s newer default)', tc.acme_profile || '')}${opt('shortlived', 'Short-lived: about 6 days', tc.acme_profile || '')}</select>
               <p class="muted small">Shorter certificates limit the damage if a key leaks. Caddy renews them automatically (a 6-day certificate after about 4 days), so Caddy must be running and able to reach Let's Encrypt. Short-lived certificates have no OCSP or CRL entries. Needs Caddy 2.10 or newer.</p></div>
+            <div class="form-group"><label for="tls-renew-ratio">Renew certificates when this share of their lifetime is left</label>
+              <input type="number" id="tls-renew-ratio" min="0.05" max="0.9" step="0.05" style="max-width:10rem" value="${tc.renewal_window_ratio ? esc(tc.renewal_window_ratio) : ''}" placeholder="0.33 (Caddy default)">
+              <p class="muted small">Caddy's <span class="mono">renewal_window_ratio</span>, for every certificate Caddy manages (Let's Encrypt, ZeroSSL, wildcards and the local CA): 0.5 renews a 90-day certificate with 45 days left. Blank keeps Caddy's default of a third. Imported certificates can't be renewed by Caddy; CMDdy warns before they expire.</p></div>
             <div id="tls-acme-state"></div>
             <div class="form-group"><label>DNS-01 challenge provider</label>
               <select id="tls-dns-provider">
@@ -6895,6 +6898,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             dns_provider: document.getElementById('tls-dns-provider').value,
             dns_credentials: JSON.stringify(newCreds),
             acme_profile: document.getElementById('tls-profile').value,
+            renewal_window_ratio: Number(document.getElementById('tls-renew-ratio').value) || 0,
           });
           Toast.show('TLS configuration saved (pending apply)', 'success');
           refreshTopbarStatus();
