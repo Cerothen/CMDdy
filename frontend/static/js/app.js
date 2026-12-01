@@ -3674,6 +3674,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>
       <div id="${prefix}-out"></div>`;
   }
+  // testerResultHtml shows a test-request result as the verdict and its decision steps.
+  function testerResultHtml(r) {
+    const icon = { pass: '&#10003;', block: '&#10007;', skip: '&ndash;', info: 'i', final: '&#8594;' };
+    const vcls = /^Blocked/.test(r.verdict) ? 'block' : (/^Shows|^No route/.test(r.verdict) ? 'info' : 'pass');
+    return `<div class="tester-verdict tester-${vcls}"><strong>${esc(r.verdict)}</strong> <span class="muted small">for ${esc(r.ip)} ${esc(r.path)}</span></div>
+      <ol class="tester-steps">${(r.steps || []).map((st) => `<li class="tester-${esc(st.result)}"><span class="tester-icon">${icon[st.result] || ''}</span>
+        <span class="tester-rule">${esc(st.rule)}</span><span class="tester-detail">${esc(st.detail)}</span>${st.section ? `<span class="muted small"> (${esc(st.section)})</span>` : ''}</li>`).join('')}</ol>
+      ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ''}`;
+  }
   function bindRequestTester(root, prefix, hostIdFn) {
     const $ = (q) => root.querySelector(q);
     const go = $(`#${prefix}-go`);
@@ -3685,12 +3694,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       go.disabled = true;
       try {
         const r = await API.post(`/api/hosts/${id}/test-request`, { ip: $(`#${prefix}-ip`).value.trim(), path: $(`#${prefix}-path`).value.trim() || '/', country: $(`#${prefix}-cc`).value.trim().toUpperCase() });
-        const icon = { pass: '&#10003;', block: '&#10007;', skip: '&ndash;', info: 'i', final: '&#8594;' };
-        const vcls = /^Blocked/.test(r.verdict) ? 'block' : (/^Shows|^No route/.test(r.verdict) ? 'info' : 'pass');
-        out.innerHTML = `<div class="tester-verdict tester-${vcls}"><strong>${esc(r.verdict)}</strong> <span class="muted small">for ${esc(r.ip)} ${esc(r.path)}</span></div>
-          <ol class="tester-steps">${(r.steps || []).map((st) => `<li class="tester-${esc(st.result)}"><span class="tester-icon">${icon[st.result] || ''}</span>
-            <span class="tester-rule">${esc(st.rule)}</span><span class="tester-detail">${esc(st.detail)}</span>${st.section ? `<span class="muted small"> (${esc(st.section)})</span>` : ''}</li>`).join('')}</ol>
-          ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ''}`;
+        out.innerHTML = testerResultHtml(r);
       } catch (e) { out.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
       go.disabled = false;
     };
@@ -6738,6 +6742,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${row('Client IP', e.ip)}${row('Country', e.country)}${row('User', e.user)}${row('User agent', e.user_agent)}${row('Referrer', e.referer)}
         <tr><th>Outcome</th><td>${reqCatBadge(e.category)} ${esc(e.reason || '')}</td></tr>
       </table></div>
+      ${e.host_id ? `<fieldset class="fieldset" id="rd-why-box"><legend>${String(e.category || '').startsWith('blocked_') ? 'Why was this blocked?' : 'Why was this let through?'}</legend>
+        <p class="muted small">Each rule of the host checked in order against this client IP, path and country, with the host's current settings.</p>
+        <div id="rd-why"><p class="muted">Checking the rules...</p></div></fieldset>` : ''}
       <div class="modal-footer">
         ${e.host_id ? '<button type="button" class="btn btn-secondary" id="rd-host">Same host</button>' : ''}
         <button type="button" class="btn btn-secondary" id="rd-ip">Same client IP</button>
@@ -6753,6 +6760,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       renderRequests();
     };
     ov.$('#rd-ip').onclick = () => refilter({ ip: e.ip });
+    if (e.host_id) {
+      API.post(`/api/hosts/${e.host_id}/test-request`, { ip: e.ip || '', path: e.path || '/', country: (e.country || '').toUpperCase() })
+        .then((r) => { const box = ov.$('#rd-why'); if (box) box.innerHTML = testerResultHtml(r); })
+        .catch((err) => { const box = ov.$('#rd-why'); if (box) box.innerHTML = `<p class="form-error">${esc(err.message)}</p>`; });
+    }
     if (ov.$('#rd-host')) ov.$('#rd-host').onclick = () => refilter({ host: String(e.host_id) });
   }
 
