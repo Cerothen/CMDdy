@@ -108,18 +108,18 @@ func (pc *ProfilingCollector) fetchText(url string, maxBytes int) (string, error
 	return string(b), nil
 }
 
+// ValidProfileType reports whether FetchRawProfile accepts this profile type.
+func ValidProfileType(t string) bool {
+	switch t {
+	case "goroutine", "heap", "allocs", "threadcreate", "block", "mutex", "profile":
+		return true
+	}
+	return false
+}
+
 // FetchRawProfile retrieves a raw binary or debug pprof snapshot from Caddy's Admin API.
 func (pc *ProfilingCollector) FetchRawProfile(profileType string, seconds int) ([]byte, error) {
-	allowed := map[string]bool{
-		"goroutine":    true,
-		"heap":         true,
-		"allocs":       true,
-		"threadcreate": true,
-		"block":        true,
-		"mutex":        true,
-		"profile":      true,
-	}
-	if !allowed[profileType] {
+	if !ValidProfileType(profileType) {
 		return nil, fmt.Errorf("unsupported profile type %q", profileType)
 	}
 

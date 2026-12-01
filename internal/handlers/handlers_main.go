@@ -665,6 +665,10 @@ func (h *Handler) handleProfiling(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleProfilingDownload(w http.ResponseWriter, r *http.Request) {
 	typ := r.URL.Query().Get("type")
+	if !caddy.ValidProfileType(typ) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("unsupported profile type %q", typ))
+		return
+	}
 	secs, _ := strconv.Atoi(r.URL.Query().Get("seconds"))
 	data, err := h.profiler.FetchRawProfile(typ, secs)
 	if err != nil {
