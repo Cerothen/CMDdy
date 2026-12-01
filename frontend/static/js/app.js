@@ -4676,6 +4676,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <button type="button" class="tab-btn" data-tab="general">General</button>
         <button type="button" class="tab-btn" data-tab="access">Access Control${r.access_override ? ' <span class="tab-plugin" title="This route has its own access control">&#9679;</span>' : ''}</button>
         <button type="button" class="tab-btn" data-tab="threats">Threat Blocking</button>
+        <button type="button" class="tab-btn" data-tab="health">Monitoring</button>
         <button type="button" class="tab-btn" data-tab="notes">Notes</button>
         <button type="button" class="tab-btn ${isNew ? 'tab-locked' : ''}" data-tab="advanced">Advanced (Code)</button>
       </div>
@@ -4701,7 +4702,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             </div>
           </fieldset>
           <div class="rt-section" data-type="reverse_proxy">${proxyHeadersHtml('r', r.proxy_headers, { websocket: r.websocket })}</div>
-          <fieldset class="fieldset rt-section" data-type="reverse_proxy">${routeHealthHtml(r.health, host)}</fieldset>
           <fieldset class="fieldset rt-section" data-type="static"><legend>Target</legend>
             <div class="form-row">
               <div class="form-group"><label>Root directory</label><input type="text" id="r-root" value="${esc(r.root_dir)}"></div>
@@ -4733,6 +4733,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="r-acc-own" id="r-thr-own"></div>
           ${host.type !== 'l4' ? wafFieldsetHtml('rw', r.waf, `Inherit from the host (${(WAF_MODES[(host.waf && host.waf.mode && host.waf.mode !== 'inherit') ? host.waf.mode : (state.wafGlobal || {}).mode] || 'as set there').toLowerCase()})`) : ''}
           </fieldset>
+        </div>
+        <div class="tab-pane" data-pane="health">
+          <fieldset class="fieldset rt-section" data-type="reverse_proxy">${routeHealthHtml(r.health, host)}</fieldset>
+          <p class="muted rt-section" data-type="static">Static file routes are served by Caddy itself, so they have no upstream to health-check.</p>
+          <p class="muted rt-section" data-type="custom">Custom directive routes aren't health-checked; the host's check still applies.</p>
         </div>
         <div class="tab-pane" data-pane="notes">
           <fieldset class="fieldset"><legend>Notes</legend>
