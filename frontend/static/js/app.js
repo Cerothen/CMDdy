@@ -2754,6 +2754,7 @@
     if (h.pending) b.push('<span class="badge badge-pending" title="Saved, but not applied to Caddy yet">Pending</span>');
     if (maintActive(h)) b.push(`<span class="badge badge-warning" title="${esc(h.maintenance.end ? `Until ${formatTime(h.maintenance.end)}` : 'Until switched off')}">Maintenance</span>`);
     b.push(`<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`);
+    if (h.type === 'l4' && h.enabled && state.caps && !state.caps.l4) b.push(`<span class="badge badge-danger l4-cant-start" title="The Caddy executable in use lacks ${esc(pluginShort('l4'))}, so this host is left out of the Caddyfile. Build Caddy with it in the Build Center.">Can't start: needs ${esc(pluginShort('l4'))}</span>`);
     tagsOf(h.security_tag).forEach((t) => b.push(`<span class="badge badge-tag" title="Security tag">#${esc(t)}</span>`));
     if (h.type !== 'l4') {
       if (h.tls_mode === 'internal') b.push('<span class="badge badge-warning">TLS internal</span>');
