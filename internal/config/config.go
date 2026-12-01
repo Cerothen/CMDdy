@@ -39,7 +39,13 @@ type Config struct {
 	TLSKeyFile  string `yaml:"tls_key_file"`
 	HTTPPort    int    `yaml:"http_port"`
 	HTTPSPort   int    `yaml:"https_port"`
+	// Installed is set to true once the first-run setup wizard has been completed.
+	// nil means the key is missing (a config from before the flag existed).
+	Installed *bool `yaml:"installed"`
 }
+
+// IsInstalled reports whether the first-run setup wizard has been completed.
+func (c *Config) IsInstalled() bool { return c.Installed != nil && *c.Installed }
 
 // GetExecutableDir returns the directory of the running executable.
 func GetExecutableDir() string {
