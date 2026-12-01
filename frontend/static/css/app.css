@@ -533,6 +533,9 @@ input[type="search"], input[type="url"] {
 .sc-title { font-size: 0.86rem; font-weight: 600; white-space: nowrap; }
 .sc-sub { font-size: 0.74rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.sidebar-tunnel { display: block; margin-top: 8px; color: inherit; text-decoration: none; }
+.sidebar-tunnel:hover { border-color: var(--border-hover); }
+#sidebar-tunnel.hidden { display: none !important; }
 .sc-actions:not(:has(.btn:not(.hidden))) { display: none; }
 .status-dot.restarting { background: var(--warning); box-shadow: 0 0 8px var(--warning); animation: pulse 1.2s ease-in-out infinite; }
 .status-dot { flex-shrink: 0; }
@@ -671,6 +674,7 @@ input[type="search"], input[type="url"] {
 .app-shell.build-only .sidebar-nav .nav-link:not([data-route="build"]),
 .app-shell.build-only .sidebar-nav .nav-section,
 .app-shell.build-only #sidebar-caddy,
+.app-shell.build-only #sidebar-tunnel,
 .app-shell.build-only #topbar-pending,
 .app-shell.build-only #topbar-status { display: none !important; }
 .setup-card { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), transparent); }

@@ -323,3 +323,20 @@ test('sites: insert selected hosts before another host', async ({ page }) => {
   for (const id of made) await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors).toEqual([]);
 });
+
+test('sidebar shows the tunnel status only while the tunnel is on', async ({ page }) => {
+  let tunnel = null;
+  await page.route('**/api/status', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, tunnel } });
+  });
+  await signIn(page);
+  const box = page.locator('#sidebar-tunnel');
+  await expect(box).toBeHidden();
+  tunnel = { state: 'connected', uptime_sec: 3700, reconnects: 2 };
+  await page.reload();
+  await expect(box).toBeVisible();
+  await expect(page.locator('#st-title')).toHaveText('Tunnel connected');
+  await expect(page.locator('#st-sub')).toContainText('2 reconnects');
+});

@@ -1845,9 +1845,25 @@
     const editor = canEditAnyHost();
     document.getElementById('sc-start').classList.toggle('hidden', !(editor && !st.running && !restarting));
     document.getElementById('sc-apply').classList.toggle('hidden', !(canApply && st.running));
+    updateSidebarTunnel(st.tunnel);
     const badge = document.getElementById('nav-badge-sites');
     badge.textContent = String(pendingCount);
     badge.classList.toggle('hidden', pendingCount === 0);
+  }
+
+  // Tunnel quick status under the Caddy one; hidden while the tunnel is off.
+  function updateSidebarTunnel(t) {
+    const box = document.getElementById('sidebar-tunnel');
+    if (!box) return;
+    box.classList.toggle('hidden', !t);
+    if (!t) return;
+    const [label] = TUNNEL_STATES[t.state] || [t.state || 'Down'];
+    const ok = t.state === 'connected';
+    const warn = ['connecting', 'retrying', 'waiting_for_caddy'].includes(t.state);
+    document.getElementById('st-dot').className = 'status-dot ' + (ok ? 'running' : (warn ? 'restarting' : 'stopped'));
+    document.getElementById('st-title').textContent = `Tunnel ${label.toLowerCase()}`;
+    const sub = ok && t.uptime_sec ? `Up ${durText(t.uptime_sec)}` : (ok ? 'Up' : 'Not connected');
+    document.getElementById('st-sub').textContent = t.reconnects ? `${sub} · ${t.reconnects} reconnect${t.reconnects === 1 ? '' : 's'}` : sub;
   }
 
   function setSidebarOpen(open) {

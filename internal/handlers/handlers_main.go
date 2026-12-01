@@ -593,7 +593,21 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"caddy_available":    h.CaddyAvailable(),
 		"supervisor":         h.supervisor.Info(),
 		"server_time":        time.Now(),
+		"tunnel":             h.tunnelBrief(),
 	})
+}
+
+// tunnelBrief is the sidebar's tunnel summary: nil while the tunnel is turned off.
+func (h *Handler) tunnelBrief() map[string]any {
+	if h.tunnel == nil || !h.db.GetTunnelSettings().Enabled {
+		return nil
+	}
+	st := h.tunnel.Status()
+	m := map[string]any{"state": st.State, "reconnects": st.Restarts}
+	if st.State == "connected" && !st.Since.IsZero() {
+		m["uptime_sec"] = int64(time.Since(st.Since).Seconds())
+	}
+	return m
 }
 
 func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
