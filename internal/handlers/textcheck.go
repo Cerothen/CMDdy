@@ -20,6 +20,9 @@ func singleLine(name, v string) error {
 			return fmt.Errorf("%s contains a line break or control character", name)
 		}
 	}
+	if !caddyfile.Representable(v) {
+		return fmt.Errorf("%s can't combine a backtick (`) with a backslash before a quote or at the end", name)
+	}
 	return nil
 }
 
@@ -35,7 +38,7 @@ func singleToken(name, v string) error {
 	if strings.ContainsAny(v, "\"`") {
 		return fmt.Errorf("%s %q may not contain quotes", name, v)
 	}
-	if strings.ContainsAny(v, " \t") {
+	if strings.IndexFunc(v, unicode.IsSpace) >= 0 {
 		return fmt.Errorf("%s %q may not contain spaces", name, v)
 	}
 	if v == "{" || v == "}" || strings.HasPrefix(v, "#") || strings.HasPrefix(v, "<<") {

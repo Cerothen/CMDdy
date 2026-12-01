@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/health"
@@ -2398,7 +2399,8 @@ func writeIndentedBlock(buf *strings.Builder, content, indent string) {
 }
 
 func quoteIfNeeded(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t\r\n\"{}#`\\") || strings.HasPrefix(s, "<<") {
+	// Caddy splits tokens on any Unicode space (unicode.IsSpace), not only ASCII ones.
+	if s == "" || strings.ContainsAny(s, "\"{}#`\\") || strings.IndexFunc(s, unicode.IsSpace) >= 0 || strings.HasPrefix(s, "<<") {
 		return strconvQuote(s)
 	}
 	return s
@@ -2410,7 +2412,20 @@ func strconvQuote(s string) string {
 	if !strings.Contains(s, "`") {
 		return "`" + s + "`"
 	}
-	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	if representable(s) {
+		return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	}
+	// Neither form can hold this value; keep it one token (the handlers reject such values).
+	return "`" + strings.ReplaceAll(s, "`", "'") + "`"
+}
+
+// Representable reports whether s can be written as one Caddyfile token unchanged. Caddy
+// has no escape for a backslash before a quote, so a value with a backtick (which rules out
+// a backtick token) plus \" or a trailing backslash (which break a "..." token) cannot.
+func Representable(s string) bool { return representable(s) }
+
+func representable(s string) bool {
+	return !strings.Contains(s, "`") || !(strings.Contains(s, `\"`) || strings.HasSuffix(s, `\`))
 }
 
 func filterEnabled(hosts []models.Host) []models.Host {
