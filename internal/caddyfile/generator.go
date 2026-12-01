@@ -216,6 +216,9 @@ func (g *Generator) Render() (string, error) {
 	}
 	g.writeSecurityPortalSites(&buf, g.db.GetSecurityConfig(), usedNames)
 
+	// 3b2. Internal proxies of the forward-auth servers (health-checked once by Caddy)
+	g.writeInternalAuthSites(&buf)
+
 	// 3c. Public status page (a static page CMDdy keeps up to date)
 	g.writeStatusPageSite(&buf, g.db.GetStatusPageSettings(), usedNames)
 
@@ -1176,6 +1179,7 @@ func (g *Generator) renderHostBaseMarked(host *models.Host, gs *models.GlobalSet
 		pushSrc(&buf, hl+" > General tab > Target")
 		g.writeHostRootDirectives(&buf, host, in)
 		popSrc(&buf)
+		g.writeErrorHandling(&buf, host, routes, hl, in)
 		buf.WriteString("}\n")
 		return buf.String(), nil
 	}
@@ -1201,6 +1205,7 @@ func (g *Generator) renderHostBaseMarked(host *models.Host, gs *models.GlobalSet
 		popSrc(&buf)
 	}
 	buf.WriteString(in + "}\n")
+	g.writeErrorHandling(&buf, host, routes, hl, in)
 	buf.WriteString("}\n")
 	return buf.String(), nil
 }
@@ -1346,8 +1351,8 @@ func hasHostRootHandler(host *models.Host) bool {
 func (g *Generator) writeHostRootDirectives(buf *strings.Builder, host *models.Host, indent string) {
 	switch host.Type {
 	case "reverse_proxy":
-		g.writeReverseProxyLB(buf, host.DestScheme, host.DestHost, host.DestPort,
-			host.WebSocket, host.ProxyHeaders, host.StripPrefix, host.PrependPrefix, indent, &host.LoadBalance)
+		g.writeReverseProxyFull(buf, host.DestScheme, host.DestHost, host.DestPort,
+			host.WebSocket, host.ProxyHeaders, host.StripPrefix, host.PrependPrefix, indent, &host.LoadBalance, g.hostHealthLines(host))
 	case "static":
 		g.writeStaticSite(buf, host.RootDir, host.BrowseEnabled, indent)
 	case "custom":
@@ -1500,6 +1505,7 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 	buf.WriteString(ri + "}\n")
 	buf.WriteString(in + "}\n")
 	popSrc(buf)
+	g.writeErrorHandling(buf, host, routes, hl, in)
 	buf.WriteString("}\n")
 	return buf.String(), nil
 }
@@ -1543,8 +1549,8 @@ func (g *Generator) writeRouteBlock(buf *strings.Builder, route *models.Route, i
 
 	switch route.Type {
 	case "reverse_proxy":
-		g.writeReverseProxy(buf, route.DestScheme, route.DestHost, route.DestPort,
-			route.WebSocket, route.ProxyHeaders, strip, route.PrependPrefix, in, strings.TrimRight(route.StripPrefix, "/"))
+		g.writeReverseProxyFull(buf, route.DestScheme, route.DestHost, route.DestPort,
+			route.WebSocket, route.ProxyHeaders, strip, route.PrependPrefix, in, &route.LoadBalance, g.routeHealthLines(route), strings.TrimRight(route.StripPrefix, "/"))
 	case "static":
 		g.writeStaticSite(buf, route.RootDir, route.BrowseEnabled, in)
 	case "custom":
@@ -1890,68 +1896,6 @@ func (g *Generator) writeBasicAuth(buf *strings.Builder, host *models.Host, inde
 	buf.WriteString(indent + "}\n")
 }
 
-func (g *Generator) writeForwardAuth(buf *strings.Builder, faID int64, bypassPaths, scopeID, indent string) error {
-	fa, err := g.db.GetForwardAuth(faID)
-	if err != nil {
-		return fmt.Errorf("get forward auth %d: %w", faID, err)
-	}
-	// Sign-in unavailable page while the auth server is down (switched by the health monitor).
-	if health.AuthPageEnabledFor(fa, g.db.GetHealthSettings()) {
-		dir := quoteIfNeeded(nativePath(health.PageDir(g.dataDir)))
-		file := health.AuthPageFile(fa.ID)
-		name := "@cmddy_auth_down_" + scopeID
-		buf.WriteString(indent + "# Sign-in unavailable page (shown while the forward-auth server is down)\n")
-		buf.WriteString(indent + name + " file {\n" + indent + "\troot " + dir + "\n" + indent + "\ttry_files " + file + "\n" + indent + "}\n")
-		buf.WriteString(indent + "log_append " + name + " cmddy_event outage\n")
-		buf.WriteString(indent + "handle " + name + " {\n")
-		buf.WriteString(indent + "\troot * " + dir + "\n" + indent + "\trewrite * /" + file + "\n")
-		buf.WriteString(indent + "\theader Cache-Control \"no-store\"\n")
-		buf.WriteString(indent + "\tfile_server {\n" + indent + "\t\tstatus 503\n" + indent + "\t}\n")
-		buf.WriteString(indent + "}\n")
-	}
-	// Paths the auth server itself serves through this site (login callbacks, outpost endpoints).
-	if paths := parseList(fa.ProxyPaths); len(paths) > 0 {
-		name := "@cmddy_auth_pass_" + scopeID
-		buf.WriteString(fmt.Sprintf("%s%s path %s\n", indent, name, strings.Join(paths, " ")))
-		buf.WriteString(fmt.Sprintf("%shandle %s {\n%s\treverse_proxy %s\n%s}\n", indent, name, indent, fa.URL, indent))
-	}
-	matcher := ""
-	if bypasses := parseList(bypassPaths); len(bypasses) > 0 {
-		matcher = "@auth_" + scopeID
-		buf.WriteString(fmt.Sprintf("%s%s {\n", indent, matcher))
-		buf.WriteString(fmt.Sprintf("%s\tnot path %s\n", indent, strings.Join(bypasses, " ")))
-		buf.WriteString(indent + "}\n")
-	}
-	if matcher != "" {
-		buf.WriteString(indent + "log_append " + matcher + " cmddy_auth forward_auth\n")
-		buf.WriteString(fmt.Sprintf("%sforward_auth %s %s {\n", indent, matcher, fa.URL))
-	} else {
-		buf.WriteString(indent + "log_append cmddy_auth forward_auth\n")
-		buf.WriteString(fmt.Sprintf("%sforward_auth %s {\n", indent, fa.URL))
-	}
-	if fa.AuthPath != "" {
-		buf.WriteString(fmt.Sprintf("%s\turi %s\n", indent, fa.AuthPath))
-	}
-	if headers := parseList(fa.TrustHeaders); len(headers) > 0 {
-		buf.WriteString(fmt.Sprintf("%s\tcopy_headers %s\n", indent, strings.Join(headers, " ")))
-	}
-	for _, l := range strings.Split(strings.ReplaceAll(fa.ExtraConfig, "\r\n", "\n"), "\n") {
-		if l = strings.TrimRight(l, " \t"); strings.TrimSpace(l) != "" {
-			buf.WriteString(indent + "\t" + strings.TrimLeft(l, " \t") + "\n")
-		}
-	}
-	if uh := userHeader(fa.TrustHeaders); uh != "" {
-		defer buf.WriteString(indent + "log_append cmddy_user {http.request.header." + uh + "}\n")
-	}
-	if u := strings.TrimSpace(fa.LoginRedirect); u != "" {
-		// Send visitors who are not signed in to the sign-in page instead of showing the 401.
-		buf.WriteString(indent + "\t@cmddy_fa_unauth status 401\n")
-		buf.WriteString(indent + "\thandle_response @cmddy_fa_unauth {\n" + indent + "\t\tredir * " + quoteIfNeeded(u) + " 302\n" + indent + "\t}\n")
-	}
-	buf.WriteString(indent + "}\n")
-	return nil
-}
-
 func (g *Generator) writeReverseProxy(buf *strings.Builder, scheme, host, port string, websocket bool, ph models.ProxyHeaders, stripPrefix, prependPrefix, indent string, fwdPrefix ...string) {
 	g.writeReverseProxyLB(buf, scheme, host, port, websocket, ph, stripPrefix, prependPrefix, indent, nil, fwdPrefix...)
 }
@@ -1989,6 +1933,12 @@ func lbLines(lb *models.LoadBalance, upstreams int) []string {
 }
 
 func (g *Generator) writeReverseProxyLB(buf *strings.Builder, scheme, host, port string, websocket bool, ph models.ProxyHeaders, stripPrefix, prependPrefix, indent string, lb *models.LoadBalance, fwdPrefix ...string) {
+	g.writeReverseProxyFull(buf, scheme, host, port, websocket, ph, stripPrefix, prependPrefix, indent, lb, nil, fwdPrefix...)
+}
+
+// writeReverseProxyFull writes a reverse_proxy with load balancing and Caddy health check
+// options (healthLines, see health.CaddyLines).
+func (g *Generator) writeReverseProxyFull(buf *strings.Builder, scheme, host, port string, websocket bool, ph models.ProxyHeaders, stripPrefix, prependPrefix, indent string, lb *models.LoadBalance, healthLines []string, fwdPrefix ...string) {
 	if host == "" {
 		return
 	}
@@ -2077,6 +2027,7 @@ func (g *Generator) writeReverseProxyLB(buf *strings.Builder, scheme, host, port
 	if ph.TLSInsecureSkipVerify && scheme == "https" {
 		lines = append(lines, "transport http {\n\ttls_insecure_skip_verify\n}")
 	}
+	lines = append(lines, healthLines...)
 
 	if len(lines) == 0 {
 		buf.WriteString(fmt.Sprintf("%sreverse_proxy %s\n", indent, strings.Join(upstreams, " ")))
