@@ -199,6 +199,7 @@ test('named colour themes are picked in My account and saved per user', async ({
   await expect(html).toHaveAttribute('data-palette', 'harbour'); // system, following the OS
   await page.click('#btn-account');
   const sel = page.locator('#acc-theme');
+  await expect(sel).toBeVisible(); // the pane renders after /api/me/2fa answers
   expect(await sel.locator('option').count()).toBeGreaterThanOrEqual(17);
   await sel.selectOption('seafoam');
   await expect(html).toHaveAttribute('data-theme', 'light');
@@ -297,18 +298,18 @@ test('Build Center locks its controls and shows progress while a build runs', as
   await expect(page.locator('#bp-meta')).toContainText('Step 4 of 6');
   await expect(page.locator('#bp-meta')).toContainText('1:05');
   await expect(page.locator('#build-output')).toContainText('go: downloading a');
-  await expect(lock).toBeDisabled();
+  await expect(lock).toHaveJSProperty('disabled', true); // toBeDisabled() ignores fieldsets
   for (const id of ['#btn-build-caddy', '#sp-all', '#sp-none', '#btn-refresh-caps', '#chk-build-cleanup']) await expect(page.locator(id)).toBeDisabled();
   expect(posts).toBe(1);
 
   // Coming back to the page while it still runs keeps it locked.
   await page.goto('/#/dashboard');
   await page.goto('/#/build');
-  await expect(page.locator('#bc-lock')).toBeDisabled();
+  await expect(page.locator('#bc-lock')).toHaveJSProperty('disabled', true);
   await expect(page.locator('#build-progress')).toBeVisible();
 
   build = { state: 'failed', source: 'build_center', error: 'Build failed: boom', output: 'boom\n', steps: 6 };
-  await expect(page.locator('#bc-lock')).toBeEnabled();
+  await expect(page.locator('#bc-lock')).toHaveJSProperty('disabled', false);
   await expect(page.locator('#build-progress')).toBeHidden();
   await expect(page.locator('#btn-build-caddy')).toHaveText('Build Caddy');
   expect(errors, errors.join('\n')).toEqual([]);
