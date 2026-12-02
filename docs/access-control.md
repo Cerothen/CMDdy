@@ -107,8 +107,18 @@ and distributed rate limiting).
 
 ## "Why was this blocked?"
 
-The Threat Blocking page's **Overview** tab and the host's Threat Blocking tab have a tester: enter an IP,
-a path and a country, and CMDdy walks the host's rules and tells you which rule decides.
+A tester on the Dashboard (widget, by hostname), the Threat Blocking page's **Overview** tab, a host's
+**Statistics** popup and the **Request history** detail popup. Enter an IP, path, method and country and
+CMDdy walks the host's rules in the order Caddy runs them: web firewall, fail2ban, CrowdSec, LAN and IP
+rules, GeoIP, access list, rate limits, maintenance and down pages, sign-in (the route's own rules when it
+overrides the host), the route, backend health and finally the backend's own answer.
+
+- The firewall step reads the Coraza events Caddy already logged (rule ids, score); CMDdy doesn't run the
+  Core Rule Set itself.
+- From Request history it explains the recorded request: its status code (429 rate limit, 401/403 sign-in,
+  502-504 with the backend's health at that time, or the backend's own status) against the **current**
+  settings, ban lists and GeoIP database. Nothing extra is stored per request. When a blocked request
+  passes under today's settings, a notice says the configuration may have changed since.
 
 ## Related
 
