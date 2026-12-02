@@ -54,8 +54,11 @@ func TestExplainDriftAndAuth(t *testing.T) {
 	if _, v := h.simulate(host, in); v != "Allowed" || !recordedBlock(in) {
 		t.Fatalf("a request blocked under an old config should pass now and be flagged: %q", v)
 	}
-	one := int64(1)
-	authed := explainHost(t, h, func(x *models.Host) { x.BasicAuthGroupID = &one; x.Hostnames = "auth.example.com" })
+	gid, err := h.db.CreateBasicAuthGroup(&models.BasicAuthGroup{Name: "Staff", SourceType: "inline"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	authed := explainHost(t, h, func(x *models.Host) { x.BasicAuthGroupID = &gid; x.Hostnames = "auth.example.com" })
 	if _, v := h.simulate(authed, hist(401, "auth")); v != "Blocked by Basic auth" {
 		t.Fatalf("auth verdict %q", v)
 	}
