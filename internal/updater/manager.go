@@ -49,6 +49,10 @@ type Manager struct {
 	PackageTimeout time.Duration
 	// DetachCmd starts the package update outside this process (nil = Detach).
 	DetachCmd func(argv []string) error
+	// SpoolDir and StatusDir are the update helper's directories ("" = the package's).
+	SpoolDir, StatusDir string
+	// HelperPoll is how often the helper's status is read (0 = 2 seconds).
+	HelperPoll time.Duration
 
 	mu        sync.Mutex
 	st        Status
@@ -252,7 +256,10 @@ func (m *Manager) failInstall(rel Release, err error) {
 func (m *Manager) install(rel Release) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	if in := m.info(); in.Kind == KindPackage {
+	if in := m.info(); in.Kind == KindPackage && in.Helper {
+		m.helperInstall(rel, in)
+		return
+	} else if in.Kind == KindPackage {
 		// The package manager replaces CMDdy and restarts the service: hand the update to
 		// "cmddy --update" running outside this service, which stops it first.
 		detach := m.DetachCmd
@@ -298,6 +305,44 @@ func (m *Manager) install(rel Release) {
 	m.mu.Lock()
 	m.st.Installing = false
 	m.mu.Unlock()
+}
+
+// helperInstall asks the package's root update helper to install rel and watches its
+// status. The helper restarts CMDdy when it succeeds; a failure, or no restart within
+// PackageTimeout, is reported as a failed install.
+func (m *Manager) helperInstall(rel Release, in InstallInfo) {
+	spool, stat := m.SpoolDir, m.StatusDir
+	if spool == "" {
+		spool = SpoolDir
+	}
+	if stat == "" {
+		stat = StatusDir
+	}
+	asked := time.Now()
+	if err := RequestUpdate(spool, rel.Tag); err != nil {
+		m.failInstall(rel, fmt.Errorf("asking the update helper to install %s: %v", rel.Tag, err))
+		return
+	}
+	log.Printf("asked the update helper to install %s (%s)", rel.Tag, in.Manager)
+	if m.OnInstalled != nil {
+		m.OnInstalled(m.Version, rel.Tag)
+	}
+	wait, poll := m.PackageTimeout, m.HelperPoll
+	if wait <= 0 {
+		wait = 10 * time.Minute
+	}
+	if poll <= 0 {
+		poll = 2 * time.Second
+	}
+	for end := time.Now().Add(wait); time.Now().Before(end); {
+		time.Sleep(poll)
+		s, err := ReadStatus(stat)
+		if err == nil && s.Tag == rel.Tag && s.State == HelperFailed && !s.At.Before(asked) {
+			m.failInstall(rel, fmt.Errorf("the update helper could not install %s: %s", rel.Tag, s.Error))
+			return
+		}
+	}
+	m.failInstall(rel, fmt.Errorf("the update helper did not install %s; see %s/%s (and \"journalctl -u cmddy-update\" on systemd)", rel.Tag, stat, statusName))
 }
 
 // Run checks on the configured schedule until stop is closed, and installs new

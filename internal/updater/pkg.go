@@ -102,19 +102,53 @@ func currentUser() string {
 	return "this account"
 }
 
-// packageInfo fills in the package manager and whether this process may use it.
-func packageInfo(in InstallInfo, pm string, allowed bool, who string) InstallInfo {
+// packageInfo fills in the package manager and how this process can update with it:
+// directly (allowed: root or passwordless sudo) or through the package's root update
+// helper (helper).
+func packageInfo(in InstallInfo, pm string, allowed, helper bool, who string) InstallInfo {
 	in.Manager = pm
 	if pm == "" {
 		in.Reason = "Installed by the system package manager, which CMDdy could not identify: install the new package from the release."
 		return in
 	}
-	if !allowed {
-		in.Reason = fmt.Sprintf("Installed with %s, but CMDdy runs as %q, which lacks the permission to install packages (it needs root or passwordless sudo). Run \"sudo cmddy --update\" on the server, or install the new package from the release.", pm, who)
+	if !allowed && !helper {
+		in.Reason = fmt.Sprintf("Installed with %s, but CMDdy runs as %q, which can't install packages, and the package's update helper (%s) is missing. Reinstall the package from the release to add it, or run \"sudo cmddy --update\" on the server.", pm, who, SpoolDir)
 		return in
 	}
-	in.SelfUpdate, in.Reason = true, ""
+	in.SelfUpdate, in.Reason, in.Helper = true, "", !allowed
 	return in
+}
+
+// PackageNameCommand is the command that prints the package name inside file (nil = pm
+// has none).
+func PackageNameCommand(pm, file string) []string {
+	switch pm {
+	case PMDpkg:
+		return []string{"dpkg-deb", "--field", file, "Package"}
+	case PMRpm:
+		return []string{"rpm", "-qp", "--queryformat", "%{NAME}", file}
+	case PMPacman:
+		return []string{"pacman", "-Qqp", file}
+	case PMPkg:
+		return []string{"pkg", "query", "-F", file, "%n"}
+	}
+	return nil
+}
+
+// VerifyPackageName checks that file is the cmddy package before it is installed.
+func VerifyPackageName(pm, file string) error {
+	argv := PackageNameCommand(pm, file)
+	if argv == nil {
+		return nil
+	}
+	out, err := exec.Command(argv[0], argv[1:]...).Output()
+	if err != nil {
+		return fmt.Errorf("reading the package name of %s: %v", filepath.Base(file), err)
+	}
+	if n := strings.TrimSpace(string(out)); n != "cmddy" {
+		return fmt.Errorf("%s is the package %q, not cmddy: not installed", filepath.Base(file), n)
+	}
+	return nil
 }
 
 // DownloadPackage fetches the release package for pm/goarch into dir, checks it against
