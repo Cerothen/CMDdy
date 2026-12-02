@@ -1263,7 +1263,7 @@ func normalizeHost(host *models.Host) error {
 	if host.Threat.CrowdSecIgnoreIPs, err = validList("CrowdSec whitelist", host.Threat.CrowdSecIgnoreIPs); err != nil {
 		return err
 	}
-	if err := validateHostHealth(&host.Health); err != nil {
+	if err := validateHostHealth(&host.Health, models.HealthKind(host)); err != nil {
 		return err
 	}
 	if host.Threat.OverridePolicy {

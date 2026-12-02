@@ -21,17 +21,37 @@ func TestCaddyStatusAndLines(t *testing.T) {
 			t.Errorf("caddyStatus(%q) = %q %v, want %q %v", c.spec, s, f, c.status, c.follow)
 		}
 	}
-	h := &models.Host{ID: 1, Enabled: true, Type: "reverse_proxy", DestScheme: "http", DestHost: "10.0.0.5", DestPort: "8080",
-		Health: models.HostHealth{Mode: models.HealthHTTP, Target: "https://10.0.0.9:9443/ready?full=1", ExpectBody: "a+b", IntervalSec: 20, TimeoutSec: 4}}
+	h := &models.Host{ID: 1, Enabled: true, Type: "reverse_proxy", Hostnames: "*.example.com\napp.example.com:8443", DestScheme: "http", DestHost: "10.0.0.5", DestPort: "8080",
+		Health: models.HostHealth{Mode: models.HealthHTTP, Target: "https://10.0.0.9:9443/ready?full=1", ExpectBody: "a+b", IntervalSec: 20, TimeoutSec: 4, ExpectStatus: "200-399"}}
 	c := Effective(h, models.DefaultHealthSettings())
 	if !c.ByCaddy || strings.Join(c.Dials, ",") != "10.0.0.5:8080" || c.HealthUpstream != "10.0.0.9:9443" || c.URI != "/ready?full=1" {
 		t.Fatalf("effective: %+v", c)
 	}
 	got := strings.Join(CaddyLines(c), "\n")
-	for _, want := range []string{"health_uri /ready?full=1", "health_upstream 10.0.0.9:9443", "health_interval 20s", "health_timeout 4s", "health_follow_redirects", "health_body `a\\+b`", "health_fails 2"} {
+	for _, want := range []string{"health_uri /ready?full=1", "health_upstream 10.0.0.9:9443", "health_interval 20s", "health_timeout 4s", "health_follow_redirects", "health_body `a\\+b`", "health_header Host app.example.com"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lines missing %q:\n%s", want, got)
 		}
+	}
+	// HTTP active needs a path: without one the host isn't checked.
+	h.Health = models.HostHealth{Mode: models.HealthHTTP}
+	if c := Effective(h, models.DefaultHealthSettings()); c.Mode != models.HealthOff || CaddyLines(c) != nil {
+		t.Errorf("http check without health_uri: %+v", c)
+	}
+	// HTTP passive: Caddy's passive options, host values over the defaults.
+	h.Health = models.HostHealth{Mode: models.HealthHTTPPassive, MaxFails: 3}
+	c = Effective(h, models.DefaultHealthSettings())
+	if got := strings.Join(CaddyLines(c), "|"); !c.ByCaddy || got != "fail_duration 30s|max_fails 3|unhealthy_status 5xx" {
+		t.Errorf("passive lines %q (%+v)", got, c)
+	}
+	// L4 passive on the layer4 proxy handler (no unhealthy_status there).
+	l4 := &models.Host{Enabled: true, Type: "l4", L4Protocol: "udp", DestHost: "10.0.0.7", DestPort: "53", Health: models.HostHealth{Mode: models.HealthL4Passive, FailDuration: "1m"}}
+	if got := strings.Join(L4Lines(l4, models.DefaultHealthSettings()), "|"); got != "fail_duration 1m|max_fails 1" {
+		t.Errorf("l4 passive lines %q", got)
+	}
+	l4.Health.Mode = ""
+	if got := L4Lines(l4, models.DefaultHealthSettings()); got != nil {
+		t.Errorf("udp default should be off: %q", got)
 	}
 	// TCP and ping stay with CMDdy.
 	h.Health = models.HostHealth{Mode: models.HealthTCP}
@@ -100,13 +120,15 @@ func TestRollup(t *testing.T) {
 	}
 	defer db.Close()
 	gs := models.DefaultHealthSettings()
-	gs.Mode = models.HealthHTTP
 	_ = db.SaveHealthSettings(gs)
 	fa, _ := db.CreateForwardAuth(&models.ForwardAuthProvider{Name: "Auth", URL: "http://auth:9091", HealthCheck: true, Preset: "authelia"})
+	active := models.HostHealth{Mode: models.HealthHTTP, Target: "/"}
 	id, _ := db.CreateHost(&models.Host{Name: "App", Hostnames: "app.example.com", Type: "reverse_proxy", Enabled: true,
-		DestScheme: "http", DestHost: "app", DestPort: "80", ForwardAuthID: &fa})
+		DestScheme: "http", DestHost: "app", DestPort: "80", ForwardAuthID: &fa, Health: active})
 	same, _ := db.CreateRoute(&models.Route{HostID: id, PathMatcher: "/x/*", Type: "reverse_proxy", DestScheme: "http", DestHost: "app", DestPort: "80"})
-	api, _ := db.CreateRoute(&models.Route{HostID: id, PathMatcher: "/api/*", Type: "reverse_proxy", DestScheme: "http", DestHost: "api", DestPort: "81"})
+	api, _ := db.CreateRoute(&models.Route{HostID: id, PathMatcher: "/api/*", Type: "reverse_proxy", DestScheme: "http", DestHost: "api", DestPort: "81", Health: active})
+	// Inherit Parent: no check of its own, even on another backend.
+	_, _ = db.CreateRoute(&models.Route{HostID: id, PathMatcher: "/y/*", Type: "reverse_proxy", DestScheme: "http", DestHost: "other", DestPort: "82"})
 
 	var mu sync.Mutex
 	state := map[string]float64{"app:80": 1, "api:81": 1, "tcp/auth:9091": 1}

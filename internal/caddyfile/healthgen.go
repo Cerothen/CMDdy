@@ -109,20 +109,34 @@ func (g *Generator) hostHealthLines(host *models.Host) []string {
 	return g.planLines(health.Dials(host))
 }
 
-// routeHealthLines are the health options of a route's reverse_proxy. A route on the
-// host's upstreams is covered by the host's check and repeats its options (see healthPlan).
-func (g *Generator) routeHealthLines(route *models.Route) []string {
+// routeHealthLines are the health options of a route's reverse_proxy. A route that
+// inherits the parent's check gets none (no second probe). distinct reports that the
+// route's upstreams must be written with "tcp/" dials: it has a check of its own on an
+// address another handler checks, or it inherits on such an address, where a handler
+// without the options would overwrite Caddy's per-address health result.
+func (g *Generator) routeHealthLines(route *models.Route) (lines []string, distinct bool) {
 	host, err := g.db.GetHost(route.HostID)
 	if err != nil || host == nil {
-		return nil
+		return nil, false
 	}
 	gs := g.db.GetHealthSettings()
 	c := health.RouteConfig(host, route, gs)
 	if c.ByCaddy {
-		return health.CaddyLines(c)
+		return health.CaddyLines(c), c.Distinct
 	}
 	pseudo := models.Host{Type: "reverse_proxy", DestScheme: route.DestScheme, DestHost: route.DestHost, DestPort: route.DestPort}
-	return g.planLines(health.Dials(&pseudo))
+	return nil, g.planLines(health.Dials(&pseudo)) != nil
+}
+
+// distinctHosts prefixes each upstream host with "tcp/" (see health.DistinctDials).
+func distinctHosts(hosts string) string {
+	parts := parseCSV(hosts)
+	for i, p := range parts {
+		if !strings.HasPrefix(p, "tcp/") {
+			parts[i] = "tcp/" + p
+		}
+	}
+	return strings.Join(parts, ",")
 }
 
 // usesForwardAuth reports whether the host or one of its routes signs in through a

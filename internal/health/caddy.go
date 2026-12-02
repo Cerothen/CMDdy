@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -49,14 +48,21 @@ func (c *Config) setCaddyTarget(target, defaultPath string, ups []string) {
 	}
 }
 
-// CaddyLines are the reverse_proxy options that make Caddy run the check.
+// CaddyLines are the reverse_proxy options that make Caddy run the check: active
+// (health_uri ...) or passive (fail_duration, max_fails, unhealthy_status).
 func CaddyLines(c Config) []string {
+	if c.ByCaddy && c.Mode == models.HealthHTTPPassive {
+		return passiveLines(c, true)
+	}
 	if !c.ByCaddy || c.Mode != models.HealthHTTP {
 		return nil
 	}
 	out := []string{"health_uri " + quoteArg(c.URI)}
 	if c.HealthUpstream != "" {
 		out = append(out, "health_upstream "+c.HealthUpstream)
+	}
+	if c.HostHeader != "" {
+		out = append(out, "health_header Host "+quoteArg(c.HostHeader))
 	}
 	out = append(out, fmt.Sprintf("health_interval %ds", int(c.Interval.Seconds())))
 	out = append(out, fmt.Sprintf("health_timeout %ds", int(c.Timeout.Seconds())))
@@ -74,6 +80,36 @@ func CaddyLines(c Config) []string {
 		out = append(out, fmt.Sprintf("health_fails %d", c.FailThreshold))
 	}
 	return out
+}
+
+// passiveLines are Caddy's passive health options (reverse_proxy, or caddy-l4's proxy
+// handler without unhealthy_status).
+func passiveLines(c Config, httpStatus bool) []string {
+	var out []string
+	if d := strings.TrimSpace(c.FailDuration); d != "" {
+		out = append(out, "fail_duration "+d)
+	}
+	if c.MaxFails > 0 {
+		out = append(out, fmt.Sprintf("max_fails %d", c.MaxFails))
+	}
+	if httpStatus {
+		if st := strings.Fields(strings.ReplaceAll(c.UnhealthyStatus, ",", " ")); len(st) > 0 {
+			out = append(out, "unhealthy_status "+strings.Join(st, " "))
+		}
+	}
+	return out
+}
+
+// L4Lines are the passive health options of a layer 4 host's proxy handler.
+func L4Lines(h *models.Host, gs models.HealthSettings) []string {
+	if h.Type != "l4" || !h.Enabled {
+		return nil
+	}
+	c := Effective(h, gs)
+	if !c.L4Passive {
+		return nil
+	}
+	return passiveLines(c, false)
 }
 
 // caddyStatus turns an expected-status list into Caddy's health_status (one code or one
@@ -131,46 +167,53 @@ func quoteArg(s string) string {
 }
 
 // RouteConfig is the health check of a route. A route without its own check type
-// follows the host's check, applied to the route's upstreams. A route whose upstreams
-// are the host's is covered by the host's check (Covered) and not checked again.
+// inherits the parent host's: it gets no check of its own (Inherit, Mode off), so no
+// second probe runs. A route with its own type gets its own check on its upstreams,
+// with its own health_uri and the parent's primary domain as Host header; when those
+// upstreams are also the host's, the route's are written with a distinct dial name
+// (Distinct) so Caddy keeps the two results apart.
 func RouteConfig(host *models.Host, r *models.Route, gs models.HealthSettings) Config {
 	off := Config{Mode: models.HealthOff}
 	if r.Type != "reverse_proxy" || strings.TrimSpace(r.DestHost) == "" {
 		return off
 	}
 	hh := r.Health
-	if hh.Mode == "" {
-		hh = host.Health
-		if !strings.HasPrefix(strings.TrimSpace(hh.Target), "/") {
-			hh.Target = "" // the host's own target address is not the route's backend
-		}
-		hh.DownPage = ""
+	if hh.Mode == "" || !models.HealthModeAllowed(models.HealthKindRoute, hh.Mode) {
+		off.Covered = true
+		return off
 	}
-	pseudo := models.Host{ID: host.ID, Type: "reverse_proxy", Enabled: host.Enabled && !r.Disabled,
+	pseudo := models.Host{ID: host.ID, Type: "reverse_proxy", Enabled: host.Enabled && !r.Disabled, Hostnames: host.Hostnames,
 		DestScheme: r.DestScheme, DestHost: r.DestHost, DestPort: r.DestPort, Health: hh}
 	c := Effective(&pseudo, gs)
 	c.PageEnabled = false // the host's page covers its routes
-	hc := Effective(host, gs)
-	if hc.Mode != models.HealthOff && sameSet(upstreams(&pseudo), upstreams(host)) {
-		c.Mode, c.ByCaddy, c.Covered = models.HealthOff, false, true
+	if c.ByCaddy && overlaps(upstreams(&pseudo), upstreams(host)) {
+		c.Distinct = true
+		c.Dials = DistinctDials(c.Dials)
 	}
 	return c
 }
 
-func sameSet(a, b []string) bool {
-	if len(a) != len(b) || len(a) == 0 {
-		return false
+// DistinctDials prefixes addresses with "tcp/", the name Caddy then reports them under.
+func DistinctDials(dials []string) []string {
+	out := make([]string, 0, len(dials))
+	for _, d := range dials {
+		if !strings.HasPrefix(d, "tcp/") {
+			d = "tcp/" + d
+		}
+		out = append(out, d)
 	}
-	x := append([]string{}, a...)
-	y := append([]string{}, b...)
-	sort.Strings(x)
-	sort.Strings(y)
-	for i := range x {
-		if !strings.EqualFold(x[i], y[i]) {
-			return false
+	return out
+}
+
+func overlaps(a, b []string) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if strings.EqualFold(x, y) {
+				return true
+			}
 		}
 	}
-	return true
+	return false
 }
 
 // ---------- forward-auth providers ----------

@@ -1602,8 +1602,13 @@ func (g *Generator) writeRouteBlock(buf *strings.Builder, route *models.Route, i
 
 	switch route.Type {
 	case "reverse_proxy":
-		g.writeReverseProxyFull(buf, route.DestScheme, route.DestHost, route.DestPort,
-			route.WebSocket, route.ProxyHeaders, strip, route.PrependPrefix, in, &route.LoadBalance, g.routeHealthLines(route), strings.TrimRight(route.StripPrefix, "/"))
+		hLines, distinct := g.routeHealthLines(route)
+		dest := route.DestHost
+		if distinct {
+			dest = distinctHosts(dest)
+		}
+		g.writeReverseProxyFull(buf, route.DestScheme, dest, route.DestPort,
+			route.WebSocket, route.ProxyHeaders, strip, route.PrependPrefix, in, &route.LoadBalance, hLines, strings.TrimRight(route.StripPrefix, "/"))
 	case "static":
 		g.writeStaticSite(buf, route.RootDir, route.BrowseEnabled, in)
 	case "custom":
@@ -2006,6 +2011,18 @@ func (g *Generator) writeReverseProxyFull(buf *strings.Builder, scheme, host, po
 	upstreams, tlsOn80 := upstreamAddrs(scheme, host, port)
 
 	lines := lbLines(lb, len(upstreams))
+	// A passive health check's options replace the load balancing tab's.
+	for _, hl := range healthLines {
+		if k, _, _ := strings.Cut(hl, " "); k == "fail_duration" || k == "max_fails" {
+			kept := lines[:0]
+			for _, l := range lines {
+				if lk, _, _ := strings.Cut(l, " "); lk != k {
+					kept = append(kept, l)
+				}
+			}
+			lines = kept
+		}
+	}
 	if websocket {
 		// Caddy proxies WebSocket upgrades natively; disable buffering so streams flush immediately.
 		lines = append(lines, "flush_interval -1")
@@ -2084,11 +2101,16 @@ func (g *Generator) writeReverseProxyFull(buf *strings.Builder, scheme, host, po
 // is Caddy's default, and HTTPS on port 80 gets "transport http { tls }" (tlsOn80).
 // The scheme is left off every address then, since Caddy wants them all alike.
 func upstreamAddrs(scheme, host, port string) (addrs []string, tlsOn80 bool) {
-	type up struct{ host, port string }
+	type up struct{ host, port, net string }
 	var ups []up
 	clash := false
 	for _, hst := range parseCSV(host) {
-		u := up{host: hst}
+		u := up{}
+		if rest, ok := strings.CutPrefix(hst, "tcp/"); ok {
+			// A distinct dial name (see health.DistinctDials): no scheme allowed with it.
+			hst, u.net, clash = rest, "tcp/", true
+		}
+		u.host = hst
 		if port != "" && !strings.Contains(strings.TrimPrefix(hst, "["), "]:") && strings.Count(hst, ":") == 0 {
 			u.port = port
 		} else if i := strings.LastIndex(hst, ":"); i > 0 && (!strings.HasPrefix(hst, "[") || strings.Contains(hst, "]:")) {
@@ -2101,15 +2123,25 @@ func upstreamAddrs(scheme, host, port string) (addrs []string, tlsOn80 bool) {
 	}
 	for _, u := range ups {
 		a := u.host
+		if u.port == "" && u.net != "" {
+			u.port = defaultUpstreamPort(scheme)
+		}
 		if u.port != "" {
 			a += ":" + u.port
 		}
 		if !clash {
 			a = scheme + "://" + a
 		}
-		addrs = append(addrs, a)
+		addrs = append(addrs, u.net+a)
 	}
 	return addrs, clash && scheme == "https"
+}
+
+func defaultUpstreamPort(scheme string) string {
+	if scheme == "https" {
+		return "443"
+	}
+	return "80"
 }
 
 func (g *Generator) writeStaticSite(buf *strings.Builder, rootDir string, browse bool, indent string) {
@@ -2356,9 +2388,17 @@ func (g *Generator) writeL4RouteVariant(buf *strings.Builder, h *models.Host, id
 	} else {
 		buf.WriteString(indent + "route {\n")
 	}
+	var opts []string
 	if proxyProto == "v1" || proxyProto == "v2" {
+		opts = append(opts, "proxy_protocol "+proxyProto)
+	}
+	// Passive health check (caddy-l4): Monitoring tab > Health check > L4 Passive.
+	opts = append(opts, health.L4Lines(h, g.db.GetHealthSettings())...)
+	if len(opts) > 0 {
 		buf.WriteString(fmt.Sprintf("%s\tproxy %s {\n", indent, strings.Join(targets, " ")))
-		buf.WriteString(fmt.Sprintf("%s\t\tproxy_protocol %s\n", indent, proxyProto))
+		for _, o := range opts {
+			buf.WriteString(indent + "\t\t" + o + "\n")
+		}
 		buf.WriteString(indent + "\t}\n")
 	} else {
 		buf.WriteString(fmt.Sprintf("%s\tproxy %s\n", indent, strings.Join(targets, " ")))
