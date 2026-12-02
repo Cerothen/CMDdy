@@ -47,6 +47,10 @@ service cmddy status|start|stop|restart
 tail -f /var/log/cmddy/cmddy.log   # or /var/db/cmddy/log/cmddy.log
 ```
 
+Updates from CMDdy's Updates tab are installed by a root cron job (`/usr/local/etc/cron.d/cmddy-update`) that
+checks `/var/spool/cmddy-update` every minute, downloads the requested release itself, checks it and installs it
+with pkg. CMDdy keeps running as its own account. The last result is in `/var/db/cmddy-update/status.json`.
+
 ## Status dashboard
 
 The CMDdy page under Services shows a status dashboard that refreshes every 15 seconds: Caddy, host counts,

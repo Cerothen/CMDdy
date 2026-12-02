@@ -40,9 +40,13 @@ Administrators only. CMDdy checks the releases of [github.com/Cerothen/CMDdy](ht
   executable (the old one is kept as `cmddy.old` until the next start on Windows), and restarts with Caddy.
   Under systemd, launchd and rc.d the process keeps its PID; a Windows service is restarted by its recovery
   actions.
-- Package installs (.deb, .rpm, Arch, Alpine, OPNsense) update through the package manager when CMDdy runs as
-  root or has passwordless sudo: it starts `cmddy --update` outside the service. Otherwise the Updates tab says
-  CMDdy lacks the permission to install; run `sudo cmddy --update` on the server instead.
+- Package installs (.deb, .rpm, Arch, OPNsense) update without root: CMDdy writes the release tag to
+  `/var/spool/cmddy-update` and the package's root update helper (`cmddy-update.path` on systemd, a cron job on
+  OPNsense / FreeBSD) downloads that release itself, checks its SHA256SUMS and package name, installs it and
+  restarts CMDdy. CMDdy keeps `NoNewPrivileges`; the result is in `/var/lib/cmddy-update/status.json`
+  (`/var/db/cmddy-update` on FreeBSD). Turn it off with `sudo systemctl mask --now cmddy-update.path`. Alpine,
+  and packages without the helper, update when CMDdy runs as root or has passwordless sudo; otherwise run
+  `sudo cmddy --update` on the server.
 - **`cmddy --update`** (command line) downloads and verifies the newest release (`--prerelease` to include
   pre-releases, `--update-to <tag>` for a specific one), stops the CMDdy service, installs it the way CMDdy was
   installed (package manager or executable replacement) and starts the service again.
