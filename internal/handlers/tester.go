@@ -16,9 +16,11 @@ import (
 
 	"github.com/oschwald/maxminddb-golang"
 
+	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/waflog"
 )
 
 // testStep is one rule the simulated request passed through, in Caddy's order.
@@ -140,27 +142,75 @@ func lookupCountry(dbPath string, ip net.IP) (string, error) {
 	return rec.Country.ISOCode, nil
 }
 
+// simInput is the request the decision tree explains: typed in (live), or one recorded
+// in the request history (historical, which adds its status code and time).
+type simInput struct {
+	IP         net.IP
+	Path       string
+	Method     string
+	Country    string
+	Historical bool
+	Status     int
+	At         time.Time
+	Category   string
+}
+
 func (h *Handler) handleTestRequest(w http.ResponseWriter, r *http.Request) {
-	id, err := h.parseID(r)
-	if err != nil {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
-		return
-	}
-	host, ok := h.loadHostForView(w, r, id)
-	if !ok {
-		return
-	}
 	var req struct {
-		IP      string `json:"ip"`
-		Path    string `json:"path"`
-		Country string `json:"country"`
+		IP        string `json:"ip"`
+		Path      string `json:"path"`
+		Method    string `json:"method"`
+		Country   string `json:"country"`
+		Host      string `json:"host"`       // hostname, when the URL names no host id
+		RequestID int64  `json:"request_id"` // a request history row to explain
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	ip := net.ParseIP(strings.TrimSpace(req.IP))
-	if ip == nil {
+	in := simInput{Method: strings.ToUpper(strings.TrimSpace(req.Method)), Country: strings.ToUpper(strings.TrimSpace(req.Country))}
+	var hostID int64
+	if req.RequestID > 0 {
+		if h.reqlog == nil {
+			middleware.ErrorResponse(w, http.StatusServiceUnavailable, "the request history database is not open")
+			return
+		}
+		e, err := h.reqlog.Get(req.RequestID)
+		if err != nil || e.HostID == 0 {
+			middleware.ErrorResponse(w, http.StatusNotFound, "request not found")
+			return
+		}
+		hostID = e.HostID
+		req.IP, req.Path = e.IP, e.Path
+		in.Method, in.Status, in.Category, in.Historical = e.Method, e.Status, e.Category, true
+		in.At = time.UnixMilli(e.TS)
+		if in.Country == "" {
+			in.Country = strings.ToUpper(e.Country)
+		}
+	} else if r.PathValue("id") != "" {
+		id, err := h.parseID(r)
+		if err != nil {
+			middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
+			return
+		}
+		hostID = id
+	} else {
+		name := strings.TrimSpace(req.Host)
+		if name == "" {
+			middleware.ErrorResponse(w, http.StatusBadRequest, "enter a hostname")
+			return
+		}
+		if hostID = h.history.HostID(name); hostID == 0 {
+			middleware.ErrorResponse(w, http.StatusNotFound, "no host serves "+name)
+			return
+		}
+	}
+	host, ok := h.loadHostForView(w, r, hostID)
+	if !ok {
+		return
+	}
+	in.IP = net.ParseIP(strings.TrimSpace(req.IP))
+	if in.IP == nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "enter a valid client IP address")
 		return
 	}
@@ -174,17 +224,130 @@ func (h *Handler) handleTestRequest(w http.ResponseWriter, r *http.Request) {
 	if i := strings.IndexByte(path, '?'); i >= 0 {
 		path = path[:i]
 	}
-	steps, verdict := h.simulate(host, ip, path, strings.ToUpper(strings.TrimSpace(req.Country)))
-	note := ""
+	in.Path = path
+	steps, verdict := h.simulate(host, in)
+	var notes []string
 	if host.Pending {
-		note = "This host has saved changes that are not applied yet, so the running Caddy may still behave the old way."
+		notes = append(notes, "This host has saved changes that are not applied yet, so the running Caddy may still behave the old way.")
 	}
-	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{"steps": steps, "verdict": verdict, "ip": ip.String(), "path": path, "note": note})
+	drift := in.Historical && recordedBlock(in) && !strings.HasPrefix(verdict, "Blocked") && !strings.HasPrefix(verdict, "Shows")
+	if drift {
+		notes = append(notes, "No rule in the current configuration blocks this request. The configuration, the GeoIP database or the ban lists may have changed since it happened ("+in.At.Local().Format("2006-01-02 15:04:05")+").")
+	}
+	out := map[string]interface{}{"steps": steps, "verdict": verdict, "ip": in.IP.String(), "path": path, "method": in.Method,
+		"host_id": host.ID, "host_name": host.Name, "note": strings.Join(notes, " "), "drift": drift, "historical": in.Historical}
+	if in.Historical {
+		out["status"] = in.Status
+		out["time"] = in.At
+	}
+	middleware.JSONResponse(w, http.StatusOK, out)
 }
 
-// simulate walks a request through the host's rules in the order of the generated Caddyfile.
-// It uses the saved settings (which may differ from the running config until applied).
-func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) ([]testStep, string) {
+// recordedBlock reports whether a logged request was turned away by Caddy (a block
+// marker, a rate limit, sign-in or the down page), as opposed to answered by the backend.
+func recordedBlock(in simInput) bool {
+	return strings.HasPrefix(in.Category, "blocked_") || in.Category == "auth" || in.Category == "outage" || in.Status == 429
+}
+
+// matchRoute returns the first enabled route whose path matcher takes path (nil = the host itself).
+func (h *Handler) matchRoute(host *models.Host, path string) (*models.Route, string) {
+	routes, _ := h.db.ListEnabledRoutesByHost(host.ID)
+	for i := range routes {
+		rt := &routes[i]
+		m := strings.TrimSpace(rt.PathMatcher)
+		if m == "" && rt.StripPrefix != "" {
+			m = strings.TrimRight(rt.StripPrefix, "/") + "*"
+		}
+		if m == "" {
+			continue
+		}
+		if ok, _ := pathMatches(path, splitTokens(m)); ok {
+			return rt, m
+		}
+	}
+	return nil, ""
+}
+
+// wafStep explains the web application firewall. CMDdy does not run the Core Rule Set
+// itself (that would need a SecLang engine); it reads the events Coraza already logged.
+func (h *Handler) wafStep(host *models.Host, rt *models.Route, in simInput, add func(rule, result, detail, section string)) (bool, string) {
+	w := host.WAF.Over(h.db.GetWAFSettings())
+	if rt != nil {
+		w = rt.WAF.Over(w)
+	}
+	if host.Type == "l4" || !w.On() {
+		return false, ""
+	}
+	const sec = "Threat Blocking → Web application firewall"
+	var hit *waflog.Event
+	if h.waf != nil {
+		for _, e := range h.waf.List(waflog.Filter{HostID: 0, Limit: 1000}, nil) {
+			if (e.HostID != 0 && e.HostID != host.ID) || !net.ParseIP(e.ClientIP).Equal(in.IP) || e.Path() != in.Path {
+				continue
+			}
+			if in.Historical && (e.Time.Sub(in.At) > time.Minute || in.At.Sub(e.Time) > time.Minute) {
+				continue
+			}
+			ev := e
+			hit = &ev
+			break // newest first
+		}
+	}
+	rules := func(e *waflog.Event) string {
+		var ids []string
+		for _, r := range e.Rules {
+			if r.Scoring && r.ID != caddyfile.WAFMarkerRuleID {
+				ids = append(ids, fmt.Sprintf("%d (%s)", r.ID, r.Msg))
+			}
+		}
+		if len(ids) == 0 {
+			return "no individual rules recorded"
+		}
+		if len(ids) > 4 {
+			ids = append(ids[:4], fmt.Sprintf("+%d more", len(ids)-4))
+		}
+		return "rules " + strings.Join(ids, ", ")
+	}
+	switch {
+	case hit != nil && hit.Blocked && w.Mode == "block":
+		if in.Historical {
+			add("Web application firewall", "block", fmt.Sprintf("Coraza blocked this request: anomaly score %d, %s.", hit.Score, rules(hit)), sec)
+			return true, "Blocked by Web application firewall"
+		}
+		add("Web application firewall", "info", fmt.Sprintf("The firewall blocked this IP on this path at %s (score %d, %s). Whether it blocks again depends on the request's content.", hit.Time.Local().Format("15:04:05"), hit.Score, rules(hit)), sec)
+	case hit != nil:
+		add("Web application firewall", "info", fmt.Sprintf("Coraza scored this request %d (%s) but let it through%s.", hit.Score, rules(hit), map[bool]string{true: " (detection only)"}[w.Mode == "detect"]), sec)
+	case w.Mode == "detect":
+		add("Web application firewall", "pass", "Detection only: the firewall logs matches but never blocks.", sec)
+	case in.Historical:
+		add("Web application firewall", "pass", "No firewall event was recorded for this request (events are kept in memory since CMDdy started).", sec)
+	default:
+		add("Web application firewall", "info", fmt.Sprintf("The Core Rule Set (paranoia %d, threshold %d) inspects the request's headers and body; a typed-in test has none, so it passes here.", w.Paranoia, w.AnomalyThreshold), sec)
+	}
+	return false, ""
+}
+
+// healthAt returns the backend state ("up", "down" or "") of a host now, or at t.
+func (h *Handler) healthAt(host *models.Host, t time.Time) string {
+	if t.IsZero() {
+		st := h.health.Status(host.ID)
+		if st.State == "up" || st.State == "down" {
+			return st.State
+		}
+		return ""
+	}
+	if ev, err := h.db.HealthEventsBefore(host.ID, t.Add(time.Second)); err == nil && ev != nil && (ev.State == "up" || ev.State == "down") {
+		return ev.State
+	}
+	return ""
+}
+
+// simulate walks a request through the host's rules in the order of the generated
+// Caddyfile: firewall, fail2ban, CrowdSec, LAN, IP rules, GeoIP, access list, rate
+// limits, maintenance and down pages, sign-in, then the route and its backend. It uses
+// the current saved settings and live ban lists; nothing is stored per request.
+func (h *Handler) simulate(host *models.Host, in simInput) ([]testStep, string) {
+	ip, path, country := in.IP, in.Path, in.Country
 	var steps []testStep
 	add := func(rule, result, detail, section string) {
 		steps = append(steps, testStep{rule, result, detail, section})
@@ -204,10 +367,28 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 	if host.Type == "l4" {
 		add("Layer 4 host", "info", "L4 hosts match raw connections; only IP rules, CrowdSec and the L4 matcher apply.", "Host editor → L4 Matching")
 	}
+	// The route that takes the path decides which access rules run: its own when it
+	// overrides the host's, otherwise the host's.
+	var rt *models.Route
+	rtMatch := ""
+	if host.Type != "l4" {
+		rt, rtMatch = h.matchRoute(host, path)
+	}
+	acc := host
+	if rt != nil && rt.Overrides() {
+		a := host.WithAccess(rt.Access)
+		acc = &a
+		add("Route "+rtMatch, "info", "This route has its own access control, so its rules apply instead of the host's.", "Host editor → Routes")
+	}
+
+	// Web application firewall (runs before every other rule)
+	if done, verdict := h.wafStep(host, rt, in, add); done {
+		return steps, verdict
+	}
 
 	// fail2ban
-	if host.Fail2BanEnabled && host.Type != "l4" {
-		wl := whitelistTokensH(ts.IgnoreLAN, ts.IgnoreIPs, host.Threat.IgnoreIPs)
+	if acc.Fail2BanEnabled && host.Type != "l4" {
+		wl := whitelistTokensH(ts.IgnoreLAN, ts.IgnoreIPs, acc.Threat.IgnoreIPs)
 		if m, why := ipMatches(ip, wl); m {
 			add("fail2ban", "pass", "Whitelisted ("+why+"), never banned.", "Threat Blocking → fail2ban / host Threat Blocking tab")
 		} else {
@@ -225,7 +406,7 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 				}
 			}
 			if banned == "" {
-				if ext := h.generator.ExternalFail2BanFile(host, gs); ext != "" && fileHasIP(ext, ip) {
+				if ext := h.generator.ExternalFail2BanFile(acc, gs); ext != "" && fileHasIP(ext, ip) {
 					banned = "Listed in the external ban file " + ext
 				}
 			}
@@ -237,8 +418,8 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 	}
 
 	// CrowdSec
-	if host.CrowdSecEnabled {
-		wl := splitTokens(ts.CrowdSecIgnoreIPs, host.Threat.CrowdSecIgnoreIPs)
+	if acc.CrowdSecEnabled {
+		wl := splitTokens(ts.CrowdSecIgnoreIPs, acc.Threat.CrowdSecIgnoreIPs)
 		if m, why := ipMatches(ip, wl); m {
 			add("CrowdSec", "pass", "On the CrowdSec whitelist ("+why+").", "Threat Blocking → CrowdSec")
 		} else if c, err := h.crowdsec(); err != nil {
@@ -259,7 +440,7 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 	}
 
 	// LAN only
-	if host.LANOnly {
+	if acc.LANOnly {
 		if !isPrivate(ip) {
 			return block("LAN only", "Only LAN / private addresses may connect to this host.", "Host editor → Access Control")
 		}
@@ -267,11 +448,11 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 	}
 
 	// IP matcher
-	if host.IPMatchType != "" && strings.TrimSpace(host.IPMatchValues) != "" {
+	if acc.IPMatchType != "" && strings.TrimSpace(acc.IPMatchValues) != "" {
 		var tokens []string
 		src := "the list"
-		if host.IPMatchType == "remote_ip_list" {
-			for _, f := range models.SplitList(host.IPMatchValues) {
+		if acc.IPMatchType == "remote_ip_list" {
+			for _, f := range models.SplitList(acc.IPMatchValues) {
 				p := f
 				if !filepath.IsAbs(p) {
 					p = filepath.Join(h.dataDir, p)
@@ -282,28 +463,30 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 			}
 			src = "the IP list file"
 		} else {
-			tokens = splitTokens(host.IPMatchValues)
+			tokens = splitTokens(acc.IPMatchValues)
 		}
 		m, why := ipMatches(ip, tokens)
 		switch {
-		case host.IPMatchNot && m:
+		case acc.IPMatchNot && m:
 			return block("Client IP restrictions", fmt.Sprintf("The IP matches %s (%s), which is blocked.", src, why), "Host editor → Access Control")
-		case !host.IPMatchNot && !m:
+		case !acc.IPMatchNot && !m:
 			return block("Client IP restrictions", "The IP is not in "+src+" of allowed addresses.", "Host editor → Access Control")
 		default:
 			add("Client IP restrictions", "pass", "Allowed by "+src+".", "")
 		}
 	}
 
-	// GeoIP
-	gsGeo, _ := h.db.GetGlobalSettings()
-	geoMode, geoCountries := models.EffectiveGeoIP(host.GeoIPMode, host.GeoIPCountries, gsGeo)
+	// GeoIP (host rule, or the global one it inherits)
+	geoMode, geoCountries := models.EffectiveGeoIP(acc.GeoIPMode, acc.GeoIPCountries, gs)
 	if host.Type != "l4" && geoMode != "" {
 		if isPrivate(ip) {
 			add("GeoIP country filter", "pass", "LAN addresses always pass the country filter.", "")
 		} else {
 			c := country
 			src := "as entered"
+			if in.Historical && c != "" {
+				src = "as recorded"
+			}
 			if c == "" {
 				var err error
 				c, err = lookupCountry(h.generator.GeoIPDBPath(), ip)
@@ -329,80 +512,38 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 	}
 
 	// IP access list (first matching rule wins)
-	if host.Type != "l4" && host.AccessListID != nil {
-		if al, err := h.db.GetAccessList(*host.AccessListID); err != nil {
-			return block("IP access list", "The linked access list no longer exists, so everyone is denied.", "Host editor → Access Control")
-		} else {
-			decided := ""
-			for i, r := range al.Rules {
-				var m bool
-				var why string
-				switch r.Type {
-				case "any":
-					m, why = true, "everyone"
-				case "lan":
-					m, why = isPrivate(ip), "LAN / private range"
-				case "ip":
-					m, why = ipMatches(ip, splitTokens(r.Value))
-				case "file":
-					var tokens []string
-					for _, f := range strings.Split(r.Value, "\n") {
-						if f = strings.TrimSpace(f); f == "" {
-							continue
-						}
-						if !filepath.IsAbs(f) {
-							f = filepath.Join(h.dataDir, f)
-						}
-						if data, err := os.ReadFile(f); err == nil {
-							tokens = append(tokens, splitTokens(string(data))...)
-						}
-					}
-					m, why = ipMatches(ip, tokens)
-					why = "list file: " + why
-				case "url":
-					var tokens []string
-					for _, u := range splitTokens(r.Value) {
-						if data, err := os.ReadFile(blocklist.FileFor(h.dataDir, u)); err == nil {
-							tokens = append(tokens, splitTokens(string(data))...)
-						}
-					}
-					m, why = ipMatches(ip, tokens)
-					why = "downloaded list: " + why
-				case "host":
-					add(fmt.Sprintf("Access list %q rule %d", al.Name, i+1), "info", "Hostname rule ("+strings.ReplaceAll(r.Value, "\n", ", ")+"): Caddy resolves it when the request arrives, so it can't be tested here; treated as no match.", "")
-					continue
-				}
-				if m {
-					decided = r.Action
-					label := fmt.Sprintf("Access list %q rule %d", al.Name, i+1)
-					if r.Action == "deny" {
-						return block(label, fmt.Sprintf("The client matches (%s) and the rule denies it.", why), "Access Control → IP access lists")
-					}
-					add(label, "pass", fmt.Sprintf("The client matches (%s) and the rule allows it.", why), "")
-					break
-				}
-			}
-			if decided == "" {
-				if al.DefaultAction == "deny" {
-					return block(fmt.Sprintf("Access list %q", al.Name), "No rule matches the client and the list denies everyone else.", "Access Control → IP access lists")
-				}
-				add(fmt.Sprintf("Access list %q", al.Name), "pass", "No rule matches; the list allows everyone else.", "")
-			}
+	if host.Type != "l4" && acc.AccessListID != nil {
+		if st, v, done := h.simulateAccessList(*acc.AccessListID, ip, &steps); done {
+			return st, v
 		}
 	}
 
 	// Rate limits
-	if host.Type != "l4" && host.RateLimit.Mode != "off" {
+	if host.Type != "l4" && acc.RateLimit.Mode != "off" {
 		rs := h.db.GetRateLimitSettings()
 		n := 0
-		if host.RateLimit.Mode == "global" || host.RateLimit.Mode == "both" || (host.RateLimit.Mode == "" && rs.ApplyToAll) {
+		if acc.RateLimit.Mode == "global" || acc.RateLimit.Mode == "both" || (acc.RateLimit.Mode == "" && rs.ApplyToAll) {
 			n += len(rs.Zones)
 		}
-		if host.RateLimit.Mode == "custom" || host.RateLimit.Mode == "both" {
-			n += len(host.RateLimit.Zones)
+		if acc.RateLimit.Mode == "custom" || acc.RateLimit.Mode == "both" {
+			n += len(acc.RateLimit.Zones)
 		}
-		if n > 0 {
+		limited := in.Historical && (in.Status == 429 || in.Category == "blocked_ratelimit")
+		switch {
+		case limited && n > 0:
+			return block("Rate limits", fmt.Sprintf("Caddy answered 429 Too Many Requests: the client went over one of the %d rate limit(s). Limits count live traffic, so a test can't repeat it.", n), "Access Control → Rate limits")
+		case n > 0:
 			add("Rate limits", "info", fmt.Sprintf("%d rate limit(s) apply; a client over a limit gets 429 Too Many Requests.", n), "Access Control → Rate limits")
+		}
+	}
+
+	// Maintenance page (bypass IPs still reach the site)
+	if host.Type != "l4" && h.inMaintenance(host.ID) {
+		if m, why := ipMatches(ip, splitTokens(host.Maintenance.Bypass)); m {
+			add("Maintenance page", "pass", "The host is in maintenance, but this IP bypasses it ("+why+").", "Host editor → Monitoring")
+		} else {
+			add("Maintenance page", "final", "The host is in maintenance, so visitors get the maintenance page (503).", "Host editor → Monitoring")
+			return steps, "Shows the maintenance page"
 		}
 	}
 
@@ -416,36 +557,41 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 		add("Backend down page", "info", "The backend is down but the page isn't showing yet (waiting for the delay, turned off, or not applied).", "Host editor → Health")
 	}
 
-	// Authentication (host level)
-	authDone := false
-	if host.Type != "l4" && host.ForwardAuthID != nil {
-		if st, done, verdict := h.simulateForwardAuth(*host.ForwardAuthID, host.AuthBypassPaths, path, &steps); done {
+	// Authentication (the host's, or the route's own when it overrides)
+	authName := ""
+	authFail := in.Historical && (in.Status == 401 || in.Status == 403 || in.Status == 407 || in.Category == "auth")
+	if host.Type != "l4" && acc.ForwardAuthID != nil {
+		if st, done, verdict := h.simulateForwardAuth(*acc.ForwardAuthID, acc.AuthBypassPaths, path, &steps); done {
 			return st, verdict
 		}
-		authDone = true
-	} else if host.Type != "l4" && host.SecurityPolicyID != nil {
-		pol := h.db.GetSecurityConfig().Policy(*host.SecurityPolicyID)
+		if m, _ := pathMatches(path, splitTokens(acc.AuthBypassPaths)); !m {
+			authName = "Forward auth"
+		}
+	} else if host.Type != "l4" && acc.SecurityPolicyID != nil {
+		pol := h.db.GetSecurityConfig().Policy(*acc.SecurityPolicyID)
 		switch {
 		case pol == nil:
 			return block("caddy-security", "The linked policy no longer exists, so every request gets 401.", "Host editor → Access Control")
 		default:
-			if m, p := pathMatches(path, splitTokens(host.AuthBypassPaths)); m {
+			if m, p := pathMatches(path, splitTokens(acc.AuthBypassPaths)); m {
 				add("caddy-security", "pass", "The path matches the bypass "+p+", no sign-in needed.", "")
 			} else {
 				add("caddy-security", "info", "The visitor must sign in through the portal of policy "+pol.Name+" with an allowed role.", "Access Control → caddy-security")
+				authName = "caddy-security"
 			}
 		}
-		authDone = true
-	} else if host.Type != "l4" && host.BasicAuthGroupID != nil {
-		if m, p := pathMatches(path, splitTokens(host.AuthBypassPaths)); m {
+	} else if host.Type != "l4" && acc.BasicAuthGroupID != nil {
+		if m, p := pathMatches(path, splitTokens(acc.AuthBypassPaths)); m {
 			add("Basic auth", "pass", "The path matches the bypass "+p+", no password needed.", "")
 		} else {
 			add("Basic auth", "info", "The visitor must enter a username and password from the linked group.", "Host editor → Access Control")
+			authName = "Basic auth"
 		}
-		authDone = true
-	}
-	if !authDone && host.Type != "l4" {
+	} else if host.Type != "l4" {
 		add("Authentication", "pass", "No sign-in on this host.", "")
+	}
+	if authFail && authName != "" {
+		return block(authName, fmt.Sprintf("The request got %d: the visitor was not signed in (or lacked the required role), so the sign-in check turned it away.", in.Status), "Host editor → Access Control")
 	}
 
 	// Routing
@@ -453,31 +599,136 @@ func (h *Handler) simulate(host *models.Host, ip net.IP, path, country string) (
 		add("Destination", "final", fmt.Sprintf("Proxied to %s:%s.", host.DestHost, host.DestPort), "")
 		return steps, "Allowed"
 	}
-	routes, _ := h.db.ListEnabledRoutesByHost(host.ID)
-	for _, rt := range routes {
-		m := strings.TrimSpace(rt.PathMatcher)
-		if m == "" && rt.StripPrefix != "" {
-			m = strings.TrimRight(rt.StripPrefix, "/") + "*"
+	if rt != nil && rt.ForwardAuthID != nil && !rt.Overrides() {
+		if st, done, verdict := h.simulateForwardAuth(*rt.ForwardAuthID, rt.AuthBypassPaths, path, &steps); done {
+			return st, verdict
 		}
-		if m == "" {
-			continue
+		if authFail {
+			if m, _ := pathMatches(path, splitTokens(rt.AuthBypassPaths)); !m {
+				return block("Forward auth", fmt.Sprintf("The request got %d from this route's sign-in check.", in.Status), "Host editor → Routes")
+			}
 		}
-		if ok, _ := pathMatches(path, splitTokens(m)); ok {
-			if rt.ForwardAuthID != nil {
-				if st, done, verdict := h.simulateForwardAuth(*rt.ForwardAuthID, rt.AuthBypassPaths, path, &steps); done {
-					return st, verdict
+	}
+	dest := ""
+	switch {
+	case rt != nil:
+		dest = routeDest(rt.Type, rt.DestScheme, rt.DestHost, rt.DestPort, rt.RootDir)
+		add("Route "+rtMatch, "pass", "Handled by this route: "+dest, "Host editor → Routes")
+	case host.Type != "reverse_proxy" || host.DestHost != "":
+		dest = routeDest(host.Type, host.DestScheme, host.DestHost, host.DestPort, host.RootDir)
+		add("Host upstream", "pass", "Handled by the host itself: "+dest, "")
+	default:
+		add("No handler", "block", "No route matches this path and the host has no upstream, so Caddy returns an empty response.", "Host editor → Routes")
+		return steps, "No route matches"
+	}
+
+	// Backend health (now, or at the time of a recorded request)
+	proxied := (rt != nil && rt.Type == "reverse_proxy") || (rt == nil && host.Type == "reverse_proxy")
+	if proxied {
+		state := h.healthAt(host, in.At)
+		when := "now"
+		if in.Historical {
+			when = "at that time"
+		}
+		switch {
+		case state == "down" && in.Historical && (in.Status == 502 || in.Status == 503 || in.Status == 504 || in.Status == 0):
+			return block("Backend health", fmt.Sprintf("The backend was down %s, so Caddy answered %d.", when, in.Status), "Host editor → Health")
+		case state == "down":
+			add("Backend health", "info", "The backend is down "+when+"; requests get 502 Bad Gateway.", "Host editor → Health")
+		case state == "up":
+			add("Backend health", "pass", "The backend was up "+when+".", "")
+		default:
+			add("Backend health", "skip", "No health state is recorded for this backend (no active check).", "Host editor → Health")
+		}
+	}
+
+	// Backend response
+	if in.Historical {
+		switch {
+		case in.Status == 0:
+			add("Backend response", "final", "The connection closed before a response was sent.", "")
+			return steps, "Connection closed"
+		case in.Status >= 400 && !recordedBlock(in):
+			if in.Status >= 502 && in.Status <= 504 && proxied {
+				add("Backend response", "block", fmt.Sprintf("Caddy answered %d: the backend could not be reached or timed out (the health check had not marked it down).", in.Status), "")
+				return steps, fmt.Sprintf("Backend unreachable (%d)", in.Status)
+			}
+			add("Backend response", "block", fmt.Sprintf("Every Caddy check passes, so the backend application itself answered %d.", in.Status), "")
+			return steps, fmt.Sprintf("Rejected by the backend application (%d)", in.Status)
+		case in.Status > 0 && !recordedBlock(in):
+			add("Backend response", "final", fmt.Sprintf("The backend answered %d.", in.Status), "")
+		}
+	} else {
+		steps[len(steps)-1].Result = "final"
+	}
+	return steps, "Allowed"
+}
+
+// simulateAccessList runs an IP access list (first matching rule wins).
+func (h *Handler) simulateAccessList(id int64, ip net.IP, steps *[]testStep) ([]testStep, string, bool) {
+	add := func(rule, result, detail, section string) {
+		*steps = append(*steps, testStep{rule, result, detail, section})
+	}
+	block := func(rule, detail, section string) ([]testStep, string, bool) {
+		add(rule, "block", detail, section)
+		return *steps, "Blocked by " + rule, true
+	}
+	al, err := h.db.GetAccessList(id)
+	if err != nil {
+		return block("IP access list", "The linked access list no longer exists, so everyone is denied.", "Host editor → Access Control")
+	}
+	for i, r := range al.Rules {
+		var m bool
+		var why string
+		switch r.Type {
+		case "any":
+			m, why = true, "everyone"
+		case "lan":
+			m, why = isPrivate(ip), "LAN / private range"
+		case "ip":
+			m, why = ipMatches(ip, splitTokens(r.Value))
+		case "file":
+			var tokens []string
+			for _, f := range strings.Split(r.Value, "\n") {
+				if f = strings.TrimSpace(f); f == "" {
+					continue
+				}
+				if !filepath.IsAbs(f) {
+					f = filepath.Join(h.dataDir, f)
+				}
+				if data, err := os.ReadFile(f); err == nil {
+					tokens = append(tokens, splitTokens(string(data))...)
 				}
 			}
-			add("Route "+m, "final", "Handled by this route: "+routeDest(rt.Type, rt.DestScheme, rt.DestHost, rt.DestPort, rt.RootDir), "Host editor → Routes")
-			return steps, "Allowed"
+			m, why = ipMatches(ip, tokens)
+			why = "list file: " + why
+		case "url":
+			var tokens []string
+			for _, u := range splitTokens(r.Value) {
+				if data, err := os.ReadFile(blocklist.FileFor(h.dataDir, u)); err == nil {
+					tokens = append(tokens, splitTokens(string(data))...)
+				}
+			}
+			m, why = ipMatches(ip, tokens)
+			why = "downloaded list: " + why
+		case "host":
+			add(fmt.Sprintf("Access list %q rule %d", al.Name, i+1), "info", "Hostname rule ("+strings.ReplaceAll(r.Value, "\n", ", ")+"): Caddy resolves it when the request arrives, so it can't be tested here; treated as no match.", "")
+			continue
+		}
+		if m {
+			label := fmt.Sprintf("Access list %q rule %d", al.Name, i+1)
+			if r.Action == "deny" {
+				return block(label, fmt.Sprintf("The client matches (%s) and the rule denies it.", why), "Access Control → IP access lists")
+			}
+			add(label, "pass", fmt.Sprintf("The client matches (%s) and the rule allows it.", why), "")
+			return nil, "", false
 		}
 	}
-	if hasRoot := host.Type != "reverse_proxy" || host.DestHost != ""; hasRoot {
-		add("Host upstream", "final", "Handled by the host itself: "+routeDest(host.Type, host.DestScheme, host.DestHost, host.DestPort, host.RootDir), "")
-		return steps, "Allowed"
+	if al.DefaultAction == "deny" {
+		return block(fmt.Sprintf("Access list %q", al.Name), "No rule matches the client and the list denies everyone else.", "Access Control → IP access lists")
 	}
-	add("No handler", "block", "No route matches this path and the host has no upstream, so Caddy returns an empty response.", "Host editor → Routes")
-	return steps, "No route matches"
+	add(fmt.Sprintf("Access list %q", al.Name), "pass", "No rule matches; the list allows everyone else.", "")
+	return nil, "", false
 }
 
 func (h *Handler) simulateForwardAuth(faID int64, bypass, path string, steps *[]testStep) ([]testStep, bool, string) {

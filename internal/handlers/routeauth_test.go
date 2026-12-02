@@ -126,6 +126,7 @@ func TestViewerCannotChangeAnything(t *testing.T) {
 	// Read-only probes a viewer may run on hosts they can see (checked per host).
 	viewProbes := map[string]bool{
 		"POST /api/hosts/{id}/test-request": true,
+		"POST /api/test-request":            true,
 		"POST /api/hosts/{id}/health/check": true,
 	}
 	for _, r := range h.routes {
