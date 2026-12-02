@@ -529,6 +529,55 @@
     wrap.appendChild(b);
   }
 
+  // Data tables (every page except Sites & Routes): the last column stays reachable when
+  // it holds row actions (sticky, opaque), addresses and hashes use a monospace font
+  // (fingerprints get a copy button), and long tables get a search box in a toolbar.
+  const MONO_RE = /^(?:\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?(?::\d{1,5})?|[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?:\/\d{1,3})?|(?:[0-9A-F]{2}:){15,}[0-9A-F]{2}|[0-9a-f]{40,64})$/i;
+  const TABLE_SKIP_ROUTES = ['sites', 'requests', 'audit', 'logs'];
+  const pendingTables = new Set();
+  function enhanceTables(root) {
+    if (TABLE_SKIP_ROUTES.includes(state.currentRoute)) return;
+    const first = !pendingTables.size;
+    if (root.closest) { const tb = root.closest('.table-wrap table'); if (tb) pendingTables.add(tb); }
+    root.querySelectorAll('.table-wrap table').forEach((tb) => pendingTables.add(tb));
+    if (first && pendingTables.size) setTimeout(flushTables, 0);
+  }
+  function flushTables() {
+    const tables = [...pendingTables].filter((tb) => tb.isConnected);
+    pendingTables.clear();
+    tables.forEach((table) => {
+      const rows = [...table.querySelectorAll(':scope > tbody > tr')];
+      const acts = rows.filter((tr) => tr.lastElementChild && tr.lastElementChild.querySelector('.btn, .menu-wrap'));
+      if (acts.length && acts.length >= rows.filter((tr) => tr.children.length > 1).length) {
+        table.classList.add('has-actions');
+        rows.forEach((tr) => { if (tr.lastElementChild && tr.children.length > 1) tr.lastElementChild.classList.add('col-actions'); });
+        const th = table.querySelector(':scope > thead > tr > th:last-child');
+        if (th) th.classList.add('col-actions');
+      }
+      table.querySelectorAll(':scope > tbody > tr > td').forEach((td) => {
+        if (td.dataset.monoChecked || td.children.length > 1) return;
+        td.dataset.monoChecked = '1';
+        const v = td.textContent.trim();
+        if (!v || !MONO_RE.test(v)) return;
+        td.classList.add('mono');
+        if (/:.*:.*:/.test(v) && v.length > 40 && !td.querySelector('.copy-btn')) td.insertAdjacentHTML('beforeend', copyHtml(v, 'Copy fingerprint'));
+      });
+      const wrap = table.closest('.table-wrap');
+      if (rows.length < 10 || table.dataset.nofilter !== undefined || !wrap) return;
+      let bar = wrap.previousElementSibling && wrap.previousElementSibling.classList.contains('table-toolbar') ? wrap.previousElementSibling : null;
+      if (!bar) {
+        wrap.insertAdjacentHTML('beforebegin', `<div class="table-toolbar"><input type="search" class="tt-search input-sm" placeholder="${esc(t('Filter rows...'))}" aria-label="${esc(t('Filter rows'))}"></div>`);
+        bar = wrap.previousElementSibling;
+        bar.querySelector('input').addEventListener('input', () => filterRows(table, bar));
+      }
+      filterRows(table, bar);
+    });
+  }
+  function filterRows(table, bar) {
+    const q = bar.querySelector('input').value.trim().toLowerCase();
+    table.querySelectorAll(':scope > tbody > tr').forEach((tr) => { tr.classList.toggle('hidden', Boolean(q) && !tr.textContent.toLowerCase().includes(q)); });
+  }
+
   // Applied to everything drawn on any page or dialog.
   function enhanceUI(root) {
     if (!root || !root.querySelectorAll) return;
@@ -541,6 +590,7 @@
       inp.insertAdjacentHTML('afterend', copyHtml(inp.value));
       inp.addEventListener('input', () => { inp.nextElementSibling.dataset.copy = inp.value; });
     });
+    enhanceTables(root);
     all('details.card-fold[id]').forEach((d) => {
       if (d.dataset.foldBound) return;
       d.dataset.foldBound = '1';
