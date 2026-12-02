@@ -31,6 +31,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/notify"
 	"github.com/Cerothen/CMDdy/internal/plugins"
 	"github.com/Cerothen/CMDdy/internal/reqlog"
+	"github.com/Cerothen/CMDdy/internal/sysinfo"
 	"github.com/Cerothen/CMDdy/internal/threat"
 	"github.com/Cerothen/CMDdy/internal/tunnel"
 	"github.com/Cerothen/CMDdy/internal/updater"
@@ -67,6 +68,8 @@ type Handler struct {
 	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
 	// wipes the data directory after shutting down, then starts again.
 	resetPending atomic.Bool
+	// sys samples host OS statistics for the dashboard's system widgets.
+	sys sysinfo.Sampler
 
 	applyMu sync.Mutex // serialises generate + reload/start
 	// buildJob is the background Caddy build (setup guide or Build Center).
@@ -381,6 +384,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/setup/caddy-build", adminMw(h.handleSetupBuildStart))
 	mux.Handle("POST /api/setup/complete", adminMw(h.handleSetupComplete))
 	mux.Handle("POST /api/system/reset", adminMw(h.handleFactoryReset))
+	mux.Handle("GET /api/dashboard/system", authed(h.handleSystemInfo))
 	mux.Handle("PUT /api/settings/status-page", adminMw(h.handleSaveStatusPage))
 	mux.Handle("GET /api/dashboard/stats", authed(h.handleDashboardStats))
 	mux.Handle("GET /api/settings/tunnel", authed(h.handleGetTunnel))
