@@ -273,24 +273,31 @@
 
   // Proper Case for headers and labels: every word capitalised except short connecting
   // words, with technical acronyms and brand names kept as they are written.
-  const PC_SMALL = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'so', 'yet', 'as', 'at', 'by', 'in', 'of', 'on', 'to', 'up', 'via', 'per', 'vs', 'from', 'with', 'into', 'over', 'than', 'off']);
-  const PC_KEEP = ['SSH', 'TLS', 'SSL', 'API', 'IP', 'IPs', 'URL', 'URLs', 'URI', 'DNS', 'DNS-01', 'HTTP', 'HTTPS', 'TCP', 'UDP', 'L4', 'WAF', 'JSON', 'YAML', 'PEM', 'CIDR', 'SNI', 'ALPN', 'ACME', 'CA', 'OIDC', 'SAML', 'SSO', 'TOTP', 'LAN', 'ID', 'IdP', 'UI', 'CPU', 'CRS', 'XML', 'HTML', 'HSTS', 'PROXY', 'GeoIP', 'GeoLite2', 'MaxMind', 'SQLite', 'Caddyfile', 'CMDdy', 'CrowdSec', 'Coraza', 'SecLang', 'xcaddy', 'fail2ban', 'caddy-security', 'caddy-l4', 'OpenSSH', 'plink.exe', 'WebSocket', 'Let\'s', 'Encrypt', 'Go', 'ms', 'h', 's', '5xx', '4xx', '2FA'];
+  const PC_SMALL = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'so', 'yet', 'as', 'at', 'by', 'in', 'of', 'on', 'to', 'up', 'via', 'per', 'vs', 'from', 'with', 'into', 'over', 'than']);
+  const PC_KEEP = ['SSH', 'TLS', 'SSL', 'API', 'IP', 'IPs', 'URL', 'URLs', 'URI', 'DNS', 'DNS-01', 'HTTP', 'HTTPS', 'TCP', 'UDP', 'L4', 'WAF', 'JSON', 'YAML', 'PEM', 'CIDR', 'SNI', 'ALPN', 'ACME', 'CA', 'OIDC', 'SAML', 'SSO', 'TOTP', 'LAN', 'ID', 'IdP', 'UI', 'CPU', 'CRS', 'XML', 'HTML', 'HSTS', 'PROXY', 'GeoIP', 'GeoLite2', 'MaxMind', 'SQLite', 'Caddyfile', 'CMDdy', 'CrowdSec', 'Coraza', 'SecLang', 'xcaddy', 'fail2ban', 'caddy-security', 'caddy-l4', 'OpenSSH', 'plink.exe', 'WebSocket', 'Let\'s', 'Go', 'ms', '5xx', '4xx', '2FA', 'HTTP(S)', 'forward_auth', 'nginx'];
   const PC_MAP = new Map(PC_KEEP.map((w) => [w.toLowerCase(), w]));
+  const PC_HYPHEN = PC_KEEP.filter((w) => w.includes('-'));
   function toProperCase(s) {
-    const words = String(s).split(/(\s+|\/|-(?=[a-z]))/);
+    // Hyphenated names (caddy-security, DNS-01) are protected before words are split.
+    let str = String(s);
+    PC_HYPHEN.forEach((w, i) => { str = str.split(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')).join(`\u0001${i}\u0001`); });
+    const words = str.split(/(\s+|\/|-(?=[a-z]))/);
     let idx = 0;
+    let prev = '';
     const real = words.filter((w) => /\w/.test(w)).length;
     return words.map((w) => {
-      if (!/\w/.test(w)) return w;
+      if (!/\w/.test(w)) { prev = w; return w; }
       idx += 1;
+      const afterHyphen = prev === '-';
+      prev = w;
       const m = w.match(/^([("'“]*)(.*?)([)"'”.,:;?!]*)$/);
       const [, pre, core, post] = m;
       const keep = PC_MAP.get(core.toLowerCase());
       if (keep) return pre + keep + post;
-      if (/[A-Z].*[A-Z]|\d|[{}<>_.]/.test(core)) return w;
-      if (idx > 1 && idx < real && PC_SMALL.has(core.toLowerCase())) return pre + core.toLowerCase() + post;
+      if (/[A-Z].*[A-Z]|\d|[{}<>_.&;]/.test(core)) return w;
+      if (!afterHyphen && idx > 1 && idx < real && PC_SMALL.has(core.toLowerCase())) return pre + core.toLowerCase() + post;
       return pre + core.charAt(0).toUpperCase() + core.slice(1) + post;
-    }).join('');
+    }).join('').replace(/\u0001(\d+)\u0001/g, (m, i) => PC_HYPHEN[Number(i)]);
   }
   window.cmddyProperCase = toProperCase;
 
@@ -900,16 +907,16 @@
     const o = (v, l, cur) => `<option value="${v}"${String(cur) === String(v) ? ' selected' : ''}>${esc(l)}</option>`;
     const rows = d.hosts.map((h) => `<tr><td>${esc(h.name)}</td><td>${h.mode === 'off' ? '<span class="badge badge-muted">off</span>' : `<span class="badge ${h.mode === 'block' ? 'badge-accent' : 'badge-warning'}">${esc(WAF_MODES[h.mode] || h.mode)}</span>`}</td>
       <td class="muted small">${h.inherits ? 'global default' : 'set on the host'}${h.routes_own ? `, ${h.routes_own} route${h.routes_own === 1 ? '' : 's'} with their own` : ''}</td></tr>`).join('');
-    el.innerHTML = `<div class="card-header"><div><h3>Web application firewall ${needsBadge('waf', d.available)}</h3>
+    el.innerHTML = `<div class="card-header"><div><h3>Web Application Firewall ${needsBadge('waf', d.available)}</h3>
         <p class="muted">Coraza with the OWASP Core Rule Set. These are the defaults: each host inherits them or sets its own (host editor → Threat Blocking), and each route inherits its host's or sets its own. Start with <strong>Detect only</strong>, check the logs for false alarms, then switch to <strong>Block</strong>.</p></div></div>
       <fieldset class="plain-fieldset" ${editable && d.available ? '' : 'disabled'}>
       <div class="form-row">
-        <div class="form-group"><label>Default for hosts</label><select id="waf-mode">${Object.entries(WAF_MODES).map(([k, l]) => o(k, l, w.mode)).join('')}</select></div>
-        <div class="form-group"><label>Paranoia level</label><select id="waf-pl">${[1, 2, 3, 4].map((n) => o(n, String(n), w.paranoia)).join('')}</select></div>
-        <div class="form-group"><label>Anomaly threshold</label><input type="number" id="waf-th" min="1" max="1000" value="${Number(w.anomaly_threshold)}"></div>
+        <div class="form-group"><label>Default for Hosts</label><select id="waf-mode">${Object.entries(WAF_MODES).map(([k, l]) => o(k, l, w.mode)).join('')}</select></div>
+        <div class="form-group"><label>Paranoia Level</label><select id="waf-pl">${[1, 2, 3, 4].map((n) => o(n, String(n), w.paranoia)).join('')}</select></div>
+        <div class="form-group"><label>Anomaly Threshold</label><input type="number" id="waf-th" min="1" max="1000" value="${Number(w.anomaly_threshold)}"></div>
       </div>
-      <div class="form-group"><label>Turn off rules everywhere <span class="muted small">(ids or ranges)</span></label><input type="text" id="waf-ex" class="code-input" value="${esc(w.exclude_rules || '')}"></div>
-      <div class="form-group"><label>Extra directives <span class="muted small">(SecLang)</span></label><textarea id="waf-dir" rows="2" class="code-input">${esc(w.directives || '')}</textarea></div>
+      <div class="form-group"><label>Turn Off Rules Everywhere <button type="button" class="info-btn" data-info="Ids or ranges" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="waf-ex" class="code-input" value="${esc(w.exclude_rules || '')}"></div>
+      <div class="form-group"><label>Extra Directives <button type="button" class="info-btn" data-info="SecLang" aria-label="More information" aria-expanded="false">&#9432;</button></label><textarea id="waf-dir" rows="2" class="code-input">${esc(w.directives || '')}</textarea></div>
       ${editable && d.available ? '<div class="form-actions"><button type="button" class="btn btn-primary" id="waf-save">Save firewall defaults</button></div>' : ''}
       </fieldset>
       ${rows ? `<h4>Hosts</h4><div class="table-wrap"><table class="table"><thead><tr><th>Host</th><th>Firewall</th><th>Set by</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
@@ -955,14 +962,14 @@
         <td class="mono small">${x.variable ? esc(x.variable) : '<span class="muted">whole rule</span>'}</td>
         <td class="small">${esc(x.note || '')}<div class="muted small">${esc(x.created_by || '')} ${esc(formatTime(x.created_at))}</div></td>
         <td>${x.can_edit ? `<button type="button" class="btn btn-danger btn-sm waf-ex-del" data-id="${Number(x.id)}">Remove</button>` : ''}</td></tr>`).join('');
-    el.innerHTML = `<div class="card-header"><div><h3>Firewall events</h3>
+    el.innerHTML = `<div class="card-header"><div><h3>Firewall Events</h3>
         <p class="muted">Requests the firewall scored since CMDdy started (the last 1,000). <strong>Explain</strong> shows which rules matched and why; if the request was legitimate, add a narrow exclusion from there.</p></div>
-        <div class="btn-row"><label class="small"><input type="checkbox" id="waf-ev-blocked" ${wafEvents.blocked ? 'checked' : ''}> Blocked only</label>
+        <div class="btn-row"><label class="small"><input type="checkbox" id="waf-ev-blocked" ${wafEvents.blocked ? 'checked' : ''}> Blocked Only</label>
         <button type="button" class="btn btn-secondary btn-sm" id="waf-ev-refresh">Refresh</button></div></div>
-      ${events.length ? `${top ? `<h4>Most frequent rules</h4><ul class="plain-list">${top}</ul>` : ''}
+      ${events.length ? `${top ? `<h4>Most Frequent Rules</h4><ul class="plain-list">${top}</ul>` : ''}
         <div class="table-wrap"><table class="table"><thead><tr><th>Time</th><th>Host</th><th>Client</th><th>Request</th><th>Result</th><th>Rules</th><th></th></tr></thead><tbody>${evRows}</tbody></table></div>`
     : `<p class="muted">${d.available ? 'No firewall events yet. Hosts with the firewall in Detect only or Block mode show their matches here.' : 'The running Caddy has no firewall plugin.'}</p>`}
-      <h4>Rule exclusions</h4>
+      <h4>Rule Exclusions</h4>
       ${excl.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Rule</th><th>Host</th><th>Path</th><th>Variable</th><th>Note</th><th></th></tr></thead><tbody>${exRows}</tbody></table></div>`
     : '<p class="muted">None. Exclusions you add from an event appear here and take effect on Apply.</p>'}`;
     el.querySelector('#waf-ev-refresh').onclick = loadWAFEvents;
@@ -997,7 +1004,7 @@
     const ov = openOverlay('Why the firewall matched this request', `
       <p><span class="mono">${esc(e.uri || '')}</span> from <span class="mono">${esc(e.client_ip || '')}</span> on ${esc(e.host_name || 'an unknown host')}, ${esc(formatTime(e.time))}.</p>
       <p>${why}</p>
-      ${rules.length ? `<h4>Rules that added to the score</h4>${ruleHtml}` : '<p class="muted">No scoring rule was logged for this request.</p>'}
+      ${rules.length ? `<h4>Rules That Added to the Score</h4>${ruleHtml}` : '<p class="muted">No scoring rule was logged for this request.</p>'}
       <p class="muted small">Only add an exclusion when the request was legitimate. The narrowest one (this host, this path, this variable) keeps the rule working everywhere else.</p>`, { large: true });
     ov.$$('.waf-fp').forEach((b) => {
       b.onclick = () => {
@@ -1006,8 +1013,8 @@
         b.classList.add('hidden');
         box.innerHTML = `<div class="form-row">
             <div class="form-group"><label>Where</label><select class="waf-fp-host">${e.host_id ? `<option value="${Number(e.host_id)}">${esc(e.host_name || 'This host')} only</option>` : ''}<option value="0">Every host</option></select></div>
-            <div class="form-group"><label>Paths starting with <span class="muted small">(empty: all paths)</span></label><input type="text" class="waf-fp-path mono" value="${esc(e.suggested_path || '')}"></div>
-            <div class="form-group"><label>Only for <span class="muted small">(empty: the whole rule)</span></label><input type="text" class="waf-fp-var mono" value="${esc(r.variable || '')}" placeholder="ARGS:name"></div>
+            <div class="form-group"><label>Paths Starting With <button type="button" class="info-btn" data-info="Empty: all paths" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" class="waf-fp-path mono" value="${esc(e.suggested_path || '')}"></div>
+            <div class="form-group"><label>Only For <button type="button" class="info-btn" data-info="Empty: the whole rule" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" class="waf-fp-var mono" value="${esc(r.variable || '')}" placeholder="ARGS:name"></div>
           </div>
           <div class="form-group"><label>Note</label><input type="text" class="waf-fp-note" placeholder="Why this is safe"></div>
           <div class="btn-row"><button type="button" class="btn btn-primary btn-sm waf-fp-add">Add exclusion for rule ${Number(r.id)}</button>
@@ -1138,7 +1145,7 @@
     el.classList.remove('hidden');
     el.innerHTML = `<div class="missing-banner" role="alert">
         <div class="missing-banner-head"><span class="missing-banner-icon" aria-hidden="true">&#9888;</span>
-          <div><h3>Not all configured features are running</h3>
+          <div><h3>Not All Configured Features Are Running</h3>
           <p>The Caddy executable in use (<span class="mono small">${esc(d.caddy_bin || '')}</span>) lacks ${d.missing.length === 1 ? 'a plugin' : `${d.missing.length} plugins`}, so ${d.missing.length === 1 ? 'this feature is' : 'these features are'} left out of the running Caddyfile. The settings are kept and take effect once a Caddy with the plugins is in use.</p></div></div>
         ${missingListHtml(d.missing)}
         <div class="form-actions">${isAdmin() ? '<button type="button" class="btn btn-primary" id="dash-missing-build">Build Caddy with these plugins</button>' : ''}<a class="btn btn-secondary" href="#/build">Open Build Center</a></div>
@@ -1184,7 +1191,7 @@
           ${!d.diff_hidden && df.added + df.removed > 0 ? '<p class="muted small">Credentials (DNS tokens, API keys, client secrets, password hashes) are shown as [redacted].</p>' : ''}
         </details>
         <div class="modal-footer">
-          <label class="toggle-label small review-skip"><input type="checkbox" id="rv-skip"> Apply straight away next time (turn the review back on in Settings > Caddy)</label>
+          <label class="toggle-label small review-skip"><input type="checkbox" id="rv-skip"> Apply Straight Away Next Time <button type="button" class="info-btn" data-info="Turn the review back on in Settings > Caddy." aria-label="More information" aria-expanded="false">&#9432;</button></label>
           <button type="button" class="btn btn-secondary" id="rv-cancel">Cancel</button>
           <button type="button" class="btn btn-primary" id="rv-apply">Apply now</button>
         </div>`, { xl: true, onClose: () => resolve(result) });
@@ -1592,7 +1599,7 @@
       const inCat = (c) => list.filter((t) => catOf(t) === c);
       return `<div class="card tpl-group"><div class="card-header"><h3>${title}</h3></div>${list.length ? cats.map((c) => `<div class="tpl-cat" data-cat="${esc(c)}"><h4 class="sub-head">${esc(c)}</h4><div class="site-list">${inCat(c).map(card).join('')}</div></div>`).join('') : '<p class="muted">None yet.</p>'}</div>`;
     };
-    main.innerHTML = `<div class="card"><div class="card-header"><div><h3>Template library</h3>
+    main.innerHTML = `<div class="card"><div class="card-header"><div><h3>Template Library</h3>
         <p class="muted small">Start hosts and routes from a template: pick one, fill in the blanks, done. Save your own from any host (Sites &amp; Routes → Save as template). Templates move between CMDdy installations as JSON files; access lists, basic auth groups and sign-in providers are matched by name.</p></div>
         <div class="btn-row">${editable ? '<button type="button" class="btn btn-secondary btn-sm" id="tpl-new">New template</button><label class="btn btn-secondary btn-sm">Import<input type="file" id="tpl-import" accept=".json,application/json" hidden></label>' : ''}
           <button type="button" class="btn btn-secondary btn-sm" id="tpl-export-sel" disabled>Export selected</button>
@@ -1703,7 +1710,7 @@
     const ov = openOverlay(`New ${t.kind} from "${esc(t.name)}"`, `<form id="tpl-use-form">
       ${t.description ? `<div class="info-banner">${esc(t.description)}</div>` : ''}
       ${tplRouteCount(t) ? `<p class="muted small">Also creates ${tplRouteCount(t)} route${tplRouteCount(t) === 1 ? '' : 's'}: ${t.body.routes.map((r) => esc(r.path_matcher || '')).join(', ')}</p>` : ''}
-      ${t.kind === 'route' ? `<div class="form-group"><label>Add to host</label><select id="tpl-host">${hosts.map((h) => `<option value="${h.id}">${esc(h.name)}</option>`).join('')}</select></div>` : ''}
+      ${t.kind === 'route' ? `<div class="form-group"><label>Add to Host</label><select id="tpl-host" data-search>${hosts.map((h) => `<option value="${h.id}">${esc(h.name)}</option>`).join('')}</select></div>` : ''}
       ${t.variables.map((v) => `<div class="form-group"><label>${esc(v.label || v.name)}${v.required ? ' *' : ''}</label>
         <input type="text" data-var="${esc(v.name)}" value="${esc(v.default || '')}" ${v.required ? 'required' : ''}>${v.help ? `<p class="muted small">${esc(v.help)}</p>` : ''}</div>`).join('')}
       <div class="form-actions"><button type="submit" class="btn btn-primary">Create ${t.kind}</button></div></form>`);
@@ -1807,7 +1814,7 @@
       </div>
       <div class="tab-pane active" data-pane="edit">
       <div class="form-row"><div class="form-group"><label>Name</label><input type="text" id="te-name" value="${esc(copy ? `${t.name} (copy)` : t.name)}" required maxlength="100"></div>
-        <div class="form-group"><label>Makes a</label><select id="te-kind"><option value="host"${t.kind === 'host' ? ' selected' : ''}>host</option><option value="route"${t.kind === 'route' ? ' selected' : ''}>route</option></select></div></div>
+        <div class="form-group"><label>Template Type</label><select id="te-kind"><option value="host"${t.kind === 'host' ? ' selected' : ''}>host</option><option value="route"${t.kind === 'route' ? ' selected' : ''}>route</option></select></div></div>
       <div class="form-group"><label>Description</label><input type="text" id="te-desc" value="${esc(t.description || '')}" maxlength="1000"></div>
       <div class="form-group"><label>Variables <span class="muted small">(one per line: <span class="mono">name | Label | default | required</span>)</span></label>
         <textarea id="te-vars" rows="4" class="mono small">${esc(t.variables.map((v) => [v.name, v.label || '', v.default || '', v.required ? 'required' : ''].join(' | ')).join('\n'))}</textarea></div>
@@ -1849,7 +1856,7 @@
   }
 
   // ========== My account (sign-in security, API tokens, API reference) ==========
-  const ACCOUNT_TABS = [['security', 'Sign-in security'], ['tokens', 'API tokens'], ['api', 'API reference']];
+  const ACCOUNT_TABS = [['security', 'Sign-In Security'], ['tokens', 'API Tokens'], ['api', 'API Reference']];
   // accountTabs fills root with the account tabs; onTab runs after each switch.
   function accountTabs(root, first, onTab) {
     root.innerHTML = `<div class="tabs settings-tabs account-tabs">${ACCOUNT_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
@@ -1886,7 +1893,7 @@
   async function loadAccountSecurity(pane) {
     let st = { enabled: false };
     try { st = await API.get('/api/me/2fa'); } catch { /* shown as off */ }
-    pane.innerHTML = `<div class="card"><div class="card-header"><h3>Two-factor sign-in</h3></div>
+    pane.innerHTML = `<div class="card"><div class="card-header"><h3>Two-Factor Sign-In</h3></div>
         <p>${st.enabled ? '<span class="badge badge-accent">On</span> Signing in needs a code from your authenticator app.' : 'Off. Signing in needs only your password.'}</p>
         <div class="form-actions"><button type="button" class="btn btn-secondary" id="acc-2fa">${st.enabled ? 'Manage' : 'Set up'} two-factor sign-in</button></div></div>
       <div id="passkeys-card"></div>
@@ -1921,15 +1928,15 @@
         <td>${t.last_used_at ? `${esc(formatTime(t.last_used_at))}<div class="muted small">${esc(t.last_used_ip || '')}</div>` : '<span class="muted">never</span>'}</td>
         <td><button type="button" class="btn btn-danger btn-sm tok-del" data-id="${t.id}" data-name="${esc(t.name)}">Revoke</button></td></tr>`;
     }).join('');
-    pane.innerHTML = `<div class="card"><div class="card-header"><h3>API tokens</h3></div>
+    pane.innerHTML = `<div class="card"><div class="card-header"><h3>API Tokens</h3></div>
         <p class="muted small">A token lets scripts and other tools use the CMDdy API as you, limited to the scopes you choose (never more than your own access). Send it as <span class="mono">Authorization: Bearer cmddy_pat_…</span>. Tokens can't change sign-in settings or manage tokens. See the API reference tab for every endpoint.</p>
         ${d.tokens.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Name</th>${d.is_admin ? '<th>Owner</th>' : ''}<th>Scopes</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No tokens yet.</p>'}
       </div>
-      <div class="card"><div class="card-header"><h3>New token</h3></div>
+      <div class="card"><div class="card-header"><h3>New Token</h3></div>
         <div class="form-row"><div class="form-group"><label for="tok-name">Name</label><input type="text" id="tok-name" maxlength="80" placeholder="e.g. Backup script"></div>
           <div class="form-group"><label for="tok-exp">Expires</label><select id="tok-exp"><option value="30">in 30 days</option><option value="90" selected>in 90 days</option><option value="365">in a year</option><option value="0">never</option></select></div></div>
         <div class="form-group"><label>Scopes</label><div class="table-wrap"><table class="table kv-table"><tbody>${scopeRows}</tbody></table></div>
-          <div class="form-actions"><button type="button" class="btn btn-ghost btn-sm" id="tok-allview">Everything: view</button>${d.is_admin ? '<label class="toggle-label"><input type="checkbox" id="tok-admin"> Admin scope (users, groups, restores and other admin-only endpoints)</label>' : ''}</div></div>
+          <div class="form-actions"><button type="button" class="btn btn-ghost btn-sm" id="tok-allview">Everything: view</button>${d.is_admin ? '<label class="toggle-label"><input type="checkbox" id="tok-admin"> Admin Scope <button type="button" class="info-btn" data-info="Users, groups, restores and other admin-only endpoints." aria-label="More information" aria-expanded="false">&#9432;</button></label>' : ''}</div></div>
         <div class="form-actions"><button type="button" class="btn btn-primary" id="tok-create">Create token</button></div>
         <div id="tok-secret"></div></div>`;
     pane.querySelector('#tok-allview').onclick = () => {
@@ -1971,7 +1978,7 @@
       });
     });
     const tags = Object.keys(byTag).sort();
-    pane.innerHTML = `<div class="card"><div class="card-header"><div><h3>API reference</h3><p class="muted small">${esc(spec.info.description)}</p></div>
+    pane.innerHTML = `<div class="card"><div class="card-header"><div><h3>API Reference</h3><p class="muted small">${esc(spec.info.description)}</p></div>
         <a class="btn btn-secondary btn-sm" href="/api/openapi.json" download="cmddy-openapi.json">Download OpenAPI 3.1 file</a></div>
         <div class="form-group"><input type="search" id="api-filter" placeholder="Filter endpoints"></div>
         <p class="muted small">Example: <span class="mono">curl -H "Authorization: Bearer $CMDDY_TOKEN" ${esc(window.location.origin)}/api/hosts</span></p></div>
@@ -2428,8 +2435,8 @@
 
   // ========== Router ==========
   const routeTitles = {
-    account: 'My account',
-    templates: 'Template library',
+    account: 'My Account',
+    templates: 'Template Library',
     dashboard: 'Dashboard & Performance',
     sites: 'Sites & Routes',
     access: 'Access Control',
@@ -2464,25 +2471,25 @@
       { k: 'overview', l: 'Overview', help: 'docs/threat-blocking.md', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-test-card', 'thr-watch-card'] }] },
       { k: 'fail2ban', l: 'fail2ban', help: 'docs/threat-blocking.md#fail2ban', plugin: 'fail2ban', feat: 'threats', src: [{ page: 'threats', cards: ['thr-f2b-card'] }, { settings: 'threats', cards: ['gs-threat-card'] }] },
       { k: 'crowdsec', l: 'CrowdSec', help: 'docs/threat-blocking.md#crowdsec', plugin: 'crowdsec', feat: 'threats', src: [{ page: 'threats', cards: ['thr-cs-card'] }, { settings: 'threats', cards: ['gs-cs-card'] }] },
-      { k: 'waf', l: 'Web firewall', help: 'docs/threat-blocking.md#web-firewall-coraza-waf', plugin: 'waf', feat: 'threats', src: [{ page: 'threats', cards: ['thr-waf-card'] }] },
+      { k: 'waf', l: 'Web Firewall (WAF)', help: 'docs/threat-blocking.md#web-firewall-coraza-waf', plugin: 'waf', feat: 'threats', src: [{ page: 'threats', cards: ['thr-waf-card'] }] },
       { k: 'geoip', l: 'GeoIP', help: 'docs/threat-blocking.md#geoip-country-filters', plugin: 'geoip', feat: 'settings', src: [{ settings: 'geoip' }] },
     ],
     monitoring: [
-      { k: 'health', l: 'Health checks', help: 'docs/monitoring.md#health-checks', feat: 'settings', src: [{ settings: 'health' }] },
+      { k: 'health', l: 'Health Checks', help: 'docs/monitoring.md#health-checks', feat: 'settings', src: [{ settings: 'health' }] },
       { k: 'notify', l: 'Notifications', help: 'docs/monitoring.md#notifications', feat: 'settings', src: [{ settings: 'notify' }] },
       { k: 'stats', l: 'Statistics', help: 'docs/monitoring.md#statistics', feat: 'settings', src: [{ settings: 'stats' }] },
       { k: 'statsapi', l: 'Statistics API', help: 'docs/monitoring.md#statistics-api', feat: 'settings', src: [{ settings: 'statsapi' }] },
-      { k: 'status', l: 'Status page', help: 'docs/monitoring.md#status-page', feat: 'settings', src: [{ settings: 'status' }] },
-      { k: 'reqlog', l: 'Request history', help: 'docs/monitoring.md#request-history', feat: 'settings', src: [{ settings: 'reqlog' }] },
+      { k: 'status', l: 'Status Page', help: 'docs/monitoring.md#status-page', feat: 'settings', src: [{ settings: 'status' }] },
+      { k: 'reqlog', l: 'Request History', help: 'docs/monitoring.md#request-history', feat: 'settings', src: [{ settings: 'reqlog' }] },
     ],
     settings: [
       { k: 'caddy', l: 'Caddy', help: 'docs/settings.md#caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
       { k: 'updates', l: 'Updates', help: 'docs/settings.md#updates', feat: 'settings', admin: true, src: [{ page: 'updates' }] },
-      { k: 'requests', l: 'HTTPS & unknown hosts', help: 'docs/settings.md#https--unknown-hosts', feat: 'settings', src: [{ settings: 'requests' }] },
-      { k: 'tunnel', l: 'SSH tunnel', help: 'docs/settings.md#ssh-tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
+      { k: 'requests', l: 'HTTPS & Unknown Hosts', help: 'docs/settings.md#https--unknown-hosts', feat: 'settings', src: [{ settings: 'requests' }] },
+      { k: 'tunnel', l: 'SSH Tunnel', help: 'docs/settings.md#ssh-tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
       { k: 'webui', l: 'Web UI', help: 'docs/settings.md#web-ui', feat: 'settings', src: [{ settings: 'webui' }] },
-      { k: 'sso', l: 'Single sign-on', help: 'docs/settings.md#single-sign-on', feat: 'settings', admin: true, src: [{ settings: 'sso' }] },
-      { k: 'history', l: 'History & backup', help: 'docs/settings.md#history--backup', feat: 'settings', src: [{ settings: 'history' }] },
+      { k: 'sso', l: 'Single Sign-On', help: 'docs/settings.md#single-sign-on', feat: 'settings', admin: true, src: [{ settings: 'sso' }] },
+      { k: 'history', l: 'History & Backup', help: 'docs/settings.md#history--backup', feat: 'settings', src: [{ settings: 'history' }] },
     ],
   };
   // Where the old Global Settings tabs moved (keeps bookmarks and in-app links working).
@@ -2518,7 +2525,7 @@
   function renderCategory(cat) {
     const main = document.getElementById('main-content');
     const tabs = categoryTabs(cat);
-    const plug = (t) => (t.plugin && !capOk(t.plugin) ? ` <span class="tab-plugin" title="${esc(pluginTip(t.plugin))}">&#9679;</span>` : '');
+    const plug = (t) => (t.plugin && !capOk(t.plugin) ? `<span class="tab-dot dot-warn" title="${esc(pluginTip(t.plugin))}" aria-label="${esc(pluginTip(t.plugin))}"></span>` : '');
     main.innerHTML = `<div class="tabs settings-tabs" id="cat-tabs">${tabs.map((t) => `<button type="button" class="tab-btn" data-tab="${t.k}">${esc(t.l)}${plug(t)}</button>`).join('')}<a id="cat-help" class="cat-help hidden" href="#/help/docs/index.md" title="Open the built-in help for this page">&#10067; Help</a></div>
       <div id="cat-pane"></div>`;
     const setTab = (k) => {
@@ -2649,7 +2656,7 @@
 
   function refreshSelectorHtml(id) {
     const choices = [[2000, '2s'], [5000, '5s'], [10000, '10s'], [30000, '30s'], [0, 'Off']];
-    return `<label class="inline-select">Auto-refresh
+    return `<label class="inline-select">Auto-Refresh
       <select id="${id}">${choices.map(([v, l]) => opt(v, l, state.refreshMs)).join('')}</select>
     </label>`;
   }
@@ -2748,18 +2755,18 @@
   // logsCardHtml is the Live Caddy logs card; fold makes it a thin title bar that opens on click.
   function logsCardHtml({ fold = false } = {}) {
     const controls = `<div class="checkbox-row">
-            <label class="toggle-label"><input type="checkbox" id="chk-log-stream" ${checked(state.logStreaming)}> Live stream</label>
-            <label class="toggle-label"><input type="checkbox" id="chk-log-scroll" ${checked(state.logAutoScroll)}> Auto-scroll</label>
-            <label class="toggle-label"><input type="checkbox" id="chk-log-access" ${checked(state.hideAccessLogs)}> Hide access &amp; admin API logs</label>
+            <label class="toggle-label"><input type="checkbox" id="chk-log-stream" ${checked(state.logStreaming)}> Live Stream</label>
+            <label class="toggle-label"><input type="checkbox" id="chk-log-scroll" ${checked(state.logAutoScroll)}> Auto-Scroll</label>
+            <label class="toggle-label"><input type="checkbox" id="chk-log-access" ${checked(state.hideAccessLogs)}> Hide Access &amp; Admin API Logs</label>
             <button type="button" id="btn-clear-logs" class="btn btn-secondary btn-sm">Clear</button>
           </div>`;
     if (fold) {
-      return `<details class="card log-fold" id="dash-logs-card"><summary><h3>Live Caddy logs</h3></summary>
+      return `<details class="card log-fold" id="dash-logs-card"><summary><h3>Live Caddy Logs</h3></summary>
         <div class="log-fold-body">${controls}<div id="log-viewer" class="log-viewer"></div></div></details>`;
     }
     return `<div class="card" id="dash-logs-card">
         <div class="card-header">
-          <h3>Live Caddy logs</h3>
+          <h3>Live Caddy Logs</h3>
           ${controls}
         </div>
         <div id="log-viewer" class="log-viewer"></div>
@@ -2814,10 +2821,10 @@
   const statCard = (label, id, sub, subId) => `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value" id="${id}">${id.startsWith('metric') ? '0' : '–'}</div><div class="stat-sub"${subId ? ` id="${subId}"` : ''}>${sub}</div></div>`;
   const DASH_WIDGETS = [
     { id: 'supervisor', title: 'Caddy Supervisor', w: 12, html: () => supervisorCardHtml({ refresh: true, setup: true }) },
-    { id: 'live', title: 'Live traffic', w: 12, html: () => `<div class="card" id="dash-live-card"><div class="card-header"><div><h3>Live traffic</h3><p class="muted small" id="live-status">Connecting...</p></div></div><div class="stat-tiles st-tiles" id="live-tiles"></div></div>` },
-    { id: 'live-rps', title: 'Requests per second (live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Requests per second</h3></div><div id="live-rps-box"></div></div>' },
+    { id: 'live', title: 'Live traffic', w: 12, html: () => `<div class="card" id="dash-live-card"><div class="card-header"><div><h3>Live Traffic</h3><p class="muted small" id="live-status">Connecting...</p></div></div><div class="stat-tiles st-tiles" id="live-tiles"></div></div>` },
+    { id: 'live-rps', title: 'Requests per second (live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Requests per Second</h3></div><div id="live-rps-box"></div></div>' },
     { id: 'live-bw', title: 'Bandwidth (live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Bandwidth</h3></div><div id="live-bw-box"></div></div>' },
-    { id: 'health', title: 'Backend health', w: 12, html: () => `<div class="card" id="dash-health-card"><div class="card-header"><div><h3>Backend health</h3>
+    { id: 'health', title: 'Backend health', w: 12, html: () => `<div class="card" id="dash-health-card"><div class="card-header"><div><h3>Backend Health</h3>
         <p class="muted">Every health-checked backend and sign-in server, with outages in the last 24 hours.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/monitoring/health">Health settings</a></div><div id="dash-health"><p class="muted">Loading...</p></div></div>` },
     { id: 'm-requests', title: 'Total requests', w: 3, html: () => statCard('Total requests', 'metric-requests', '– req/s', 'metric-rps') },
@@ -2829,28 +2836,28 @@
     { id: 'x-lat', title: 'Response time (24 h)', w: 3, html: () => statCard('Response time (24 h)', 'dx-lat', '&nbsp;', 'dx-lat-sub') },
     { id: 'x-cert', title: 'Certificates', w: 3, html: () => statCard('Certificates', 'dx-cert', '&nbsp;', 'dx-cert-sub') },
     { id: 'tunnel', title: 'SSH tunnel', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-card"><div class="card-header">
-        <div><h3>SSH tunnel</h3><p class="muted" id="dash-tunnel-sub">Reverse tunnel to the public server.</p></div>
+        <div><h3>SSH Tunnel</h3><p class="muted" id="dash-tunnel-sub">Reverse tunnel to the public server.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a></div><div id="dash-tunnel"></div></div>` },
-    { id: 'threats', title: 'Threat blocking', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Threat blocking</h3>
+    { id: 'threats', title: 'Threat blocking', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Threat Blocking</h3>
         <p class="muted">fail2ban bans made by CMDdy and CrowdSec decisions.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/threats">Manage bans</a></div><div id="dash-threats"><p class="muted">Loading...</p></div></div>` },
-    { id: 'why-blocked', title: 'Why was this blocked?', w: 12, html: () => `<div class="card" id="dash-why-card"><div class="card-header"><div><h3>Why was this blocked?</h3>
+    { id: 'why-blocked', title: 'Why was this blocked?', w: 12, html: () => `<div class="card" id="dash-why-card"><div class="card-header"><div><h3>Why Was This Blocked?</h3>
         <p class="muted small">Simulate a request against the current rules: enter a hostname, client IP and optionally a path and method.</p></div></div>
         ${requestTesterHtml('dw-why', true)}</div>` },
     { id: 'perf', title: 'Caddy performance', w: 12, html: () => perfCardHtml() },
-    { id: 'top-sites', title: 'Top sites', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Top sites</h3>
+    { id: 'top-sites', title: 'Top sites', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Top Sites</h3>
         <p class="muted">Counted from Caddy's access logs since CMDdy started.</p></div>
         ${canEditGlobal() ? '<button type="button" id="btn-reset-stats" class="btn btn-secondary btn-sm">Reset counters</button>' : ''}</div>
         <div id="dash-top-sites" class="top-grid"><p class="muted">Loading...</p></div></div>` },
-    { id: 'servers', title: 'Per-server telemetry', w: 12, html: () => `<div class="card"><div class="card-header"><h3>Per-server telemetry</h3></div>
+    { id: 'servers', title: 'Per-server telemetry', w: 12, html: () => `<div class="card"><div class="card-header"><h3>Per-Server Telemetry</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Server</th><th>Requests</th><th>Connections</th><th>In-flight</th><th>Bytes read</th><th>Bytes written</th></tr></thead>
         <tbody id="per-service-body"><tr><td colspan="6" class="muted">Loading metrics...</td></tr></tbody></table></div></div>` },
-    { id: 'binary', title: 'Caddy binary', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Caddy binary</h3>
+    { id: 'binary', title: 'Caddy binary', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Caddy Binary</h3>
         <p class="muted">Read once each time the Caddy process starts.</p></div></div><div id="dash-binary"><p class="muted">Loading...</p></div></div>` },
     { id: 'logs', title: 'Live Caddy logs', w: 12, html: () => logsCardHtml() },
     { id: 'tunnel-log', title: 'SSH tunnel log', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-log-card"><div class="card-header">
-        <div><h3>SSH tunnel log</h3><p class="muted">Output of the SSH client (passwords are hidden).</p></div>
-        <div class="checkbox-row"><label class="toggle-label"><input type="checkbox" id="chk-tn-log-scroll" checked> Auto-scroll</label>
+        <div><h3>SSH Tunnel Log</h3><p class="muted">Output of the SSH client (passwords are hidden).</p></div>
+        <div class="checkbox-row"><label class="toggle-label"><input type="checkbox" id="chk-tn-log-scroll" checked> Auto-Scroll</label>
           <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a></div></div>
         <pre class="log-viewer" id="dash-tunnel-log"></pre></div>` },
     // Host system and glance widgets (see renderGlanceWidgets). off: hidden until added.
@@ -2880,7 +2887,7 @@
     return `<div class="card" id="dash-perf-card">
         <div class="card-header">
           <div>
-            <h3>Caddy performance</h3>
+            <h3>Caddy Performance</h3>
             <p class="muted" id="perf-sub">Runtime metrics collected from Caddy's admin API.</p>
           </div>
           ${downloads && canEditGlobal() ? `<div class="btn-row">
@@ -6076,17 +6083,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Access Control (forward auth + basic auth groups) ==========
-  const ACC_TABS = [['forward', 'Forward auth'], ['basic', 'Basic auth'], ['ip', 'IP access lists'], ['security', 'caddy-security'], ['ratelimit', 'Rate limits']];
+  const ACC_TABS = [['forward', 'Forward Auth'], ['basic', 'Basic Auth'], ['ip', 'IP Access Lists'], ['security', 'caddy-security'], ['ratelimit', 'Rate Limits']];
   async function renderAccessControl() {
     const main = document.getElementById('main-content');
     const editable = canEditGlobal();
-    const tabBadge = (k) => ((k === 'security' && !state.caps.security) || (k === 'ratelimit' && !state.caps.ratelimit) ? ' <span class="tab-plugin" title="Needs a plugin">&#9679;</span>' : '');
+    const tabBadge = (k) => ((k === 'security' && !state.caps.security) || (k === 'ratelimit' && !state.caps.ratelimit) ? '<span class="tab-dot dot-warn" title="Needs a plugin" aria-label="Needs a plugin"></span>' : '');
     main.innerHTML = `
       <div class="tabs settings-tabs" id="acc-tabs">${ACC_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}${tabBadge(k)}</button>`).join('')}</div>
       <div class="tab-pane" data-pane="forward"><div class="card">
         <div class="card-header">
           <div>
-            <h3>Forward auth providers</h3>
+            <h3>Forward Auth Providers</h3>
             <p class="muted">External sign-in servers (Authentik, Authelia, VoidAuth, Tinyauth, oauth2-proxy for Keycloak, Kanidm or Pocket ID...). Pick a preset when adding one. Only HTTP(S) hosts can use them.</p>
           </div>
           ${editable ? '<button id="btn-add-fa" class="btn btn-primary btn-sm">+ Add Provider</button>' : ''}
@@ -6096,7 +6103,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="tab-pane" data-pane="basic"><div class="card">
         <div class="card-header">
           <div>
-            <h3>Basic auth groups</h3>
+            <h3>Basic Auth Groups</h3>
             <p class="muted">Reusable user groups rendered as Caddyfile snippets. Link a group to any HTTP(S) host that doesn't use another sign-in method. A group can keep its users inline or in a <span class="mono">.basicauth</span> file in the data directory.</p>
           </div>
           ${editable ? '<button id="btn-add-ba" class="btn btn-primary btn-sm">+ Add Group</button>' : ''}
@@ -6106,7 +6113,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="tab-pane" data-pane="ip"><div class="card">
         <div class="card-header">
           <div>
-            <h3>IP access lists</h3>
+            <h3>IP Access Lists</h3>
             <p class="muted">Reusable, ordered allow / deny rules for client addresses: static IPs and CIDR ranges, list files, the LAN, and hostnames (DNS, ${needsBadge('remote_host', state.caps.remote_host)}). Link a list to HTTP(S) hosts in their Access Control tab. The host's own LAN-only and IP matcher options still work for every host type, including L4.</p>
           </div>
           ${editable ? '<button id="btn-add-acl" class="btn btn-primary btn-sm">+ Add access list</button>' : ''}
@@ -6235,28 +6242,28 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <select id="fa-preset-sel">${opt('', 'Choose a preset...', p.preset || '')}${FA_PRESETS.map((x) => opt(x.id, x.name, p.preset || '')).join('')}</select>
         </div>
         <div id="fa-preset-note" class="info-banner ${p.preset ? '' : 'hidden'}">${esc((FA_PRESETS.find((x) => x.id === p.preset) || {}).note || '')}</div>
-        <div class="form-group"><label>Provider name</label><input type="text" id="fa-name" value="${esc(p.name)}" required placeholder="Authelia"></div>
+        <div class="form-group"><label>Provider Name</label><input type="text" id="fa-name" value="${esc(p.name)}" required placeholder="Authelia"></div>
         <div class="form-row">
-          <div class="form-group"><label>Auth server URL</label><input type="text" id="fa-url" value="${esc(p.url)}" required placeholder="http://authelia:9091"></div>
-          <div class="form-group"><label>Verify URI path</label><input type="text" id="fa-path" value="${esc(p.auth_path)}" placeholder="/api/authz/forward-auth"></div>
+          <div class="form-group"><label>Auth Server URL</label><input type="text" id="fa-url" value="${esc(p.url)}" required placeholder="http://authelia:9091"></div>
+          <div class="form-group"><label>Verify URI Path</label><input type="text" id="fa-path" value="${esc(p.auth_path)}" placeholder="/api/authz/forward-auth"></div>
         </div>
         <div class="form-row">
-          <div class="form-group"><label>Headers to copy from the auth response (one per line)</label>
+          <div class="form-group"><label>Headers to Copy <button type="button" class="info-btn" data-info="From the auth response, one per line." aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <textarea id="fa-headers" class="code-input" rows="4" placeholder="Remote-User&#10;Remote-Groups">${esc(p.trust_headers)}</textarea></div>
-          <div class="form-group"><label>Pass-through paths <span class="muted small">(sent straight to the auth server on every protected host)</span></label>
+          <div class="form-group"><label>Pass-Through Paths <button type="button" class="info-btn" data-info="Sent straight to the auth server on every protected host" aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <textarea id="fa-proxy" class="code-input" rows="4" placeholder="/outpost.goauthentik.io/*">${esc(p.proxy_paths || '')}</textarea></div>
         </div>
         <details class="fa-adv" ${p.login_redirect || p.extra_config ? 'open' : ''}><summary>More options</summary>
           <div class="form-row">
-            <div class="form-group"><label>When not signed in (401), redirect to <span class="muted small">(optional)</span></label>
+            <div class="form-group"><label>Sign-In Redirect <button type="button" class="info-btn" data-info="Where to send visitors who are not signed in (401)." aria-label="More information" aria-expanded="false">&#9432;</button> <span class="muted small">(optional)</span></label>
               <input type="text" id="fa-login" class="mono" value="${esc(p.login_redirect || '')}" placeholder="/oauth2/sign_in?rd={scheme}://{host}{uri}">
               <p class="muted small">For oauth2-proxy and similar servers that answer 401 instead of redirecting. Caddy placeholders work.</p></div>
-            <div class="form-group"><label>Extra lines inside forward_auth <span class="muted small">(optional)</span></label>
+            <div class="form-group"><label>Extra forward_auth Lines <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <textarea id="fa-extra" class="code-input" rows="3" placeholder="header_up X-Forwarded-Uri {uri}&#10;trusted_proxies private_ranges">${esc(p.extra_config || '')}</textarea></div>
           </div>
         </details>
-        <label class="toggle-label block"><input type="checkbox" id="fa-health" ${checked(p.health_check !== false)}> Health-check this server and show a "sign-in unavailable" page while it is down</label>
-        <div class="form-group indent fa-health-path"><label>Health check path <span class="muted small">(blank = the preset's, or passive checks only)</span></label>
+        <label class="toggle-label block"><input type="checkbox" id="fa-health" ${checked(p.health_check !== false)}> Health-Check This Server <button type="button" class="info-btn" data-info="While it is down, visitors see a &quot;sign-in unavailable&quot; page." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+        <div class="form-group indent fa-health-path"><label>Health Check Path <button type="button" class="info-btn" data-info="Blank = the preset's, or passive checks only" aria-label="More information" aria-expanded="false">&#9432;</button></label>
           <input type="text" id="fa-health-path" class="mono" value="${esc(p.health_path || '')}" placeholder="${esc(faHealthPath(p.preset) || '/health')}"></div>
         <p class="muted small indent">Every host using this server signs in through one internal proxy, where Caddy checks the server (timing from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>). With no health path, a failed sign-in request marks it down for 30 seconds. Without the check, visitors get a plain 503 while the auth server is down.</p>
         <div class="modal-footer">
@@ -6357,22 +6364,22 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const ov = openOverlay(isNew ? 'Add basic auth group' : `Edit group: ${esc(g.name)}`, `
       <form id="ba-form" autocomplete="off">
         <div class="form-row">
-          <div class="form-group"><label>Group name</label><input type="text" id="ba-name" value="${esc(g.name)}" required placeholder="family"></div>
-          <div class="form-group"><label>User source</label>
+          <div class="form-group"><label>Group Name</label><input type="text" id="ba-name" value="${esc(g.name)}" required placeholder="family"></div>
+          <div class="form-group"><label>User Source</label>
             <select id="ba-source">${opt('inline', 'Inline (stored by CMDdy)', g.source_type)}${opt('file', 'External .basicauth file in the data directory', g.source_type)}</select></div>
         </div>
         <div id="ba-inline">
-          <label>Users <span class="muted small">(passwords are bcrypt-hashed; leave blank to keep an existing password)</span></label>
+          <label>Users <button type="button" class="info-btn" data-info="Passwords are bcrypt-hashed; leave blank to keep an existing password" aria-label="More information" aria-expanded="false">&#9432;</button></label>
           <div id="ba-users">${(g.users || []).map(userRow).join('')}</div>
           <button type="button" id="ba-add-user" class="btn btn-secondary btn-sm">+ Add user</button>
         </div>
         <div id="ba-file" class="hidden">
-          <div class="form-group"><label>File name</label>
+          <div class="form-group"><label>File Name</label>
             <input type="text" id="ba-filename" list="ba-file-list" value="${esc(g.file_name)}" placeholder="family.basicauth">
             <datalist id="ba-file-list">${(files || []).map((f) => `<option value="${esc(f.name)}">${esc(f.users)} users</option>`).join('')}</datalist>
             <p class="muted small">One <span class="mono">username password-or-bcrypt-hash</span> per line. Plain passwords are hashed when you save here. You can also edit the file directly; Caddy picks up changes on the next apply.</p>
           </div>
-          <div class="form-group"><label>File contents</label>
+          <div class="form-group"><label>File Contents</label>
             <textarea id="ba-file-content" class="code-input" rows="8" placeholder="alice s3cret-password&#10;bob $2a$12$..."></textarea>
             <p class="muted small" id="ba-file-status"></p>
           </div>
@@ -6514,7 +6521,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <select class="acl-action">${opt('allow', 'Allow', r.action)}${opt('deny', 'Deny', r.action)}</select>
       <select class="acl-type">${ACL_TYPES.map(([k, l]) => `<option value="${k}" ${r.type === k ? 'selected' : ''} ${k === 'host' && needsHost && r.type !== 'host' ? 'disabled' : ''}>${esc(l)}${k === 'host' && needsHost ? ' (needs caddy-remote-host)' : ''}</option>`).join('')}</select>
       <textarea class="acl-value code-input" rows="2" placeholder="">${esc(r.value || '')}</textarea>
-      <label class="acl-refresh-hours small" title="How often the list is downloaded again">Refresh every <input type="number" class="acl-every input-xs" min="1" max="720" value="${esc(r.refresh_hours || 24)}"> h</label>
+      <label class="acl-refresh-hours small" title="How often the list is downloaded again">Refresh Every <input type="number" class="acl-every input-xs" min="1" max="720" value="${esc(r.refresh_hours || 24)}"> h</label>
       <input type="text" class="acl-comment" placeholder="Note (optional)" value="${esc(r.comment || '')}">
       <span class="acl-btns"><button type="button" class="btn btn-ghost btn-sm acl-up" title="Move up">&uarr;</button><button type="button" class="btn btn-ghost btn-sm acl-down" title="Move down">&darr;</button><button type="button" class="btn btn-ghost btn-sm acl-rm" title="Remove">&times;</button></span>
     </div>`;
@@ -6527,14 +6534,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <form id="acl-form">
         <div class="form-row">
           <div class="form-group"><label>Name</label><input type="text" id="acl-name" value="${esc(a.name)}" required placeholder="Office and VPN"></div>
-          <div class="form-group"><label>Description <span class="muted small">(optional)</span></label><input type="text" id="acl-desc" value="${esc(a.description || '')}"></div>
+          <div class="form-group"><label>Description <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="acl-desc" value="${esc(a.description || '')}"></div>
         </div>
         <div class="info-banner">Rules are checked from the top. The <strong>first rule that matches</strong> the client decides, so you can mix allow and deny: for example deny a bad range from a list file, then allow the LAN, then deny everyone else.</div>
         <div id="acl-rules"></div>
         <button type="button" class="btn btn-secondary btn-sm" id="acl-add">+ Add rule</button>
         <div class="form-row" style="margin-top:12px">
-          <div class="form-group"><label>When no rule matches</label><select id="acl-default">${opt('allow', 'Allow the client', a.default_action)}${opt('deny', 'Deny the client', a.default_action)}</select></div>
-          <div class="form-group"><label>Denied clients get</label><select id="acl-deny">${opt('403', '403 Forbidden', a.deny_action)}${opt('404', '404 Not Found (hide the site)', a.deny_action)}${opt('abort', 'Connection closed', a.deny_action)}</select></div>
+          <div class="form-group"><label>When No Rule Matches</label><select id="acl-default">${opt('allow', 'Allow the client', a.default_action)}${opt('deny', 'Deny the client', a.default_action)}</select></div>
+          <div class="form-group"><label>Denied Clients Get</label><select id="acl-deny">${opt('403', '403 Forbidden', a.deny_action)}${opt('404', '404 Not Found (hide the site)', a.deny_action)}${opt('abort', 'Connection closed', a.deny_action)}</select></div>
         </div>
         <label class="toggle-label block"><input type="checkbox" id="acl-clientip" ${checked(a.use_client_ip)}> Match the real client IP from trusted proxies (<span class="mono">client_ip</span>) instead of the connecting address</label>
         <p class="muted small indent">Use this when Caddy sits behind Cloudflare or another proxy and <em>trusted_proxies</em> is set. Hostname rules then use the forwarded address too.</p>
@@ -6658,16 +6665,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try { [s] = await Promise.all([API.get('/api/ratelimit'), fetchAccessUsage()]); } catch (e) { wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
     const ok = state.caps.ratelimit;
     wrap.innerHTML = `${tabPluginBanners(['ratelimit'])}<div class="card" ${needsAttr('ratelimit', ok)}>
-      <div class="card-header"><div><h3>Global rate limits ${needsBadge('ratelimit', ok)}</h3>
+      <div class="card-header"><div><h3>Global Rate Limits ${needsBadge('ratelimit', ok)}</h3>
         <p class="muted">Limit how many requests a client can make in a time window. Clients over a limit get <strong>429 Too Many Requests</strong>. Hosts pick "global default", their own limits, both, or none in their Access Control tab.</p></div></div>
       <form id="rl-form"><fieldset class="plain-fieldset" ${editable && ok ? '' : 'disabled'}>
-        <label class="toggle-label block"><input type="checkbox" id="rl-all" ${checked(s.apply_to_all)}> Apply these limits to every HTTP host set to "global default"</label>
+        <label class="toggle-label block"><input type="checkbox" id="rl-all" ${checked(s.apply_to_all)}> Apply to Every Host on Global Default <button type="button" class="info-btn" data-info="Applies these limits to every HTTP host whose rate limit is set to &quot;global default&quot;." aria-label="More information" aria-expanded="false">&#9432;</button></label>
         <p class="muted small indent">Off: only hosts that choose "global limits" use them.</p>
         ${zonesEditorHtml('rl-global', s.zones || [], true)}
         <div class="form-row" style="margin-top:12px">
           <div class="form-group"><label>Jitter (%)</label><input type="number" id="rl-jitter" min="0" max="100" value="${esc(s.jitter_percent || 0)}">
             <p class="muted small">Adds randomness to the Retry-After time so blocked clients don't all come back at once.</p></div>
-          <div class="form-group"><label>Clean-up interval</label>${durField('rl-sweep', s.sweep_interval_sec || 0, { unit: 's', zero: 'Caddy default (1m)', placeholder: '1m' })}</div>
+          <div class="form-group"><label>Clean-Up Interval</label>${durField('rl-sweep', s.sweep_interval_sec || 0, { unit: 's', zero: 'Caddy default (1m)', placeholder: '1m' })}</div>
         </div>
         ${editable && ok ? '<div class="form-actions"><button type="submit" class="btn btn-primary">Save rate limits</button></div>' : ''}
       </fieldset></form></div>`;
@@ -6712,7 +6719,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     wrap.innerHTML = `
       ${tabPluginBanners(['security'])}
       <div class="card" ${needsAttr('security', ok)}>
-        <div class="card-header"><div><h3>Sign-in portals ${needsBadge('security', ok)}</h3>
+        <div class="card-header"><div><h3>Sign-In Portals ${needsBadge('security', ok)}</h3>
           <p class="muted">A portal is the sign-in page, served on its own hostname (for example <span class="mono">auth.example.com</span>). Users sign in with local accounts or an identity provider (OIDC / OAuth: Google, GitHub, Entra ID, Keycloak, Authentik, Pocket ID...). Make sure the portal's hostname points at this Caddy.</p></div>
           ${admin ? `<button class="btn btn-primary btn-sm" id="sec-add-portal" ${ok ? '' : `disabled ${needsAttr('security', false)}`}>+ Add portal</button>` : ''}</div>
         ${cfg.portals.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Hostname</th><th>Sign-in with</th><th>Cookie domain</th><th>Session</th><th></th></tr></thead><tbody>
@@ -6723,7 +6730,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </tbody></table></div>` : '<p class="muted">No portals yet.</p>'}
       </div>
       <div class="card" ${needsAttr('security', ok)}>
-        <div class="card-header"><div><h3>Authorization policies ${ok ? '' : needsBadge('security', false)}</h3>
+        <div class="card-header"><div><h3>Authorization Policies ${ok ? '' : needsBadge('security', false)}</h3>
           <p class="muted">A policy decides who may open a host: which roles are allowed and which portal sends them back after sign-in. Pick a policy in a host's Access Control tab under Authentication.</p></div>
           ${admin ? `<button class="btn btn-primary btn-sm" id="sec-add-policy" ${!ok ? `disabled ${needsAttr('security', false)}` : (cfg.portals.length ? '' : 'disabled title="Add a portal first"')}>+ Add policy</button>` : ''}</div>
         ${cfg.policies.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Portal</th><th>Allowed roles</th><th>Options</th><th>Hosts</th><th></th></tr></thead><tbody>
@@ -6734,7 +6741,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </tbody></table></div>` : '<p class="muted">No policies yet.</p>'}
       </div>
       ${admin ? `<div class="card" ${needsAttr('security', ok)}>
-        <div class="card-header"><div><h3>Local accounts ${ok ? '' : needsBadge('security', false)}</h3>
+        <div class="card-header"><div><h3>Local Accounts ${ok ? '' : needsBadge('security', false)}</h3>
           <p class="muted">Accounts for portals with "local accounts" on, kept in <span class="mono">${esc(data.users_file || '')}</span>. caddy-security creates a <span class="mono">webadmin</span> account with a random password the first time it starts; set a password for it here or add your own accounts. Caddy is reloaded automatically after a change.</p></div>
           <button class="btn btn-primary btn-sm" id="sec-add-user">+ Add account</button></div>
         <div id="sec-users"><p class="muted">Loading...</p></div>
@@ -6801,12 +6808,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const ov = openOverlay(isNew ? 'Add local account' : `Edit account: ${esc(u.username)}`, `
       <form id="su-form">
         <div class="form-row">
-          <div class="form-group"><label>User name</label><input type="text" id="su-name" value="${esc(u ? u.username : '')}" ${isNew ? '' : 'readonly'} required minlength="3"></div>
+          <div class="form-group"><label>User Name</label><input type="text" id="su-name" value="${esc(u ? u.username : '')}" ${isNew ? '' : 'readonly'} required minlength="3"></div>
           <div class="form-group"><label>Email</label><input type="email" id="su-email" value="${esc(u ? u.email : '')}"></div>
         </div>
         <div class="form-row">
           <div class="form-group"><label>${isNew ? 'Password' : 'New password'} <span class="muted small">(8+ characters${isNew ? '' : '; blank keeps the current one'})</span></label><input type="password" id="su-pass" autocomplete="new-password" ${isNew ? 'required minlength="8"' : ''}></div>
-          <div class="form-group"><label>Roles <span class="muted small">(space separated)</span></label><input type="text" id="su-roles" class="mono" value="${esc(u ? u.roles.join(' ') : 'authp/user')}">
+          <div class="form-group"><label>Roles <button type="button" class="info-btn" data-info="Space separated" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="su-roles" class="mono" value="${esc(u ? u.roles.join(' ') : 'authp/user')}">
             <p class="muted small">authp/admin can manage the portal; policies allow authp/admin and authp/user by default.</p></div>
         </div>
         <div class="modal-footer"><button type="button" class="btn btn-secondary" id="su-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Create account' : 'Save account'}</button></div>
@@ -6828,18 +6835,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="form-row">
         <div class="form-group"><label>Name</label><input type="text" class="idp-name" value="${esc(x.name || '')}" placeholder="keycloak"></div>
         <div class="form-group"><label>Type</label><select class="idp-driver">${SEC_DRIVERS.map(([k, l]) => opt(k, l, x.driver || 'generic')).join('')}</select></div>
-        <div class="form-group"><label>Realm <span class="muted small">(optional)</span></label><input type="text" class="idp-realm" value="${esc(x.realm || '')}" placeholder="same as type"></div>
+        <div class="form-group"><label>Realm <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" class="idp-realm" value="${esc(x.realm || '')}" placeholder="same as type"></div>
       </div>
       <div class="form-row">
         <div class="form-group"><label>Client ID</label><input type="text" class="idp-cid" value="${esc(x.client_id || '')}"></div>
-        <div class="form-group"><label>Client secret</label><input type="password" class="idp-secret" value="${esc(x.client_secret || '')}" autocomplete="new-password"></div>
+        <div class="form-group"><label>Client Secret</label><input type="password" class="idp-secret" value="${esc(x.client_secret || '')}" autocomplete="new-password"></div>
         <div class="form-group"><label>Scopes</label><input type="text" class="idp-scopes" value="${esc(x.scopes || '')}" placeholder="openid email profile"></div>
       </div>
       <div class="form-row">
-        <div class="form-group"><label>Discovery (metadata) URL <span class="muted small">(generic OIDC)</span></label><input type="text" class="idp-meta mono" value="${esc(x.metadata_url || '')}" placeholder="https://idm.example.com/.well-known/openid-configuration"></div>
-        <div class="form-group"><label>Domain / tenant <span class="muted small">(Entra ID, GitLab, Okta)</span></label><input type="text" class="idp-domain" value="${esc(x.domain_name || '')}"></div>
+        <div class="form-group"><label>Discovery URL <button type="button" class="info-btn" data-info="The metadata URL." aria-label="More information" aria-expanded="false">&#9432;</button> <span class="muted small">(generic OIDC)</span></label><input type="text" class="idp-meta mono" value="${esc(x.metadata_url || '')}" placeholder="https://idm.example.com/.well-known/openid-configuration"></div>
+        <div class="form-group"><label>Domain / Tenant <button type="button" class="info-btn" data-info="Entra ID, GitLab, Okta" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" class="idp-domain" value="${esc(x.domain_name || '')}"></div>
       </div>
-      <div class="form-group"><label>Extra lines <span class="muted small">(optional)</span></label><textarea class="idp-extra code-input" rows="1">${esc(x.extra || '')}</textarea></div>
+      <div class="form-group"><label>Extra Lines <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label><textarea class="idp-extra code-input" rows="1">${esc(x.extra || '')}</textarea></div>
       <button type="button" class="btn btn-danger btn-sm idp-rm">Remove provider</button>
     </div>`;
   }
@@ -6851,18 +6858,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <form id="sp-form">
         <div class="form-row">
           <div class="form-group"><label>Name</label><input type="text" id="sp-name" value="${esc(p.name)}" required placeholder="Main"></div>
-          <div class="form-group"><label>Portal hostname</label><input type="text" id="sp-host" value="${esc(p.hostname)}" required placeholder="auth.example.com"></div>
+          <div class="form-group"><label>Portal Hostname</label><input type="text" id="sp-host" value="${esc(p.hostname)}" required placeholder="auth.example.com"></div>
         </div>
         <div class="form-row">
-          <div class="form-group"><label>Cookie domain <span class="muted small">(share the sign-in with subdomains)</span></label><input type="text" id="sp-cookie" value="${esc(p.cookie_domain || '')}" placeholder="example.com"></div>
-          <div class="form-group"><label>Stay signed in for</label>${durField('sp-life', p.token_lifetime_sec || 3600, { unit: 's', min: 60 })}</div>
+          <div class="form-group"><label>Cookie Domain <button type="button" class="info-btn" data-info="Share the sign-in with subdomains" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="sp-cookie" value="${esc(p.cookie_domain || '')}" placeholder="example.com"></div>
+          <div class="form-group"><label>Stay Signed in For</label>${durField('sp-life', p.token_lifetime_sec || 3600, { unit: 's', min: 60 })}</div>
         </div>
-        <label class="toggle-label block"><input type="checkbox" id="sp-local" ${checked(p.local_store)}> Local accounts (user name and password, managed below on this page)</label>
+        <label class="toggle-label block"><input type="checkbox" id="sp-local" ${checked(p.local_store)}> Local Accounts <button type="button" class="info-btn" data-info="User name and password sign-in, managed below on this page." aria-label="More information" aria-expanded="false">&#9432;</button></label>
         <div class="form-row">
-          <div class="form-group"><label>Role every signed-in user gets</label><input type="text" id="sp-role" class="mono" value="${esc(p.user_role || 'authp/user')}"></div>
-          <div class="form-group"><label>Admin emails <span class="muted small">(get authp/admin; one per line)</span></label><textarea id="sp-admins" class="code-input" rows="2">${esc(p.admin_emails || '')}</textarea></div>
+          <div class="form-group"><label>Default Role <button type="button" class="info-btn" data-info="The role every signed-in user gets." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="sp-role" class="mono" value="${esc(p.user_role || 'authp/user')}"></div>
+          <div class="form-group"><label>Admin Emails <button type="button" class="info-btn" data-info="Get authp/admin; one per line" aria-label="More information" aria-expanded="false">&#9432;</button></label><textarea id="sp-admins" class="code-input" rows="2">${esc(p.admin_emails || '')}</textarea></div>
         </div>
-        <h4>Identity providers</h4>
+        <h4>Identity Providers</h4>
         <div id="sp-idps"></div>
         <button type="button" class="btn btn-secondary btn-sm" id="sp-add-idp">+ Add identity provider</button>
         <p class="muted small">Register <span class="mono">https://&lt;portal hostname&gt;/oauth2/&lt;realm&gt;/authorization-code-callback</span> as the redirect URL with the provider. Caddy checks the discovery URL when it loads the configuration, so the provider has to be reachable.</p>
@@ -6902,11 +6909,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <form id="spol-form">
         <div class="form-row">
           <div class="form-group"><label>Name</label><input type="text" id="spol-name" value="${esc(p.name)}" required placeholder="Family"></div>
-          <div class="form-group"><label>Portal (where visitors sign in)</label><select id="spol-portal">${portals.map((x) => opt(x.id, `${x.name} (${x.hostname})`, p.portal_id)).join('')}</select></div>
+          <div class="form-group"><label>Portal <button type="button" class="info-btn" data-info="Where visitors sign in." aria-label="More information" aria-expanded="false">&#9432;</button></label><select id="spol-portal" data-search>${portals.map((x) => opt(x.id, `${x.name} (${x.hostname})`, p.portal_id)).join('')}</select></div>
         </div>
-        <div class="form-group"><label>Allowed roles <span class="muted small">(space separated)</span></label><input type="text" id="spol-roles" class="mono" value="${esc(p.allow_roles || '')}" placeholder="authp/admin authp/user"></div>
-        <label class="toggle-label block"><input type="checkbox" id="spol-bearer" ${checked(p.validate_bearer)}> Also accept tokens in the Authorization: Bearer header (for apps and scripts)</label>
-        <label class="toggle-label block"><input type="checkbox" id="spol-inject" ${checked(p.inject_headers)}> Pass the signed-in user to the backend (X-Token-User-Name, X-Token-User-Email, X-Token-User-Roles)</label>
+        <div class="form-group"><label>Allowed Roles <button type="button" class="info-btn" data-info="Space separated" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="spol-roles" class="mono" value="${esc(p.allow_roles || '')}" placeholder="authp/admin authp/user"></div>
+        <label class="toggle-label block"><input type="checkbox" id="spol-bearer" ${checked(p.validate_bearer)}> Accept Bearer Tokens <button type="button" class="info-btn" data-info="Also accept tokens in the Authorization: Bearer header, for apps and scripts." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+        <label class="toggle-label block"><input type="checkbox" id="spol-inject" ${checked(p.inject_headers)}> Pass Signed-In User to Backend <button type="button" class="info-btn" data-info="Adds the X-Token-User-Name, X-Token-User-Email and X-Token-User-Roles headers." aria-label="More information" aria-expanded="false">&#9432;</button></label>
         <details ${p.extra ? 'open' : ''}><summary>Extra policy lines</summary><textarea id="spol-extra" class="code-input" rows="3" placeholder="acl rule {&#10;  comment allow guests&#10;  match role guest&#10;  allow&#10;}">${esc(p.extra || '')}</textarea></details>
         <div class="modal-footer"><button type="button" class="btn btn-secondary" id="spol-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Create policy' : 'Save policy'}</button></div>
       </form>`, { sticky: true, large: true });
@@ -6953,40 +6960,40 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="card-header"><h3>${esc(p.name || p.id || 'New provider')} <span class="badge">${saml ? 'SAML 2.0' : 'OpenID Connect'}</span></h3>
           <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm sso-check" ${p.id && d.providers.some((x) => x.id === p.id) ? '' : 'disabled title="Save first"'}>Test</button><button type="button" class="btn btn-danger btn-sm sso-del">Remove</button></div></div>
         <div class="form-row">
-          <div class="form-group"><label>Button label</label><input type="text" data-f="name" value="${esc(p.name || '')}" placeholder="Company account"></div>
-          <div class="form-group"><label>ID (in URLs)</label><input type="text" data-f="id" value="${esc(p.id || '')}" placeholder="okta" pattern="[a-z0-9][a-z0-9-]*"></div>
+          <div class="form-group"><label>Button Label</label><input type="text" data-f="name" value="${esc(p.name || '')}" placeholder="Company account"></div>
+          <div class="form-group"><label>ID <button type="button" class="info-btn" data-info="Used in URLs." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" data-f="id" value="${esc(p.id || '')}" placeholder="okta" pattern="[a-z0-9][a-z0-9-]*"></div>
           <div class="form-group"><label class="toggle-label"><input type="checkbox" data-f="enabled"${p.enabled ? ' checked' : ''}> Enabled</label></div>
         </div>
         ${saml ? `
         <p class="muted small">Give your identity provider CMDdy's metadata: <span class="mono">${esc(p.metadata_url || `${d.base}/api/sso/<id>/metadata`)}</span> (reply address <span class="mono">${esc(p.acs_url || `${d.base}/api/sso/<id>/acs`)}</span>).</p>
-        <div class="form-group"><label>IdP metadata URL</label><input type="url" data-f="idp_metadata_url" value="${esc(p.idp_metadata_url || '')}" placeholder="https://idp.example.com/metadata"></div>
-        <div class="form-group"><label>…or IdP metadata XML</label><textarea data-f="idp_metadata_xml" rows="3" class="mono small">${esc(p.idp_metadata_xml || '')}</textarea></div>
-        <div class="form-row"><div class="form-group"><label>Username attribute</label><input type="text" data-f="username_claim" value="${esc(p.username_claim || '')}" placeholder="NameID"></div>
-          <div class="form-group"><label>Groups attribute</label><input type="text" data-f="groups_claim" value="${esc(p.groups_claim || '')}" placeholder="groups / memberOf"></div></div>` : `
+        <div class="form-group"><label>IdP Metadata URL</label><input type="url" data-f="idp_metadata_url" value="${esc(p.idp_metadata_url || '')}" placeholder="https://idp.example.com/metadata"></div>
+        <div class="form-group"><label>…Or IdP Metadata XML</label><textarea data-f="idp_metadata_xml" rows="3" class="mono small">${esc(p.idp_metadata_xml || '')}</textarea></div>
+        <div class="form-row"><div class="form-group"><label>Username Attribute</label><input type="text" data-f="username_claim" value="${esc(p.username_claim || '')}" placeholder="NameID"></div>
+          <div class="form-group"><label>Groups Attribute</label><input type="text" data-f="groups_claim" value="${esc(p.groups_claim || '')}" placeholder="groups / memberOf"></div></div>` : `
         <p class="muted small">Register CMDdy at your provider as a web application with the redirect URI <span class="mono">${esc(p.callback_url || `${d.base}/api/sso/<id>/callback`)}</span>.</p>
         <div class="form-group"><label>Issuer URL</label><input type="url" data-f="issuer" value="${esc(p.issuer || '')}" placeholder="https://accounts.google.com"></div>
         <div class="form-row"><div class="form-group"><label>Client ID</label><input type="text" data-f="client_id" value="${esc(p.client_id || '')}"></div>
-          <div class="form-group"><label>Client secret</label><input type="password" data-f="client_secret" value="${esc(p.client_secret || '')}" autocomplete="new-password" placeholder="${p.has_secret ? 'unchanged' : ''}"></div></div>
-        <div class="form-row"><div class="form-group"><label>Extra scopes</label><input type="text" data-f="scopes" value="${esc(p.scopes || '')}" placeholder="profile email groups"></div>
-          <div class="form-group"><label>Username claim</label><input type="text" data-f="username_claim" value="${esc(p.username_claim || '')}" placeholder="preferred_username, then email"></div>
-          <div class="form-group"><label>Groups claim</label><input type="text" data-f="groups_claim" value="${esc(p.groups_claim || '')}" placeholder="groups"></div></div>`}
+          <div class="form-group"><label>Client Secret</label><input type="password" data-f="client_secret" value="${esc(p.client_secret || '')}" autocomplete="new-password" placeholder="${p.has_secret ? 'unchanged' : ''}"></div></div>
+        <div class="form-row"><div class="form-group"><label>Extra Scopes</label><input type="text" data-f="scopes" value="${esc(p.scopes || '')}" placeholder="profile email groups"></div>
+          <div class="form-group"><label>Username Claim</label><input type="text" data-f="username_claim" value="${esc(p.username_claim || '')}" placeholder="preferred_username, then email"></div>
+          <div class="form-group"><label>Groups Claim</label><input type="text" data-f="groups_claim" value="${esc(p.groups_claim || '')}" placeholder="groups"></div></div>`}
         <div class="form-row">
-          <div class="form-group"><label class="toggle-label"><input type="checkbox" data-f="auto_create"${p.auto_create ? ' checked' : ''}> Create a CMDdy account on first sign-in</label></div>
-          <div class="form-group"><label>Role of new accounts</label>${roleSel('default_role', p.default_role || 'viewer')}</div>
+          <div class="form-group"><label class="toggle-label"><input type="checkbox" data-f="auto_create"${p.auto_create ? ' checked' : ''}> Create Account on First Sign-In</label></div>
+          <div class="form-group"><label>Role of New Accounts</label>${roleSel('default_role', p.default_role || 'viewer')}</div>
         </div>
         <div class="form-row">
-          <div class="form-group"><label>Only these groups may sign in <span class="muted small">(one per line; empty = everyone)</span></label><textarea data-f="allowed_groups" rows="2">${esc(p.allowed_groups || '')}</textarea></div>
-          <div class="form-group"><label>Group → role <span class="muted small">(one per line, e.g. <span class="mono">cmddy-admins = admin</span>; first match sets the role at every sign-in)</span></label><textarea data-f="role_mappings" rows="2">${esc(maps)}</textarea></div>
+          <div class="form-group"><label>Allowed Groups <button type="button" class="info-btn" data-info="Only these groups may sign in." aria-label="More information" aria-expanded="false">&#9432;</button> <span class="muted small">(one per line; empty = everyone)</span></label><textarea data-f="allowed_groups" rows="2">${esc(p.allowed_groups || '')}</textarea></div>
+          <div class="form-group"><label>Group → Role Mapping <span class="muted small">(one per line, e.g. <span class="mono">cmddy-admins = admin</span>; first match sets the role at every sign-in)</span></label><textarea data-f="role_mappings" rows="2">${esc(maps)}</textarea></div>
         </div>
         <div class="sso-check-out"></div>
       </div>`;
     };
     let provs = d.providers.map((p) => ({ ...p }));
     const render = () => {
-      pane.innerHTML = `<div class="card"><div class="card-header"><div><h3>Single sign-on</h3>
+      pane.innerHTML = `<div class="card"><div class="card-header"><div><h3>Single Sign-On</h3>
           <p class="muted small">Let people sign in to CMDdy with your identity provider (OpenID Connect: Google, Microsoft Entra ID, Okta, Authentik, Keycloak...; or SAML 2.0). Accounts are matched by username. Your provider's own MFA applies. The config.yaml superuser always signs in with its password.</p></div></div>
-        <div class="form-row"><div class="form-group"><label>Public URL of CMDdy <span class="muted small">(empty = the address in the browser, now ${esc(d.base)})</span></label><input type="url" id="sso-public" value="${esc(d.public_url || '')}" placeholder="https://cmddy.example.com"></div>
-          <div class="form-group"><label class="toggle-label"><input type="checkbox" id="sso-hidepw"${d.hide_password_login ? ' checked' : ''}> Hide the password form on the sign-in page <span class="muted small">(still at /#password)</span></label></div></div></div>
+        <div class="form-row"><div class="form-group"><label>CMDdy Public URL <span class="muted small">(empty = the address in the browser, now ${esc(d.base)})</span></label><input type="url" id="sso-public" value="${esc(d.public_url || '')}" placeholder="https://cmddy.example.com"></div>
+          <div class="form-group"><label class="toggle-label"><input type="checkbox" id="sso-hidepw"${d.hide_password_login ? ' checked' : ''}> Hide Password Form <button type="button" class="info-btn" data-info="Hides the password form on the sign-in page." aria-label="More information" aria-expanded="false">&#9432;</button> <span class="muted small">(still at /#password)</span></label></div></div></div>
         ${provs.map(provHtml).join('')}
         <div class="form-actions"><button type="button" class="btn btn-secondary" id="sso-add-oidc">Add OpenID Connect provider</button><button type="button" class="btn btn-secondary" id="sso-add-saml">Add SAML provider</button>
           <button type="button" class="btn btn-primary" id="sso-save">Save single sign-on</button></div>`;
@@ -7065,7 +7072,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <p class="muted small">To use your own certificate instead, set <span class="mono">tls_cert_file</span> and <span class="mono">tls_key_file</span> in config.yaml. CMDdy reloads those files when they change.</p>`
     : '<p class="muted small">This certificate comes from <span class="mono">tls_cert_file</span> / <span class="mono">tls_key_file</span> in config.yaml and is reloaded when the files change on disk.</p>'}`;
     }
-    pane.innerHTML = `<div class="card"><div class="card-header"><h3>Web UI connection</h3></div>${body}</div><div id="site-list-card"></div>`;
+    pane.innerHTML = `<div class="card"><div class="card-header"><h3>Web UI Connection</h3></div>${body}</div><div id="site-list-card"></div>`;
     loadSiteListCard(pane.querySelector('#site-list-card'));
   }
 
@@ -7079,11 +7086,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!box) return;
     const s = await API.get('/api/site-list').catch(() => ({}));
     const editable = canEditGlobal();
-    box.innerHTML = `<div class="card" id="site-list-settings"><div class="card-header"><div><h3>Sites &amp; Routes list</h3>
+    box.innerHTML = `<div class="card" id="site-list-settings"><div class="card-header"><div><h3>Sites &amp; Routes List</h3>
         <p class="muted">What each host in the Sites &amp; Routes list shows. The selection box, name, health badge and buttons are always shown.</p></div></div>
       <fieldset class="plain-fieldset" ${editable ? '' : 'disabled'}>
         <div class="check-grid">${SITE_LIST_PARTS.map(([k, l]) => `<label class="toggle-label"><input type="checkbox" class="sl-opt" data-k="${k}" ${checked(s[k] !== false)}> ${l}</label>`).join('')}</div>
-        <label class="toggle-label block"><input type="checkbox" class="sl-opt" data-k="routes" ${checked(Boolean(s.routes))}> Show nested routes under their host, with the parts chosen above (routes longer than 24 characters are shown by number)</label>
+        <label class="toggle-label block"><input type="checkbox" class="sl-opt" data-k="routes" ${checked(Boolean(s.routes))}> Show Nested Routes <button type="button" class="info-btn" data-info="Shows nested routes under their host, with the parts chosen above. Routes longer than 24 characters are shortened." aria-label="More information" aria-expanded="false">&#9432;</button></label>
         ${editable ? '<div class="form-actions"><button type="button" class="btn btn-primary" id="sl-save">Save list options</button></div>' : ''}
       </fieldset></div>`;
     const save = box.querySelector('#sl-save');
@@ -7143,18 +7150,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     wrap.innerHTML = `<div class="card">
       <div class="card-header"><div><h3>Statistics API</h3>
         <p class="muted">The statistics are part of the CMDdy API at <span class="mono">${esc(d.path)}</span> (see Account &gt; API reference). Any personal API token with the Dashboard scope can read them. For tools such as Home Assistant, Grafana or Homepage you can also turn on a <b>global read-only key</b> below: it reads only the statistics groups chosen here, never any other part of the API, and can't change anything.</p></div></div>
-      <label class="toggle-label block"><input type="checkbox" id="sa-enabled" ${checked(d.enabled)}> Turn on the global read-only statistics key</label>
+      <label class="toggle-label block"><input type="checkbox" id="sa-enabled" ${checked(d.enabled)}> Global Read-Only Statistics Key</label>
       <div class="form-row">
-        <div class="form-group"><h4 class="sub-head">Global statistics</h4>${typeBoxes(d.all_types, d.types || {}, 'sa-type', (t) => (STATS_TYPE_LABELS[t] || ['', ''])[1])}</div>
-        <div class="form-group"><h4 class="sub-head">Per-host statistics</h4>${typeBoxes(d.all_host_types, d.host_types || {}, 'sa-htype', (t) => HOST_STATS_DESC[t] || '')}
+        <div class="form-group"><h4 class="sub-head">Global Statistics</h4>${typeBoxes(d.all_types, d.types || {}, 'sa-type', (t) => (STATS_TYPE_LABELS[t] || ['', ''])[1])}</div>
+        <div class="form-group"><h4 class="sub-head">Per-Host Statistics</h4>${typeBoxes(d.all_host_types, d.host_types || {}, 'sa-htype', (t) => HOST_STATS_DESC[t] || '')}
           <p class="muted small">Each host can follow these, share only some, or be left out: host editor → Notes &amp; Security → Statistics API.</p></div>
       </div>
-      <div class="form-group"><label>Only allow these addresses <span class="muted small">(optional, one IP or CIDR per line)</span></label>
+      <div class="form-group"><label>Only Allow These Addresses <button type="button" class="info-btn" data-info="Optional, one IP or CIDR per line" aria-label="More information" aria-expanded="false">&#9432;</button></label>
         <textarea id="sa-ips" rows="2" class="code-input" placeholder="192.168.1.20&#10;10.0.0.0/8">${esc(d.allowed_ips || '')}</textarea></div>
       <div class="form-actions"><button type="button" class="btn btn-primary" id="sa-save">Save statistics API settings</button>
         ${d.token_set ? '<button type="button" class="btn btn-secondary" id="sa-newtoken">Make a new token</button>' : ''}</div>
     </div>
-    ${d.token_set ? `<div class="card"><div class="card-header"><div><h3>How to call it</h3>
+    ${d.token_set ? `<div class="card"><div class="card-header"><div><h3>How to Call It</h3>
         <p class="muted">${d.enabled ? '' : '<b>The global key is off</b>: turn it on above for these to work. '}Treat the token like a password: anyone with it can read these statistics. It can also be sent as a header (<span class="mono">Authorization: Bearer &lt;token&gt;</span> or <span class="mono">X-API-Token</span>) so it stays out of logs.</p></div></div>
       <div class="form-group"><label>Token</label><div class="copy-row"><input type="text" readonly class="mono" id="sa-token" value="${esc(tok)}"><button type="button" class="btn btn-secondary btn-sm sa-copy" data-copy="${esc(tok)}">Copy</button></div></div>
       <div class="table-wrap"><table class="data-table compact sa-examples"><thead><tr><th>What</th><th>URL</th><th></th></tr></thead><tbody>
@@ -7212,18 +7219,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const httpHosts = (hosts || []).filter((x) => x.type !== 'l4');
     const local = `${window.location.origin}/status`;
     wrap.innerHTML = `<div class="card">
-      <div class="card-header"><div><h3>Public status page</h3>
+      <div class="card-header"><div><h3>Public Status Page</h3>
         <p class="muted">A read-only page showing whether your services are up, under maintenance or having an outage, with uptime for the last 24 hours and 7 days. It shows only the names you choose: no hostnames, addresses or error details. CMDdy rewrites it every 30 seconds as a plain file, so Caddy can serve it on its own hostname without exposing CMDdy.</p></div></div>
-      <label class="toggle-label block"><input type="checkbox" id="sp-enabled" ${checked(sp.enabled)}> Turn on the status page</label>
+      <label class="toggle-label block"><input type="checkbox" id="sp-enabled" ${checked(sp.enabled)}> Enable Status Page</label>
       <div class="form-row">
         <div class="form-group"><label>Title</label><input type="text" id="sp-title" value="${esc(sp.title)}" maxlength="200"></div>
-        <div class="form-group"><label>Publish on hostname <span class="muted small">(optional; Caddy serves it there after Apply)</span></label><input type="text" id="sp-hostname" value="${esc(sp.hostname || '')}" placeholder="status.example.com"></div>
+        <div class="form-group"><label>Publish on Hostname <button type="button" class="info-btn" data-info="Optional; Caddy serves it there after Apply" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="sp-hostname" value="${esc(sp.hostname || '')}" placeholder="status.example.com"></div>
       </div>
-      <div class="form-group"><label>Intro text <span class="muted small">(optional)</span></label><textarea id="sp-intro" rows="2" maxlength="2000">${esc(sp.intro || '')}</textarea></div>
-      <label class="toggle-label block"><input type="checkbox" id="sp-uptime" ${checked(sp.show_uptime)}> Show uptime percentages</label>
-      <label class="toggle-label block"><input type="checkbox" id="sp-latency" ${checked(sp.show_latency)}> Show response times</label>
-      <h4 class="sub-head">Services shown</h4>
-      <div class="form-group"><label>Hosts by default</label>
+      <div class="form-group"><label>Intro Text <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label><textarea id="sp-intro" rows="2" maxlength="2000">${esc(sp.intro || '')}</textarea></div>
+      <label class="toggle-label block"><input type="checkbox" id="sp-uptime" ${checked(sp.show_uptime)}> Show Uptime Percentages</label>
+      <label class="toggle-label block"><input type="checkbox" id="sp-latency" ${checked(sp.show_latency)}> Show Response Times</label>
+      <h4 class="sub-head">Services Shown</h4>
+      <div class="form-group"><label>Hosts by Default</label>
         <select id="sp-default">${opt('all', 'Include all hosts (every enabled host with a health check)', sp.default_include)}${opt('none', 'Include none (only hosts set to show)', sp.default_include)}</select></div>
       <p class="muted small">Each host can override this, and set its public name and description, in the host editor's Monitoring tab under <b>Status page</b>.</p>
       <div class="table-wrap"><table class="sp-overview"><thead><tr><th>Host</th><th>On the page</th><th>Public name</th><th>Health check</th></tr></thead><tbody>
@@ -7304,7 +7311,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           { key: 'bytes_in', label: 'Received', color: CH.aqua, type: 'bar', stack: true }], formatBytes, { title: 'Bandwidth' })}</div>
         <div class="st-chart"><h4>Connections <span class="muted small">${esc(per)}</span></h4>${timeChart('tch-conn', b, res, [
           { key: 'conns', label: 'Connections', color: CH.blue, type: 'bar' }], formatNum, { title: 'Connections' })}</div>
-        ${all ? `<div class="st-chart"><h4>Round trip <span class="muted small">average ${esc(per)}</span></h4>${hasChecks ? timeChart('tch-rtt', b, res, [
+        ${all ? `<div class="st-chart"><h4>Round Trip <span class="muted small">average ${esc(per)}</span></h4>${hasChecks ? timeChart('tch-rtt', b, res, [
           { value: (x) => (x.checks_ok ? x.rtt_avg_ms : null), label: 'Average', color: CH.blue, type: 'line' }], (v) => (v ? formatMs(v) : '0'), { title: 'Round trip' }) : '<p class="muted small">No round-trip checks in this period.</p>'}</div>
         <div class="st-chart"><h4>Connected <span class="muted small">share of the time it was on ${esc(per)}</span></h4>${hasTime ? timeChart('tch-up', b, res, [
           { value: (x) => x.uptime, label: 'Connected', color: CH.good, type: 'line' }], (v) => `${Math.round(v)}%`, { title: 'Connected', max: 100, height: 130 }) : '<p class="muted small">The tunnel was off in this period.</p>'}</div>` : ''}
@@ -7374,7 +7381,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       ${st.state === 'connected' ? `<p class="muted small">Checks: ${st.probe_via ? esc(st.probe_via) : 'off'}${st.probe_via && st.preflight && !st.preflight.checks ? ' (waiting for the server check)' : ''}${st.caddy_checked && !String(st.caddy_checked).startsWith('0001') ? ` · Caddy through the tunnel: ${st.caddy_ok ? '<span class="badge badge-accent">answers</span>' : `<span class="badge badge-danger" title="${esc(st.caddy_error || '')}">not answering</span>`}` : ''}</p>` : ''}
       ${st.state === 'connected' && (st.cipher || st.socket) ? `<p class="muted small">${st.cipher ? `Cipher: <span class="mono">${esc(st.cipher)}</span> (${esc(st.cipher_why || '')})` : esc(st.cipher_why || '')}${st.socket ? ` · ${esc(st.socket)}` : ''}${st.latency_alert ? ' · <span class="badge badge-warning">slow round trip</span>' : ''}</p>` : ''}
       <p class="muted small">Forwarding: ${(st.forwards || []).length ? (st.forwards || []).map((f) => `<span class="mono">${esc(f)}</span>`).join(', ') : 'nothing'}</p>
-      ${fails.length ? `<h4 class="sub-head">Recent drops</h4><div class="table-wrap"><table class="data-table compact"><thead><tr><th>When</th><th>Ran for</th><th>Reason</th></tr></thead><tbody>
+      ${fails.length ? `<h4 class="sub-head">Recent Drops</h4><div class="table-wrap"><table class="data-table compact"><thead><tr><th>When</th><th>Ran for</th><th>Reason</th></tr></thead><tbody>
         ${fails.slice(0, 15).map((f) => `<tr><td>${esc(formatTime(f.time))}</td><td>${esc(fmtDuration(f.ran_sec))}</td><td>${esc(f.reason)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
   }
 
@@ -7395,12 +7402,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const admin = isAdmin();
     const topBadge = (st) => { const [label, cls] = TUNNEL_STATES[st.state] || [st.state || 'off', 'badge-muted']; return `<span class="badge ${cls}">${esc(label)}</span>`; };
     wrap.innerHTML = `<div class="card" id="tn-top-card">
-      <div class="card-header"><div><h3>Tunnel statistics</h3><p class="muted" id="tn-top-state">${topBadge(d.status || {})}</p></div>
+      <div class="card-header"><div><h3>Tunnel Statistics</h3><p class="muted" id="tn-top-state">${topBadge(d.status || {})}</p></div>
         <button type="button" class="btn btn-secondary btn-sm" id="tn-stats-btn">Tunnel stats</button></div></div>
-      <details class="card log-fold" id="tn-log-card"><summary><h3>Tunnel log</h3><span class="muted small">Output of the SSH client (passwords are hidden)</span></summary>
+      <details class="card log-fold" id="tn-log-card"><summary><h3>Tunnel Log</h3><span class="muted small">Output of the SSH client (passwords are hidden)</span></summary>
         <div class="log-fold-body"><pre class="log-viewer" id="tn-log"></pre></div></details>
       <div class="card">
-      <div class="card-header"><div><h3>SSH tunnel</h3>
+      <div class="card-header"><div><h3>SSH Tunnel</h3>
         <p class="muted">For a proxy without a public IP address: CMDdy logs in to a remote server with SSH and asks it to listen on the ports below. Connections the remote server receives come down the tunnel to Caddy here. The remote server only needs SSH with port forwarding allowed. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded.</p></div></div>
       <fieldset class="plain-fieldset" ${admin ? '' : 'disabled'} id="tn-form">
         <div class="tn-switch-row">
@@ -7409,54 +7416,54 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="muted small">${s.enabled ? 'Connects once Caddy is listening on the forwarded ports, and reconnects when it drops.' : 'Nothing is connected. Switching on uses the settings below.'}</div></div>
         </div>
         <div class="form-row">
-          <div class="form-group"><label>Remote host</label><input type="text" id="tn-host" value="${esc(s.host || '')}" placeholder="vps.example.com" autocomplete="off"></div>
-          <div class="form-group"><label>SSH port</label><input type="number" id="tn-port" min="1" max="65535" value="${esc(s.port || 22)}"></div>
-          <div class="form-group"><label>User name</label><input type="text" id="tn-user" value="${esc(s.user || '')}" autocomplete="off"></div>
+          <div class="form-group"><label>Remote Host</label><input type="text" id="tn-host" value="${esc(s.host || '')}" placeholder="vps.example.com" autocomplete="off"></div>
+          <div class="form-group"><label>SSH Port</label><input type="number" id="tn-port" min="1" max="65535" value="${esc(s.port || 22)}"></div>
+          <div class="form-group"><label>User Name</label><input type="text" id="tn-user" value="${esc(s.user || '')}" autocomplete="off"></div>
         </div>
-        <div class="form-group"><label>SSH client</label>
-          <label class="toggle-label block"><input type="radio" name="tn-client" value="builtin" ${s.client !== 'system' ? 'checked' : ''}> Built-in (recommended): Caddy sees each visitor's real IP address</label>
-          <label class="toggle-label block"><input type="radio" name="tn-client" value="system" ${s.client === 'system' ? 'checked' : ''}> System SSH (OpenSSH, or plink.exe on Windows): visitors appear as 127.0.0.1</label></div>
-        <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass each visitor's IP address to Caddy</label>
+        <div class="form-group"><label>SSH Client</label>
+          <label class="toggle-label block"><input type="radio" name="tn-client" value="builtin" ${s.client !== 'system' ? 'checked' : ''}> Built-In (Recommended) <button type="button" class="info-btn" data-info="Caddy sees each visitor's real IP address." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+          <label class="toggle-label block"><input type="radio" name="tn-client" value="system" ${s.client === 'system' ? 'checked' : ''}> System SSH <button type="button" class="info-btn" data-info="OpenSSH, or plink.exe on Windows. Visitors appear as 127.0.0.1." aria-label="More information" aria-expanded="false">&#9432;</button></label></div>
+        <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass Visitor IPs to Caddy</label>
         <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>
-        <div class="form-group"><label>Sign in with</label>
-          <label class="toggle-label"><input type="radio" name="tn-auth" value="key" ${s.auth !== 'password' ? 'checked' : ''}> SSH key (recommended)</label>
+        <div class="form-group"><label>Sign in With</label>
+          <label class="toggle-label"><input type="radio" name="tn-auth" value="key" ${s.auth !== 'password' ? 'checked' : ''}> SSH Key (Recommended)</label>
           <label class="toggle-label"><input type="radio" name="tn-auth" value="password" ${s.auth === 'password' ? 'checked' : ''}> Password</label></div>
         <div class="tn-key-fields">
-          <div class="form-group"><label>Private key file</label><input type="text" id="tn-keyfile" value="${esc(s.key_file || '')}" placeholder="${esc(d.key_dir || '')}/id_tunnel" autocomplete="off">
+          <div class="form-group"><label>Private Key File</label><input type="text" id="tn-keyfile" value="${esc(s.key_file || '')}" placeholder="${esc(d.key_dir || '')}/id_tunnel" autocomplete="off">
             <p class="muted small">A path on this machine, or paste the key below and it is saved to <span class="mono">${esc(d.key_dir || '')}</span> (readable only by CMDdy's user). The key must not have a passphrase. The built-in client takes OpenSSH or PEM keys; plink.exe needs a PuTTY <span class="mono">.ppk</span> key (PuTTYgen converts between them).</p></div>
-          <div class="form-group"><label>Or paste a private key</label><textarea id="tn-keytext" rows="3" class="mono" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" autocomplete="off" spellcheck="false"></textarea></div>
+          <div class="form-group"><label>Or Paste a Private Key</label><textarea id="tn-keytext" rows="3" class="mono" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" autocomplete="off" spellcheck="false"></textarea></div>
         </div>
         <div class="tn-pw-fields">
           <div class="form-group"><label>Password</label><input type="password" id="tn-password" value="${esc(s.password || '')}" autocomplete="new-password">
             <p class="muted small">Passwords are discouraged: they are stored in the database, and plink.exe passes them on its command line where other programs on this machine can see them. Use a key where you can.</p></div>
         </div>
-        <h4 class="sub-head">Ports to forward</h4>
+        <h4 class="sub-head">Ports to Forward</h4>
         <p class="muted small">The remote server listens on <b>bind address : remote port</b> and sends each connection to <b>local port</b> on this machine. Use 0.0.0.0 to listen on every interface of the remote server (needs <span class="mono">GatewayPorts clientspecified</span> in its sshd_config); 127.0.0.1 only accepts connections made on the remote server itself. Remote ports below 1024 need a root login.</p>
         <div class="table-wrap"><table class="data-table compact tn-fwds"><thead><tr><th>Remote bind address</th><th>Remote port</th><th>Local port (Caddy)</th><th>Note</th><th></th></tr></thead>
           <tbody id="tn-fwd-body">${(s.forwards || []).map(tunnelFwdRow).join('')}</tbody></table></div>
         <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="tn-add">Add port</button>
           <button type="button" class="btn btn-secondary btn-sm" id="tn-suggest" title="Add the ports your enabled hosts listen on">Add the ports my hosts use</button></div>
-        <h4 class="sub-head">Keeping it alive</h4>
+        <h4 class="sub-head">Keeping It Alive</h4>
         <div class="form-row">
-          <div class="form-group"><label>SSH keep-alive every (seconds)</label><input type="number" id="tn-ka" min="5" value="${esc(s.keepalive_sec || 15)}"><p class="muted small">The connection is dropped and made again after 3 missed replies.</p></div>
-          <div class="form-group"><label>Wait before reconnecting (seconds)</label><input type="number" id="tn-retry" min="1" value="${esc(s.retry_sec || 5)}"><p class="muted small">Doubles after each failure, up to 2 minutes.</p></div>
+          <div class="form-group"><label>SSH Keep-Alive Every (Seconds)</label><input type="number" id="tn-ka" min="5" value="${esc(s.keepalive_sec || 15)}"><p class="muted small">The connection is dropped and made again after 3 missed replies.</p></div>
+          <div class="form-group"><label>Wait Before Reconnecting (Seconds)</label><input type="number" id="tn-retry" min="1" value="${esc(s.retry_sec || 5)}"><p class="muted small">Doubles after each failure, up to 2 minutes.</p></div>
         </div>
         <p class="muted small">The built-in client also sets TCP keep-alives on its connection, and on Linux a timeout for unacknowledged data, so a dead link is noticed at the network level within about 3 keep-alive intervals.</p>
-        <h4 class="sub-head">Speed and alerts</h4>
+        <h4 class="sub-head">Speed and Alerts</h4>
         <div class="form-row">
-          <div class="form-group"><label>Encryption cipher</label><select id="tn-cipher">
+          <div class="form-group"><label>Encryption Cipher</label><select id="tn-cipher">
             ${[['auto', 'Automatic (AES-GCM with AES hardware, otherwise ChaCha20)'], ['aes128-gcm@openssh.com', 'AES-128-GCM'], ['aes256-gcm@openssh.com', 'AES-256-GCM'], ['chacha20-poly1305@openssh.com', 'ChaCha20-Poly1305'], ['aes128-ctr', 'AES-128-CTR (older servers)']].map(([k, l]) => `<option value="${k}" ${(s.cipher || 'auto') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
           </select><p class="muted small">AES-GCM is fastest on PCs and servers with AES instructions; ChaCha20 is 2-3× faster on CPUs without them, such as the Raspberry Pi 4. The other ciphers stay allowed as fallbacks. OpenSSH uses this order too; plink keeps its own.</p></div>
-          <div class="form-group"><label>Alert when the round trip stays above (ms)</label><input type="number" id="tn-lat-alert" min="0" value="${esc(s.latency_alert_ms || 0)}"><p class="muted small">0 = off. Sends a notification (SSH tunnel event) after 5 checks in a row above it, and again when it is back under for 5 checks.</p></div>
+          <div class="form-group"><label>Round-Trip Alert (ms) <button type="button" class="info-btn" data-info="Alert when the round trip stays above this." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="tn-lat-alert" min="0" value="${esc(s.latency_alert_ms || 0)}"><p class="muted small">0 = off. Sends a notification (SSH tunnel event) after 5 checks in a row above it, and again when it is back under for 5 checks.</p></div>
         </div>
-        <label class="toggle-label block"><input type="checkbox" id="tn-probe" ${checked(s.probe)}> Check the tunnel with a round trip through it</label>
+        <label class="toggle-label block"><input type="checkbox" id="tn-probe" ${checked(s.probe)}> Round-Trip Check <button type="button" class="info-btn" data-info="Checks the tunnel with a round trip through it." aria-label="More information" aria-expanded="false">&#9432;</button></label>
         <div class="form-row tn-probe-fields">
-          <div class="form-group"><label>Check every (seconds)</label><input type="number" id="tn-probe-sec" min="5" value="${esc(s.probe_sec || 30)}"></div>
-          <div class="form-group"><label>Reconnect after failed checks in a row</label><input type="number" id="tn-probe-fail" min="1" value="${esc(s.probe_failures || 3)}"></div>
-          <div class="form-group"><label>Tunnel check port (server loopback)</label><input type="number" id="tn-check-port" min="1" max="65535" value="${esc(s.check_port || 37583)}"></div>
+          <div class="form-group"><label>Check Every (Seconds)</label><input type="number" id="tn-probe-sec" min="5" value="${esc(s.probe_sec || 30)}"></div>
+          <div class="form-group"><label>Reconnect After Failed Checks <button type="button" class="info-btn" data-info="Failed checks in a row." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="tn-probe-fail" min="1" value="${esc(s.probe_failures || 3)}"></div>
+          <div class="form-group"><label>Tunnel Check Port <button type="button" class="info-btn" data-info="A loopback port on the server." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="tn-check-port" min="1" max="65535" value="${esc(s.check_port || 37583)}"></div>
         </div>
         <p class="muted small">Checks never leave the tunnel. Each connection also opens a forward on the tunnel check port (37583 unless changed) on the server's own loopback (127.0.0.1, not reachable from the internet) that leads to a small echo service here. A check sends random bytes into the tunnel to that port; the server hands them back down the tunnel, they are echoed, and they return the same way. That measures the full round trip in both directions, and too many failures in a row reconnect the tunnel. A second check asks Caddy, also through the tunnel, whether it answers on the forwarded HTTPS (or HTTP) port. The server needs AllowTcpForwarding yes (the default); with "remote" only the SSH keep-alives watch the connection. When the tunnel connects, CMDdy first runs a short check on the server (ss, or netstat, /proc or lsof when ss is missing) to see that each forwarded port listens where it should; the health checks start once that passes, and a warning with fixes shows if it doesn't.</p>
-        <div class="form-group"><label>Server host key</label><div class="mono small">${s.host_key || d.known_host ? esc(s.host_key || d.known_host) : '<span class="muted">Not known yet: the key is remembered on the first connection, and a changed key stops the tunnel.</span>'}</div></div>
+        <div class="form-group"><label>Server Host Key</label><div class="mono small">${s.host_key || d.known_host ? esc(s.host_key || d.known_host) : '<span class="muted">Not known yet: the key is remembered on the first connection, and a changed key stops the tunnel.</span>'}</div></div>
         <div class="info-banner tn-ip-warn">Without passing the visitor's address, visitors that come through the tunnel reach Caddy from 127.0.0.1, so IP rules, country blocking, fail2ban and CrowdSec can't see their real address.</div>
         <p class="muted small">While the tunnel is on, "LAN only" rules don't treat 127.0.0.1 as the LAN. Only TCP is forwarded: HTTP/3 (UDP) and UDP hosts don't work through the tunnel.</p>
         <p class="muted small">SSH client: ${esc(d.client_hint || '')}.</p>
@@ -7569,9 +7576,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       loadHist();
     };
     function tunnelStatsHtml(st) {
-      return `<div class="card"><div class="card-header"><div><h3>Tunnel status</h3><p class="muted">Updated every 5 seconds.</p></div></div>
+      return `<div class="card"><div class="card-header"><div><h3>Tunnel Status</h3><p class="muted">Updated every 5 seconds.</p></div></div>
         <div id="tn-status">${tunnelStatusHtml(st, s)}</div></div>
-      <div class="card"><div class="card-header"><div><h3>Tunnel history</h3><p class="muted">Traffic, connections, round trip and connected time, kept and condensed like the hosts' statistics. Traffic is counted by the built-in client.</p></div></div>
+      <div class="card"><div class="card-header"><div><h3>Tunnel History</h3><p class="muted">Traffic, connections, round trip and connected time, kept and condensed like the hosts' statistics. Traffic is counted by the built-in client.</p></div></div>
         <div class="tn-hist-bar"><div class="tabs" id="tn-ranges">${STAT_RANGES.map(([k, l]) => `<button type="button" class="tab-btn" data-range="${k}">${esc(l)}</button>`).join('')}</div>
           <label class="small">Port <select id="tn-hist-port"><option value="all">All ports</option>${(s.forwards || []).map((f) => `<option value="${esc(f.remote_port)}">${esc(f.remote_port)}${f.note ? ` (${esc(f.note)})` : ''}</option>`).join('')}</select></label></div>
         <div id="tn-hist"><p class="muted">Loading...</p></div></div>`;
@@ -7606,18 +7613,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const s = st.settings || {};
     const admin = isAdmin();
     wrap.innerHTML = `<div class="card">
-      <div class="card-header"><div><h3>Request history</h3>
+      <div class="card-header"><div><h3>Request History</h3>
         <p class="muted">CMDdy reads Caddy's access log and keeps each request (host, path, status, response time, client, upstream, and whether it was permitted or blocked and by what) in its own database, so the main database stays small. Browse it on the <a href="#/requests">Requests</a> page.</p></div></div>
       ${st.error ? `<p class="form-error">${esc(st.error)}</p>` : `<p class="muted small">Database: <span class="mono">${esc(st.path || '')}</span> · ${Number(st.rows || 0).toLocaleString()} requests · ${fmtBytes(st.bytes || 0)}${st.oldest ? ` · oldest ${esc(formatTime(new Date(st.oldest).toISOString()))}` : ''}. Change the location with <span class="mono">requests_db_path</span> in config.yaml.</p>`}
       <fieldset class="plain-fieldset" ${admin ? '' : 'disabled'}>
-        <label class="toggle-label block"><input type="checkbox" id="rq-enabled" ${checked(s.enabled)}> Record requests</label>
+        <label class="toggle-label block"><input type="checkbox" id="rq-enabled" ${checked(s.enabled)}> Record Requests</label>
         <div class="form-row">
-          <div class="form-group"><label>Keep requests for</label>${durField('rq-keep', s.retention_sec || 2592000, { unit: 'd', min: 3600 })}</div>
-          <div class="form-group"><label>At most (rows)</label><input type="number" id="rq-max" min="0" value="${esc(s.max_rows ?? 2000000)}"><p class="muted small">0 = no limit. The oldest rows go first.</p></div>
+          <div class="form-group"><label>Keep Requests For</label>${durField('rq-keep', s.retention_sec || 2592000, { unit: 'd', min: 3600 })}</div>
+          <div class="form-group"><label>At Most (Rows)</label><input type="number" id="rq-max" min="0" value="${esc(s.max_rows ?? 2000000)}"><p class="muted small">0 = no limit. The oldest rows go first.</p></div>
         </div>
-        <label class="toggle-label block"><input type="checkbox" id="rq-query" ${checked(s.store_query)}> Keep query strings (they can contain tokens)</label>
-        <label class="toggle-label block"><input type="checkbox" id="rq-ua" ${checked(s.store_user_agent)}> Keep user agent and referrer</label>
-        <div class="form-group"><label>Record these outcomes <span class="muted small">(hosts can choose their own on their Monitoring tab)</span></label>${reqCatChecks('rq', s.categories)}</div>
+        <label class="toggle-label block"><input type="checkbox" id="rq-query" ${checked(s.store_query)}> Keep Query Strings <button type="button" class="info-btn" data-info="Query strings can contain tokens." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+        <label class="toggle-label block"><input type="checkbox" id="rq-ua" ${checked(s.store_user_agent)}> Keep User Agent and Referrer</label>
+        <div class="form-group"><label>Record These Outcomes <button type="button" class="info-btn" data-info="Hosts can choose their own on their Monitoring tab" aria-label="More information" aria-expanded="false">&#9432;</button></label>${reqCatChecks('rq', s.categories)}</div>
         ${admin ? `<div class="form-actions"><button type="button" class="btn btn-primary" id="rq-save">Save request history settings</button>
           <button type="button" class="btn btn-danger" id="rq-clear">Delete all recorded requests</button></div>` : ''}
       </fieldset></div>`;
@@ -7683,7 +7690,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Time</label><select id="rf-range">${REQ_RANGES.map(([k, l]) => opt(k, l, f.range)).join('')}</select></div>
           <div class="form-group rf-custom ${f.range === 'custom' ? '' : 'hidden'}"><label>From</label><input type="datetime-local" id="rf-from" value="${esc(f.from)}"></div>
           <div class="form-group rf-custom ${f.range === 'custom' ? '' : 'hidden'}"><label>To</label><input type="datetime-local" id="rf-to" value="${esc(f.to)}"></div>
-          <div class="form-group"><label>Host</label><select id="rf-host">${opt('', 'All hosts', f.host)}${httpHosts.map((h) => opt(h.id, h.name, f.host)).join('')}</select></div>
+          <div class="form-group"><label>Host</label><select id="rf-host" data-search>${opt('', 'All hosts', f.host)}${httpHosts.map((h) => opt(h.id, h.name, f.host)).join('')}</select></div>
           <div class="form-group"><label>Outcome</label><select id="rf-outcome">${REQ_OUTCOMES.map(([k, l]) => opt(k, l, f.outcome)).join('')}</select></div>
           <div class="form-group"><label>Status</label><input type="text" id="rf-status" class="input-xs" value="${esc(f.status)}" placeholder="404, 5xx, 400-499"></div>
           <div class="form-group"><label>Method</label><select id="rf-method">${['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => opt(m, m || 'Any', f.method)).join('')}</select></div>
@@ -7691,8 +7698,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Country</label><input type="text" id="rf-country" class="input-xs" maxlength="2" value="${esc(f.country)}" placeholder="CA"></div>
           <div class="form-group"><label>Path</label><input type="text" id="rf-path" value="${esc(f.path)}" placeholder="/api/* or part of a path"></div>
           <div class="form-group"><label>User</label><input type="text" id="rf-user" value="${esc(f.user)}"></div>
-          <div class="form-group"><label>Slower than (ms)</label><input type="number" id="rf-minms" class="input-xs" min="0" value="${esc(f.min_ms)}"></div>
-          <div class="form-group rf-q"><label>Search anything</label><input type="search" id="rf-q" value="${esc(f.q)}" placeholder="user agent, referrer, upstream, reason..."></div>
+          <div class="form-group"><label>Slower Than (ms)</label><input type="number" id="rf-minms" class="input-xs" min="0" value="${esc(f.min_ms)}"></div>
+          <div class="form-group rf-q"><label>Search Anything</label><input type="search" id="rf-q" value="${esc(f.q)}" placeholder="user agent, referrer, upstream, reason..."></div>
           <div class="form-group"><label>Sort</label><select id="rf-sort">${opt('', 'Newest first', f.sort)}${opt('ts', 'Oldest first', f.sort)}${opt('-duration', 'Slowest first', f.sort)}${opt('status', 'Status', f.sort)}</select></div>
           <div class="btn-row rf-btns"><button type="submit" class="btn btn-primary btn-sm">Search</button><button type="button" class="btn btn-secondary btn-sm" id="rf-reset">Reset</button>
             <a class="btn btn-secondary btn-sm" id="rf-csv" href="#">Export CSV</a><a class="btn btn-secondary btn-sm" id="rf-json" href="#">Export JSON</a>
@@ -8003,25 +8010,25 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <p class="muted">Used by every host whose certificate source is "Automatic". Per-host TLS versions, HSTS and HTTPS redirects are in each host's TLS &amp; HTTPS tab.</p></div></div>
           <form id="tls-form"><fieldset ${editable ? '' : 'disabled'} class="plain-fieldset">
             <div class="form-row">
-              <div class="form-group"><label>ACME registration email</label><input type="email" id="tls-email" value="${esc(tc.acme_email)}" placeholder="admin@example.com"></div>
-              <div class="form-group"><label>Certificate authority</label>
+              <div class="form-group"><label>ACME Registration Email</label><input type="email" id="tls-email" value="${esc(tc.acme_email)}" placeholder="admin@example.com"></div>
+              <div class="form-group"><label>Certificate Authority</label>
                 <select id="tls-ca">${opt('local', 'None: local certificates only', tc.cert_authority)}${opt('production', "Let's Encrypt (production)", tc.cert_authority)}${opt('staging', "Let's Encrypt (staging)", tc.cert_authority)}${opt('zerossl', 'ZeroSSL', tc.cert_authority)}</select></div>
             </div>
-            <div class="form-group tls-le-only"><label>Let's Encrypt certificate lifetime</label>
+            <div class="form-group tls-le-only"><label>Let's Encrypt Certificate Lifetime</label>
               <select id="tls-profile">${opt('', 'Classic: 90 days (default)', tc.acme_profile || '')}${opt('tlsserver', 'TLS server profile (Let\'s Encrypt\'s newer default)', tc.acme_profile || '')}${opt('shortlived', 'Short-lived: about 6 days', tc.acme_profile || '')}</select>
               <p class="muted small">Shorter certificates limit the damage if a key leaks. Caddy renews them automatically (a 6-day certificate after about 4 days), so Caddy must be running and able to reach Let's Encrypt. Short-lived certificates have no OCSP or CRL entries. Needs Caddy 2.10 or newer.</p></div>
-            <div class="form-group"><label for="tls-renew-ratio">Renew certificates when this share of their lifetime is left</label>
+            <div class="form-group"><label for="tls-renew-ratio">Renewal Threshold <button type="button" class="info-btn" data-info="Renew certificates when this share of their lifetime is left." aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <input type="number" id="tls-renew-ratio" min="0.05" max="0.9" step="0.05" style="max-width:10rem" value="${tc.renewal_window_ratio ? esc(tc.renewal_window_ratio) : ''}" placeholder="0.33 (Caddy default)">
               <p class="muted small">Caddy's <span class="mono">renewal_window_ratio</span>, for every certificate Caddy manages (Let's Encrypt, ZeroSSL, wildcards and the local CA): 0.5 renews a 90-day certificate with 45 days left. Blank keeps Caddy's default of a third. Imported certificates can't be renewed by Caddy; CMDdy warns before they expire.</p></div>
-            <div class="form-group"><label for="tls-dns-default">Default DNS-01 challenge provider</label>
-              <select id="tls-dns-default">${opt('0', 'None (HTTP-01 / TLS-ALPN-01)', String(tc.dns_provider_id || 0))}${provs.map((p) => opt(String(p.id), `${p.name} (${typeName(p.provider)})${hasDNSModule(p.provider) ? '' : ' - plugin missing'}`, String(tc.dns_provider_id || 0))).join('')}</select>
+            <div class="form-group"><label for="tls-dns-default">Default DNS-01 Provider</label>
+              <select id="tls-dns-default" data-search>${opt('0', 'None (HTTP-01 / TLS-ALPN-01)', String(tc.dns_provider_id || 0))}${provs.map((p) => opt(String(p.id), `${p.name} (${typeName(p.provider)})${hasDNSModule(p.provider) ? '' : ' - plugin missing'}`, String(tc.dns_provider_id || 0))).join('')}</select>
               <p class="muted small">Used for every automatic certificate and for wildcards set to the default. Add providers in the card below.</p></div>
             <div id="tls-acme-state"></div>
             ${editable ? '<button type="submit" class="btn btn-primary">Save TLS configuration</button>' : ''}
           </fieldset></form>
         </div>
         <div class="card" id="tls-dns-card">
-          <div class="card-header"><div><h3>DNS challenge providers</h3>
+          <div class="card-header"><div><h3>DNS Challenge Providers</h3>
             <p class="muted">Accounts CMDdy can use for the DNS-01 challenge (needed for wildcard certificates and hosts that aren't reachable from the internet). Add one per DNS host or account; each wildcard certificate picks which one to use.</p></div>
             ${editable ? '<button type="button" class="btn btn-primary btn-sm" id="dns-add">+ Add provider</button>' : ''}</div>
           ${provs.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Provider</th><th>Used by</th><th></th></tr></thead><tbody>${provs.map((p) => `<tr class="dns-row" data-id="${p.id}">
@@ -8086,7 +8093,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const ov = openOverlay(isNew ? 'Add DNS-01 provider' : `Edit DNS-01 provider: ${esc(p.name)}`, `<form id="dnsp-form">
       <div class="form-row">
         <div class="form-group"><label for="dnsp-name">Name</label><input type="text" id="dnsp-name" maxlength="80" value="${esc(p.name)}" placeholder="e.g. Cloudflare (main account)"></div>
-        <div class="form-group"><label for="dnsp-type">Provider</label><select id="dnsp-type"><option value="">Pick a provider...</option>${types.map(([k, l]) => `<option value="${esc(k)}" ${p.provider === k ? 'selected' : ''} ${hasDNSModule(k) ? '' : needsAttr(`dns:${k}`, false)}>${esc(l)}${hasDNSModule(k) ? '' : ` (needs caddy-dns/${esc(k)})`}</option>`).join('')}</select></div>
+        <div class="form-group"><label for="dnsp-type">Provider</label><select id="dnsp-type" data-search><option value="">Pick a provider...</option>${types.map(([k, l]) => `<option value="${esc(k)}" ${p.provider === k ? 'selected' : ''} ${hasDNSModule(k) ? '' : needsAttr(`dns:${k}`, false)}>${esc(l)}${hasDNSModule(k) ? '' : ` (needs caddy-dns/${esc(k)})`}</option>`).join('')}</select></div>
       </div>
       <div id="dnsp-plugin"></div>
       <div id="dnsp-creds"></div>
@@ -8097,7 +8104,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const fields = dnsProviderFields(type.value);
       ov.$('#dnsp-plugin').innerHTML = type.value && !hasDNSModule(type.value) ? `<p class="muted small">${needsBadge(`dns:${type.value}`, false)} Challenges with this provider fail until Caddy is built with its plugin (Build Center).</p>` : '';
       ov.$('#dnsp-creds').innerHTML = fields.length === 0 ? '' : `<div class="form-row">${fields.map((f) => `
-        <div class="form-group"><label>${esc(f.label)}${f.optional ? ' <span class="muted small">(optional)</span>' : ''}</label>
+        <div class="form-group"><label>${esc(f.label)}${f.optional ? ' <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button>' : ''}</label>
         <input type="${f.secret ? 'password' : 'text'}" class="dns-cred-input" data-key="${esc(f.key)}" value="${esc(type.value === p.provider ? (creds[f.key] || '') : '')}" autocomplete="off"></div>`).join('')}</div>`;
     };
     type.onchange = renderCreds;
@@ -8190,61 +8197,61 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <form id="settings-form"><fieldset ${editable ? '' : 'disabled'} class="plain-fieldset">
         <div class="tab-pane" data-pane="caddy">
         <div class="card">
-          <div class="card-header"><div><h3>Caddy process</h3>
+          <div class="card-header"><div><h3>Caddy Process</h3>
             <p class="muted">These take effect immediately and don't need an apply.</p></div>
             ${isAdmin() ? `<div class="btn-row"><button type="button" id="gs-bin-upload" class="btn btn-secondary btn-sm" title="Use your own Caddy executable (checked before it is kept)">Upload Caddy...</button>
               <button type="button" id="gs-bin-download" class="btn btn-secondary btn-sm" title="Download a standard Caddy for ${esc(bins.target || 'this system')} from caddyserver.com">Download official Caddy</button></div>` : ''}</div>
-          <h4 class="sub-head" id="gs-binaries">Caddy binary</h4>
+          <h4 class="sub-head" id="gs-binaries">Caddy Binary</h4>
           <div id="binaries-list"><p class="muted">Loading...</p></div>
-          <label class="toggle-label block"><input type="checkbox" id="gs-autostart" ${checked(gs.auto_start_caddy)}> Start Caddy automatically when CMDdy starts</label>
+          <label class="toggle-label block"><input type="checkbox" id="gs-autostart" ${checked(gs.auto_start_caddy)}> Start Caddy with CMDdy</label>
           <p class="muted small indent">Runs the last applied configuration, so unapplied edits stay pending.</p>
-          <label class="toggle-label block"><input type="checkbox" id="gs-autorestart" ${checked(gs.auto_restart_caddy)}> Restart Caddy automatically if it crashes</label>
+          <label class="toggle-label block"><input type="checkbox" id="gs-autorestart" ${checked(gs.auto_restart_caddy)}> Restart Caddy on Crash</label>
           <div class="form-row gs-restart-opts">
-            <div class="form-group"><label>Restart attempts before giving up (0 = unlimited)</label>
+            <div class="form-group"><label>Restart Attempts <button type="button" class="info-btn" data-info="Before giving up. 0 = unlimited." aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <input type="number" id="gs-restart-max" min="0" max="100" value="${esc(gs.restart_max_attempts ?? 5)}"></div>
-            <div class="form-group"><label>Delay before the first restart</label>
+            <div class="form-group"><label>Delay Before the First Restart</label>
               ${durField('gs-restart-delay', gs.restart_delay_seconds || 5, { min: 1, max: 600, placeholder: '5s' })}</div>
           </div>
           <p class="muted small gs-restart-opts">Each further attempt waits a little longer (up to 6× the delay). The count resets once Caddy has run for 2 minutes, and when you start Caddy by hand.</p>
         </div>
         <div class="card">
-          <div class="card-header"><div><h3>Listening ports</h3>
+          <div class="card-header"><div><h3>Listening Ports</h3>
             <p class="muted">The ports Caddy serves hosts on. Hosts' HTTP and HTTPS port checkboxes use these. Leave empty for the default. Changing them needs an apply.</p></div></div>
           <div class="form-row">
-            <div class="form-group"><label for="gs-http-port">HTTP port</label>
+            <div class="form-group"><label for="gs-http-port">HTTP Port</label>
               <input type="number" id="gs-http-port" min="1" max="65535" value="${gs.http_port || ''}" placeholder="${mainPorts().defHttp}"></div>
-            <div class="form-group"><label for="gs-https-port">HTTPS port</label>
+            <div class="form-group"><label for="gs-https-port">HTTPS Port</label>
               <input type="number" id="gs-https-port" min="1" max="65535" value="${gs.https_port || ''}" placeholder="${mainPorts().defHttps}"></div>
           </div>
           <p class="muted small">Public certificates from Let's Encrypt and ZeroSSL need the internet to reach Caddy on 80 or 443 (or the DNS-01 challenge). With other ports, forward 80 and 443 on your router or firewall to these ports.</p>
         </div>
         <div class="card">
-          <div class="card-header"><div><h3>Applying changes</h3></div></div>
-          <label class="toggle-label block"><input type="checkbox" id="gs-review" ${checked(localStorage.getItem('cmddy_review_apply') !== '0')}> Show the changes and check them with Caddy before applying</label>
+          <div class="card-header"><div><h3>Applying Changes</h3></div></div>
+          <label class="toggle-label block"><input type="checkbox" id="gs-review" ${checked(localStorage.getItem('cmddy_review_apply') !== '0')}> Review Changes Before Applying <button type="button" class="info-btn" data-info="Shows the changes and checks them with Caddy before they are applied." aria-label="More information" aria-expanded="false">&#9432;</button></label>
           <p class="muted small indent">Saved in this browser only. Turn it off to apply straight away.</p>
         </div>
         </div>
         <div class="tab-pane" data-pane="requests">
 
         <div class="card">
-          <div class="card-header"><div><h3>HTTPS upgrade</h3></div></div>
-          <label class="toggle-label block"><input type="checkbox" id="gs-force-https" ${checked(gs.global_force_https)}> Force every HTTP(S) host to upgrade from HTTP to HTTPS</label>
+          <div class="card-header"><div><h3>HTTPS Upgrade</h3></div></div>
+          <label class="toggle-label block"><input type="checkbox" id="gs-force-https" ${checked(gs.global_force_https)}> Force HTTPS for Every Host <button type="button" class="info-btn" data-info="Every HTTP(S) host redirects HTTP requests to HTTPS." aria-label="More information" aria-expanded="false">&#9432;</button></label>
           <p class="muted small indent">Overrides the per-host setting. Hosts with TLS turned off are left on HTTP. Port ${mainPorts().http} redirects to ${mainPorts().https}; custom ports redirect to HTTPS on the same port.</p>
         </div>
 
         <div class="card">
-          <div class="card-header"><div><h3>Unknown hosts</h3>
+          <div class="card-header"><div><h3>Unknown Hosts</h3>
             <p class="muted">What clients get when they request a hostname that no host matches.</p></div></div>
           <div class="radio-col">
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="none" ${checked(action === 'none')}> Caddy default (empty response)</label>
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="404" ${checked(action === '404')}> 404 Not Found page</label>
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="redirect" ${checked(action === 'redirect')}> Redirect to a custom destination</label>
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="444" ${checked(action === '444')}> No response (close the connection, like nginx 444)</label>
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="html" ${checked(action === 'html')}> Custom HTML page</label>
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="none" ${checked(action === 'none')}> Caddy Default <button type="button" class="info-btn" data-info="Empty response." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="404" ${checked(action === '404')}> 404 Not Found Page</label>
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="redirect" ${checked(action === 'redirect')}> Redirect to a Custom Destination</label>
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="444" ${checked(action === '444')}> No Response <button type="button" class="info-btn" data-info="Closes the connection, like nginx 444." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+            <label class="toggle-label"><input type="radio" name="gs-unknown" value="html" ${checked(action === 'html')}> Custom HTML Page</label>
           </div>
-          <div class="form-group gs-redirect"><label>Redirect destination</label>
+          <div class="form-group gs-redirect"><label>Redirect Destination</label>
             <input type="url" id="gs-redirect-url" value="${esc(gs.unknown_host_redirect_url)}" placeholder="https://example.com"></div>
-          <div class="form-group gs-html"><label>Custom HTML (served with status 404)</label>
+          <div class="form-group gs-html"><label>Custom HTML <button type="button" class="info-btn" data-info="Served with status 404." aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <textarea id="gs-html" class="code-input" rows="8" placeholder="<!doctype html><h1>Nothing here</h1>">${esc(gs.unknown_host_html)}</textarea></div>
           <p class="muted small">Applies to plain HTTP on every port Caddy serves. For HTTPS, unknown names have no certificate, so clients see a TLS error before any response.</p>
         </div>
@@ -8252,24 +8259,24 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <div class="tab-pane" data-pane="threats">
         <div class="card" id="gs-threat-card">
-          <div class="card-header"><div><h3>fail2ban rules ${needsBadge('fail2ban', f2bOk)}</h3>
+          <div class="card-header"><div><h3>fail2ban Rules ${needsBadge('fail2ban', f2bOk)}</h3>
             <p class="muted">CMDdy reads Caddy's access logs and bans IPs that fail too often on hosts with fail2ban turned on (host Threat Blocking tab). Banned IPs are dropped by Caddy within a second.</p></div>
             </div>
           <fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>
-          <label class="toggle-label block"><input type="checkbox" id="ts-engine" ${checked(ts.engine_enabled !== false)}> Ban IPs automatically using these rules</label>
+          <label class="toggle-label block"><input type="checkbox" id="ts-engine" ${checked(ts.engine_enabled !== false)}> Ban IPs Automatically</label>
           ${policyFieldsHtml('tp', ts.policy)}
           <div class="form-row">
-            <div class="form-group"><label>A ban applies to</label>
+            <div class="form-group"><label>A Ban Applies To</label>
               <select id="ts-scope">${opt('all', 'All fail2ban hosts', ts.ban_scope || 'all')}${opt('host', 'Only the host where it failed', ts.ban_scope)}</select></div>
-            <div class="form-group"><label>Repeat offenders: longest ban</label>
+            <div class="form-group"><label>Longest Ban for Repeat Offenders</label>
               ${durField('ts-maxban', ts.max_ban_time || 0, { unit: 'm', zero: 'no doubling', max: 31536000, placeholder: '0 = no doubling' })}
               <p class="muted small">Each new ban of the same IP doubles the ban length up to this limit.</p></div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label>Never ban these IPs or ranges (one per line)</label>
+            <div class="form-group"><label>Never Ban These IPs <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges, one per line." aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <textarea id="ts-ignore" rows="3" class="lines-input code-input" placeholder="198.51.100.4&#10;203.0.113.0/24">${esc(ts.ignore_ips || '')}</textarea>
-              <label class="toggle-label block"><input type="checkbox" id="ts-ignore-lan" ${checked(ts.ignore_lan !== false)}> Never ban LAN / private addresses</label></div>
-            <div class="form-group"><label>External fail2ban ban file <span class="muted small">(optional)</span></label>
+              <label class="toggle-label block"><input type="checkbox" id="ts-ignore-lan" ${checked(ts.ignore_lan !== false)}> Never Ban LAN / Private Addresses</label></div>
+            <div class="form-group"><label>External fail2ban Ban File <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <input type="text" id="gs-f2b-file" value="${esc(gs.fail2ban_file || '')}" placeholder="fail2ban/banned-ips (relative to the data directory)">
               <p class="muted small">Only if you also run a separate fail2ban server: IPs it writes to this file (one per line, <span class="mono">banfile_path</span> of its caddy-banfile action) are dropped too. Hosts can override it.</p></div>
           </div>
@@ -8277,28 +8284,28 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
 
         <div class="card" id="gs-cs-card">
-          <div class="card-header"><div><h3>CrowdSec connection ${needsBadge('crowdsec', csOk)}</h3>
+          <div class="card-header"><div><h3>CrowdSec Connection ${needsBadge('crowdsec', csOk)}</h3>
             <p class="muted">Hosts with CrowdSec turned on block clients that have a ban decision in your CrowdSec Local API.</p></div>
             ${csOk ? '<button type="button" id="cs-test" class="btn btn-secondary btn-sm">Test connection</button>' : ''}</div>
           <fieldset class="plain-fieldset" ${csOk ? '' : `disabled ${needsAttr('crowdsec', false)}`}>
           <div class="form-row">
             <div class="form-group"><label>Local API URL</label>
               <input type="text" id="gs-cs-url" value="${esc(gs.crowdsec_api_url || '')}" placeholder="http://127.0.0.1:8080"></div>
-            <div class="form-group"><label>Bouncer API key <span class="muted small">(cscli bouncers add caddy)</span></label>
+            <div class="form-group"><label>Bouncer API Key <button type="button" class="info-btn" data-info="cscli bouncers add caddy" aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <input type="password" id="gs-cs-key" value="${esc(gs.crowdsec_api_key || '')}" autocomplete="new-password" placeholder="required to enable CrowdSec"></div>
-            <div class="form-group"><label>Decision pull interval</label>
+            <div class="form-group"><label>Decision Pull Interval</label>
               <input type="text" id="gs-cs-ticker" value="${esc(gs.crowdsec_ticker_interval || '')}" placeholder="60s"></div>
           </div>
           <p class="muted small">To list, add and remove decisions from here, also add a machine login: <span class="mono">cscli machines add cmddy --password &lt;password&gt;</span> (the bouncer key can only read).</p>
           <div class="form-row">
             <div class="form-group"><label>Machine ID</label>
               <input type="text" id="ts-cs-machine" value="${esc(ts.crowdsec_machine_id || '')}" placeholder="cmddy" autocomplete="off"></div>
-            <div class="form-group"><label>Machine password</label>
+            <div class="form-group"><label>Machine Password</label>
               <input type="password" id="ts-cs-pass" value="${esc(ts.crowdsec_machine_password || '')}" autocomplete="new-password"></div>
-            <div class="form-group"><label>Default length for bans made here</label>
+            <div class="form-group"><label>Default Ban Length <button type="button" class="info-btn" data-info="For bans made in CMDdy." aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <select id="ts-cs-dur">${CS_DURATIONS.map(([v, l]) => opt(v, l, ts.crowdsec_ban_duration || '4h')).join('')}</select></div>
           </div>
-          <div class="form-group"><label>Never block these IPs or ranges with CrowdSec (one per line)</label>
+          <div class="form-group"><label>Never Block These IPs <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges CrowdSec never blocks, one per line." aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <textarea id="ts-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ts.crowdsec_ignore_ips || '')}</textarea>
             <p class="muted small">Applies to every CrowdSec host. Hosts can add more.</p></div>
           <div id="cs-test-out"></div>
@@ -8308,11 +8315,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <div class="tab-pane" data-pane="health">
         <div class="card">
-          <div class="card-header"><div><h3>Backend health checks</h3>
+          <div class="card-header"><div><h3>Backend Health Checks</h3>
             <p class="muted">Defaults for every host with a backend. Each host and route can choose its own check in its Monitoring tab.</p></div></div>
-          <fieldset class="fieldset"><legend>Default check</legend>
+          <fieldset class="fieldset"><legend>Default Check</legend>
             <div class="form-row">
-              <div class="form-group"><label>Hosts that inherit the global check use</label>
+              <div class="form-group"><label>Default Check Type <button type="button" class="info-btn" data-info="Used by every host that inherits the global check." aria-label="More information" aria-expanded="false">&#9432;</button></label>
                 <select id="hs-mode">${opt('tcp', 'TCP Connect (default)', hs.mode)}${opt('http_passive', 'HTTP Passive (Caddy watches live traffic)', hs.mode)}${opt('ping', 'Ping', hs.mode)}${opt('off', 'Off (only hosts that choose a check)', hs.mode)}</select>
                 <p class="muted small">Layer 4 UDP hosts are off unless they choose L4 Passive; layer 4 TCP hosts get L4 Passive for HTTP Passive. HTTP Active needs a path, so it is chosen per host.</p></div>
             </div>
@@ -8320,44 +8327,44 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <fieldset class="fieldset"><legend>HTTP Active</legend>
             <p class="muted small">Caddy requests each host's path (set on the host) and sends the host's first domain as Host header.</p>
             <div class="form-row">
-              <div class="form-group"><label>Check every <span class="muted small">(health_interval)</span></label>${durField('hs-ha-interval', ha.interval_sec, { min: 5, max: 86400, placeholder: '30s' })}</div>
-              <div class="form-group"><label>Timeout <span class="muted small">(health_timeout)</span></label>${durField('hs-ha-timeout', ha.timeout_sec, { min: 1, max: 600, placeholder: '5s' })}</div>
-              <div class="form-group"><label>Expected status <span class="muted small">(health_status)</span></label><input type="text" id="hs-ha-status" value="${esc(ha.expect_status || '')}" placeholder="2xx"></div>
+              <div class="form-group"><label>Check Every <button type="button" class="info-btn" data-info="health_interval" aria-label="More information" aria-expanded="false">&#9432;</button></label>${durField('hs-ha-interval', ha.interval_sec, { min: 5, max: 86400, placeholder: '30s' })}</div>
+              <div class="form-group"><label>Timeout <button type="button" class="info-btn" data-info="health_timeout" aria-label="More information" aria-expanded="false">&#9432;</button></label>${durField('hs-ha-timeout', ha.timeout_sec, { min: 1, max: 600, placeholder: '5s' })}</div>
+              <div class="form-group"><label>Expected Status <button type="button" class="info-btn" data-info="health_status" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="hs-ha-status" value="${esc(ha.expect_status || '')}" placeholder="2xx"></div>
             </div>
           </fieldset>
           <fieldset class="fieldset"><legend>HTTP Passive</legend>
             <p class="muted small">No probes: Caddy marks an upstream down after failed requests. Layer 4 hosts with L4 Passive use the first two values for failed connections.</p>
             <div class="form-row">
-              <div class="form-group"><label>A failure counts for <span class="muted small">(fail_duration)</span></label><input type="text" id="hs-hp-faildur" value="${esc(hp.fail_duration || '')}" placeholder="30s"></div>
-              <div class="form-group"><label>Failures before down <span class="muted small">(max_fails)</span></label><input type="number" id="hs-hp-maxfails" min="1" max="100" value="${esc(hp.max_fails || 1)}"></div>
-              <div class="form-group"><label>Responses that count as failures <span class="muted small">(unhealthy_status)</span></label><input type="text" id="hs-hp-unhealthy" value="${esc(hp.unhealthy_status || '')}" placeholder="5xx"></div>
+              <div class="form-group"><label>A Failure Counts For <button type="button" class="info-btn" data-info="fail_duration" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="hs-hp-faildur" value="${esc(hp.fail_duration || '')}" placeholder="30s"></div>
+              <div class="form-group"><label>Failures Before Down <button type="button" class="info-btn" data-info="max_fails" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="hs-hp-maxfails" min="1" max="100" value="${esc(hp.max_fails || 1)}"></div>
+              <div class="form-group"><label>Responses That Count as Failures <button type="button" class="info-btn" data-info="unhealthy_status" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="hs-hp-unhealthy" value="${esc(hp.unhealthy_status || '')}" placeholder="5xx"></div>
             </div>
           </fieldset>
           ${[['tcp', 'TCP Connect', 'CMDdy opens a connection to each upstream port.', ht], ['ping', 'Ping', 'CMDdy pings each upstream host.', hpg]].map(([k, title, desc, d]) => `
           <fieldset class="fieldset"><legend>${title}</legend>
             <p class="muted small">${desc}</p>
             <div class="form-row">
-              <div class="form-group"><label>Check every</label>${durField(`hs-${k}-interval`, d.interval_sec, { min: 5, max: 86400, placeholder: '30s' })}</div>
+              <div class="form-group"><label>Check Every</label>${durField(`hs-${k}-interval`, d.interval_sec, { min: 5, max: 86400, placeholder: '30s' })}</div>
               <div class="form-group"><label>Timeout</label>${durField(`hs-${k}-timeout`, d.timeout_sec, { min: 1, max: 600, placeholder: '5s' })}</div>
-              <div class="form-group"><label>Failed checks before "down"</label><input type="number" id="hs-${k}-fails" min="1" max="20" value="${esc(d.fail_threshold || 2)}"></div>
+              <div class="form-group"><label>Failed Checks Before Down</label><input type="number" id="hs-${k}-fails" min="1" max="20" value="${esc(d.fail_threshold || 2)}"></div>
             </div>
           </fieldset>`).join('')}
         </div>
         <div class="card">
-          <div class="card-header"><div><h3>Down page and reload</h3>
+          <div class="card-header"><div><h3>Down Page and Reload</h3>
             <p class="muted">What visitors see while a backend is down, and how Caddy gets the page.</p></div>
             <a class="btn btn-secondary btn-sm" href="/api/health/preview" target="_blank" rel="noopener">Preview down page</a></div>
-          <label class="toggle-label block"><input type="checkbox" id="hs-page" ${checked(hs.down_page)}> Show a "backend down" page (HTTP 503) instead of Caddy's error</label>
+          <label class="toggle-label block"><input type="checkbox" id="hs-page" ${checked(hs.down_page)}> Show Backend Down Page <button type="button" class="info-btn" data-info="Visitors get an HTTP 503 page instead of Caddy's error while a backend is down." aria-label="More information" aria-expanded="false">&#9432;</button></label>
           <div class="form-row">
-            <div class="form-group"><label>After the backend is down for</label>${durField('hs-after', hs.down_after_sec, { zero: 'straight away', max: 86400, placeholder: '2m' })}</div>
-            <div class="form-group"><label>Page heading</label><input type="text" id="hs-title" value="${esc(hs.page_title)}"></div>
-            <div class="form-group"><label>Page auto-refresh</label>${durField('hs-retry', hs.retry_after_sec, { zero: 'off', max: 3600, placeholder: '30s' })}</div>
+            <div class="form-group"><label>Show After Down For</label>${durField('hs-after', hs.down_after_sec, { zero: 'straight away', max: 86400, placeholder: '2m' })}</div>
+            <div class="form-group"><label>Page Heading</label><input type="text" id="hs-title" value="${esc(hs.page_title)}"></div>
+            <div class="form-group"><label>Page Auto-Refresh</label>${durField('hs-retry', hs.retry_after_sec, { zero: 'off', max: 3600, placeholder: '30s' })}</div>
           </div>
-          <div class="form-group"><label>Page message <span class="muted small">({host} = host name, {since} = when it went down)</span></label>
+          <div class="form-group"><label>Page Message <button type="button" class="info-btn" data-info="{host} = host name, {since} = when it went down" aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <input type="text" id="hs-msg" value="${esc(hs.page_message)}"></div>
-          <div class="form-group"><label>Custom page HTML <span class="muted small">(optional; replaces the built-in page)</span></label>
+          <div class="form-group"><label>Custom Page HTML <button type="button" class="info-btn" data-info="Optional; replaces the built-in page" aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <textarea id="hs-html" rows="3" class="code-input" placeholder="<!doctype html>...">${esc(hs.page_html || '')}</textarea></div>
-          <div class="form-group"><label>Reload Caddy automatically when a down page needs it</label>
+          <div class="form-group"><label>Reload Caddy Automatically <button type="button" class="info-btn" data-info="When a down page needs a reload." aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <select id="hs-autoapply">${opt('temp_caddyfile', 'Add the page to the running Caddyfile only (default)', hs.auto_apply || 'temp_caddyfile')}${opt('clean_only', 'Reload only if there are no other unapplied changes', hs.auto_apply)}${opt('apply_all', '⚠ Reload and apply all pending changes', hs.auto_apply)}${opt('disabled', 'Off: no automatic reload', hs.auto_apply)}</select>
             <p class="muted small" id="hs-autoapply-help"></p></div>
           <p class="muted small">Forward-auth (sign-in) servers with health checks turned on use the HTTP Active timings, and show a "sign-in unavailable" page with the same look while they are down.</p>
@@ -8366,16 +8373,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="stats">
 
         <div class="card">
-          <div class="card-header"><div><h3>Statistics history</h3>
+          <div class="card-header"><div><h3>Statistics History</h3>
             <p class="muted">Per-host traffic and health history. Recent periods keep full detail; older ones are condensed (minutes into hours, hours into days, days into weeks). Totals are never lost.</p></div>
             ${editable ? '<button type="button" id="sh-condense" class="btn btn-secondary btn-sm">Condense now</button>' : ''}</div>
           <div class="form-row">
-            <div class="form-group"><label>Keep minute detail for</label>${durField('sh-min', (sh.settings.keep_minutes_hours || 0) * 3600, { unit: 'h', min: 3600, max: 336 * 3600, placeholder: '1h' })}</div>
-            <div class="form-group"><label>Keep hour detail for</label>${durField('sh-hour', (sh.settings.keep_hours_days || 0) * 86400, { unit: 'd', min: 86400, max: 365 * 86400, placeholder: '1d' })}</div>
-            <div class="form-group"><label>Keep day detail for</label>${durField('sh-day', (sh.settings.keep_days_days || 0) * 86400, { unit: 'd', min: 86400, max: 3650 * 86400, placeholder: '90d' })}</div>
-            <div class="form-group"><label>Delete weeks older than</label>${durField('sh-week', (sh.settings.keep_weeks_days || 0) * 86400, { unit: 'd', zero: 'never', max: 36500 * 86400, placeholder: '730d' })}</div>
+            <div class="form-group"><label>Keep Minute Detail For</label>${durField('sh-min', (sh.settings.keep_minutes_hours || 0) * 3600, { unit: 'h', min: 3600, max: 336 * 3600, placeholder: '1h' })}</div>
+            <div class="form-group"><label>Keep Hour Detail For</label>${durField('sh-hour', (sh.settings.keep_hours_days || 0) * 86400, { unit: 'd', min: 86400, max: 365 * 86400, placeholder: '1d' })}</div>
+            <div class="form-group"><label>Keep Day Detail For</label>${durField('sh-day', (sh.settings.keep_days_days || 0) * 86400, { unit: 'd', min: 86400, max: 3650 * 86400, placeholder: '90d' })}</div>
+            <div class="form-group"><label>Delete Weeks Older Than</label>${durField('sh-week', (sh.settings.keep_weeks_days || 0) * 86400, { unit: 'd', zero: 'never', max: 36500 * 86400, placeholder: '730d' })}</div>
           </div>
-          <label class="toggle-label block"><input type="checkbox" id="sh-auto" ${checked(sh.settings.auto_condense)}> Condense automatically every hour</label>
+          <label class="toggle-label block"><input type="checkbox" id="sh-auto" ${checked(sh.settings.auto_condense)}> Condense Every Hour</label>
           <p class="muted small" id="sh-info">${statsInfoText(sh.info)}</p>
         </div>
 
@@ -8383,21 +8390,21 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="geoip">
         <div id="geo-db-banner">${geoMissingBanner(geo)}</div>
         <div class="card">
-          <div class="card-header"><div><h3>GeoIP database ${needsBadge('geoip', geoOk)}</h3>
+          <div class="card-header"><div><h3>GeoIP Database ${needsBadge('geoip', geoOk)}</h3>
             <p class="muted">Country database used by host GeoIP filters.</p></div></div>
           <fieldset class="plain-fieldset" ${geoOk ? '' : `disabled ${needsAttr('geoip', false)}`}>
           <div id="geo-status">${geoStatusHtml(geo)}</div>
-          <div class="form-group"><label>Database path</label>
+          <div class="form-group"><label>Database Path</label>
             <input type="text" id="gs-geoip" value="${esc(gs.geoip_db_path)}" placeholder="blank = geoip folder in the data directory">
             <p class="muted small">Relative paths are inside the data directory. Leave blank to use the database downloaded below.</p></div>
           <div class="btn-row">
             <button type="button" id="geo-dl-dbip" class="btn btn-primary btn-sm">Download free DB-IP Lite database</button>
             <span class="muted small">No account needed (CC BY 4.0, updated monthly).</span>
           </div>
-          <h4 class="sub-head">Or use MaxMind GeoLite2</h4>
+          <h4 class="sub-head">Or Use MaxMind GeoLite2</h4>
           <div class="form-row">
-            <div class="form-group"><label>MaxMind account ID</label><input type="text" id="ts-mm-id" value="${esc(ts.maxmind_account_id || '')}" autocomplete="off"></div>
-            <div class="form-group"><label>License key</label><input type="password" id="ts-mm-key" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password"></div>
+            <div class="form-group"><label>MaxMind Account ID</label><input type="text" id="ts-mm-id" value="${esc(ts.maxmind_account_id || '')}" autocomplete="off"></div>
+            <div class="form-group"><label>License Key</label><input type="password" id="ts-mm-key" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password"></div>
             <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="geo-dl-mm" class="btn btn-secondary">Download GeoLite2</button></div>
           </div>
           <p class="muted small">Free account at maxmind.com → GeoIP / GeoLite → Manage license keys.</p>
@@ -8405,7 +8412,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </fieldset>
         </div>
         <div class="card" id="gs-geo-filter-card">
-          <div class="card-header"><div><h3 id="gs-geo-filter">Global country filter</h3>
+          <div class="card-header"><div><h3 id="gs-geo-filter">Global Country Filter</h3>
           <p class="muted small">Applies to every host and route set to <em>Inherit global</em> (the default). A host can override it with its own list or turn it off.</p></div></div>
           <fieldset class="plain-fieldset" ${geoOk ? '' : `disabled ${needsAttr('geoip', false)}`}>
           <div class="form-row">
@@ -8632,7 +8639,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     main.innerHTML = `
       <div class="card" id="upd-status-card">
         <div class="card-header">
-          <div><h3>CMDdy version</h3>
+          <div><h3>CMDdy Version</h3>
             <p class="muted">Release builds come from <a href="https://github.com/Cerothen/CMDdy/releases" target="_blank" rel="noopener noreferrer">github.com/Cerothen/CMDdy</a>. An update downloads the archive for this system (${esc(inst.os || '')}/${esc(inst.arch || '')}), checks it against the release's SHA256SUMS, replaces the executable and restarts CMDdy (Caddy restarts with it).</p></div>
           <div class="btn-row">${badge}</div>
         </div>
@@ -8654,19 +8661,19 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${rel && rel.notes ? `<details${d.available ? ' open' : ''}><summary>Release notes for ${esc(rel.tag)}</summary><div class="help-doc">${renderMarkdown(rel.notes, '')}</div></details>` : ''}
       </div>
       <div class="card" id="upd-settings-card">
-        <div class="card-header"><div><h3>Update check</h3>
+        <div class="card-header"><div><h3>Update Check</h3>
           <p class="muted">Automatic installs only happen where CMDdy can replace itself (an extracted release archive). Package, Flatpak and container installs are only notified. Notifications use the "${esc(NOTIFY_LABELS.update_available)}" event under Monitoring &amp; Alerts &gt; Notifications.</p></div></div>
         <form id="upd-form">
           <div class="form-row">
-            <div class="form-group"><label>When a new release is out</label><select id="upd-mode">${o(UPDATE_MODES, s.mode)}</select></div>
+            <div class="form-group"><label>When a New Release Is Out</label><select id="upd-mode">${o(UPDATE_MODES, s.mode)}</select></div>
             <div class="form-group"><label>Channel</label><select id="upd-channel">${o(UPDATE_CHANNELS, s.channel)}</select></div>
-            <div class="form-group"><label>Check every <span class="muted small">(hours, 1 to 720)</span></label><input type="number" id="upd-interval" min="1" max="720" value="${esc(s.interval_hours || 24)}"></div>
+            <div class="form-group"><label>Check Every <button type="button" class="info-btn" data-info="Hours, 1 to 720" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="upd-interval" min="1" max="720" value="${esc(s.interval_hours || 24)}"></div>
           </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">Save</button></div>
         </form>
       </div>
       <div class="card" id="upd-releases-card">
-        <div class="card-header"><div><h3>Recent releases</h3>
+        <div class="card-header"><div><h3>Recent Releases</h3>
           <p class="muted">The 8 most recent releases and pre-releases from <a href="https://github.com/Cerothen/CMDdy/releases" target="_blank" rel="noopener noreferrer">GitHub</a>. Install any of them here. Older ones are a downgrade, which is not supported and might break things.</p></div></div>
         <div id="upd-releases" class="site-list"><p class="muted">Loading...</p></div>
       </div>`;
@@ -8812,17 +8819,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const render = () => {
       pane.innerHTML = `
         <div class="card">
-          <div class="card-header"><div><h3>When to notify</h3>
+          <div class="card-header"><div><h3>When to Notify</h3>
             <p class="muted">Messages go to every enabled channel below. Repeats of the same event (same host or certificate) are held back for the repeat window.</p></div></div>
           <div class="check-grid">${kinds.map((k) => `<label class="toggle-label"><input type="checkbox" class="nt-ev" value="${k}" ${checked(ns.events && ns.events[k])}> ${esc(NOTIFY_LABELS[k] || k)}</label>`).join('')}</div>
           <div class="form-row">
-            <div class="form-group"><label>Warn about certificates expiring within (days)</label><input type="number" id="nt-certdays" min="1" max="90" value="${esc(ns.cert_days)}"></div>
-            <div class="form-group"><label>Repeat window</label>${durField('nt-repeat', ns.repeat_seconds, { zero: 'send every time', max: 86400 * 7, placeholder: '15m' })}</div>
-            <div class="form-group"><label>Collect new bans for</label>${durField('nt-digest', ns.ban_digest_seconds, { min: 10, max: 86400, placeholder: '5m' })}</div>
+            <div class="form-group"><label>Certificate Expiry Warning (Days)</label><input type="number" id="nt-certdays" min="1" max="90" value="${esc(ns.cert_days)}"></div>
+            <div class="form-group"><label>Repeat Window</label>${durField('nt-repeat', ns.repeat_seconds, { zero: 'send every time', max: 86400 * 7, placeholder: '15m' })}</div>
+            <div class="form-group"><label>Collect New Bans For</label>${durField('nt-digest', ns.ban_digest_seconds, { min: 10, max: 86400, placeholder: '5m' })}</div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label>Server-error spike: at least this many 5xx in 5 minutes</label><input type="number" id="nt-spike-n" min="1" max="100000" value="${esc(ns.spike_errors)}"></div>
-            <div class="form-group"><label>...and at least this share of the host's requests (%)</label><input type="number" id="nt-spike-pct" min="1" max="100" value="${esc(ns.spike_percent)}"></div>
+            <div class="form-group"><label>5xx Spike Threshold <button type="button" class="info-btn" data-info="At least this many 5xx responses in 5 minutes." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="nt-spike-n" min="1" max="100000" value="${esc(ns.spike_errors)}"></div>
+            <div class="form-group"><label>5xx Spike Share (%) <button type="button" class="info-btn" data-info="...and at least this share of the host's requests." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="nt-spike-pct" min="1" max="100" value="${esc(ns.spike_percent)}"></div>
           </div>
           <p class="muted small">"Back up" messages always follow a "down" message. Certificates are checked twice a day, server-error spikes every minute.</p>
         </div>
@@ -8832,7 +8839,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div id="nt-channels">${channels.length ? channels.map((c, i) => channelHtml(c, i, kinds)).join('') : '<p class="muted">No channels yet. Add one with the buttons above.</p>'}</div>
           ${editable ? '<div class="form-actions"><button type="button" id="nt-save" class="btn btn-primary">Save notifications</button></div>' : ''}
         </div>
-        ${(data.recent || []).length ? `<div class="card"><div class="card-header"><h3>Recently sent</h3></div><div class="table-wrap"><table>
+        ${(data.recent || []).length ? `<div class="card"><div class="card-header"><h3>Recently Sent</h3></div><div class="table-wrap"><table>
           <thead><tr><th>Time</th><th>Event</th><th>Channel</th><th>Result</th></tr></thead>
           <tbody>${data.recent.map((r) => `<tr><td class="nowrap small">${esc(formatTime(r.time))}</td><td>${esc(r.title)}</td><td>${esc(r.channel)}</td>
             <td>${r.error ? `<span class="form-error small">${esc(r.error)}</span>` : '<span class="badge badge-accent">Sent</span>'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
@@ -8930,10 +8937,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const first = (historyPage - 1) * (data.per_page || 20);
     pane.innerHTML = `
       <div class="card">
-        <div class="card-header"><div><h3>Configuration history</h3>
+        <div class="card-header"><div><h3>Configuration History</h3>
           <p class="muted">Every successful Apply saves the Caddyfile and all host, route, auth and global settings. The newest ${esc(data.keep)} are kept; pinned snapshots don't count toward that and are never removed automatically. Restoring brings the settings back as unapplied changes, so you can review them before applying. The current state is saved first, so a restore can be undone too.</p></div>
           ${editable ? '<button type="button" id="hist-snap" class="btn btn-secondary btn-sm">Save snapshot now</button>' : ''}</div>
-        ${isAdmin() ? `<div class="form-row hist-keep-row"><div class="form-group"><label for="hist-keep">Snapshots to keep</label>
+        ${isAdmin() ? `<div class="form-row hist-keep-row"><div class="form-group"><label for="hist-keep">Snapshots to Keep</label>
           <div class="copy-row"><input type="number" id="hist-keep" min="1" max="1000" value="${esc(data.keep)}"><button type="button" class="btn btn-secondary btn-sm" id="hist-keep-save">Save</button></div>
           <div class="muted small">${esc(data.total)} saved, ${esc(data.pinned || 0)} pinned. Older unpinned snapshots beyond the limit are removed.</div></div></div>` : ''}
         ${list.length ? `<div class="table-wrap"><table>
@@ -8953,17 +8960,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         : '<p class="muted">No snapshots yet. One is saved the next time you apply.</p>'}
       </div>
       ${isAdmin() ? `<div class="card">
-        <div class="card-header"><div><h3>Full backup</h3>
+        <div class="card-header"><div><h3>Full Backup</h3>
           <p class="muted">One zip with the database (hosts, users, settings, statistics), config.yaml, the applied Caddyfile, basic auth and ban files and Caddy's certificates. Caddy binaries and build folders are left out.</p></div></div>
         <div class="checkbox-row">
-          <label class="toggle-label"><input type="checkbox" id="bk-history"> Include configuration history</label>
-          <label class="toggle-label"><input type="checkbox" id="bk-geoip"> Include the GeoIP database</label>
+          <label class="toggle-label"><input type="checkbox" id="bk-history"> Include Configuration History</label>
+          <label class="toggle-label"><input type="checkbox" id="bk-geoip"> Include GeoIP Database</label>
           <button type="button" id="bk-go" class="btn btn-primary btn-sm">Download full backup</button>
         </div>
         <p class="muted small">To restore on a new machine: stop CMDdy, unzip, copy the files in <span class="mono">data/</span> into the data directory and config.yaml next to the program, then start it.</p>
       </div>
       <div class="card card-danger" id="reset-card">
-        <div class="card-header"><div><h3>Reset to a fresh install</h3>
+        <div class="card-header"><div><h3>Reset to a Fresh Install</h3>
           <p class="muted">Deletes everything in the data directory (the database with all hosts, users, settings, statistics and history, certificates, Caddy builds and logs) and restarts CMDdy as a new installation with the setup guide. config.yaml and its superuser sign-in are kept. This can't be undone: download a full backup first.</p></div>
           <button type="button" id="reset-go" class="btn btn-danger btn-sm">Reset CMDdy...</button></div>
       </div>` : ''}`;
@@ -9086,14 +9093,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     (hosts || []).forEach((h) => String(h.hostnames || '').split(/[\s,]+/).filter(Boolean).forEach((n) => names.add(n.replace(/^https?:\/\//, '').replace(/[:/].*$/, '').toLowerCase())));
     main.innerHTML = `
       <div class="card">
-        <div class="card-header"><div><h3>Caddy logs</h3>
+        <div class="card-header"><div><h3>Caddy Logs</h3>
           <p class="muted">The last 5,000 lines from Caddy and the supervisor, live. Filters apply as you type; Download saves what is shown.</p></div>
           <div class="btn-row"><label class="toggle-label"><input type="checkbox" id="lg-live" checked> Live</label>
-            <label class="toggle-label"><input type="checkbox" id="lg-scroll" checked> Auto-scroll</label>
+            <label class="toggle-label"><input type="checkbox" id="lg-scroll" checked> Auto-Scroll</label>
             <button type="button" id="lg-dl" class="btn btn-secondary btn-sm">Download</button></div></div>
         <div class="form-row logs-filters">
-          <div class="form-group"><label>Host</label><select id="lg-host">${opt('', 'All hosts', '')}${[...names].sort().map((n) => opt(n, n, '')).join('')}</select></div>
-          <div class="form-group"><label>Lowest level</label><select id="lg-level">${opt('debug', 'Everything', 'info')}${opt('info', 'Info and above', 'info')}${opt('warn', 'Warnings and errors', 'info')}${opt('error', 'Errors only', 'info')}</select></div>
+          <div class="form-group"><label>Host</label><select id="lg-host" data-search>${opt('', 'All hosts', '')}${[...names].sort().map((n) => opt(n, n, '')).join('')}</select></div>
+          <div class="form-group"><label>Lowest Level</label><select id="lg-level">${opt('debug', 'Everything', 'info')}${opt('info', 'Info and above', 'info')}${opt('warn', 'Warnings and errors', 'info')}${opt('error', 'Errors only', 'info')}</select></div>
           <div class="form-group"><label>Type</label><select id="lg-kind">${opt('', 'All', 'noadmin')}${opt('noadmin', 'All but admin API chatter', 'noadmin')}${opt('access', 'Access log (requests)', 'noadmin')}${opt('caddy', 'Caddy messages', 'noadmin')}${opt('supervisor', 'Supervisor', 'noadmin')}</select></div>
           <div class="form-group lg-text"><label>Contains</label><input type="search" id="lg-text" placeholder="text, IP, path or /regex/"></div>
         </div>
@@ -9379,16 +9386,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     main.innerHTML = `
       <div class="stats-grid" id="thr-tiles"></div>
       <div class="card" id="thr-test-card">
-        <div class="card-header"><div><h3>Why was this blocked?</h3>
+        <div class="card-header"><div><h3>Why Was This Blocked?</h3>
           <p class="muted">Pick a host and enter a client IP (and optionally a path, method and country) to see, rule by rule in Caddy's order, whether the request gets through: firewall, bans, CrowdSec, IP and LAN rules, GeoIP, access lists, rate limits, maintenance and down pages, sign-in, routes and backend health. Uses the saved settings.</p></div></div>
-        <div class="form-row"><div class="form-group"><label>Host</label><select id="thr-t-host">${tHosts.map((h) => opt(h.id, `${h.name} (${String(h.hostnames || '').split(/[\s,]+/)[0] || 'no hostname'})`, '')).join('')}</select></div></div>
+        <div class="form-row"><div class="form-group"><label>Host</label><select id="thr-t-host" data-search>${tHosts.map((h) => opt(h.id, `${h.name} (${String(h.hostnames || '').split(/[\s,]+/)[0] || 'no hostname'})`, '')).join('')}</select></div></div>
         ${tHosts.length ? requestTesterHtml('thr-t') : '<p class="muted">No HTTP hosts yet.</p>'}
       </div>
       <div class="card" id="thr-f2b-card">
-        <div class="card-header"><div><h3>fail2ban bans ${needsBadge('fail2ban', f2bOk)}</h3>
+        <div class="card-header"><div><h3>fail2ban Bans ${needsBadge('fail2ban', f2bOk)}</h3>
           <p class="muted">CMDdy watches Caddy's access logs and bans IPs that fail too often on hosts with fail2ban turned on. Rules and whitelists are below (and per host).</p></div>
           <div class="btn-row">
-            <label class="toggle-label"><input type="checkbox" id="thr-history"> Show lifted and expired bans</label>
+            <label class="toggle-label"><input type="checkbox" id="thr-history"> Show Lifted and Expired Bans</label>
             <button type="button" id="thr-refresh" class="btn btn-secondary btn-sm">Refresh</button>
           </div></div>
         ${editable ? `<fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>${banFormHtml('thr-ban', [], undefined)}</fieldset>` : ''}
@@ -9400,17 +9407,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div id="thr-watch"><p class="muted">Loading...</p></div>
       </div>
       <div class="card" id="thr-cs-card" ${csOk ? '' : needsAttr('crowdsec', false)}>
-        <div class="card-header"><div><h3>CrowdSec decisions ${needsBadge('crowdsec', csOk)}</h3>
+        <div class="card-header"><div><h3>CrowdSec Decisions ${needsBadge('crowdsec', csOk)}</h3>
           <p class="muted" id="thr-cs-status">Checking CrowdSec...</p></div>
           <button type="button" id="thr-cs-refresh" class="btn btn-secondary btn-sm">Refresh</button></div>
         <fieldset class="plain-fieldset" id="thr-cs-tools" ${csOk ? '' : 'disabled'}>
           <div class="form-row">
-            <div class="form-group"><label>Look up an IP</label><input type="text" id="thr-cs-lookup-ip" class="mono" placeholder="203.0.113.7"></div>
+            <div class="form-group"><label>Look Up an IP</label><input type="text" id="thr-cs-lookup-ip" class="mono" placeholder="203.0.113.7"></div>
             <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="thr-cs-lookup" class="btn btn-secondary">Check</button></div>
           </div>
           <div id="thr-cs-lookup-res"></div>
           ${editable ? `<div class="form-row">
-            <div class="form-group"><label>Ban an IP or range in CrowdSec</label><input type="text" id="thr-cs-ban-ip" class="mono" placeholder="203.0.113.7 or 203.0.113.0/24"></div>
+            <div class="form-group"><label>Ban an IP or Range</label><input type="text" id="thr-cs-ban-ip" class="mono" placeholder="203.0.113.7 or 203.0.113.0/24"></div>
             <div class="form-group"><label>For</label><select id="thr-cs-ban-dur">${CS_DURATIONS.map(([v, l]) => opt(v, l, '4h')).join('')}</select></div>
             <div class="form-group"><label>Reason</label><input type="text" id="thr-cs-ban-reason" placeholder="manual ban"></div>
             <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="thr-cs-ban" class="btn btn-danger">Ban</button></div>
@@ -9782,15 +9789,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="st-chart"><h4>Bandwidth <span class="muted small">${esc(per)}</span></h4>${timeChart('ch-bw', b, res, [
           { key: 'bytes_out', label: 'Sent', color: CH.blue, type: 'bar', stack: true },
           { key: 'bytes_in', label: 'Received', color: CH.aqua, type: 'bar', stack: true }], formatBytes, { title: 'Bandwidth' })}</div>
-        <div class="st-chart"><h4>Response time <span class="muted small">average ${esc(per)}</span></h4>${timeChart('ch-lat', b, res, [
+        <div class="st-chart"><h4>Response Time <span class="muted small">average ${esc(per)}</span></h4>${timeChart('ch-lat', b, res, [
           { value: (x) => (x.requests ? x.avg_ms : null), label: 'Average', color: CH.blue, type: 'line' }], (v) => (v ? formatMs(v) : '0'), { title: 'Response time' })}</div>
-        <div class="st-chart"><h4>Backend uptime <span class="muted small">share of passing health checks ${esc(per)}</span></h4>${hasHealth ? timeChart('ch-up', b, res, [
+        <div class="st-chart"><h4>Backend Uptime <span class="muted small">share of passing health checks ${esc(per)}</span></h4>${hasHealth ? timeChart('ch-up', b, res, [
           { value: (x) => x.uptime, label: 'Uptime', color: CH.good, type: 'line' }], (v) => `${Math.round(v)}%`, { title: 'Uptime', max: 100, height: 130 }) : '<p class="muted small">Turn on a health check for this host (Health tab in the host editor) to track uptime.</p>'}</div>
       </div>
       <div class="st-lists">
-        <div class="top-card"><h4>Backend outages</h4>${events.length ? `<ul class="thr-ul">${events.slice(0, 15).map((e) => `<li><span>${e.state === 'down' ? '<span class="badge badge-danger">Down</span>' : '<span class="badge badge-accent">Up</span>'} <span class="small">${esc(e.detail || '')}</span></span><span class="muted small" title="${esc(formatTime(e.time))}">${esc(formatTime(e.time))}</span></li>`).join('')}</ul>` : '<p class="muted small">No outages recorded in this period.</p>'}</div>
-        <div class="top-card"><h4>Recent Caddy errors <span class="muted small">since start or last clear</span>${d.can_edit ? ' <button type="button" id="st-clear-err" class="btn btn-ghost btn-sm">Clear errors</button>' : ''}</h4>${(d.errors || []).length ? `<ul class="thr-ul">${d.errors.slice(0, 12).map((e) => `<li><span class="small"><span class="badge badge-danger">${esc(e.status || 'err')}</span> ${esc(e.message)}${e.count > 1 ? ` <span class="badge badge-muted">×${e.count}</span>` : ''}<br><span class="muted mono">${esc(e.method || '')} ${esc(e.uri || '')}</span></span><span class="muted small">${esc(relTime(e.time))}</span></li>`).join('')}</ul>` : '<p class="muted small">No errors logged.</p>'}</div>
-        <div class="top-card"><h4>Top server error paths <span class="muted small">5xx, since start</span></h4>${(d.err_paths || []).length ? `<ul class="thr-ul">${d.err_paths.map((p) => `<li><span class="mono small">${esc(p.path)}</span><span><span class="badge ${p.status >= 500 ? 'badge-danger' : 'badge-warning'}">${esc(p.status)}</span> <strong>${formatNum(p.count)}</strong></span></li>`).join('')}</ul>` : '<p class="muted small">No server errors (5xx).</p>'}</div>
+        <div class="top-card"><h4>Backend Outages</h4>${events.length ? `<ul class="thr-ul">${events.slice(0, 15).map((e) => `<li><span>${e.state === 'down' ? '<span class="badge badge-danger">Down</span>' : '<span class="badge badge-accent">Up</span>'} <span class="small">${esc(e.detail || '')}</span></span><span class="muted small" title="${esc(formatTime(e.time))}">${esc(formatTime(e.time))}</span></li>`).join('')}</ul>` : '<p class="muted small">No outages recorded in this period.</p>'}</div>
+        <div class="top-card"><h4>Recent Caddy Errors <span class="muted small">since start or last clear</span>${d.can_edit ? ' <button type="button" id="st-clear-err" class="btn btn-ghost btn-sm">Clear errors</button>' : ''}</h4>${(d.errors || []).length ? `<ul class="thr-ul">${d.errors.slice(0, 12).map((e) => `<li><span class="small"><span class="badge badge-danger">${esc(e.status || 'err')}</span> ${esc(e.message)}${e.count > 1 ? ` <span class="badge badge-muted">×${e.count}</span>` : ''}<br><span class="muted mono">${esc(e.method || '')} ${esc(e.uri || '')}</span></span><span class="muted small">${esc(relTime(e.time))}</span></li>`).join('')}</ul>` : '<p class="muted small">No errors logged.</p>'}</div>
+        <div class="top-card"><h4>Top Server Error Paths <span class="muted small">5xx, since start</span></h4>${(d.err_paths || []).length ? `<ul class="thr-ul">${d.err_paths.map((p) => `<li><span class="mono small">${esc(p.path)}</span><span><span class="badge ${p.status >= 500 ? 'badge-danger' : 'badge-warning'}">${esc(p.status)}</span> <strong>${formatNum(p.count)}</strong></span></li>`).join('')}</ul>` : '<p class="muted small">No server errors (5xx).</p>'}</div>
       </div>
       <p class="muted small">While a backend is down, its failed requests are counted as "during outage" rather than as errors. Times are shown in your browser's time zone. Older history is condensed into hours, days and weeks (Monitoring → Statistics).</p>`;
 
@@ -10082,11 +10089,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function openCustomCertImport() {
     const ov = openOverlay('Import a certificate', `<form id="custom-form">
             <p class="muted small">Supported: a PEM certificate (<span class="mono">.pem</span>, <span class="mono">.crt</span>, <span class="mono">.cer</span>; <span class="mono">-----BEGIN CERTIFICATE-----</span>), optionally followed by its intermediate chain, and its unencrypted PEM private key (<span class="mono">.key</span>, <span class="mono">.pem</span>; RSA, ECDSA or Ed25519 in PKCS#1, PKCS#8 or SEC 1). DER files, PKCS#12 bundles (<span class="mono">.pfx</span>/<span class="mono">.p12</span>) and password-protected keys must be converted to PEM first, e.g. <span class="mono">openssl pkcs12 -in cert.pfx -nodes</span>.</p>
-            <div class="form-group"><label for="custom-name">Name <span class="muted small">(blank = the certificate's name)</span></label><input type="text" id="custom-name" maxlength="120"></div>
+            <div class="form-group"><label for="custom-name">Name <button type="button" class="info-btn" data-info="Blank = the certificate's name" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="custom-name" maxlength="120"></div>
             <div class="form-row">
               <div class="form-group"><label for="custom-cert">Certificate (PEM)</label><textarea id="custom-cert" class="code-input" rows="6" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
                 <input type="file" id="custom-cert-file" accept=".pem,.crt,.cer,.txt" aria-label="Upload the certificate file"></div>
-              <div class="form-group"><label for="custom-key">Private key (PEM)</label><textarea id="custom-key" class="code-input" rows="6" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+              <div class="form-group"><label for="custom-key">Private Key (PEM)</label><textarea id="custom-key" class="code-input" rows="6" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
                 <input type="file" id="custom-key-file" accept=".pem,.key,.txt" aria-label="Upload the private key file"></div>
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-secondary" id="custom-cancel">Cancel</button><button type="submit" class="btn btn-primary">Import certificate</button></div>
@@ -10130,7 +10137,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     main.innerHTML = `
       <div class="card" id="certs-inuse-card">
         <div class="card-header">
-          <div><h3>Certificates in use</h3>
+          <div><h3>Certificates in Use</h3>
             <p class="muted">What Caddy serves for each enabled HTTPS host right now. Checked every 10 minutes: if Caddy still serves an older certificate than a renewed one, or a host's certificate file was replaced, CMDdy reloads Caddy. A certificate that is close to expiry and isn't being renewed sends a notification.</p></div>
           ${editor ? '<button id="btn-certs-check" class="btn btn-secondary btn-sm">Check now</button>' : ''}
         </div>
@@ -10138,7 +10145,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>
       <div class="card" id="certs-storage-card">
         <div class="card-header">
-          <div><h3>Certificate storage</h3>
+          <div><h3>Certificate Storage</h3>
             <p class="muted small mono">${esc(st.dir || '')} <span class="badge badge-muted">${esc(st.source || '')}</span>${st.exists ? '' : ' <span class="badge badge-warning">not created yet</span>'}</p></div>
           <div class="btn-row">
             <span class="badge badge-accent">${counts.valid} valid</span>
@@ -10149,7 +10156,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <p class="muted small">Caddy obtains and renews these automatically (renewal starts in the last third of a certificate's life). Caddy keeps them in the <span class="mono">caddy</span> folder inside the CMDdy data directory, so the whole setup moves with that folder.</p>
         ${editor ? `<form id="storage-form" class="form-row inline-form" style="margin-top:8px">
-          <div class="form-group"><label>Storage folder override <span class="muted small">(blank = data directory; changing it makes Caddy obtain new certificates)</span></label>
+          <div class="form-group"><label>Storage Folder Override <button type="button" class="info-btn" data-info="Blank = data directory; changing it makes Caddy obtain new certificates" aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <input type="text" id="cert-storage-dir" value="${esc(data.storage_dir_setting || '')}" placeholder="${esc(st.source === 'global settings' ? '' : st.dir || '')}"></div>
           <div><button type="submit" class="btn btn-secondary">Save</button></div>
         </form>` : ''}
@@ -10158,13 +10165,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="card banner-holder" id="certs-wild-banners">${!data.dns_provider && !dnsProvs.length ? '<div class="tab-banners"><div class="pending-banner">No DNS-01 provider is configured yet, so wildcard certificates can\'t be issued. Add one on the <a href="#/certs/acme">ACME &amp; DNS-01</a> tab.</div></div>' : tabPluginBanners([data.dns_provider ? `dns:${data.dns_provider}` : '', ...wild.map((w) => (w.dns_provider_type ? `dns:${w.dns_provider_type}` : ''))])}</div>
       <div class="card" id="certs-wild-card">
         <div class="card-header">
-          <div><h3>Wildcard certificates</h3>
+          <div><h3>Wildcard Certificates</h3>
             <p class="muted">One <span class="mono">*.domain</span> certificate, issued with the DNS-01 challenge, shared by every host that is a direct subdomain (e.g. <span class="mono">app.example.com</span> under <span class="mono">*.example.com</span>). Needs a DNS provider on the <a href="#/certs/acme">ACME &amp; DNS-01 tab</a> and its caddy-dns plugin in your build.</p></div>
         </div>
         ${editor ? `<form id="wild-form" class="form-row inline-form">
           <div class="form-group"><label>Domain</label><input type="text" id="wild-domain" required placeholder="example.com (gives *.example.com)"></div>
-          <div class="form-group"><label>Notes (optional)</label><input type="text" id="wild-notes" placeholder="What it's for"></div>
-          <div class="form-group"><label for="wild-dns">DNS-01 provider</label><select id="wild-dns">${dnsProvOptions(0)}</select></div>
+          <div class="form-group"><label>Notes (Optional)</label><input type="text" id="wild-notes" placeholder="What it's for"></div>
+          <div class="form-group"><label for="wild-dns">DNS-01 Provider</label><select id="wild-dns" data-search>${dnsProvOptions(0)}</select></div>
           <div><button type="submit" class="btn btn-primary">Add wildcard certificate</button></div>
         </form>` : ''}
         ${wild.length === 0 ? '<p class="muted">No wildcard certificates yet.</p>' : `<div class="table-wrap"><table>
@@ -10186,7 +10193,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>
 
       <div class="card" id="certs-custom-card">
-        <div class="card-header"><div><h3>Imported certificates</h3>
+        <div class="card-header"><div><h3>Imported Certificates</h3>
           <p class="muted">Certificates from an external source (your own CA, a purchased certificate...). Hosts use one by setting their certificate source to "Custom certificate". Caddy can't renew these: CMDdy sends a notification before one expires.</p></div>
           ${editor ? '<button type="button" class="btn btn-primary btn-sm" id="btn-custom-import">+ Import</button>' : ''}</div>
         ${customs.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Covers</th><th>Status</th><th>Expires</th><th>Hosts</th><th></th></tr></thead><tbody>${customs.map((c) => {
@@ -10201,7 +10208,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
       <div class="card" id="certs-list-card">
         <div class="card-header">
-          <div><h3>Certificates in storage</h3><p class="muted">${admin ? 'Every certificate in Caddy\'s storage.' : 'Certificates for the hosts you can see.'}</p></div>
+          <div><h3>Certificates in Storage</h3><p class="muted">${admin ? 'Every certificate in Caddy\'s storage.' : 'Certificates for the hosts you can see.'}</p></div>
           <input type="search" id="certs-filter" class="input-sm" placeholder="Filter by name, issuer or host...">
         </div>
         ${editor && list.length ? `<div class="bulk-bar" id="cert-bulk-bar">
@@ -10249,7 +10256,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>
 
       <div class="card" id="certs-ca-card">
-        <div class="card-header"><div><h3>Caddy local CA</h3>
+        <div class="card-header"><div><h3>Caddy Local CA</h3>
           <p class="muted">Signs certificates for hosts using "Internal CA". Install its root on your devices to trust them.</p></div>
           ${data.authority && data.authority.available ? '<button id="btn-ca-root" class="btn btn-secondary btn-sm">Export root certificate</button>' : ''}</div>
         ${data.authority && data.authority.available
@@ -10597,7 +10604,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const capBadge = (on, label) => `<span class="badge ${on ? 'badge-accent' : 'badge-muted'}">${label}: ${on ? 'available' : 'not installed'}</span>`;
     main.innerHTML = `
       ${state.buildOnly ? `<div class="card setup-card">
-        <h3>Build Caddy to get started</h3>
+        <h3>Build Caddy to Get Started</h3>
         <p>No Caddy executable was found (<span class="mono">${esc(caps.caddy_bin || 'caddy')}</span>), so the other pages are hidden until one exists.
           Pick any plugins below (or none, for a standard Caddy) and press <strong>Build Caddy</strong>. Go and xcaddy are downloaded into <span class="mono">data/build</span> if they are missing.
           The new binary is used straight away and Caddy starts automatically.</p>
@@ -10608,7 +10615,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="card">
         <div class="card-header">
           <div>
-            <h3>Current Caddy binary</h3>
+            <h3>Current Caddy Binary</h3>
             <p class="muted mono small">${esc(caps.caddy_bin || '')}${state.buildOnly ? ' <span class="badge badge-danger">not found</span>' : ''}</p>
           </div>
           <div class="btn-row">
@@ -10628,7 +10635,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>
 
       ${editable ? `<div class="card">
-        <div class="card-header"><div><h3>Build tools</h3>
+        <div class="card-header"><div><h3>Build Tools</h3>
           <p class="muted">Paths from config.yaml (<span class="mono">go_bin</span>, <span class="mono">xcaddy_bin</span>) win, then the data directory, PATH and the usual install folders. If Go is missing (or is a standalone go binary without its Go installation), a self-contained Go for this OS is downloaded into <span class="mono">data/build/go</span>; a missing xcaddy is installed into <span class="mono">data/build/tools</span>. Builds keep all caches and temp files in <span class="mono">data/build</span>.</p></div>
           ${isAdmin() ? '<button id="btn-clean-build" class="btn btn-secondary btn-sm">Clean up build files</button>' : ''}</div>
         <div id="toolchain" class="muted">Checking for Go and xcaddy...</div>
@@ -10637,25 +10644,25 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="card">
         <div class="card-header">
           <div>
-            <h3>Plugin modules (xcaddy)</h3>
+            <h3>Plugin Modules (xcaddy)</h3>
             <p class="muted">Add Go modules, then build a custom Caddy. Builds are saved in <span class="mono">data/bin</span> as <span class="mono">caddy_&lt;plugins&gt;_&lt;date-time&gt;</span>.</p>
           </div>
           ${editable ? `<div class="btn-row sp-quick">
             <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-all-features" title="caddy-l4, GeoIP, fail2ban, CrowdSec, caddy-security, rate limits, remote host, and the DNS provider set on the TLS page">Select all feature plugins</button>
             <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-all" title="Every supported plugin, including all DNS providers; makes a bigger binary">Select everything</button>
             <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-none" title="Untick every supported plugin">Clear selection</button>
-            ${isAdmin() ? `<label class="toggle-label" title="Delete the module cache, build cache and temp files after the build"><input type="checkbox" id="chk-build-cleanup" ${checked(localStorage.getItem('cmddy_build_cleanup') !== '0')}> Clean up build files afterwards</label>
+            ${isAdmin() ? `<label class="toggle-label" title="Delete the module cache, build cache and temp files after the build"><input type="checkbox" id="chk-build-cleanup" ${checked(localStorage.getItem('cmddy_build_cleanup') !== '0')}> Clean up Build Files Afterwards</label>
             <button id="btn-build-caddy" class="btn btn-primary btn-sm">Build Caddy</button>` : ''}
           </div>` : ''}
         </div>
-        <div class="sp-head"><h4>Plugins CMDdy supports</h4>
+        <div class="sp-head"><h4>Plugins CMDdy Supports</h4>
           <input type="search" id="sp-search" class="input-sm" placeholder="Search plugins..." aria-label="Search plugins"></div>
         <div id="supported-plugins"><p class="muted">Loading...</p></div>
         ${editable ? `
-          <h4>Other modules</h4>
+          <h4>Other Modules</h4>
           <form id="plugin-add-form" class="form-row inline-form">
-            <div class="form-group"><label>Go module path</label><input type="text" id="plug-module" required placeholder="github.com/caddy-dns/cloudflare"></div>
-            <div class="form-group"><label>Version (optional)</label><input type="text" id="plug-version" placeholder="latest"></div>
+            <div class="form-group"><label>Go Module Path</label><input type="text" id="plug-module" required placeholder="github.com/caddy-dns/cloudflare"></div>
+            <div class="form-group"><label>Version (Optional)</label><input type="text" id="plug-version" placeholder="latest"></div>
             <div><button type="submit" class="btn btn-secondary">Add module</button></div>
           </form>` : ''}
         <div id="plugins-list"><p class="muted">Loading plugins...</p></div>
@@ -10800,7 +10807,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function openUploadCaddy(target, onDone) {
     const ov = openOverlay('Upload a Caddy executable', `
       <p>Pick a Caddy executable built for <span class="mono">${esc(target || 'this system')}</span>. It is checked before it is kept: it must be an executable for this OS and CPU, built from Caddy (<span class="mono">github.com/caddyserver/caddy/v2</span>), and answer <span class="mono">caddy version</span>. Anything else is refused.</p>
-      <div class="form-group" style="margin-top:10px"><label for="cu-file">Caddy executable</label><input type="file" id="cu-file"></div>
+      <div class="form-group" style="margin-top:10px"><label for="cu-file">Caddy Executable</label><input type="file" id="cu-file"></div>
       <p class="muted small">It is saved in <span class="mono">data/bin</span> as <span class="mono">caddy_upload_&lt;date-time&gt;</span>. The maximum size is 400 MB.</p>
       <p class="form-error hidden" id="cu-err"></p>
       <div class="modal-footer">
@@ -11241,8 +11248,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <details class="fieldset" ${Object.keys(a.features || {}).length ? 'open' : ''}><summary><strong>Areas of the app</strong> <span class="muted small">(leave on "From role / groups" for the default)</span></summary>
             ${featureGridHtml('u', a.features, 'From role / groups')}
           </details>
-          <fieldset class="fieldset"><legend>Special permissions</legend>${flagsHtml('u', a.flags)}</fieldset>
-          <fieldset class="fieldset"><legend>Hosts by security tag</legend>
+          <fieldset class="fieldset"><legend>Special Permissions</legend>${flagsHtml('u', a.flags)}</fieldset>
+          <fieldset class="fieldset"><legend>Hosts by Security Tag</legend>
             <p class="muted small">Leave empty for the role's default. <span class="mono">*</span> means every tag; <span class="mono">untagged</span> means hosts without a tag. An edit permission can be limited to some parts of the host (the rest stays read-only).</p>
             <div id="u-perms">${(u.permissions || []).map(tagPermRow).join('')}</div>
             <datalist id="perm-tag-list"><option value="*"><option value="untagged">${(tags || []).map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
@@ -11273,9 +11280,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label for="u-theme">Theme</label><select id="u-theme" data-nodirty>${opt('', 'Not chosen (default)', acct.theme)}${themes.map((th) => opt(th.key, th.name, acct.theme)).join('')}</select></div>
           <div class="form-group"><label for="u-lang">Language</label><select id="u-lang" class="no-i18n" data-nodirty>${opt('', 'Not chosen (browser language)', acct.language)}${LANGUAGES.map(([c, l]) => opt(c, l, acct.language)).join('')}</select></div>
         </div>
-        <div class="form-group"><label>Two-factor sign-in</label>
+        <div class="form-group"><label>Two-Factor Sign-In</label>
           <p>${acct.totp ? '<span class="badge badge-accent">Authenticator app</span> ' : ''}${acct.passkeys ? `<span class="badge badge-accent">${acct.passkeys} passkey${acct.passkeys === 1 ? '' : 's'}</span> ` : ''}${!acct.totp && !acct.passkeys ? '<span class="muted">Off</span>' : `<button type="button" class="btn btn-danger btn-sm" id="u-2fa-reset">Remove two-factor sign-in</button>`}</p></div>
-        <div class="form-group"><label>API tokens</label>
+        <div class="form-group"><label>API Tokens</label>
           ${(acct.tokens || []).length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Name</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>${acct.tokens.map((tk) => `<tr><td>${esc(tk.name)}<div class="muted small mono">${esc(tk.prefix)}…</div></td>
             <td>${tk.expires_at ? esc(formatTime(tk.expires_at)) : '<span class="muted">never</span>'}</td><td>${tk.last_used_at ? esc(formatTime(tk.last_used_at)) : '<span class="muted">never</span>'}</td>
             <td><button type="button" class="btn btn-danger btn-sm u-tok-del" data-id="${tk.id}" data-name="${esc(tk.name)}">Revoke</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No API tokens.</p>'}</div>`;
@@ -11332,9 +11339,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Description</label><input type="text" id="g-desc" value="${esc(g.description || '')}"></div>
         </div>
         <div class="form-group"><label>Members</label>${members.length ? `<div class="cat-checks">${members.map((u) => `<label class="toggle-label"><input type="checkbox" class="g-member" value="${u.id}" ${checked(g.members.includes(u.id))}> ${esc(u.username)} <span class="muted small">(${esc(u.role)})</span></label>`).join('')}</div>` : '<p class="muted small">No non-admin users yet.</p>'}</div>
-        <fieldset class="fieldset"><legend>Areas of the app</legend>${featureGridHtml('g', g.features, 'Not set (member\'s role decides)')}</fieldset>
-        <fieldset class="fieldset"><legend>Special permissions</legend>${flagsHtml('g', g.flags)}</fieldset>
-        <fieldset class="fieldset"><legend>Hosts by security tag</legend>
+        <fieldset class="fieldset"><legend>Areas of the App</legend>${featureGridHtml('g', g.features, 'Not set (member\'s role decides)')}</fieldset>
+        <fieldset class="fieldset"><legend>Special Permissions</legend>${flagsHtml('g', g.flags)}</fieldset>
+        <fieldset class="fieldset"><legend>Hosts by Security Tag</legend>
           <div id="g-perms">${(g.tags || []).map(tagPermRow).join('')}</div>
           <datalist id="perm-tag-list"><option value="*"><option value="untagged">${(tags || []).map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
           <button type="button" id="g-add-perm" class="btn btn-secondary btn-sm">+ Add host permission</button>
@@ -11363,7 +11370,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     main.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <div><h3>Audit trail</h3><p class="muted">Persistent log of user and system actions.</p></div>
+          <div><h3>Audit Trail</h3><p class="muted">Persistent log of user and system actions.</p></div>
           <div class="btn-row">
             <span id="audit-page-info" class="muted"></span>
             <button id="audit-prev" class="btn btn-secondary btn-sm">Prev</button>
