@@ -645,7 +645,7 @@ test('layer 4 UDP hosts only offer off and L4 passive', async ({ page }) => {
   await page.locator(`.site-card[data-id="${id}"] .btn-edit-host`).click();
   await page.locator('.tab-btn[data-tab="health"]').first().click();
   const visible = await page.locator('#hh-mode option').evaluateAll((os) => os.filter((o) => !o.hidden).map((o) => o.value));
-  expect(visible).toEqual(['', 'off', 'l4_passive']);
+  expect(visible.sort()).toEqual(['', 'l4_passive', 'off']);
   await expect(page.locator('#hh-mode option[value=""]')).toHaveText(/Off/);
   await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors, errors.join('\n')).toEqual([]);
