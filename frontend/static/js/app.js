@@ -2466,6 +2466,9 @@
     { id: 'threats', title: 'Threat blocking', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Threat blocking</h3>
         <p class="muted">fail2ban bans made by CMDdy and CrowdSec decisions.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/threats">Manage bans</a></div><div id="dash-threats"><p class="muted">Loading...</p></div></div>` },
+    { id: 'why-blocked', title: 'Why was this blocked?', w: 12, html: () => `<div class="card" id="dash-why-card"><div class="card-header"><div><h3>Why was this blocked?</h3>
+        <p class="muted small">Simulate a request against the current rules: enter a hostname, client IP and optionally a path and method.</p></div></div>
+        ${requestTesterHtml('dw-why', true)}</div>` },
     { id: 'perf', title: 'Caddy performance', w: 12, html: () => perfCardHtml() },
     { id: 'top-sites', title: 'Top sites', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Top sites</h3>
         <p class="muted">Counted from Caddy's access logs since CMDdy started.</p></div>
@@ -2678,6 +2681,7 @@
       <div class="dash-grid" id="dash-grid">${layout.map(dashWidgetHtml).join('')}</div>
     `;
     bindDashWidgets(document.getElementById('dash-grid'));
+    bindRequestTester(main, 'dw-why', null);
     bindSupervisorCard(updateDashboardData);
     if (fullControl) {
       document.querySelectorAll('.btn-pprof').forEach((b) => {
@@ -4206,11 +4210,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
   }
 
-  // "Why was this blocked?": runs the saved rules of a host against an IP / path / country.
-  function requestTesterHtml(prefix) {
+  // "Why was this blocked?": runs the current rules of a host against an IP / path / method / country.
+  // withHost adds a hostname box (the host is looked up by name, as on the Dashboard).
+  function requestTesterHtml(prefix, withHost) {
     return `<div class="form-row tester-row">
+        ${withHost ? `<div class="form-group"><label>Host</label><input type="text" id="${prefix}-host" class="mono" placeholder="shop.example.com"></div>` : ''}
         <div class="form-group"><label>Client IP</label><input type="text" id="${prefix}-ip" class="mono" placeholder="203.0.113.7"></div>
         <div class="form-group"><label>Path</label><input type="text" id="${prefix}-path" class="mono" placeholder="/" value="/"></div>
+        <div class="form-group"><label>Method</label><select id="${prefix}-method">${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => opt(m, m, 'GET')).join('')}</select></div>
         <div class="form-group"><label>Country <span class="muted small">(blank = look it up)</span></label><input type="text" id="${prefix}-cc" class="mono" maxlength="2" placeholder="CA"></div>
         <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="${prefix}-go" class="btn btn-secondary">Test</button></div>
       </div>
@@ -4219,29 +4226,40 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // testerResultHtml shows a test-request result as the verdict and its decision steps.
   function testerResultHtml(r) {
     const icon = { pass: '&#10003;', block: '&#10007;', skip: '&ndash;', info: 'i', final: '&#8594;' };
-    const vcls = /^Blocked/.test(r.verdict) ? 'block' : (/^Shows|^No route/.test(r.verdict) ? 'info' : 'pass');
-    return `<div class="tester-verdict tester-${vcls}"><strong>${esc(r.verdict)}</strong> <span class="muted small">for ${esc(r.ip)} ${esc(r.path)}</span></div>
+    const vcls = /^(Blocked|Rejected|Backend unreachable)/.test(r.verdict) ? 'block' : (/^Shows|^No route|^Connection/.test(r.verdict) ? 'info' : 'pass');
+    const what = `${r.method ? `${esc(r.method)} ` : ''}${esc(r.path)} from ${esc(r.ip)}${r.host_name ? ` on ${esc(r.host_name)}` : ''}${r.historical && r.status !== undefined ? ` (recorded status ${esc(String(r.status || 'none'))})` : ''}`;
+    return `${r.drift ? '<div class="info-banner tester-drift"><strong>Configuration may have changed.</strong> No active rule blocks this request now; the configuration, GeoIP database or ban lists may have changed since it happened.</div>' : ''}
+      <div class="tester-verdict tester-${vcls}"><strong>${esc(r.verdict)}</strong> <span class="muted small">for ${what}</span></div>
       <ol class="tester-steps">${(r.steps || []).map((st) => `<li class="tester-${esc(st.result)}"><span class="tester-icon">${icon[st.result] || ''}</span>
         <span class="tester-rule">${esc(st.rule)}</span><span class="tester-detail">${esc(st.detail)}</span>${st.section ? `<span class="muted small"> (${esc(st.section)})</span>` : ''}</li>`).join('')}</ol>
       ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ''}`;
   }
+  // hostIdFn returns the host to test; when it is null the #prefix-host box names it instead.
   function bindRequestTester(root, prefix, hostIdFn) {
     const $ = (q) => root.querySelector(q);
     const go = $(`#${prefix}-go`);
     if (!go) return;
     const run = async () => {
-      const id = hostIdFn();
       const out = $(`#${prefix}-out`);
-      if (!id) { out.innerHTML = '<p class="form-error">Pick a host first.</p>'; return; }
+      const body = { ip: $(`#${prefix}-ip`).value.trim(), path: $(`#${prefix}-path`).value.trim() || '/', method: $(`#${prefix}-method`).value, country: $(`#${prefix}-cc`).value.trim().toUpperCase() };
+      let url;
+      if (hostIdFn) {
+        const id = hostIdFn();
+        if (!id) { out.innerHTML = '<p class="form-error">Pick a host first.</p>'; return; }
+        url = `/api/hosts/${id}/test-request`;
+      } else {
+        body.host = $(`#${prefix}-host`).value.trim();
+        if (!body.host) { out.innerHTML = '<p class="form-error">Enter a hostname.</p>'; return; }
+        url = '/api/test-request';
+      }
       go.disabled = true;
       try {
-        const r = await API.post(`/api/hosts/${id}/test-request`, { ip: $(`#${prefix}-ip`).value.trim(), path: $(`#${prefix}-path`).value.trim() || '/', country: $(`#${prefix}-cc`).value.trim().toUpperCase() });
-        out.innerHTML = testerResultHtml(r);
+        out.innerHTML = testerResultHtml(await API.post(url, body));
       } catch (e) { out.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
       go.disabled = false;
     };
     go.onclick = run;
-    [`#${prefix}-ip`, `#${prefix}-path`, `#${prefix}-cc`].forEach((q) => { const el = $(q); if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } }); });
+    [`#${prefix}-host`, `#${prefix}-ip`, `#${prefix}-path`, `#${prefix}-cc`].forEach((q) => { const el = $(q); if (el) el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } }); });
   }
 
   // Options for a host's custom certificate: the imported certificates, plus the host's
@@ -4533,10 +4551,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
         <!-- THREAT BLOCKING -->
         <div class="tab-pane" data-pane="threats">
-          ${!isNew ? `<details class="fieldset tester-box"><summary><strong>Why was this blocked?</strong> <span class="muted small">Test which rule lets a request through or blocks it</span></summary>
-            <p class="muted small">Runs this host's <em>saved</em> settings (save first to test edits) against a client IP, path and country: bans, CrowdSec, IP and LAN rules, GeoIP, the backend down page, sign-in and routes.</p>
-            ${requestTesterHtml('ht')}
-          </details>` : ''}
           <fieldset class="fieldset">
             <legend>Threat blocking</legend>
             <div class="http-only">
@@ -4841,7 +4855,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const syncThrSrc = () => { if (thrSrc) { const own = c0('#h-thr-override'); thrSrc.classList.toggle('src-own', own); thrSrc.textContent = own ? 'This host' : 'Global rules'; } };
     if ($('#h-thr-override')) $('#h-thr-override').addEventListener('change', syncThrSrc);
     syncThrSrc();
-    if (!isNew) bindRequestTester(ov.el, 'ht', () => h.id);
     const tu = $('#h-test-upstream');
     if (tu) tu.onclick = async () => {
       const outEl = $('#h-test-upstream-out');
@@ -7376,7 +7389,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <tr><th>Outcome</th><td>${reqCatBadge(e.category)} ${esc(e.reason || '')}</td></tr>
       </table></div>
       ${e.host_id ? `<fieldset class="fieldset" id="rd-why-box"><legend>${String(e.category || '').startsWith('blocked_') ? 'Why was this blocked?' : 'Why was this let through?'}</legend>
-        <p class="muted small">Each rule of the host checked in order against this client IP, path and country, with the host's current settings.</p>
+        <p class="muted small">Each rule checked in Caddy's order against this request (IP, path, method, country and recorded status), using the current settings, ban lists and GeoIP database.</p>
         <div id="rd-why"><p class="muted">Checking the rules...</p></div></fieldset>` : ''}
       <div class="modal-footer">
         ${e.host_id ? '<button type="button" class="btn btn-secondary" id="rd-host">Same host</button>' : ''}
@@ -7394,7 +7407,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     ov.$('#rd-ip').onclick = () => refilter({ ip: e.ip });
     if (e.host_id) {
-      API.post(`/api/hosts/${e.host_id}/test-request`, { ip: e.ip || '', path: e.path || '/', country: (e.country || '').toUpperCase() })
+      API.post(`/api/hosts/${e.host_id}/test-request`, { request_id: e.id, ip: e.ip || '', path: e.path || '/', method: e.method || '', country: (e.country || '').toUpperCase() })
         .then((r) => { const box = ov.$('#rd-why'); if (box) box.innerHTML = testerResultHtml(r); })
         .catch((err) => { const box = ov.$('#rd-why'); if (box) box.innerHTML = `<p class="form-error">${esc(err.message)}</p>`; });
     }
@@ -8911,7 +8924,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="stats-grid" id="thr-tiles"></div>
       <div class="card" id="thr-test-card">
         <div class="card-header"><div><h3>Why was this blocked?</h3>
-          <p class="muted">Pick a host and enter a client IP (and optionally a path and country) to see, rule by rule, whether the request gets through: bans, CrowdSec, IP and LAN rules, GeoIP, the backend down page, sign-in and routes. Uses the saved settings.</p></div></div>
+          <p class="muted">Pick a host and enter a client IP (and optionally a path, method and country) to see, rule by rule in Caddy's order, whether the request gets through: firewall, bans, CrowdSec, IP and LAN rules, GeoIP, access lists, rate limits, maintenance and down pages, sign-in, routes and backend health. Uses the saved settings.</p></div></div>
         <div class="form-row"><div class="form-group"><label>Host</label><select id="thr-t-host">${tHosts.map((h) => opt(h.id, `${h.name} (${String(h.hostnames || '').split(/[\s,]+/)[0] || 'no hostname'})`, '')).join('')}</select></div></div>
         ${tHosts.length ? requestTesterHtml('thr-t') : '<p class="muted">No HTTP hosts yet.</p>'}
       </div>
@@ -9234,7 +9247,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   async function openHostStats(host) {
     const ov = openOverlay(`Statistics: ${esc(host.name)}`, `
       <div class="tabs" id="st-ranges">${STAT_RANGES.map(([k, l]) => `<button type="button" class="tab-btn" data-range="${k}">${esc(l)}</button>`).join('')}</div>
-      <div id="st-body"><p class="muted">Loading...</p></div>`, { xl: true });
+      <div id="st-body"><p class="muted">Loading...</p></div>
+      ${host.type !== 'l4' ? `<details class="fieldset tester-box" id="st-why"><summary><strong>Why was this blocked?</strong> <span class="muted small">Test which rule lets a request through or blocks it</span></summary>
+        ${requestTesterHtml('st-t')}</details>` : ''}`, { xl: true });
+    bindRequestTester(ov.el, 'st-t', () => host.id);
     let current = 'day';
     let timer = null;
     const load = async () => {
