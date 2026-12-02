@@ -7,6 +7,14 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.0056] - 2026-12-02
+
+### Added
+- Packaged installs (.deb, .rpm, Arch, OPNsense/FreeBSD) update from the web UI without root: a root helper (systemd `cmddy-update.path`, cron on FreeBSD) installs the requested release from a spool folder.
+
+### Changed
+- `cmddy --update` checks a downloaded package is the cmddy package before installing it.
+
 ## [2026.12.02.0027] - 2026-12-02
 
 ### Added
