@@ -431,6 +431,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/plugins/capabilities", authed(h.handleCapabilities))
 	mux.Handle("POST /api/plugins/build", adminMw(h.handleBuildCaddy))
 	mux.Handle("GET /api/plugins/build", adminMw(h.handleBuildStatus))
+	mux.Handle("POST /api/plugins/build/cancel", adminMw(h.handleCancelBuild))
 	mux.Handle("POST /api/plugins/ensure", adminMw(h.handleEnsurePlugins))
 	mux.Handle("GET /api/plugins/toolchain", editorMw(h.handleToolchain))
 	mux.Handle("POST /api/plugins/clean", adminMw(h.handleCleanBuild))

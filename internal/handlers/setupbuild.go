@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,6 +27,7 @@ type buildJob struct {
 	name      string
 	path      string
 	activated bool
+	cancelled bool
 	started   time.Time
 	finished  time.Time
 	// build runs the build (tests replace it); nil means an xcaddy build.
@@ -62,7 +64,7 @@ func (h *Handler) startBuild(r *http.Request, source string, modules []string, c
 		j.mu.Unlock()
 		return false
 	}
-	j.state, j.source, j.errMsg, j.name, j.path, j.activated = "running", source, "", "", "", false
+	j.state, j.source, j.errMsg, j.name, j.path, j.activated, j.cancelled = "running", source, "", "", "", false, false
 	j.started, j.finished = time.Now(), time.Time{}
 	j.out.Reset()
 	j.out.WriteString("Preparing the Go toolchain and running xcaddy. The first build may also download Go (about 75 MB)...\n")
@@ -84,6 +86,10 @@ func (h *Handler) startBuild(r *http.Request, source string, modules []string, c
 		defer j.mu.Unlock()
 		j.finished = time.Now()
 		if err != nil {
+			if j.cancelled || errors.Is(err, plugins.ErrBuildCancelled) {
+				j.state, j.errMsg = "cancelled", "The build was cancelled"
+				return
+			}
 			j.state, j.errMsg = "failed", "Build failed: "+err.Error()
 			return
 		}
@@ -212,4 +218,21 @@ func (h *Handler) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) isInstalled() bool {
 	v, _, _ := h.db.Installed()
 	return v
+}
+
+// POST /api/plugins/build/cancel (admin): stop the running build. 409 when none runs.
+func (h *Handler) handleCancelBuild(w http.ResponseWriter, r *http.Request) {
+	j := &h.buildJob
+	j.mu.Lock()
+	running := j.state == "running"
+	if running {
+		j.cancelled = true
+	}
+	j.mu.Unlock()
+	if !running || !h.plugins.CancelBuild() {
+		middleware.ErrorResponse(w, http.StatusConflict, "no Caddy build is running")
+		return
+	}
+	h.auditLog(r, "caddy_build_cancel", "Cancelled the running Caddy build")
+	middleware.JSONResponse(w, http.StatusAccepted, h.caddyBuildStatus())
 }

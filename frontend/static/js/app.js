@@ -1861,40 +1861,87 @@
     return { http: st.http_port || 80, https: st.https_port || 443, defHttp: st.default_http_port || 80, defHttps: st.default_https_port || 443 };
   }
 
-  // ---------- Build progress away from the Build Center ----------
-  // While a Caddy build runs, every other page shows a sticky bar with its stage and
-  // progress (admins only). Polled with the status: every tick while a build runs,
-  // otherwise every sixth (about 30 seconds) to notice builds started elsewhere.
+  // ---------- Build progress notification ----------
+  // While a Caddy build runs, every page (the Build Center too) shows a sticky
+  // notification with its stage and progress (admins only), with buttons for the
+  // build log and the Build Center. Polled with the status: every tick while a build
+  // runs, otherwise every sixth (about 30 seconds) to notice builds started elsewhere.
   let buildTick = 0;
+  function drawBuildSticky(b) {
+    const was = state.buildActive;
+    state.buildActive = b.state === 'running';
+    let bar = document.getElementById('build-sticky');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'build-sticky';
+      bar.className = 'build-sticky hidden';
+      bar.setAttribute('role', 'status');
+      bar.innerHTML = `<div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong class="bs-stage">Building Caddy</strong><span class="muted small bs-meta"></span></div><div class="bp-bar"><div class="bp-fill"></div></div>
+        <div class="btn-row bs-actions"><button type="button" class="btn btn-secondary btn-sm" id="bs-log">Show log</button><a class="btn btn-ghost btn-sm" id="bs-open" href="#/build">Build Center</a></div>`;
+      document.body.appendChild(bar);
+      bar.querySelector('#bs-log').onclick = openBuildLog;
+    }
+    bar.classList.toggle('hidden', !state.buildActive);
+    bar.querySelector('#bs-open').classList.toggle('hidden', state.currentRoute === 'build');
+    if (state.buildActive) {
+      const steps = b.steps || 6;
+      const step = Math.min(b.step || 1, steps);
+      bar.querySelector('.bs-stage').textContent = b.stage || 'Building Caddy';
+      bar.querySelector('.bs-meta').textContent = `Step ${step} of ${steps}${b.elapsed ? ` · ${Math.floor(b.elapsed / 60)}:${String(b.elapsed % 60).padStart(2, '0')}` : ''}`;
+      bar.querySelector('.bp-fill').style.width = `${Math.round(((step - 0.5) / steps) * 100)}%`;
+    } else if (was && state.currentRoute !== 'build' && ['done', 'failed', 'cancelled'].includes(b.state)) {
+      Toast.show(b.state === 'done' ? `Caddy build finished${b.name ? ` (${b.name})` : ''}` : (b.error || 'The Caddy build failed'), { done: 'success', failed: 'error', cancelled: 'warning' }[b.state], 8000);
+    }
+  }
+
   async function refreshBuildSticky(force) {
     if (!isAdmin()) return;
     buildTick += 1;
     if (!force && !state.buildActive && buildTick % 6 !== 1) return;
     let b;
     try { b = await API.get('/api/plugins/build'); } catch { return; }
-    const was = state.buildActive;
-    state.buildActive = b.state === 'running';
-    let bar = document.getElementById('build-sticky');
-    if (!bar) {
-      bar = document.createElement('a');
-      bar.id = 'build-sticky';
-      bar.className = 'build-sticky hidden';
-      bar.href = '#/build';
-      bar.setAttribute('role', 'status');
-      bar.innerHTML = '<div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong class="bs-stage">Building Caddy</strong><span class="muted small bs-meta"></span></div><div class="bp-bar"><div class="bp-fill"></div></div>';
-      document.body.appendChild(bar);
-    }
-    const show = state.buildActive && state.currentRoute !== 'build';
-    bar.classList.toggle('hidden', !show);
-    if (state.buildActive) {
-      const steps = b.steps || 6;
-      const step = Math.min(b.step || 1, steps);
-      bar.querySelector('.bs-stage').textContent = b.stage || 'Building Caddy';
-      bar.querySelector('.bs-meta').textContent = `Step ${step} of ${steps}`;
-      bar.querySelector('.bp-fill').style.width = `${Math.round(((step - 0.5) / steps) * 100)}%`;
-    } else if (was && state.currentRoute !== 'build' && (b.state === 'done' || b.state === 'failed')) {
-      Toast.show(b.state === 'done' ? `Caddy build finished${b.name ? ` (${b.name})` : ''}` : (b.error || 'The Caddy build failed'), b.state === 'done' ? 'success' : 'error', 8000);
-    }
+    drawBuildSticky(b);
+  }
+
+  // The build log in a dialog, refreshed every second, with a button to cancel the build.
+  let buildLogTimer = null;
+  function openBuildLog() {
+    clearTimeout(buildLogTimer);
+    const ov = openOverlay('Caddy build', `
+      <p id="bl-stage" class="small"></p>
+      <pre id="bl-out" class="log-viewer build-output"></pre>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger" id="bl-cancel">Cancel build</button>
+        <button type="button" class="btn btn-secondary" id="bl-close">Close</button>
+      </div>`, { large: true, onClose: () => clearTimeout(buildLogTimer) });
+    const out = ov.$('#bl-out');
+    const cancel = ov.$('#bl-cancel');
+    ov.$('#bl-close').onclick = ov.close;
+    const draw = (b) => {
+      const running = b.state === 'running';
+      const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 20;
+      out.textContent = b.output || b.error || '';
+      if (atEnd) out.scrollTop = out.scrollHeight;
+      ov.$('#bl-stage').innerHTML = running
+        ? `${esc(b.stage || 'Building Caddy')}${b.step ? ` (step ${Math.min(b.step, b.steps || 6)} of ${b.steps || 6})` : ''}`
+        : ({ done: `<span class="badge badge-accent">Finished</span> ${esc(b.name || '')}`, failed: `<span class="form-error">${esc(b.error || 'The build failed')}</span>`, cancelled: '<span class="badge badge-warning">Cancelled</span>' }[b.state] || 'No build is running.');
+      cancel.classList.toggle('hidden', !running);
+      drawBuildSticky(b);
+    };
+    const poll = async () => {
+      clearTimeout(buildLogTimer);
+      if (!document.body.contains(out)) return;
+      try { draw(await API.get('/api/plugins/build')); } catch { /* transient */ }
+      if (state.buildActive) buildLogTimer = setTimeout(poll, 1000);
+    };
+    cancel.onclick = async () => {
+      if (!await confirmAction('Stop the running Caddy build? Its partial files are cleaned up and nothing changes.', { ok: 'Cancel build', danger: true })) return;
+      cancel.disabled = true;
+      try { draw(await API.post('/api/plugins/build/cancel')); Toast.show('Cancelling the build...', 'warning'); } catch (e) { Toast.show(e.message, 'error'); }
+      cancel.disabled = false;
+      poll();
+    };
+    poll();
   }
 
   async function refreshTopbarStatus() {
@@ -9987,11 +10034,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div><button type="submit" class="btn btn-secondary">Add module</button></div>
           </form>` : ''}
         <div id="plugins-list"><p class="muted">Loading plugins...</p></div>
-        <div id="build-progress" class="build-progress hidden" role="status" aria-live="polite">
-          <div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong id="bp-stage">Building Caddy</strong><span class="muted small" id="bp-meta"></span></div>
-          <div class="bp-bar"><div class="bp-fill"></div></div>
-        </div>
-        <pre id="build-output" class="log-viewer hidden build-output"></pre>
       </div>
 
       </fieldset>`;
@@ -10027,15 +10069,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       cleanupChk.onchange = () => localStorage.setItem('cmddy_build_cleanup', cleanupChk.checked ? '1' : '0');
       document.getElementById('btn-build-caddy').onclick = async () => {
         try {
-          showBuild(await API.post('/api/plugins/build', { cleanup: cleanupChk.checked }), true);
-          state.buildActive = true;
+          showBuild(await API.post('/api/plugins/build', { cleanup: cleanupChk.checked }));
         } catch (err) {
           if (!(err.status === 409 && err.data)) { Toast.show(err.message, 'error', 8000); return; }
           Toast.show('A Caddy build is already running', 'warning');
         }
-        // Jump down to the build log.
-        const pg = document.getElementById('build-progress');
-        if (pg && pg.scrollIntoView) pg.scrollIntoView({ behavior: 'smooth', block: 'start' });
         pollBuild(true);
       };
       if (state.subRoute === 'autobuild') {
@@ -10049,39 +10087,21 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         b.disabled = true;
         try {
           const res = await API.post('/api/plugins/clean', {});
-          const outEl = document.getElementById('build-output');
-          outEl.classList.remove('hidden');
-          outEl.textContent = res.output || 'Nothing to clean.';
+          showOutput('Clean up build files', res.output || 'Nothing to clean.');
           Toast.show('Build files cleaned up', 'success');
         } catch (err) { Toast.show(err.message, 'error'); }
         b.disabled = false;
       };
     }
-    // Only one build runs at a time: while it does, every control here is disabled
-    // and the stage, step and elapsed time are shown above the build log.
+    // Only one build runs at a time: while it does, every control here is disabled.
+    // Progress, the log and Cancel are in the build notification (drawBuildSticky).
     const lockEl = document.getElementById('bc-lock');
-    const fmtSecs = (n) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
-    const showBuild = (b, withLog) => {
+    const showBuild = (b) => {
       const running = b.state === 'running';
       lockEl.disabled = running;
-      const pg = document.getElementById('build-progress');
-      pg.classList.toggle('hidden', !running);
       const btn = document.getElementById('btn-build-caddy');
       if (btn) btn.textContent = running ? 'Building...' : 'Build Caddy';
-      if (running) {
-        const steps = b.steps || 6;
-        const step = Math.min(b.step || 1, steps);
-        document.getElementById('bp-stage').textContent = b.stage || 'Building Caddy';
-        document.getElementById('bp-meta').textContent = `Step ${step} of ${steps} · ${fmtSecs(b.elapsed || 0)}${b.source === 'setup' ? ' · started by the setup guide' : ''}`;
-        pg.querySelector('.bp-fill').style.width = `${Math.round(((step - 0.5) / steps) * 100)}%`;
-      }
-      if ((running || withLog) && b.output !== undefined) {
-        const outEl = document.getElementById('build-output');
-        outEl.classList.remove('hidden');
-        const atEnd = outEl.scrollTop + outEl.clientHeight >= outEl.scrollHeight - 20;
-        outEl.textContent = b.output || (b.error || '');
-        if (atEnd) outEl.scrollTop = outEl.scrollHeight;
-      }
+      drawBuildSticky(b);
     };
     const pollBuild = async (announce) => {
       clearTimeout(bcTimer);
@@ -10090,11 +10110,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       let b;
       try { b = await API.get('/api/plugins/build'); } catch { bcTimer = setTimeout(() => pollBuild(announce), 2000); return; }
       if (!here()) return;
-      showBuild(b, announce);
+      showBuild(b);
       if (b.state === 'running') { bcTimer = setTimeout(() => pollBuild(true), 1000); return; }
       if (!announce) return;
       loadToolchain();
-      if (b.state === 'failed') {
+      if (b.state === 'cancelled') {
+        Toast.show('The build was cancelled', 'warning');
+      } else if (b.state === 'failed') {
         Toast.show(b.error || 'The build failed', 'error', 8000);
       } else if (b.state === 'done' && b.activated) {
         Toast.show(`Caddy built and in use (${b.name}). Starting Caddy...`, 'success', 8000);

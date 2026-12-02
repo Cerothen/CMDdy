@@ -20,3 +20,11 @@ func TestUploadBinaryRejectsJunk(t *testing.T) {
 		t.Errorf("missing build: %d", code)
 	}
 }
+
+// Cancelling with no build running is refused.
+func TestCancelBuildIdle(t *testing.T) {
+	mux, c := round20Server(t)
+	if code, b := call20(t, mux, c, "POST", "/api/plugins/build/cancel", ""); code != http.StatusConflict {
+		t.Fatalf("cancel idle: %d %s", code, b)
+	}
+}

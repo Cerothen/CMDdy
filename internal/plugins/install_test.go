@@ -79,3 +79,11 @@ func TestInstallBinary(t *testing.T) {
 		t.Fatalf("modules: %d %v", len(mods), err)
 	}
 }
+
+// CancelBuild only reports true while a build runs.
+func TestCancelBuildIdle(t *testing.T) {
+	m := New(nil, "go", "xcaddy", "caddy", t.TempDir())
+	if m.CancelBuild() {
+		t.Fatal("cancelled a build that isn't running")
+	}
+}

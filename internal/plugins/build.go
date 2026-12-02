@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -167,6 +168,16 @@ func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (Bui
 		return BuildResult{}, ErrBuildRunning
 	}
 	defer m.busy.Store(false)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.mu.Lock()
+	m.cancelBuild = cancel
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.cancelBuild = nil
+		m.mu.Unlock()
+		cancel()
+	}()
 	var buf bytes.Buffer
 	var out io.Writer = &buf
 	if live != nil {
@@ -207,16 +218,25 @@ func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (Bui
 		}
 	}
 
+	if ctx.Err() != nil {
+		res.Output = buf.String()
+		return res, ErrBuildCancelled
+	}
 	xcBin, err := m.ensureXcaddy(out, goBin, env)
+	if ctx.Err() != nil {
+		res.Output = buf.String()
+		return res, ErrBuildCancelled
+	}
 	var cmd *exec.Cmd
 	xcaddyDesc := xcBin
 	if err != nil {
 		fmt.Fprintf(out, "%v\nFalling back to go run %s\n", err, xcaddyModule)
 		xcaddyDesc = "go run " + xcaddyModule
-		cmd = exec.Command(goBin, append([]string{"run", xcaddyModule}, args...)...)
+		cmd = exec.CommandContext(ctx, goBin, append([]string{"run", xcaddyModule}, args...)...)
 	} else {
-		cmd = exec.Command(xcBin, args...)
+		cmd = exec.CommandContext(ctx, xcBin, args...)
 	}
+	cmd.WaitDelay = 10 * time.Second // don't hang on output pipes held by go's child processes
 	cmd.Dir = filepath.Join(m.BuildDir(), "tmp")
 	cmd.Env = env
 	cmd.Stdout = out
@@ -230,6 +250,11 @@ func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (Bui
 	}
 	if err != nil {
 		_ = os.Remove(target)
+		if ctx.Err() != nil {
+			fmt.Fprintln(out, "\nBuild cancelled.")
+			res.Output = buf.String()
+			return res, ErrBuildCancelled
+		}
 		res.Output = buf.String()
 		return res, fmt.Errorf("xcaddy build failed: %w", err)
 	}
@@ -268,6 +293,20 @@ func (m *Manager) cleanBuildFiles(out io.Writer, goBin string, env []string) {
 
 // ErrBuildRunning is returned when a build or cleanup is started while another runs.
 var ErrBuildRunning = errors.New("a Caddy build is already running")
+
+// ErrBuildCancelled is returned by a build stopped with CancelBuild.
+var ErrBuildCancelled = errors.New("the Caddy build was cancelled")
+
+// CancelBuild stops the running build. It reports false when no build runs.
+func (m *Manager) CancelBuild() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cancelBuild == nil {
+		return false
+	}
+	m.cancelBuild()
+	return true
+}
 
 // Building reports whether a build or a build-file cleanup is running.
 func (m *Manager) Building() bool { return m.busy.Load() }

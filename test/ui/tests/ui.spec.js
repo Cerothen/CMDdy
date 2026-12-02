@@ -327,13 +327,13 @@ test('Build Center locks its controls and shows progress while a build runs', as
   await page.goto('/#/build');
   const lock = page.locator('#bc-lock');
   await expect(page.locator('#btn-build-caddy')).toBeEnabled();
-  await expect(page.locator('#build-progress')).toBeHidden();
+  await expect(page.locator('#build-sticky')).toBeHidden();
 
   await page.click('#btn-build-caddy');
-  await expect(page.locator('#bp-stage')).toHaveText('Downloading Caddy and plugin modules (1 so far)');
-  await expect(page.locator('#bp-meta')).toContainText('Step 4 of 6');
-  await expect(page.locator('#bp-meta')).toContainText('1:05');
-  await expect(page.locator('#build-output')).toContainText('go: downloading a');
+  const bar = page.locator('#build-sticky');
+  await expect(bar.locator('.bs-stage')).toHaveText('Downloading Caddy and plugin modules (1 so far)');
+  await expect(bar.locator('.bs-meta')).toContainText('Step 4 of 6');
+  await expect(bar.locator('.bs-meta')).toContainText('1:05');
   await expect(lock).toHaveJSProperty('disabled', true); // toBeDisabled() ignores fieldsets
   for (const id of ['#btn-build-caddy', '#sp-all', '#sp-none', '#btn-refresh-caps', '#chk-build-cleanup']) await expect(page.locator(id)).toBeDisabled();
   expect(posts).toBe(1);
@@ -342,11 +342,11 @@ test('Build Center locks its controls and shows progress while a build runs', as
   await page.goto('/#/dashboard');
   await page.goto('/#/build');
   await expect(page.locator('#bc-lock')).toHaveJSProperty('disabled', true);
-  await expect(page.locator('#build-progress')).toBeVisible();
+  await expect(page.locator('#build-sticky')).toBeVisible();
 
   build = { state: 'failed', source: 'build_center', error: 'Build failed: boom', output: 'boom\n', steps: 6 };
   await expect(page.locator('#bc-lock')).toHaveJSProperty('disabled', false);
-  await expect(page.locator('#build-progress')).toBeHidden();
+  await expect(page.locator('#build-sticky')).toBeHidden();
   await expect(page.locator('#btn-build-caddy')).toHaveText('Build Caddy');
   expect(errors, errors.join('\n')).toEqual([]);
 });
