@@ -15,6 +15,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -26,7 +27,7 @@ import (
 )
 
 // SchemaVersion is the schema version this build creates and upgrades to.
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 // BackupsKept is how many pre-migration backups are kept next to the database.
 const BackupsKept = 5
@@ -52,6 +53,7 @@ var migrations = []migration{
 	{2, "indexes", migrateIndexes, false},
 	{3, "user rename and delete cascades", migrateUserTriggers, false},
 	{4, "foreign keys for host links and custom blocks", migrateForeignKeys, true},
+	{5, "health check types per host kind", migrateHealthModes, false},
 }
 
 // schemaState reports whether the database already had tables and its stored version.
@@ -369,4 +371,115 @@ func (db *DB) PruneAuditLogs(before time.Time) (int64, error) {
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// migrateHealthModes fits saved health checks to the check types each host kind allows
+// (v2026.12.02): layer 4 TCP hosts can't use HTTP checks (TCP connect instead), layer 4
+// UDP hosts only "off" or L4 passive (others inherit, which is off), and an HTTP active
+// check without a path gets the old global HTTP check path, now required per host.
+func migrateHealthModes(ctx context.Context, tx *sql.Tx) error {
+	path := "/"
+	var gsJSON sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT health_settings FROM global_settings WHERE id = 1`).Scan(&gsJSON); err == nil && gsJSON.String != "" {
+		var gs map[string]any
+		if json.Unmarshal([]byte(gsJSON.String), &gs) == nil {
+			if p, _ := gs["http_path"].(string); strings.TrimSpace(p) != "" {
+				path = strings.TrimSpace(p)
+				if !strings.HasPrefix(path, "/") {
+					path = "/" + path
+				}
+			}
+		}
+	}
+	fix := func(table, kind string, id int64, raw string) error {
+		if strings.TrimSpace(raw) == "" {
+			return nil
+		}
+		var hh map[string]any
+		if json.Unmarshal([]byte(raw), &hh) != nil {
+			return nil
+		}
+		mode, _ := hh["mode"].(string)
+		target, _ := hh["target"].(string)
+		newMode := mode
+		switch kind {
+		case "l4_udp":
+			if mode != "" && mode != "off" && mode != "l4_passive" {
+				newMode = ""
+			}
+		case "l4_tcp":
+			if mode == "http" || mode == "http_passive" {
+				newMode = "tcp"
+			}
+		default:
+			if mode == "l4_passive" {
+				newMode = ""
+			}
+		}
+		changed := newMode != mode
+		hh["mode"] = newMode
+		if newMode == "http" && strings.TrimSpace(target) == "" {
+			hh["target"], changed = path, true
+		}
+		if !changed {
+			return nil
+		}
+		b, err := json.Marshal(hh)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE `+table+` SET health_config = ? WHERE id = ?`, string(b), id)
+		return err
+	}
+	type row struct {
+		id         int64
+		kind, conf string
+	}
+	collect := func(q string, kindOf func(typ, proto string) string) ([]row, error) {
+		rows, err := tx.QueryContext(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []row
+		for rows.Next() {
+			var r row
+			var typ, proto string
+			if err := rows.Scan(&r.id, &typ, &proto, &r.conf); err != nil {
+				return nil, err
+			}
+			r.kind = kindOf(typ, proto)
+			out = append(out, r)
+		}
+		return out, rows.Err()
+	}
+	hosts, err := collect(`SELECT id, type, COALESCE(l4_protocol, ''), COALESCE(health_config, '') FROM hosts`, func(typ, proto string) string {
+		if typ != "l4" {
+			return "http"
+		}
+		if strings.EqualFold(strings.TrimSpace(proto), "udp") {
+			return "l4_udp"
+		}
+		return "l4_tcp"
+	})
+	if err != nil {
+		return err
+	}
+	for _, r := range hosts {
+		if err := fix("hosts", r.kind, r.id, r.conf); err != nil {
+			return err
+		}
+	}
+	routes, err := collect(`SELECT id, type, '', COALESCE(health_config, '') FROM routes`, func(typ, _ string) string { return "route_" + typ })
+	if err != nil {
+		return err
+	}
+	for _, r := range routes {
+		if r.kind == "route_reverse_proxy" {
+			if err := fix("routes", "route", r.id, r.conf); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

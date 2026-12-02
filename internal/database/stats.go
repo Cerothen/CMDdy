@@ -246,6 +246,8 @@ func (db *DB) SaveStatsSettings(s models.StatsSettings) error {
 // GetHealthSettings returns the global health check defaults.
 func (db *DB) GetHealthSettings() models.HealthSettings {
 	s := models.DefaultHealthSettings()
+	// Left empty so settings saved before the per-type defaults seed them (Normalized).
+	s.HTTPActive, s.HTTPPassive, s.TCP, s.Ping = models.HealthHTTPActive{}, models.HealthPassive{}, models.HealthProbe{}, models.HealthProbe{}
 	db.getJSONSetting("health_settings", &s)
 	return s.Normalized()
 }

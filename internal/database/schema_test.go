@@ -560,3 +560,65 @@ func TestPruneAuditLogs(t *testing.T) {
 		t.Errorf("%d entries left", total)
 	}
 }
+
+// Migration 5 fits saved health checks to the types each host kind allows.
+func TestSchemaHealthModes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "health.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(h models.Host) int64 {
+		h.Enabled = true
+		id, err := db.CreateHost(&h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	web := mk(models.Host{Name: "web", Hostnames: "a.example.com", Type: "reverse_proxy", DestHost: "10.0.0.1", Health: models.HostHealth{Mode: "http"}})
+	keep := mk(models.Host{Name: "keep", Hostnames: "b.example.com", Type: "reverse_proxy", DestHost: "10.0.0.2", Health: models.HostHealth{Mode: "http", Target: "/ok"}})
+	l4tcp := mk(models.Host{Name: "pg", Type: "l4", L4Protocol: "tcp", DestHost: "10.0.0.3", Health: models.HostHealth{Mode: "http"}})
+	l4udp := mk(models.Host{Name: "dns", Type: "l4", L4Protocol: "udp", DestHost: "10.0.0.4", Health: models.HostHealth{Mode: "ping"}})
+	rt, err := db.CreateRoute(&models.Route{HostID: web, PathMatcher: "/api/*", Type: "reverse_proxy", DestHost: "10.0.0.5", Health: models.HostHealth{Mode: "http"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec(`UPDATE global_settings SET health_settings = ? WHERE id = 1`, `{"mode":"http","http_path":"healthz"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec(`PRAGMA user_version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	get := func(id int64) models.HostHealth {
+		h, err := db.GetHost(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.Health
+	}
+	if hh := get(web); hh.Mode != "http" || hh.Target != "/healthz" {
+		t.Errorf("web: %+v", hh)
+	}
+	if hh := get(keep); hh.Target != "/ok" {
+		t.Errorf("keep: %+v", hh)
+	}
+	if hh := get(l4tcp); hh.Mode != "tcp" {
+		t.Errorf("l4 tcp: %+v", hh)
+	}
+	if hh := get(l4udp); hh.Mode != "" {
+		t.Errorf("l4 udp: %+v", hh)
+	}
+	r, err := db.GetRoute(rt)
+	if err != nil || r.Health.Target != "/healthz" {
+		t.Errorf("route: %+v %v", r, err)
+	}
+	if gs := db.GetHealthSettings(); gs.Mode != models.HealthTCP {
+		t.Errorf("global mode %q", gs.Mode)
+	}
+}
