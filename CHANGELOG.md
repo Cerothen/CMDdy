@@ -7,6 +7,19 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.0207] - 2026-12-02
+
+### Added
+- Dashboard SSH tunnel log widget.
+
+### Changed
+- Settings > Caddy / SSH tunnel: live log card is second and folds into a title bar (closed by default).
+- Phone layout improvements (media queries only).
+
+### Fixed
+- Mobile browser bars now hide while the phone menu is open.
+- "Insert before" only within the selection's host group (Layer 4 / HTTP).
+
 ## [2026.12.02.0056] - 2026-12-02
 
 ### Added
