@@ -65,11 +65,10 @@ test('dashboard Backend Health keeps its filter across refreshes and opens sites
   await page.addInitScript(() => localStorage.setItem('cmddy_refresh_ms', '2000'));
   await signIn(page);
   const stamp = Date.now();
-  const ids = [];
-  for (let i = 0; i < 11; i++) {
-    const r = await api(page, 'POST', '/api/hosts', { name: `hc-${i}-${stamp}`, hostnames: `hc${i}-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '9', health: { mode: 'tcp' } });
-    ids.push(r.data.id);
-  }
+  // The table's rows come from a stub: whether real checks have run yet depends on Caddy.
+  const rows = Array.from({ length: 11 }, (_, i) => ({ id: 9000 + i, name: `hc-${i}-${stamp}`, kind: 'host', type: 'reverse_proxy', enabled: true,
+    hostnames: `hc${i}-${stamp}.example.com`, status: { state: 'up', overall: 'up', mode: 'tcp', target: '127.0.0.1:9', last_ms: 5, failures: 0 }, outages: 0, down_seconds: 0 }));
+  await page.route('**/api/health/summary*', (route) => route.fulfill({ json: { hours: 24, rows } }));
   await page.goto('/#/dashboard');
   const box = page.locator('#dash-health .tt-search');
   await expect(box).toBeVisible();
@@ -83,6 +82,5 @@ test('dashboard Backend Health keeps its filter across refreshes and opens sites
   await expect(page.locator('#dash-health table[data-old]')).toHaveCount(0, { timeout: 15000 });
   await expect(page.locator('#dash-health .tt-search')).toHaveValue(`hc-3-${stamp}`);
   await expect(page.locator('#dash-health tbody tr:not(.hidden)')).toHaveCount(1);
-  for (const id of ids) await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
