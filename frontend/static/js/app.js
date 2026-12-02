@@ -2894,20 +2894,29 @@
         <div id="perf-grid" class="perf-grid"><p class="muted">Loading performance data...</p></div>
       </div>`;
   }
-  function dashLayoutKey() { return `cmddy_dash_layout:${(state.user && state.user.username) || ''}`; }
-  // The saved layout merged with the widget list: unknown ids dropped, new widgets appended.
+  // Dashboard layout: GridStack.js (vendored) places widgets on a 12-column grid that
+  // drops to 6 columns on tablets and 1 on phones. Each widget is sized to its content
+  // ("auto height") until the user resizes it. The layout is kept per user in this browser.
+  const DASH_CELL = 10;
+  function dashLayoutKey() { return `cmddy_dash_grid:${(state.user && state.user.username) || ''}`; }
   function dashLayout() {
-    let saved = [];
-    try { saved = JSON.parse(localStorage.getItem(dashLayoutKey()) || '[]'); } catch { saved = []; }
-    if (!Array.isArray(saved)) saved = [];
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(dashLayoutKey()) || 'null'); } catch { saved = null; }
+    if (!Array.isArray(saved)) {
+      // Older layouts (ordered list with pixel heights) are carried over.
+      let old = [];
+      try { old = JSON.parse(localStorage.getItem(`cmddy_dash_layout:${(state.user && state.user.username) || ''}`) || '[]'); } catch { old = []; }
+      saved = Array.isArray(old) ? old.map((x) => x && ({ id: x.id, w: x.w, h: x.h ? Math.round(x.h / DASH_CELL) : 0, auto: !x.h, hidden: x.hidden })) : [];
+    }
     const byId = Object.fromEntries(DASH_WIDGETS.map((w) => [w.id, w]));
+    const num = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : undefined);
     const out = [];
     saved.forEach((x) => {
       if (!x || !byId[x.id] || out.some((o) => o.id === x.id)) return;
-      const w = DASH_WIDTHS.some(([n]) => n === x.w) ? x.w : byId[x.id].w;
-      out.push({ id: x.id, w, h: Math.max(0, Math.min(2000, Number(x.h) || 0)), hidden: Boolean(x.hidden) });
+      const h = num(x.h, 1, 400);
+      out.push({ id: x.id, x: num(x.x, 0, 11), y: num(x.y, 0, 100000), w: num(x.w, 1, 12) || byId[x.id].w, h, auto: x.auto !== false || !h, hidden: Boolean(x.hidden) });
     });
-    DASH_WIDGETS.forEach((d) => { if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, w: d.w, h: 0, hidden: Boolean(d.off) }); });
+    DASH_WIDGETS.forEach((d) => { if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, w: d.w, auto: true, hidden: Boolean(d.off) }); });
     return out;
   }
   function saveDashLayout(layout) {
@@ -2915,35 +2924,75 @@
   }
   function dashWidgetHtml(x) {
     const d = DASH_WIDGETS.find((w) => w.id === x.id);
-    return `<section class="dw${x.hidden ? ' dw-hidden' : ''}${x.h ? ' dw-fixed' : ''}" data-w="${x.id}" style="--w:${x.w};${x.h ? `--h:${x.h}px` : ''}" aria-label="${esc(d.title)}">
+    const pos = `${x.x !== undefined ? ` gs-x="${x.x}"` : ''}${x.y !== undefined ? ` gs-y="${x.y}"` : ''}${!x.auto && x.h ? ` gs-h="${x.h}"` : ''}`;
+    return `<div class="grid-stack-item dw${x.hidden ? ' dw-hidden' : ''}${x.auto ? '' : ' dw-fixed'}" data-w="${x.id}" gs-id="${x.id}" gs-w="${x.w}"${pos}${x.auto ? ' gs-size-to-content="true"' : ''} aria-label="${esc(d.title)}">
+      <div class="grid-stack-item-content"><div class="dw-body">
         <div class="dw-tools" role="toolbar" aria-label="${esc(d.title)} widget">
-          <span class="dw-grip" draggable="true" title="Drag to move" aria-hidden="true">&#x2630;</span>
+          <span class="dw-grip" title="Drag to move" aria-hidden="true">&#x2630;</span>
           <span class="dw-name">${esc(d.title)}</span>
           <button type="button" class="btn btn-ghost btn-sm dw-prev" title="Move earlier" aria-label="Move ${esc(d.title)} earlier">&#8593;</button>
           <button type="button" class="btn btn-ghost btn-sm dw-next" title="Move later" aria-label="Move ${esc(d.title)} later">&#8595;</button>
           <select class="dw-width input-sm" title="Width" aria-label="Width">${DASH_WIDTHS.map(([n, l]) => opt(n, l, x.w)).join('')}</select>
-          <button type="button" class="btn btn-ghost btn-sm dw-autoh" title="Automatic height" ${x.h ? '' : 'disabled'}>Auto height</button>
+          <button type="button" class="btn btn-ghost btn-sm dw-autoh" title="Size to content" ${x.auto ? 'disabled' : ''}>Auto Height</button>
           <button type="button" class="btn btn-ghost btn-sm dw-remove" title="Remove widget" aria-label="Remove ${esc(d.title)}">&times;</button>
         </div>
         ${d.html()}
-        <span class="dw-resize" title="Drag to resize" aria-hidden="true"></span>
-      </section>`;
+      </div></div>
+    </div>`;
   }
-  // Edit mode: drag the grip to reorder, drag the corner (or pick a width) to resize, × to remove.
-  function bindDashWidgets(grid) {
+  // Customize mode: drag the grip to move, drag an edge or corner (or pick a width) to
+  // resize, arrows to move with the keyboard, × to remove.
+  function bindDashWidgets(gridEl) {
     let layout = dashLayout();
+    const parked = document.getElementById('dash-parked');
     const toolbar = document.getElementById('dash-toolbar');
-    const save = () => { saveDashLayout(layout); refreshAddList(); };
     const item = (id) => layout.find((x) => x.id === id);
-    const elOf = (id) => grid.querySelector(`.dw[data-w="${id}"]`);
+    const elOf = (id) => document.querySelector(`.dw[data-w="${id}"]`);
+    if (!window.GridStack) { gridEl.classList.add('dash-fallback'); return; }
+    const grid = window.GridStack.init({
+      column: 12, cellHeight: DASH_CELL, margin: 8, float: false, staticGrid: true, animate: true,
+      handle: '.dw-grip', resizable: { handles: 'e,s,se' },
+      columnOpts: { breakpointForWindow: true, breakpoints: [{ w: 640, c: 1 }, { w: 1100, c: 6 }] },
+    }, gridEl);
+    state.dashGrid = grid;
+    // Keep the page order (keyboard and screen readers) the same as the visual order.
+    const sortDom = () => {
+      const els = grid.getGridItems().sort((a, b) => (a.gridstackNode.y - b.gridstackNode.y) || (a.gridstackNode.x - b.gridstackNode.x));
+      els.forEach((el) => gridEl.appendChild(el));
+    };
+    const save = () => {
+      if (grid.getColumn() === 12) {
+        grid.getGridItems().forEach((el) => {
+          const n = el.gridstackNode;
+          const x = item(el.dataset.w);
+          if (!x || !n) return;
+          Object.assign(x, { x: n.x, y: n.y, w: n.w, h: x.auto ? undefined : n.h });
+        });
+      }
+      sortDom();
+      saveDashLayout(layout);
+      refreshAddList();
+    };
     const apply = (x) => {
       const el = elOf(x.id);
-      el.style.setProperty('--w', x.w);
-      if (x.h) el.style.setProperty('--h', `${x.h}px`); else el.style.removeProperty('--h');
-      el.classList.toggle('dw-fixed', Boolean(x.h));
+      el.classList.toggle('dw-fixed', !x.auto);
       el.classList.toggle('dw-hidden', x.hidden);
       el.querySelector('.dw-width').value = String(x.w);
-      el.querySelector('.dw-autoh').disabled = !x.h;
+      el.querySelector('.dw-autoh').disabled = x.auto;
+    };
+    // Auto-height widgets follow their content as data loads.
+    const fit = new window.ResizeObserver((entries) => entries.forEach((en) => {
+      const el = en.target.closest('.grid-stack-item');
+      if (el && el.gridstackNode && el.gridstackNode.sizeToContent) grid.resizeToContent(el);
+    }));
+    gridEl.querySelectorAll('.dw-body').forEach((b) => fit.observe(b));
+    // Re-flow visible widgets in the given order, packing them left to right.
+    const reflow = (order) => {
+      grid.batchUpdate();
+      order.forEach((el, i) => grid.update(el, { x: 0, y: i * 1000 }));
+      grid.compact('list', true);
+      grid.batchUpdate(false);
+      save();
     };
     const refreshAddList = () => {
       const sel = document.getElementById('dash-add');
@@ -2952,87 +3001,81 @@
       sel.disabled = !hidden.length;
     };
     refreshAddList();
+    grid.on('change', save);
+    grid.on('resizestop', (e, el) => {
+      const x = item(el.dataset.w);
+      x.auto = false;
+      grid.update(el, { sizeToContent: false });
+      apply(x);
+      save();
+    });
+    const show = (x) => {
+      const el = elOf(x.id);
+      x.hidden = false;
+      el.classList.remove('dw-hidden');
+      gridEl.appendChild(el);
+      grid.makeWidget(el, { w: x.w, sizeToContent: x.auto, autoPosition: true });
+      fit.observe(el.querySelector('.dw-body'));
+      apply(x);
+    };
+    const hide = (x) => {
+      const el = elOf(x.id);
+      x.hidden = true;
+      grid.removeWidget(el, false);
+      parked.appendChild(el);
+      apply(x);
+    };
     document.getElementById('dash-add').onchange = (e) => {
       const x = item(e.target.value);
       if (!x) return;
-      x.hidden = false;
       layout = layout.filter((o) => o !== x).concat(x); // added widgets go to the end
-      grid.appendChild(elOf(x.id));
-      apply(x);
-      save();
+      show(x);
+      reflow(grid.getGridItems().filter((el) => el !== elOf(x.id)).sort((a, b) => (a.gridstackNode.y - b.gridstackNode.y) || (a.gridstackNode.x - b.gridstackNode.x)).concat(elOf(x.id)));
       if (x.id.startsWith('sys-')) loadDashSystem(); else renderGlanceWidgets();
     };
     document.getElementById('dash-edit').onclick = () => {
-      const on = !grid.classList.contains('dash-editing');
-      grid.classList.toggle('dash-editing', on);
+      const on = !gridEl.classList.contains('dash-editing');
+      gridEl.classList.toggle('dash-editing', on);
       toolbar.classList.toggle('is-editing', on);
+      grid.setStatic(!on);
       document.getElementById('dash-edit').textContent = on ? 'Done' : 'Customize';
     };
     document.getElementById('dash-reset').onclick = async () => {
       if (!await confirmAction('Reset the dashboard to the default widgets and layout?', { ok: 'Reset' })) return;
       try { localStorage.removeItem(dashLayoutKey()); } catch { /* ignore */ }
       layout = dashLayout();
-      layout.forEach((x) => { grid.appendChild(elOf(x.id)); apply(x); });
-      refreshAddList();
+      grid.batchUpdate();
+      layout.forEach((x) => {
+        const el = elOf(x.id);
+        const inGrid = Boolean(el.gridstackNode);
+        if (x.hidden && inGrid) hide(x);
+        else if (!x.hidden && !inGrid) show(x);
+        if (!x.hidden) grid.update(el, { w: x.w, sizeToContent: true });
+        apply(x);
+      });
+      grid.batchUpdate(false);
+      reflow(layout.filter((x) => !x.hidden).map((x) => elOf(x.id)));
     };
-    grid.querySelectorAll('.dw').forEach((el) => {
+    const bindItem = (el) => {
       const x = item(el.dataset.w);
-      el.querySelector('.dw-remove').onclick = () => { x.hidden = true; apply(x); save(); };
-      el.querySelector('.dw-width').onchange = (e) => { x.w = Number(e.target.value); apply(x); save(); };
-      el.querySelector('.dw-autoh').onclick = () => { x.h = 0; apply(x); save(); };
-      // Buttons move a widget past the next visible one (keyboard friendly alternative to dragging).
+      el.querySelector('.dw-remove').onclick = () => { hide(x); save(); };
+      el.querySelector('.dw-width').onchange = (e) => { x.w = Number(e.target.value); grid.update(el, { w: x.w }); apply(x); save(); };
+      el.querySelector('.dw-autoh').onclick = () => { x.auto = true; grid.update(el, { sizeToContent: true }); grid.resizeToContent(el); apply(x); save(); };
+      // Arrows move a widget past the next visible one (keyboard alternative to dragging).
       const step = (d) => {
-        const vis = [...grid.querySelectorAll('.dw:not(.dw-hidden)')];
-        const other = vis[vis.indexOf(el) + d];
-        if (!other) return;
-        if (d < 0) other.before(el); else other.after(el);
-        const order = [...grid.querySelectorAll('.dw')].map((n) => n.dataset.w);
-        layout.sort((p, q) => order.indexOf(p.id) - order.indexOf(q.id));
-        save();
+        const order = grid.getGridItems().sort((a, b) => (a.gridstackNode.y - b.gridstackNode.y) || (a.gridstackNode.x - b.gridstackNode.x));
+        const i = order.indexOf(el);
+        const j = i + d;
+        if (i < 0 || j < 0 || j >= order.length) return;
+        [order[i], order[j]] = [order[j], order[i]];
+        reflow(order);
+        el.querySelector(d < 0 ? '.dw-prev' : '.dw-next').focus();
       };
       el.querySelector('.dw-prev').onclick = () => step(-1);
       el.querySelector('.dw-next').onclick = () => step(1);
-      const grip = el.querySelector('.dw-grip');
-      grip.addEventListener('dragstart', (e) => {
-        e.dataTransfer.effectAllowed = 'move';
-        try { e.dataTransfer.setData('text/plain', x.id); e.dataTransfer.setDragImage(el, 20, 20); } catch { /* old browsers */ }
-        el.classList.add('dw-dragging');
-        grid.dataset.drag = x.id;
-      });
-      grip.addEventListener('dragend', () => { el.classList.remove('dw-dragging'); delete grid.dataset.drag; });
-      el.addEventListener('dragover', (e) => {
-        const from = grid.dataset.drag;
-        if (!from || from === x.id) return;
-        e.preventDefault();
-        const r = el.getBoundingClientRect();
-        const after = (e.clientY - r.top) / r.height > 0.5 || ((e.clientX - r.left) / r.width > 0.5 && e.clientY - r.top < r.height);
-        const src = elOf(from);
-        if (after) el.after(src); else el.before(src);
-      });
-      el.addEventListener('drop', (e) => {
-        e.preventDefault();
-        const order = [...grid.querySelectorAll('.dw')].map((n) => n.dataset.w);
-        layout.sort((p, q) => order.indexOf(p.id) - order.indexOf(q.id));
-        save();
-      });
-      // Corner resize: width snaps to twelfths of the grid, height to 10 px steps.
-      el.querySelector('.dw-resize').addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        const start = el.getBoundingClientRect();
-        const col = grid.getBoundingClientRect().width / 12;
-        const move = (ev) => {
-          const cols = Math.max(1, Math.min(12, Math.round((start.width + ev.clientX - e.clientX) / col)));
-          x.w = DASH_WIDTHS.reduce((best, [n]) => (Math.abs(n - cols) < Math.abs(best - cols) ? n : best), 12);
-          x.h = Math.max(80, Math.round((start.height + ev.clientY - e.clientY) / 10) * 10);
-          apply(x);
-        };
-        const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); save(); };
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', up);
-      });
-    });
-    grid.addEventListener('drop', (e) => e.preventDefault());
-    grid.addEventListener('dragover', (e) => { if (grid.dataset.drag) e.preventDefault(); });
+    };
+    document.querySelectorAll('.dw').forEach(bindItem);
+    sortDom();
   }
 
   async function renderDashboard() {
@@ -3046,7 +3089,8 @@
         <button type="button" id="dash-reset" class="btn btn-secondary btn-sm dash-edit-only">Reset layout</button>
         <button type="button" id="dash-edit" class="btn btn-secondary btn-sm" title="Add, remove, move and resize dashboard widgets">Customize</button>
       </div>
-      <div class="dash-grid" id="dash-grid">${layout.map(dashWidgetHtml).join('')}</div>
+      <div class="grid-stack dash-grid" id="dash-grid">${layout.filter((x) => !x.hidden).map(dashWidgetHtml).join('')}</div>
+      <div id="dash-parked" class="dash-parked">${layout.filter((x) => x.hidden).map(dashWidgetHtml).join('')}</div>
     `;
     bindDashWidgets(document.getElementById('dash-grid'));
     bindRequestTester(main, 'dw-why', null);

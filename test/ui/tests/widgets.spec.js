@@ -11,7 +11,7 @@ test('host system stats are served and the glance widgets render', async ({ page
   expect(sys.data.disks.length).toBeGreaterThan(0); // CI runs on Linux
   expect(sys.data.mem_available).toBe(true);
 
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_layout')).forEach((k) => localStorage.removeItem(k)));
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
   await page.goto('/#/dashboard');
   const grid = page.locator('#dash-grid');
   // Only "System at a glance" is shown by default; the others wait in Add widget.
@@ -49,7 +49,7 @@ test('dashboard SSH tunnel log widget shows the tunnel log while a tunnel is set
   });
   await page.route('**/api/settings/tunnel/status', (route) => route.fulfill({ json: { state: 'connected', logs: [{ time: new Date().toISOString(), text: 'tunnel-log-marker connected' }] } }));
   await signIn(page);
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_layout')).forEach((k) => localStorage.removeItem(k)));
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
   await page.goto('/#/dashboard');
   const w = page.locator('#dash-grid .dw[data-w="tunnel-log"]');
   await expect(w).toBeVisible();

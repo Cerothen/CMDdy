@@ -68,7 +68,7 @@ test('host dialog: route changes enable Save and are only stored with the host',
 test('dashboard widgets can be removed, added back, resized and reordered, and the layout is kept', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_layout')).forEach((k) => localStorage.removeItem(k)));
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
   await page.goto('/#/dashboard');
   const grid = page.locator('#dash-grid');
   const w = (id) => grid.locator(`.dw[data-w="${id}"]`);
@@ -85,31 +85,28 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   const full = await widthOf('supervisor');
   expect(await widthOf('health')).toBeLessThan(full * 0.6);
 
-  // Corner drag sets a fixed height; Auto height clears it.
-  await w('binary').locator('.dw-resize').scrollIntoViewIfNeeded();
-  const box = await w('binary').locator('.dw-resize').boundingBox();
+  // Dragging the GridStack corner handle sets a fixed height; Auto Height clears it.
+  const corner = w('binary').locator('.ui-resizable-se');
+  await corner.scrollIntoViewIfNeeded();
+  const box = await corner.boundingBox();
   await page.mouse.move(box.x + 5, box.y + 5);
   await page.mouse.down();
-  await page.mouse.move(box.x + 5, box.y + 150, { steps: 5 });
+  await page.mouse.move(box.x + 5, box.y + 150, { steps: 8 });
   await page.mouse.up();
   await expect(w('binary')).toHaveClass(/dw-fixed/);
+  await expect(w('binary').locator('.dw-autoh')).toBeEnabled();
 
-  // Drag the logs widget onto the top half of the supervisor (HTML5 drag events), then use the move buttons.
-  await page.evaluate(() => {
-    const src = document.querySelector('.dw[data-w="logs"] .dw-grip');
-    const dst = document.querySelector('.dw[data-w="supervisor"]');
-    const dt = new DataTransfer();
-    const r = dst.getBoundingClientRect();
-    const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 20, clientY: r.top + 2 };
-    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
-    dst.dispatchEvent(new DragEvent('dragover', at));
-    dst.dispatchEvent(new DragEvent('drop', at));
-    src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
-  });
+  // The arrow buttons move a widget; page order follows the grid order.
+  await w('logs').locator('.dw-prev').click();
+  const order = () => grid.locator('.dw').evaluateAll((els) => els.map((e) => e.dataset.w));
+  const before = await order();
+  const at = before.indexOf('logs');
+  await w('logs').locator('.dw-next').click();
+  await expect.poll(async () => (await order()).indexOf('logs')).toBe(at + 1);
+  await w('logs').locator('.dw-prev').click();
+  await expect.poll(async () => (await order()).indexOf('logs')).toBe(at);
+  for (let i = 0; i < at; i++) await w('logs').locator('.dw-prev').click();
   await expect.poll(() => grid.locator('.dw').first().getAttribute('data-w')).toBe('logs');
-  await w('supervisor').locator('.dw-prev').click();
-  await expect(grid.locator('.dw').first()).toHaveAttribute('data-w', 'supervisor');
-  await w('supervisor').locator('.dw-next').click();
 
   await page.reload();
   await expect(grid.locator('.dw').first()).toHaveAttribute('data-w', 'logs');
@@ -120,7 +117,7 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   await page.click('#dash-edit');
   await page.selectOption('#dash-add', 'perf');
   await expect(w('perf')).toBeVisible();
-  await expect(grid.locator('.dw:not(.dw-hidden)').last()).toHaveAttribute('data-w', 'perf');
+  await expect.poll(() => grid.locator('.dw').last().getAttribute('data-w')).toBe('perf');
   await page.click('#dash-reset');
   await page.locator('[data-act="yes"]').click();
   await expect(grid.locator('.dw').first()).toHaveAttribute('data-w', 'supervisor');
