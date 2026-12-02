@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -190,7 +191,8 @@ func TestSchemaUpgradeLegacyDatabase(t *testing.T) {
 	if len(baks) != 1 || !strings.Contains(baks[0], fmt.Sprintf(".pre-v%d-", SchemaVersion)) {
 		t.Fatalf("backups %v", baks)
 	}
-	if st, err := os.Stat(baks[0]); err != nil || st.Mode().Perm() != 0o600 {
+	// Windows has no Unix file modes.
+	if st, err := os.Stat(baks[0]); err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
 		t.Errorf("backup mode: %v %v", st.Mode(), err)
 	}
 	bak, err := sql.Open("sqlite", baks[0])
