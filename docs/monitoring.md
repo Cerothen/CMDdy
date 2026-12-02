@@ -6,6 +6,25 @@ The **Monitoring & Alerts** page has the tabs **Health checks**, **Notifications
 
 ![Monitoring & Alerts](screenshots/monitoring.png)
 
+## Dashboard widgets
+
+**Customize** on the dashboard adds, removes, moves and resizes widgets (saved per user in the browser).
+Besides the Caddy cards there are glance widgets in several styles:
+
+| Widget | Shows |
+| --- | --- |
+| **System at a glance** (on by default) | CPU, memory, fullest disk and uptime as tiles with meters |
+| CPU usage, Memory, Storage | gauge, ring and per-filesystem meters |
+| CPU history, Memory history, Network throughput | area and line charts over this browser session |
+| Load average, Host, CMDdy process | load per core, host details, CMDdy's own memory and goroutines |
+| Request outcomes, Backend health | donuts of the last 24 hours' requests and of health-checked backends |
+| Top sites, Certificates | bar chart by requests, segmented valid / expiring / expired meter |
+| Requests per second, Average latency, Server time, Caddy uptime | big numbers with sparklines |
+
+Host statistics come from `/api/dashboard/system`. CPU, memory, load, disks, network and uptime are read
+on Linux; Windows has all but load and network; FreeBSD (OPNsense) has CPU, memory, load and disks; macOS has
+load, total memory and disks.
+
 ## Health checks
 
 Each backend is checked on a schedule:

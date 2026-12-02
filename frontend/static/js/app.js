@@ -2406,7 +2406,28 @@
     { id: 'binary', title: 'Caddy binary', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Caddy binary</h3>
         <p class="muted">Read once each time the Caddy process starts.</p></div></div><div id="dash-binary"><p class="muted">Loading...</p></div></div>` },
     { id: 'logs', title: 'Live Caddy logs', w: 12, html: () => logsCardHtml() },
+    // Host system and glance widgets (see renderGlanceWidgets). off: hidden until added.
+    { id: 'sys-glance', title: 'System at a glance', w: 12, html: () => gw('sys-glance', 'System at a glance', '<div class="gl-tiles" data-g="sys-glance"></div>') },
+    { id: 'sys-cpu', title: 'CPU usage (gauge)', w: 4, off: true, html: () => gw('sys-cpu', 'CPU usage', '<div data-g="sys-cpu" class="gl-center"></div>') },
+    { id: 'sys-mem', title: 'Memory (ring)', w: 4, off: true, html: () => gw('sys-mem', 'Memory', '<div data-g="sys-mem" class="gl-center"></div>') },
+    { id: 'sys-disk', title: 'Storage space', w: 4, off: true, html: () => gw('sys-disk', 'Storage', '<div data-g="sys-disk"></div>') },
+    { id: 'sys-cpu-chart', title: 'CPU history (area chart)', w: 6, off: true, html: () => gw('sys-cpu-chart', 'CPU history', '<div data-g="sys-cpu-chart"></div>') },
+    { id: 'sys-mem-chart', title: 'Memory history (area chart)', w: 6, off: true, html: () => gw('sys-mem-chart', 'Memory history', '<div data-g="sys-mem-chart"></div>') },
+    { id: 'sys-net', title: 'Network throughput (line chart)', w: 6, off: true, html: () => gw('sys-net', 'Network throughput', '<div data-g="sys-net"></div>') },
+    { id: 'sys-load', title: 'Load average (bars)', w: 4, off: true, html: () => gw('sys-load', 'Load average', '<div data-g="sys-load"></div>') },
+    { id: 'sys-info', title: 'Host information', w: 4, off: true, html: () => gw('sys-info', 'Host', '<div data-g="sys-info"></div>') },
+    { id: 'sys-proc', title: 'CMDdy process', w: 4, off: true, html: () => gw('sys-proc', 'CMDdy process', '<div data-g="sys-proc"></div>') },
+    { id: 'g-req-donut', title: 'Request outcomes (donut, 24 h)', w: 4, off: true, html: () => gw('g-req-donut', 'Request outcomes (24 h)', '<div data-g="g-req-donut" class="gl-center"></div>') },
+    { id: 'g-top-bars', title: 'Top sites (bar chart)', w: 6, off: true, html: () => gw('g-top-bars', 'Top sites by requests', '<div data-g="g-top-bars"></div>') },
+    { id: 'g-health-donut', title: 'Backend health (donut)', w: 4, off: true, html: () => gw('g-health-donut', 'Backend health', '<div data-g="g-health-donut" class="gl-center"></div>') },
+    { id: 'g-certs', title: 'Certificate status (meter)', w: 4, off: true, html: () => gw('g-certs', 'Certificates', '<div data-g="g-certs"></div>') },
+    { id: 'g-rps', title: 'Requests per second (big number)', w: 4, off: true, html: () => gw('g-rps', 'Requests per second', '<div data-g="g-rps"></div>') },
+    { id: 'g-latency', title: 'Average latency (big number)', w: 4, off: true, html: () => gw('g-latency', 'Average latency', '<div data-g="g-latency"></div>') },
+    { id: 'g-clock', title: 'Server clock', w: 3, off: true, html: () => gw('g-clock', 'Server time', '<div data-g="g-clock" class="gl-center"></div>') },
+    { id: 'g-caddy-up', title: 'Caddy uptime', w: 3, off: true, html: () => gw('g-caddy-up', 'Caddy', '<div data-g="g-caddy-up" class="gl-center"></div>') },
   ];
+  // A glance widget's card: its body is filled by renderGlanceWidgets.
+  function gw(id, title, body) { return `<div class="card gl-card" id="gw-${id}"><div class="card-header"><h3>${esc(title)}</h3></div>${body}</div>`; }
   const DASH_WIDTHS = [[3, '¼'], [4, '⅓'], [6, '½'], [8, '⅔'], [9, '¾'], [12, 'Full']];
   function perfCardHtml(downloads = true) {
     return `<div class="card" id="dash-perf-card">
@@ -2439,7 +2460,7 @@
       const w = DASH_WIDTHS.some(([n]) => n === x.w) ? x.w : byId[x.id].w;
       out.push({ id: x.id, w, h: Math.max(0, Math.min(2000, Number(x.h) || 0)), hidden: Boolean(x.hidden) });
     });
-    DASH_WIDGETS.forEach((d) => { if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, w: d.w, h: 0, hidden: false }); });
+    DASH_WIDGETS.forEach((d) => { if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, w: d.w, h: 0, hidden: Boolean(d.off) }); });
     return out;
   }
   function saveDashLayout(layout) {
@@ -2492,6 +2513,7 @@
       grid.appendChild(elOf(x.id));
       apply(x);
       save();
+      if (x.id.startsWith('sys-')) loadDashSystem(); else renderGlanceWidgets();
     };
     document.getElementById('dash-edit').onclick = () => {
       const on = !grid.classList.contains('dash-editing');
@@ -2755,6 +2777,176 @@
     }
   }
 
+  // ---------- Glance widgets: host system stats and other compact views ----------
+  const glVisible = (id) => Boolean(document.querySelector(`.dw[data-w="${id}"]:not(.dw-hidden) [data-g="${id}"]`));
+  const glLevel = (pct) => (pct >= 90 ? 'crit' : (pct >= 75 ? 'warn' : 'good'));
+  const glColor = (pct) => CH[glLevel(pct)];
+  const pct1 = (v) => `${(Number(v) || 0).toFixed(Number(v) >= 10 ? 0 : 1)}%`;
+  function meterHtml(pct, label) {
+    const p = Math.max(0, Math.min(100, Number(pct) || 0));
+    return `<div class="gl-meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.toFixed(0)}"${label ? ` aria-label="${esc(label)}"` : ''}><span class="gl-meter-${glLevel(p)}" style="width:${p.toFixed(1)}%"></span></div>`;
+  }
+  // Half-circle gauge for a 0-100 value.
+  function gaugeSvg(pct, text, sub) {
+    const p = Math.max(0, Math.min(100, Number(pct) || 0));
+    const r = 70, cx = 90, cy = 86, len = Math.PI * r;
+    const arc = `M${cx - r},${cy} A${r},${r} 0 0 1 ${cx + r},${cy}`;
+    return `<svg class="gl-gauge" viewBox="0 0 180 104" role="img" aria-label="${esc(text)}">
+      <path d="${arc}" fill="none" stroke="${CH.grid}" stroke-width="14" stroke-linecap="round"/>
+      <path d="${arc}" fill="none" stroke="${glColor(p)}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${(len * p / 100).toFixed(1)} ${len.toFixed(1)}"/>
+      <text x="${cx}" y="${cy - 14}" text-anchor="middle" class="gl-gauge-val">${esc(text)}</text>
+      <text x="${cx}" y="${cy + 12}" text-anchor="middle" class="gl-gauge-sub">${esc(sub || '')}</text></svg>`;
+  }
+  // Donut chart. parts: [{ label, value, color }]; ring mode when one part is a percentage.
+  function donutSvg(parts, center, sub) {
+    const total = parts.reduce((n, x) => n + Math.max(0, Number(x.value) || 0), 0);
+    const r = 52, c = 2 * Math.PI * r;
+    let off = 0;
+    const segs = total ? parts.filter((x) => x.value > 0).map((x) => {
+      const l = (x.value / total) * c;
+      const seg = `<circle cx="70" cy="70" r="${r}" fill="none" stroke="${x.color}" stroke-width="18" stroke-dasharray="${l.toFixed(2)} ${(c - l).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 70 70)"><title>${esc(x.label)}: ${esc(formatNum(x.value))}</title></circle>`;
+      off += l;
+      return seg;
+    }).join('') : '';
+    return `<div class="gl-donut"><svg viewBox="0 0 140 140" role="img" aria-label="${esc(center)} ${esc(sub || '')}">
+        <circle cx="70" cy="70" r="${r}" fill="none" stroke="${CH.grid}" stroke-width="18"/>${segs}
+        <text x="70" y="70" text-anchor="middle" class="gl-donut-val">${esc(center)}</text>
+        <text x="70" y="88" text-anchor="middle" class="gl-gauge-sub">${esc(sub || '')}</text></svg>
+      <div class="ch-legend gl-legend">${parts.map((x) => `<span><i style="background:${x.color}"></i>${esc(x.label)} <strong>${esc(x.fmt ? x.fmt(x.value) : formatNum(x.value))}</strong></span>`).join('')}</div></div>`;
+  }
+  // Area chart over the samples kept in this page (values 0..max).
+  function areaSvg(series, opts = {}) {
+    const W = 400, H = opts.height || 110, T = 6, B = 4;
+    const n = Math.max(...series.map((x) => x.values.length), 0);
+    if (n < 2) return '<p class="muted small">Collecting samples...</p>';
+    const max = opts.max || niceMax(Math.max(1, ...series.flatMap((x) => x.values.filter(Number.isFinite))));
+    const y = (v) => T + (H - T - B) * (1 - Math.max(0, Math.min(max, v)) / max);
+    const x = (i) => (i / (n - 1)) * W;
+    const paths = series.map((sr) => {
+      const pts = sr.values.map((v, i) => `${x(i).toFixed(1)},${y(Number.isFinite(v) ? v : 0).toFixed(1)}`);
+      return `${sr.fill === false ? '' : `<path d="M0,${H - B} L${pts.join(' L')} L${W},${H - B} Z" fill="${sr.color}" opacity="0.18"/>`}<polyline points="${pts.join(' ')}" fill="none" stroke="${sr.color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+    }).join('');
+    const grid = [0.25, 0.5, 0.75].map((f) => `<line x1="0" x2="${W}" y1="${y(max * f).toFixed(1)}" y2="${y(max * f).toFixed(1)}" stroke="${CH.grid}" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join('');
+    return `<div class="gl-area"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(opts.title || '')}">${grid}${paths}</svg>
+      <div class="gl-area-scale muted small"><span>${esc(opts.fmt ? opts.fmt(max) : String(max))}</span><span>${esc(opts.span || '')}</span></div>
+      ${series.length > 1 ? `<div class="ch-legend">${series.map((sr) => `<span><i style="background:${sr.color}"></i>${esc(sr.label)}</span>`).join('')}</div>` : ''}</div>`;
+  }
+  function glTile(label, value, sub, pct) {
+    return `<div class="gl-tile"><div class="stat-label">${esc(label)}</div><div class="gl-tile-val">${value}</div>${pct === undefined ? '' : meterHtml(pct, label)}<div class="stat-sub">${sub}</div></div>`;
+  }
+
+  async function loadDashSystem() {
+    if (!DASH_WIDGETS.some((d) => d.id.startsWith('sys-') && glVisible(d.id))) return;
+    let d;
+    try { d = await API.get('/api/dashboard/system'); } catch { return; }
+    if (state.currentRoute !== 'dashboard') return;
+    state.sysInfo = d;
+    const h = state.sysHist || (state.sysHist = []);
+    h.push({ t: Date.now(), cpu: d.cpu_available ? d.cpu_percent : NaN, mem: d.mem_available ? d.mem_pct : NaN, rx: d.net_rx_rate, tx: d.net_tx_rate });
+    while (h.length > 120) h.shift();
+    renderGlanceWidgets();
+  }
+
+  // Fills every visible glance widget from the data the dashboard already loaded.
+  function renderGlanceWidgets() {
+    if (state.currentRoute !== 'dashboard') return;
+    const fill = (id, fn) => { if (!glVisible(id)) return; const el = document.querySelector(`[data-g="${id}"]`); try { el.innerHTML = fn(); } catch (e) { el.innerHTML = `<p class="form-error small">${esc(e.message)}</p>`; } };
+    const na = '<p class="muted small">Not available on this system.</p>';
+    const d = state.sysInfo;
+    const hist = state.sysHist || [];
+    const span = hist.length > 1 ? `last ${durText((hist[hist.length - 1].t - hist[0].t) / 1000)}` : '';
+    if (d) {
+      const fullest = (d.disks || []).reduce((a, x) => (!a || x.pct > a.pct ? x : a), null);
+      fill('sys-glance', () => [
+        glTile('CPU', d.cpu_available ? pct1(d.cpu_percent) : '–', `${d.cpus} core${d.cpus === 1 ? '' : 's'}${d.load_available ? ` · load ${d.load[0].toFixed(2)}` : ''}`, d.cpu_available ? d.cpu_percent : undefined),
+        glTile('Memory', d.mem_available ? pct1(d.mem_pct) : '–', d.mem_available ? `${esc(formatBytes(d.mem_used))} of ${esc(formatBytes(d.mem_total))}` : 'not available', d.mem_available ? d.mem_pct : undefined),
+        glTile('Storage', fullest ? pct1(fullest.pct) : '–', fullest ? `${esc(formatBytes(fullest.free))} free on <span class="mono">${esc(fullest.path)}</span>` : 'not available', fullest ? fullest.pct : undefined),
+        glTile('Uptime', d.uptime_available ? esc(durText(d.uptime_sec)) : '–', `${esc(d.hostname || '')} · ${esc(d.os)}/${esc(d.arch)}`),
+      ].join(''));
+      fill('sys-cpu', () => (d.cpu_available ? gaugeSvg(d.cpu_percent, pct1(d.cpu_percent), `${d.cpus} cores`) + (d.load_available ? `<p class="muted small">Load ${d.load.map((v) => v.toFixed(2)).join(' · ')}</p>` : '') : na));
+      fill('sys-mem', () => (d.mem_available ? donutSvg([
+        { label: 'Used', value: d.mem_used, color: glColor(d.mem_pct), fmt: formatBytes },
+        { label: 'Available', value: d.mem_free, color: CH.grid, fmt: formatBytes },
+      ], pct1(d.mem_pct), `of ${formatBytes(d.mem_total)}`) + (d.swap_total ? `<div class="gl-row"><span class="small">Swap ${esc(formatBytes(d.swap_used))} / ${esc(formatBytes(d.swap_total))}</span>${meterHtml(d.swap_used / d.swap_total * 100, 'Swap')}</div>` : '') : na));
+      fill('sys-disk', () => ((d.disks || []).length ? (d.disks || []).map((x) => `<div class="gl-row">
+          <div class="gl-row-head"><span class="mono small" title="${esc(x.path)}">${esc(x.path)}</span><span class="small">${pct1(x.pct)}</span></div>
+          ${meterHtml(x.pct, x.path)}<div class="muted small">${esc(formatBytes(x.free))} free of ${esc(formatBytes(x.total))}</div></div>`).join('') : na));
+      fill('sys-cpu-chart', () => (d.cpu_available ? areaSvg([{ label: 'CPU', color: CH.blue, values: hist.map((x) => x.cpu) }], { max: 100, fmt: (v) => `${v}%`, span, title: 'CPU usage' }) : na));
+      fill('sys-mem-chart', () => (d.mem_available ? areaSvg([{ label: 'Memory', color: CH.aqua, values: hist.map((x) => x.mem) }], { max: 100, fmt: (v) => `${v}%`, span, title: 'Memory usage' }) : na));
+      fill('sys-net', () => (d.net_available ? `<div class="gl-pair"><span>&darr; <strong>${esc(formatBytes(d.net_rx_rate))}/s</strong></span><span>&uarr; <strong>${esc(formatBytes(d.net_tx_rate))}/s</strong></span><span class="muted small">since boot ${esc(formatBytes(d.net_rx))} in · ${esc(formatBytes(d.net_tx))} out</span></div>`
+        + areaSvg([{ label: 'Received', color: CH.blue, values: hist.map((x) => x.rx) }, { label: 'Sent', color: CH.warn, values: hist.map((x) => x.tx), fill: false }], { fmt: (v) => `${formatBytes(v)}/s`, span, title: 'Network throughput' }) : na));
+      fill('sys-load', () => (d.load_available ? ['1 min', '5 min', '15 min'].map((l, i) => `<div class="gl-row"><div class="gl-row-head"><span class="small">${l}</span><span class="small"><strong>${d.load[i].toFixed(2)}</strong> <span class="muted">/ ${d.cpus} cores</span></span></div>${meterHtml(d.load[i] / d.cpus * 100, l)}</div>`).join('') : na));
+      fill('sys-info', () => `<div class="kv-grid gl-kv">
+          <span>Hostname</span><span class="mono">${esc(d.hostname || '–')}</span>
+          <span>System</span><span>${esc(d.os)} / ${esc(d.arch)}</span>
+          <span>CPU cores</span><span>${esc(d.cpus)}</span>
+          <span>Memory</span><span>${d.mem_available ? esc(formatBytes(d.mem_total)) : '–'}</span>
+          <span>Up</span><span>${d.uptime_available ? esc(durText(d.uptime_sec)) : '–'}</span>
+          <span>Disks</span><span>${esc((d.disks || []).length)}</span></div>`);
+      fill('sys-proc', () => `<div class="kv-grid gl-kv">
+          <span>Running for</span><span>${esc(durText((Date.now() - new Date(d.process.started_at)) / 1000))}</span>
+          <span>Goroutines</span><span>${esc(formatNum(d.process.goroutines))}</span>
+          <span>Heap in use</span><span>${esc(formatBytes(d.process.heap_bytes))}</span>
+          <span>From the OS</span><span>${esc(formatBytes(d.process.sys_bytes))}</span>
+          <span>Go</span><span class="mono">${esc(d.process.go_version)}</span></div>`);
+    }
+    const g = (state.dashStats && state.dashStats.global) || {};
+    const rq = g.requests || {};
+    fill('g-req-donut', () => {
+      if (rq.available === false) return '<p class="muted small">Request history is off.</p>';
+      const total = rq.total || 0;
+      const bad = (rq.blocked || 0) + (rq.client_errors || 0) + (rq.server_errors || 0);
+      return donutSvg([
+        { label: 'OK', value: Math.max(0, total - bad), color: CH.good },
+        { label: 'Blocked', value: rq.blocked || 0, color: CH.crit },
+        { label: '4xx', value: rq.client_errors || 0, color: CH.warn },
+        { label: '5xx', value: rq.server_errors || 0, color: '#a463d8' },
+      ], formatNum(total), 'requests');
+    });
+    fill('g-top-bars', () => {
+      const top = (state.dashSites || []).filter((x) => x.accesses > 0).sort((a, b) => b.accesses - a.accesses).slice(0, 8);
+      if (!top.length) return '<p class="muted small">No traffic recorded yet.</p>';
+      const max = top[0].accesses;
+      return `<div class="gl-bars">${top.map((x) => `<div class="gl-bar-row"><span class="gl-bar-name" title="${esc(x.hostnames)}">${esc(x.host_name)}</span>
+        <span class="gl-bar"><span style="width:${(x.accesses / max * 100).toFixed(1)}%"></span></span><span class="gl-bar-val">${esc(formatNum(x.accesses))}</span></div>`).join('')}</div>`;
+    });
+    fill('g-health-donut', () => {
+      const rows = (state.dashHealth && state.dashHealth.rows) || [];
+      if (!rows.length) return '<p class="muted small">No health-checked backends.</p>';
+      const n = (st) => rows.filter((r) => r.status.state === st).length;
+      return donutSvg([{ label: 'Up', value: n('up'), color: CH.good }, { label: 'Down', value: n('down'), color: CH.crit }, { label: 'Unknown', value: rows.length - n('up') - n('down'), color: CH.ink }], `${n('up')}/${rows.length}`, 'up');
+    });
+    fill('g-certs', () => {
+      const ce = g.certificates || {};
+      if (ce.error) return `<p class="muted small">${esc(ce.error)}</p>`;
+      const total = ce.total || 0;
+      if (!total) return '<p class="muted small">No certificates stored yet.</p>';
+      const ok = Math.max(0, total - (ce.expired || 0) - (ce.expiring || 0));
+      const seg = (v, c, l) => (v ? `<span style="flex:${v};background:${c}" title="${esc(l)}: ${v}"></span>` : '');
+      return `<div class="gl-big">${esc(formatNum(total))}</div><div class="gl-seg">${seg(ok, CH.good, 'Valid')}${seg(ce.expiring || 0, CH.warn, 'Expiring soon')}${seg(ce.expired || 0, CH.crit, 'Expired')}</div>
+        <div class="ch-legend"><span><i style="background:${CH.good}"></i>Valid ${ok}</span><span><i style="background:${CH.warn}"></i>Expiring ${ce.expiring || 0}</span><span><i style="background:${CH.crit}"></i>Expired ${ce.expired || 0}</span></div>
+        ${ce.next_expiry_days !== undefined ? `<p class="muted small">Next expiry in ${esc(ce.next_expiry_days)} day${ce.next_expiry_days === 1 ? '' : 's'}</p>` : ''}`;
+    });
+    const ph = state.perfHistory || [];
+    const lastOf = (k) => { for (let i = ph.length - 1; i >= 0; i--) if (Number.isFinite(ph[i][k])) return ph[i][k]; return NaN; };
+    fill('g-rps', () => {
+      const v = lastOf('rps');
+      return `<div class="gl-big">${Number.isFinite(v) ? v.toFixed(1) : '–'}<span class="gl-unit">req/s</span></div>${areaSvg([{ label: 'req/s', color: CH.blue, values: ph.map((x) => x.rps) }], { fmt: (m) => `${m} req/s`, height: 70, title: 'Requests per second' })}`;
+    });
+    fill('g-latency', () => {
+      const v = lastOf('latency');
+      return `<div class="gl-big">${esc(Number.isFinite(v) ? formatMs(v) : '–')}</div>${areaSvg([{ label: 'ms', color: CH.aqua, values: ph.map((x) => x.latency) }], { fmt: (m) => formatMs(m), height: 70, title: 'Average latency' })}`;
+    });
+    const st = state.dashStatus;
+    fill('g-clock', () => {
+      const t = st && st.server_time ? new Date(st.server_time) : new Date();
+      return `<div class="gl-big">${esc(t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}</div><div class="muted small">${esc(t.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div><div class="muted small">${esc(Intl.DateTimeFormat().resolvedOptions().timeZone || '')}</div>`;
+    });
+    fill('g-caddy-up', () => (st && st.running
+      ? `<div class="gl-big gl-ok">${esc(st.uptime || '0s')}</div><div class="muted small">running · PID ${esc(st.pid)}</div>${st.supervisor && st.supervisor.total_restarts ? `<div class="muted small">${esc(st.supervisor.total_restarts)} automatic restarts</div>` : ''}`
+      : '<div class="gl-big gl-bad">Stopped</div><div class="muted small">Caddy is not running</div>'));
+  }
+
   async function updateDashboardData() {
     if (state.currentRoute !== 'dashboard') return;
     const [st, m, prof, stats] = await Promise.all([
@@ -2774,9 +2966,12 @@
 
     const topEl = document.getElementById('dash-top-sites');
     if (topEl) topEl.innerHTML = topSitesHtml(stats || [], 5);
+    state.dashStatus = st;
+    state.dashSites = stats || [];
     loadDashThreats();
     loadDashHealth();
     loadDashExtra();
+    loadDashSystem();
   }
 
   // Statistics that are not read live from Caddy: host counts, request history,
@@ -2784,6 +2979,8 @@
   async function loadDashExtra() {
     let d;
     try { d = await API.get('/api/dashboard/stats'); } catch { return; }
+    state.dashStats = d;
+    renderGlanceWidgets();
     if (state.currentRoute !== 'dashboard' || !document.getElementById('dx-hosts')) return;
     const g = d.global || {};
     const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
@@ -2830,6 +3027,8 @@
     if (!el) return;
     let d;
     try { d = await API.get('/api/health/summary?hours=24'); } catch (e) { el.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    state.dashHealth = d;
+    renderGlanceWidgets();
     if (!el.isConnected) return;
     const rows = (d.rows || []).slice();
     if (!rows.length) { el.innerHTML = '<p class="muted">No backends are health-checked. Turn checks on in <a href="#/monitoring/health">Monitoring &rarr; Health checks</a> or in a host\'s Health tab.</p>'; return; }
@@ -8057,7 +8256,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <p class="form-error">This can't be undone. Download a full backup first if you may need anything back.</p>
       <div class="form-group"><label for="rs-secret">${tfa ? 'Code from your authenticator app' : 'Your password'}</label>
         <input id="rs-secret" type="${tfa ? 'text' : 'password'}" ${tfa ? 'inputmode="numeric" autocomplete="one-time-code" maxlength="12"' : 'autocomplete="current-password"'}></div>
-      <div id="rs-err" class="form-error small"></div>
+      <div id="rs-err" class="small" role="alert"></div>
       <div class="modal-footer"><button type="button" class="btn btn-secondary" id="rs-cancel">Cancel</button><button type="button" class="btn btn-danger" id="rs-go" disabled>Delete everything and reset</button></div>`, {});
     const input = ov.$('#rs-secret');
     const go = ov.$('#rs-go');
@@ -8067,10 +8266,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const submit = async () => {
       if (go.disabled) return;
       go.disabled = true;
-      ov.$('#rs-err').textContent = '';
+      ov.$('#rs-err').innerHTML = '';
       try {
         await API.post('/api/system/reset', tfa ? { code: input.value.trim() } : { password: input.value });
-      } catch (e) { ov.$('#rs-err').textContent = e.message; go.disabled = false; return; }
+      } catch (e) { ov.$('#rs-err').innerHTML = `<span class="form-error">${esc(e.message)}</span>`; go.disabled = false; return; }
       ov.close();
       Toast.show('CMDdy is resetting and will restart as a new installation...', 'success', 15000);
       // Wait for the restart, then load the sign-in page of the new installation.

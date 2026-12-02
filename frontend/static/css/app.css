@@ -1291,3 +1291,42 @@ option:disabled { color: var(--text-muted); }
 .card-danger h3 { color: var(--danger); }
 .hist-pinned td { background: var(--accent-soft, rgba(80, 160, 255, 0.06)); }
 .hist-keep-row input[type="number"] { max-width: 110px; }
+
+/* Glance widgets (dashboard): tiles, meters, gauges, donuts, area charts and bars */
+.gl-card { display: flex; flex-direction: column; }
+.gl-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 12px; }
+.gl-tile { padding: 10px 12px; border: 1px solid var(--border, #2a3040); border-radius: 10px; min-width: 0; }
+.gl-tile-val { font-size: 1.45rem; font-weight: 700; margin: 2px 0 6px; }
+.gl-tile .stat-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-meter { height: 8px; border-radius: 999px; background: var(--ch-grid, #303030); overflow: hidden; }
+.gl-meter > span { display: block; height: 100%; border-radius: inherit; transition: width 0.4s ease; }
+.gl-meter-good { background: #0aac23; }
+.gl-meter-warn { background: #f18a59; }
+.gl-meter-crit { background: #dc3c3d; }
+.gl-center { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.gl-gauge { width: 100%; max-width: 230px; height: auto; }
+.gl-gauge-val { font-size: 22px; font-weight: 700; fill: var(--text); }
+.gl-gauge-sub { font-size: 11px; fill: var(--text-muted); }
+.gl-donut { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.gl-donut svg { width: 100%; max-width: 170px; height: auto; }
+.gl-donut-val { font-size: 20px; font-weight: 700; fill: var(--text); }
+.gl-legend { justify-content: center; flex-wrap: wrap; }
+.gl-area svg { width: 100%; height: 110px; display: block; }
+.gl-area-scale { display: flex; justify-content: space-between; margin-top: 2px; }
+.gl-row { margin: 8px 0; width: 100%; text-align: left; }
+.gl-row-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; min-width: 0; }
+.gl-row-head > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-pair { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; margin-bottom: 6px; }
+.gl-big { font-size: 2rem; font-weight: 700; line-height: 1.1; }
+.gl-unit { font-size: 0.9rem; font-weight: 500; color: var(--text-muted); margin-left: 6px; }
+.gl-ok { color: #0aac23; }
+.gl-bad { color: var(--danger); }
+.gl-seg { display: flex; height: 12px; border-radius: 999px; overflow: hidden; margin: 10px 0 6px; background: var(--ch-grid, #303030); }
+.gl-bars { display: flex; flex-direction: column; gap: 7px; }
+.gl-bar-row { display: grid; grid-template-columns: minmax(0, 32%) 1fr auto; gap: 10px; align-items: center; }
+.gl-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
+.gl-bar { height: 10px; border-radius: 999px; background: var(--ch-grid, #303030); overflow: hidden; }
+.gl-bar > span { display: block; height: 100%; background: #338ced; border-radius: inherit; }
+.gl-bar-val { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.gl-kv { grid-template-columns: max-content minmax(0, 1fr); }
+.gl-kv > span { overflow-wrap: anywhere; }
