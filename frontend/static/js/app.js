@@ -661,19 +661,20 @@
     return () => { b.disabled = false; b.classList.remove('btn-busy'); b.removeAttribute('aria-busy'); };
   }
 
-  // Unsaved changes: forms marked data-track-dirty warn before navigation and page unload.
-  const dirtyBase = new WeakMap();
+  // Unsaved changes: forms marked data-track-dirty become dirty when the user edits a field
+  // in them, and warn before navigation and page unload until a save succeeds.
   function trackDirty(form) {
     if (!form) return;
     form.dataset.trackDirty = '1';
-    dirtyBase.set(form, formState(form));
+    delete form.dataset.dirty;
   }
-  function dirtyForms() {
-    return [...document.querySelectorAll('[data-track-dirty]')].filter((f) => dirtyBase.has(f) && dirtyBase.get(f) !== formState(f));
-  }
-  function resetDirty(scope) {
-    document.querySelectorAll('[data-track-dirty]').forEach((f) => { if (!scope || f.contains(scope) || scope.contains(f)) dirtyBase.set(f, formState(f)); });
-  }
+  function dirtyForms() { return [...document.querySelectorAll('[data-track-dirty][data-dirty="1"]')]; }
+  function resetDirty() { document.querySelectorAll('[data-track-dirty][data-dirty]').forEach((f) => { delete f.dataset.dirty; }); }
+  ['input', 'change'].forEach((ev) => document.addEventListener(ev, (e) => {
+    if (!e.isTrusted || !e.target.closest) return;
+    const f = e.target.closest('[data-track-dirty]');
+    if (f && !e.target.closest('[data-nodirty], .tt-search, .ss-input')) f.dataset.dirty = '1';
+  }, true));
   window.addEventListener('beforeunload', (e) => { if (dirtyForms().length) { e.preventDefault(); e.returnValue = ''; } });
   // Resolves true when there is nothing unsaved or the user chose to discard it.
   async function leaveDirty() {
@@ -840,7 +841,7 @@
       const unbusy = markBusy(method);
       let res;
       try { res = await fetch(path, opts); } finally { unbusy(); }
-      if (res.ok && method !== 'GET') resetDirty(document.activeElement);
+      if (res.ok && method !== 'GET') resetDirty();
       if (res.status === 401 && path !== '/api/login') {
         showLogin();
         throw new Error('Authentication required');
@@ -2616,7 +2617,7 @@
         else renderSettings({ tab: s.settings });
       }
     };
-    main.querySelectorAll('#cat-tabs .tab-btn').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+    main.querySelectorAll('#cat-tabs .tab-btn').forEach((b) => { b.onclick = async () => { if (await leaveDirty()) setTab(b.dataset.tab); }; });
     setTab(state.subRoute || localStorage.getItem(`cmddy_cat_${cat}`) || (tabs[0] && tabs[0].k));
   }
 
@@ -8644,6 +8645,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
            ${cs.can_manage ? (cs.machine_ok ? `<span class="badge badge-accent">Machine login OK</span> ${esc(cs.decisions)} active decisions` : '<span class="badge badge-danger">Machine login failed</span>') : '<span class="badge badge-muted">No machine login</span>'}
            ${cs.error ? `<span class="form-error">${esc(cs.error)}</span>` : ''}</p>`;
     };
+    trackDirty(document.getElementById('settings-form'));
     document.getElementById('settings-form').onsubmit = async (e) => {
       e.preventDefault();
       const payload = {
