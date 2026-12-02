@@ -398,11 +398,16 @@ test('sites: Layer 4 hosts are listed in their own group above HTTP(S) hosts', a
   expect(await order()).toBe(true);
   await expect(page.locator('.site-group-head[data-group="l4"]')).toHaveCount(1);
   await expect(page.locator('.site-group-head[data-group="http"]')).toHaveCount(1);
-  // Moving an HTTP host above a Layer 4 host keeps the groups apart.
+  // Insert before is only offered within the selection's own group.
   await card(web).locator('.bulk-sel').check();
-  await card(l4).locator('.btn-insert-before').click();
-  await page.waitForTimeout(500);
-  await expect.poll(order).toBe(true);
+  await expect(card(l4).locator('.btn-insert-before')).toBeHidden();
+  await card(web).locator('.bulk-sel').uncheck();
+  await card(l4).locator('.bulk-sel').check();
+  await expect(card(web).locator('.btn-insert-before')).toBeHidden();
+  // A selection spanning both groups can't be moved together: no Insert before anywhere.
+  await card(web).locator('.bulk-sel').check();
+  await expect(page.locator('#sites-list .btn-insert-before:visible')).toHaveCount(0);
+  expect(await order()).toBe(true);
   await api(page, 'DELETE', `/api/hosts/${l4}`);
   await api(page, 'DELETE', `/api/hosts/${web}`);
   expect(errors).toEqual([]);

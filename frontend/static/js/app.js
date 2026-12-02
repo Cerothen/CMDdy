@@ -3558,11 +3558,16 @@
     if (!cnt) return;
     cnt.textContent = n ? `${n} host${n === 1 ? '' : 's'} selected` : 'Select hosts for bulk actions';
     document.getElementById('bulk-actions').classList.toggle('hidden', n === 0);
+    // Layer 4 and HTTP hosts are ordered in separate groups, so "Insert before" is only
+    // offered on hosts of the selection's group, and nowhere when the selection spans both.
+    const byId = new Map((state.siteHosts || []).map((h) => [h.id, h]));
+    const groups = new Set([...state.selectedHosts].map((id) => isL4Host(byId.get(id))));
     document.querySelectorAll('#sites-list .site-card').forEach((card) => {
-      const sel = state.selectedHosts.has(Number(card.dataset.id));
+      const id = Number(card.dataset.id);
+      const sel = state.selectedHosts.has(id);
       card.classList.toggle('selected', sel);
       const b = card.querySelector('.btn-insert-before');
-      if (b) b.classList.toggle('hidden', n === 0 || sel);
+      if (b) b.classList.toggle('hidden', n === 0 || sel || groups.size !== 1 || !groups.has(isL4Host(byId.get(id))));
     });
     const visible = [...document.querySelectorAll('#sites-list .site-card:not(.hidden):not(.filtered-selected) .bulk-sel')];
     const all = document.getElementById('bulk-all');
