@@ -7,6 +7,17 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.0027] - 2026-12-02
+
+### Added
+- Reset to a fresh install (TOTP or password confirmation); configurable snapshot limit (default 50) with pinning; 19 dashboard widgets including host CPU, memory, storage, network and load.
+
+### Changed
+- First-run installed flag stored in the database instead of config.yaml; paged, newest-first configuration history.
+
+### Fixed
+- Same-second snapshots listed out of order after pruning.
+
 ## [2026.12.01.2306] - 2026-12-01
 
 ### Added
