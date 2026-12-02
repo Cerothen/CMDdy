@@ -7,6 +7,15 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.0422] - 2026-12-02
+
+### Fixed
+- Plain HTTP upstreams on port 443 (and HTTPS on 80) no longer break the reload.
+- No more Caddy warnings about unnecessary X-Forwarded-* header_up lines.
+
+### Added
+- Host import/export JSON format reference (docs/host-json-format.md).
+
 ## [2026.12.02.0232] - 2026-12-02
 
 ### Security
