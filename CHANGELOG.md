@@ -7,6 +7,19 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.1744] - 2026-12-02
+
+### Added
+- Dashboard "Why was this blocked?" widget and POST /api/test-request (host by hostname).
+- Ban IP / Extend ban in the request detail popup; POST /api/threat/bans accepts extend.
+
+### Changed
+- Blocked-request explainer follows the Caddyfile order, reads WAF events, explains recorded requests by request_id with a drift notice; moved from the host editor to host statistics.
+- Compact plugin tables on the Build page.
+
+### Fixed
+- Host stats bucket by log timestamp, normalise Host headers, reload hostnames on apply, and requeue rows on failed writes (also request history).
+
 ## [2026.12.02.1541] - 2026-12-02
 
 ### Added
