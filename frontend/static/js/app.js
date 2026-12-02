@@ -1959,7 +1959,11 @@
   }
 
   function setSidebarOpen(open) {
-    document.getElementById('sidebar').classList.toggle('open', open);
+    const sb = document.getElementById('sidebar');
+    // On phones the open menu scrolls with the page (not inside itself) so mobile
+    // browsers can fold their address and navigation bars away; start it where the user is.
+    if (open) sb.style.setProperty('--sb-top', `${window.scrollY}px`);
+    sb.classList.toggle('open', open);
     document.getElementById('sidebar-backdrop').classList.toggle('show', open);
   }
 
