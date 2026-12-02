@@ -3786,9 +3786,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="check-grid">
           ${cb('host', 'Host', 'Rewrite the Host header sent upstream')}
           ${cb('x_real_ip', 'X-Real-IP', 'Client IP address')}
-          ${cb('x_forwarded_for', 'X-Forwarded-For', 'Client IP (overrides Caddy default)')}
-          ${cb('x_forwarded_proto', 'X-Forwarded-Proto', 'http or https')}
-          ${cb('x_forwarded_host', 'X-Forwarded-Host', 'Original Host requested by the client')}
+          ${cb('x_forwarded_for', 'X-Forwarded-For', 'Client IP (Caddy always sends it)')}
+          ${cb('x_forwarded_proto', 'X-Forwarded-Proto', 'http or https (Caddy always sends it)')}
+          ${cb('x_forwarded_host', 'X-Forwarded-Host', 'Original Host requested by the client (Caddy always sends it)')}
           ${cb('x_forwarded_port', 'X-Forwarded-Port', 'Port the client connected to')}
           ${cb('x_forwarded_prefix', 'X-Forwarded-Prefix', 'Stripped path prefix, for apps behind a sub-path')}
           ${cb('forwarded', 'Forwarded (RFC 7239)', 'Standard combined for/host/proto header')}

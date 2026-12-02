@@ -93,7 +93,7 @@ Address rules (from `siteAddresses`): with hostnames and TLS on, `port_443` → 
 | Field | Type | Default | Used by | Notes |
 |---|---|---|---|---|
 | `upstreams` | array of Upstream | `[]` | reverse_proxy, l4 | Editor table: `{ "enabled": bool, "scheme": "http"\|"https"\|"tcp"\|"udp", "host": "10.0.0.5", "port": "8080", "note": "" }`. See §5. |
-| `dest_scheme` | string | `"http"` (if `""`) | reverse_proxy | `http` or `https`. All upstreams share one scheme. |
+| `dest_scheme` | string | `"http"` (if `""`) | reverse_proxy | `http` or `https`. All upstreams share one scheme. Plain HTTP to port 443 and HTTPS to port 80 are allowed (CMDdy writes the upstream without a scheme). |
 | `dest_host` | string | `""` | reverse_proxy, l4 | Comma-separated upstream addresses (derived, see §5). Empty = the host has no default target (only its routes serve traffic; unmatched requests get Caddy's empty 200 unless the host has access rules). |
 | `dest_port` | string | `""` | reverse_proxy, l4 | Default port added to every `dest_host` entry that has no `:port`. |
 | `load_balance` | LoadBalance | `{}` | reverse_proxy | See §5.3. |
@@ -249,9 +249,9 @@ Active health checks come from `health` (§4.6); passive health from `fail_durat
 | `host` | bool | true | `header_up Host <host_value>` |
 | `host_value` | string | `"{host}"` | Single token. Empty → `{upstream_hostport}`. Use `{host}` to pass the client's Host, `{upstream_hostport}` for the backend's own. |
 | `x_real_ip` | bool | true | `X-Real-IP {remote_host}` |
-| `x_forwarded_for` | bool | true | `X-Forwarded-For {remote_host}` |
-| `x_forwarded_proto` | bool | true | `X-Forwarded-Proto {scheme}` |
-| `x_forwarded_host` | bool | true | `X-Forwarded-Host {host}` |
+| `x_forwarded_for` | bool | true | Nothing: Caddy always sends `X-Forwarded-For` itself. |
+| `x_forwarded_proto` | bool | true | Nothing: Caddy always sends `X-Forwarded-Proto` itself. |
+| `x_forwarded_host` | bool | true | Nothing: Caddy always sends `X-Forwarded-Host` itself. |
 | `x_forwarded_port` | bool | true | `X-Forwarded-Port {server_port}` |
 | `x_forwarded_prefix` | bool | true | `X-Forwarded-Prefix <strip or prepend prefix>` (only when a prefix exists) |
 | `forwarded` | bool | true | RFC 7239 `Forwarded` header |
