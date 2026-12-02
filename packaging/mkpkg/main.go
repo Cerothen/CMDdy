@@ -235,6 +235,7 @@ func buildOPNsense(bin, version, out string) error {
 	files := []file{
 		{"/usr/local/bin/cmddy", 0o755, mustRead(bin)},
 		{"/usr/local/etc/rc.d/cmddy", 0o755, mustRead("packaging/opnsense/rc.d-cmddy")},
+		{"/usr/local/etc/cron.d/cmddy-update", 0o644, mustRead("packaging/opnsense/cron-cmddy-update")},
 		{"/usr/local/etc/rc.syshook.d/start/90-cmddy", 0o755, mustRead("packaging/opnsense/syshook-start")},
 		{"/usr/local/etc/monit.opnsense.d/cmddy.conf", 0o600, mustRead("packaging/opnsense/monit-cmddy.conf")},
 		{"/usr/local/opnsense/service/conf/actions.d/actions_cmddy.conf", 0o644, mustRead("packaging/opnsense/actions_cmddy.conf")},
