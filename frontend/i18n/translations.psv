@@ -7,7 +7,7 @@ Configuration|Configuration|Konfiguration|Configurazione|Configuración|配置|�
 System|Système|System|Sistema|Sistema|系统|システム|시스템|Система|System|Systeem|सिस्टम
 Sites & Routes|Sites et routes|Sites & Routen|Siti e route|Sitios y rutas|站点与路由|サイトとルート|사이트 및 경로|Сайты и маршруты|Witryny i trasy|Sites & routes|साइटें और रूट
 Templates|Modèles|Vorlagen|Modelli|Plantillas|模板|テンプレート|템플릿|Шаблоны|Szablony|Sjablonen|टेम्पलेट
-Template library|Bibliothèque de modèles|Vorlagenbibliothek|Libreria modelli|Biblioteca de plantillas|模板库|テンプレートライブラリ|템플릿 라이브러리|Библиотека шаблонов|Biblioteka szablonów|Sjabloonbibliotheek|टेम्पलेट लाइब्रेरी
+Template Library|Bibliothèque de modèles|Vorlagenbibliothek|Libreria modelli|Biblioteca de plantillas|模板库|テンプレートライブラリ|템플릿 라이브러리|Библиотека шаблонов|Biblioteka szablonów|Sjabloonbibliotheek|टेम्पलेट लाइब्रेरी
 Access Control|Contrôle d'accès|Zugriffskontrolle|Controllo accessi|Control de acceso|访问控制|アクセス制御|접근 제어|Контроль доступа|Kontrola dostępu|Toegangsbeheer|पहुँच नियंत्रण
 Threat Blocking|Blocage des menaces|Bedrohungsabwehr|Blocco minacce|Bloqueo de amenazas|威胁拦截|脅威ブロック|위협 차단|Блокировка угроз|Blokowanie zagrożeń|Dreigingsblokkering|ख़तरा अवरोधन
 Threat blocking|Blocage des menaces|Bedrohungsabwehr|Blocco minacce|Bloqueo de amenazas|威胁拦截|脅威ブロック|위협 차단|Блокировка угроз|Blokowanie zagrożeń|Dreigingsblokkering|ख़तरा अवरोधन
@@ -25,7 +25,7 @@ Sign out|Se déconnecter|Abmelden|Esci|Cerrar sesión|退出登录|サインア�
 Sign In|Se connecter|Anmelden|Accedi|Iniciar sesión|登录|サインイン|로그인|Войти|Zaloguj|Aanmelden|साइन इन
 Sign in to supervise & configure Caddy|Connectez-vous pour superviser et configurer Caddy|Anmelden, um Caddy zu überwachen und zu konfigurieren|Accedi per supervisionare e configurare Caddy|Inicia sesión para supervisar y configurar Caddy|登录以监控和配置 Caddy|サインインして Caddy を監視・設定|로그인하여 Caddy를 관리하고 구성하세요|Войдите, чтобы управлять Caddy и настраивать его|Zaloguj się, aby nadzorować i konfigurować Caddy|Meld je aan om Caddy te beheren en te configureren|Caddy की निगरानी और कॉन्फ़िगर करने के लिए साइन इन करें
 Username|Nom d'utilisateur|Benutzername|Nome utente|Usuario|用户名|ユーザー名|사용자 이름|Имя пользователя|Nazwa użytkownika|Gebruikersnaam|उपयोगकर्ता नाम
-User name|Nom d'utilisateur|Benutzername|Nome utente|Usuario|用户名|ユーザー名|사용자 이름|Имя пользователя|Nazwa użytkownika|Gebruikersnaam|उपयोगकर्ता नाम
+User Name|Nom d'utilisateur|Benutzername|Nome utente|Usuario|用户名|ユーザー名|사용자 이름|Имя пользователя|Nazwa użytkownika|Gebruikersnaam|उपयोगकर्ता नाम
 Password|Mot de passe|Passwort|Password|Contraseña|密码|パスワード|비밀번호|Пароль|Hasło|Wachtwoord|पासवर्ड
 Authenticator code|Code d'authentification|Authentifizierungscode|Codice di autenticazione|Código de autenticación|验证器代码|認証コード|인증 코드|Код аутентификатора|Kod uwierzytelniający|Authenticatorcode|प्रमाणक कोड
 Sign in with a passkey|Se connecter avec une clé d'accès|Mit Passkey anmelden|Accedi con una passkey|Iniciar sesión con una llave de acceso|使用通行密钥登录|パスキーでサインイン|패스키로 로그인|Войти с ключом доступа|Zaloguj się kluczem dostępu|Aanmelden met een passkey|पासकी से साइन इन करें
@@ -109,14 +109,14 @@ Expires|Expire|Läuft ab|Scade|Caduca|到期|有効期限|만료|Истекае�
 Issuer|Émetteur|Aussteller|Emittente|Emisor|颁发者|発行者|발급자|Издатель|Wystawca|Uitgever|जारीकर्ता
 Certificate|Certificat|Zertifikat|Certificato|Certificado|证书|証明書|인증서|Сертификат|Certyfikat|Certificaat|प्रमाणपत्र
 Certificates|Certificats|Zertifikate|Certificati|Certificados|证书|証明書|인증서|Сертификаты|Certyfikaty|Certificaten|प्रमाणपत्र
-Certificate authority|Autorité de certification|Zertifizierungsstelle|Autorità di certificazione|Autoridad de certificación|证书颁发机构|認証局|인증 기관|Центр сертификации|Urząd certyfikacji|Certificeringsinstantie|प्रमाणपत्र प्राधिकरण
+Certificate Authority|Autorité de certification|Zertifizierungsstelle|Autorità di certificazione|Autoridad de certificación|证书颁发机构|認証局|인증 기관|Центр сертификации|Urząd certyfikacji|Certificeringsinstantie|प्रमाणपत्र प्राधिकरण
 Bandwidth|Bande passante|Bandbreite|Larghezza di banda|Ancho de banda|带宽|帯域幅|대역폭|Трафик|Przepustowość|Bandbreedte|बैंडविड्थ
 Connections|Connexions|Verbindungen|Connessioni|Conexiones|连接|接続|연결|Соединения|Połączenia|Verbindingen|कनेक्शन
-Response time|Temps de réponse|Antwortzeit|Tempo di risposta|Tiempo de respuesta|响应时间|応答時間|응답 시간|Время ответа|Czas odpowiedzi|Reactietijd|प्रतिक्रिया समय
-Top sites|Sites principaux|Top-Sites|Siti principali|Sitios principales|热门站点|上位サイト|상위 사이트|Топ сайтов|Najpopularniejsze witryny|Topsites|शीर्ष साइटें
-Live traffic|Trafic en direct|Live-Verkehr|Traffico in tempo reale|Tráfico en vivo|实时流量|ライブトラフィック|실시간 트래픽|Трафик в реальном времени|Ruch na żywo|Live verkeer|लाइव ट्रैफ़िक
-Requests per second|Requêtes par seconde|Anfragen pro Sekunde|Richieste al secondo|Solicitudes por segundo|每秒请求数|毎秒リクエスト数|초당 요청|Запросов в секунду|Żądania na sekundę|Verzoeken per seconde|प्रति सेकंड अनुरोध
-Backend health|Santé des backends|Backend-Zustand|Stato dei backend|Salud de los backends|后端健康状况|バックエンドの状態|백엔드 상태|Состояние бэкендов|Kondycja backendów|Backendstatus|बैकएंड स्वास्थ्य
+Response Time|Temps de réponse|Antwortzeit|Tempo di risposta|Tiempo de respuesta|响应时间|応答時間|응답 시간|Время ответа|Czas odpowiedzi|Reactietijd|प्रतिक्रिया समय
+Top Sites|Sites principaux|Top-Sites|Siti principali|Sitios principales|热门站点|上位サイト|상위 사이트|Топ сайтов|Najpopularniejsze witryny|Topsites|शीर्ष साइटें
+Live Traffic|Trafic en direct|Live-Verkehr|Traffico in tempo reale|Tráfico en vivo|实时流量|ライブトラフィック|실시간 트래픽|Трафик в реальном времени|Ruch na żywo|Live verkeer|लाइव ट्रैफ़िक
+Requests per Second|Requêtes par seconde|Anfragen pro Sekunde|Richieste al secondo|Solicitudes por segundo|每秒请求数|毎秒リクエスト数|초당 요청|Запросов в секунду|Żądania na sekundę|Verzoeken per seconde|प्रति सेकंड अनुरोध
+Backend Health|Santé des backends|Backend-Zustand|Stato dei backend|Salud de los backends|后端健康状况|バックエンドの状態|백엔드 상태|Состояние бэкендов|Kondycja backendów|Backendstatus|बैकएंड स्वास्थ्य
 Health settings|Paramètres de santé|Zustandseinstellungen|Impostazioni stato|Ajustes de salud|健康检查设置|ヘルス設定|상태 확인 설정|Настройки проверки|Ustawienia kondycji|Statusinstellingen|स्वास्थ्य सेटिंग्स
 Total requests|Total des requêtes|Anfragen gesamt|Richieste totali|Solicitudes totales|请求总数|リクエスト合計|총 요청|Всего запросов|Łącznie żądań|Totaal verzoeken|कुल अनुरोध
 Active connections|Connexions actives|Aktive Verbindungen|Connessioni attive|Conexiones activas|活动连接|アクティブな接続|활성 연결|Активные соединения|Aktywne połączenia|Actieve verbindingen|सक्रिय कनेक्शन
@@ -124,12 +124,12 @@ Bandwidth served|Bande passante servie|Ausgelieferte Bandbreite|Banda servita|An
 Caddy Supervisor|Superviseur Caddy|Caddy-Überwachung|Supervisore Caddy|Supervisor de Caddy|Caddy 监控|Caddy スーパーバイザー|Caddy 관리자|Супервизор Caddy|Nadzorca Caddy|Caddy-supervisor|Caddy पर्यवेक्षक
 Caddy is not running.|Caddy n'est pas en cours d'exécution.|Caddy läuft nicht.|Caddy non è in esecuzione.|Caddy no se está ejecutando.|Caddy 未运行。|Caddy は実行されていません。|Caddy가 실행 중이 아닙니다.|Caddy не запущен.|Caddy nie działa.|Caddy draait niet.|Caddy नहीं चल रहा है।
 Changes not applied yet.|Modifications pas encore appliquées.|Änderungen noch nicht angewendet.|Modifiche non ancora applicate.|Cambios aún no aplicados.|更改尚未应用。|変更はまだ適用されていません。|변경 사항이 아직 적용되지 않았습니다.|Изменения ещё не применены.|Zmiany nie zostały jeszcze zastosowane.|Wijzigingen nog niet toegepast.|परिवर्तन अभी लागू नहीं हुए।
-Not all configured features are running|Toutes les fonctions configurées ne sont pas actives|Nicht alle konfigurierten Funktionen laufen|Non tutte le funzioni configurate sono attive|No todas las funciones configuradas están activas|并非所有已配置的功能都在运行|設定した機能の一部が動作していません|구성된 기능 중 일부가 실행되지 않습니다|Не все настроенные функции работают|Nie wszystkie skonfigurowane funkcje działają|Niet alle geconfigureerde functies draaien|सभी कॉन्फ़िगर की गई सुविधाएँ नहीं चल रही हैं
+Not All Configured Features Are Running|Toutes les fonctions configurées ne sont pas actives|Nicht alle konfigurierten Funktionen laufen|Non tutte le funzioni configurate sono attive|No todas las funciones configuradas están activas|并非所有已配置的功能都在运行|設定した機能の一部が動作していません|구성된 기능 중 일부가 실행되지 않습니다|Не все настроенные функции работают|Nie wszystkie skonfigurowane funkcje działają|Niet alle geconfigureerde functies draaien|सभी कॉन्फ़िगर की गई सुविधाएँ नहीं चल रही हैं
 Open Build Center|Ouvrir le centre de compilation|Build-Zentrale öffnen|Apri centro build|Abrir centro de compilación|打开构建中心|ビルドセンターを開く|빌드 센터 열기|Открыть центр сборки|Otwórz centrum kompilacji|Buildcentrum openen|बिल्ड केंद्र खोलें
 Build Caddy|Compiler Caddy|Caddy bauen|Compila Caddy|Compilar Caddy|构建 Caddy|Caddy をビルド|Caddy 빌드|Собрать Caddy|Zbuduj Caddy|Caddy bouwen|Caddy बिल्ड करें
 Build Caddy with these plugins|Compiler Caddy avec ces plugins|Caddy mit diesen Plugins bauen|Compila Caddy con questi plugin|Compilar Caddy con estos complementos|使用这些插件构建 Caddy|これらのプラグインで Caddy をビルド|이 플러그인으로 Caddy 빌드|Собрать Caddy с этими плагинами|Zbuduj Caddy z tymi wtyczkami|Caddy bouwen met deze plug-ins|इन प्लगइन के साथ Caddy बिल्ड करें
 Apply without these features|Appliquer sans ces fonctions|Ohne diese Funktionen anwenden|Applica senza queste funzioni|Aplicar sin estas funciones|不使用这些功能直接应用|これらの機能なしで適用|이 기능 없이 적용|Применить без этих функций|Zastosuj bez tych funkcji|Toepassen zonder deze functies|इन सुविधाओं के बिना लागू करें
-Caddy binary|Binaire Caddy|Caddy-Programm|Eseguibile Caddy|Binario de Caddy|Caddy 可执行文件|Caddy 実行ファイル|Caddy 실행 파일|Исполняемый файл Caddy|Plik wykonywalny Caddy|Caddy-programma|Caddy बाइनरी
+Caddy Binary|Binaire Caddy|Caddy-Programm|Eseguibile Caddy|Binario de Caddy|Caddy 可执行文件|Caddy 実行ファイル|Caddy 실행 파일|Исполняемый файл Caddy|Plik wykonywalny Caddy|Caddy-programma|Caddy बाइनरी
 Caddyfile changes|Modifications du Caddyfile|Caddyfile-Änderungen|Modifiche al Caddyfile|Cambios en el Caddyfile|Caddyfile 更改|Caddyfile の変更|Caddyfile 변경 사항|Изменения Caddyfile|Zmiany w Caddyfile|Caddyfile-wijzigingen|Caddyfile परिवर्तन
 Show output|Afficher la sortie|Ausgabe anzeigen|Mostra output|Mostrar salida|显示输出|出力を表示|출력 보기|Показать вывод|Pokaż wynik|Uitvoer tonen|आउटपुट दिखाएँ
 Configured hosts|Hôtes configurés|Konfigurierte Hosts|Host configurati|Hosts configurados|已配置的主机|設定済みホスト|구성된 호스트|Настроенные хосты|Skonfigurowane hosty|Geconfigureerde hosts|कॉन्फ़िगर किए गए होस्ट
@@ -157,16 +157,16 @@ Upstream port|Port amont|Upstream-Port|Porta upstream|Puerto upstream|上游端�
 Test upstream|Tester l'amont|Upstream testen|Prova upstream|Probar upstream|测试上游|アップストリームをテスト|업스트림 테스트|Проверить upstream|Testuj upstream|Upstream testen|अपस्ट्रीम का परीक्षण करें
 Upstream request headers|En-têtes de requête amont|Upstream-Anfrage-Header|Intestazioni richiesta upstream|Cabeceras de solicitud upstream|上游请求头|アップストリームのリクエストヘッダー|업스트림 요청 헤더|Заголовки запросов к upstream|Nagłówki żądań upstream|Upstream-verzoekheaders|अपस्ट्रीम अनुरोध हेडर
 Root directory|Répertoire racine|Stammverzeichnis|Directory radice|Directorio raíz|根目录|ルートディレクトリ|루트 디렉터리|Корневой каталог|Katalog główny|Hoofdmap|रूट निर्देशिका
-Forward auth|Authentification déléguée|Forward-Auth|Autenticazione inoltrata|Autenticación delegada|转发认证|フォワード認証|포워드 인증|Внешняя аутентификация|Uwierzytelnianie przekazywane|Forward-auth|फ़ॉरवर्ड ऑथ
-Basic auth|Authentification basique|Basic-Auth|Autenticazione base|Autenticación básica|基本认证|Basic 認証|기본 인증|Базовая аутентификация|Uwierzytelnianie podstawowe|Basic-auth|बेसिक ऑथ
-IP access lists|Listes d'accès IP|IP-Zugriffslisten|Elenchi di accesso IP|Listas de acceso IP|IP 访问列表|IP アクセスリスト|IP 접근 목록|Списки доступа по IP|Listy dostępu IP|IP-toegangslijsten|IP पहुँच सूचियाँ
+Forward Auth|Authentification déléguée|Forward-Auth|Autenticazione inoltrata|Autenticación delegada|转发认证|フォワード認証|포워드 인증|Внешняя аутентификация|Uwierzytelnianie przekazywane|Forward-auth|फ़ॉरवर्ड ऑथ
+Basic Auth|Authentification basique|Basic-Auth|Autenticazione base|Autenticación básica|基本认证|Basic 認証|기본 인증|Базовая аутентификация|Uwierzytelnianie podstawowe|Basic-auth|बेसिक ऑथ
+IP Access Lists|Listes d'accès IP|IP-Zugriffslisten|Elenchi di accesso IP|Listas de acceso IP|IP 访问列表|IP アクセスリスト|IP 접근 목록|Списки доступа по IP|Listy dostępu IP|IP-toegangslijsten|IP पहुँच सूचियाँ
 IP access list|Liste d'accès IP|IP-Zugriffsliste|Elenco di accesso IP|Lista de acceso IP|IP 访问列表|IP アクセスリスト|IP 접근 목록|Список доступа по IP|Lista dostępu IP|IP-toegangslijst|IP पहुँच सूची
-Rate limits|Limites de débit|Ratenbegrenzung|Limiti di frequenza|Límites de velocidad|速率限制|レート制限|속도 제한|Ограничения частоты|Limity żądań|Snelheidslimieten|दर सीमाएँ
+Rate Limits|Limites de débit|Ratenbegrenzung|Limiti di frequenza|Límites de velocidad|速率限制|レート制限|속도 제한|Ограничения частоты|Limity żądań|Snelheidslimieten|दर सीमाएँ
 Authentication|Authentification|Authentifizierung|Autenticazione|Autenticación|认证|認証|인증|Аутентификация|Uwierzytelnianie|Authenticatie|प्रमाणीकरण
-Web application firewall|Pare-feu applicatif web|Web Application Firewall|Firewall per applicazioni web|Cortafuegos de aplicaciones web|Web 应用防火墙|Web アプリケーションファイアウォール|웹 애플리케이션 방화벽|Межсетевой экран веб-приложений|Zapora aplikacji webowych|Webapplicatie-firewall|वेब एप्लिकेशन फ़ायरवॉल
+Web Application Firewall|Pare-feu applicatif web|Web Application Firewall|Firewall per applicazioni web|Cortafuegos de aplicaciones web|Web 应用防火墙|Web アプリケーションファイアウォール|웹 애플리케이션 방화벽|Межсетевой экран веб-приложений|Zapora aplikacji webowych|Webapplicatie-firewall|वेब एप्लिकेशन फ़ायरवॉल
 Firewall|Pare-feu|Firewall|Firewall|Cortafuegos|防火墙|ファイアウォール|방화벽|Межсетевой экран|Zapora|Firewall|फ़ायरवॉल
-Paranoia level|Niveau de paranoïa|Paranoia-Stufe|Livello di paranoia|Nivel de paranoia|偏执级别|パラノイアレベル|편집증 수준|Уровень паранойи|Poziom paranoi|Paranoianiveau|पैरानॉइया स्तर
-Anomaly threshold|Seuil d'anomalie|Anomalie-Schwelle|Soglia di anomalia|Umbral de anomalía|异常阈值|異常スコアのしきい値|이상 임계값|Порог аномалий|Próg anomalii|Anomaliedrempel|विसंगति सीमा
+Paranoia Level|Niveau de paranoïa|Paranoia-Stufe|Livello di paranoia|Nivel de paranoia|偏执级别|パラノイアレベル|편집증 수준|Уровень паранойи|Poziom paranoi|Paranoianiveau|पैरानॉइया स्तर
+Anomaly Threshold|Seuil d'anomalie|Anomalie-Schwelle|Soglia di anomalia|Umbral de anomalía|异常阈值|異常スコアのしきい値|이상 임계값|Порог аномалий|Próg anomalii|Anomaliedrempel|विसंगति सीमा
 Detect only|Détection seule|Nur erkennen|Solo rilevamento|Solo detectar|仅检测|検出のみ|탐지만|Только обнаружение|Tylko wykrywanie|Alleen detecteren|केवल पता लगाएँ
 Block|Bloquer|Blockieren|Blocca|Bloquear|拦截|ブロック|차단|Блокировать|Blokuj|Blokkeren|ब्लॉक करें
 Block attacks|Bloquer les attaques|Angriffe blockieren|Blocca gli attacchi|Bloquear ataques|拦截攻击|攻撃をブロック|공격 차단|Блокировать атаки|Blokuj ataki|Aanvallen blokkeren|हमलों को ब्लॉक करें
@@ -174,28 +174,28 @@ Save firewall defaults|Enregistrer les valeurs par défaut du pare-feu|Firewall-
 Active bans|Bannissements actifs|Aktive Sperren|Ban attivi|Bloqueos activos|当前封禁|有効な禁止|활성 차단|Активные блокировки|Aktywne blokady|Actieve blokkades|सक्रिय प्रतिबंध
 Manage bans|Gérer les bannissements|Sperren verwalten|Gestisci ban|Gestionar bloqueos|管理封禁|禁止を管理|차단 관리|Управление блокировками|Zarządzaj blokadami|Blokkades beheren|प्रतिबंध प्रबंधित करें
 Ban length|Durée du bannissement|Sperrdauer|Durata del ban|Duración del bloqueo|封禁时长|禁止期間|차단 기간|Длительность блокировки|Czas blokady|Blokkeerduur|प्रतिबंध अवधि
-Why was this blocked?|Pourquoi est-ce bloqué ?|Warum wurde das blockiert?|Perché è stato bloccato?|¿Por qué se bloqueó?|为什么被拦截？|ブロックされた理由|차단된 이유는?|Почему это заблокировано?|Dlaczego to zablokowano?|Waarom is dit geblokkeerd?|इसे क्यों ब्लॉक किया गया?
+Why Was This Blocked?|Pourquoi est-ce bloqué ?|Warum wurde das blockiert?|Perché è stato bloccato?|¿Por qué se bloqueó?|为什么被拦截？|ブロックされた理由|차단된 이유는?|Почему это заблокировано?|Dlaczego to zablokowano?|Waarom is dit geblokkeerd?|इसे क्यों ब्लॉक किया गया?
 Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy
 Threats|Menaces|Bedrohungen|Minacce|Amenazas|威胁|脅威|위협|Угрозы|Zagrożenia|Dreigingen|ख़तरे
 Stats|Statistiques|Statistiken|Statistiche|Estadísticas|统计|統計|통계|Статистика|Statystyki|Statistieken|आँकड़े
-SSH tunnel|Tunnel SSH|SSH-Tunnel|Tunnel SSH|Túnel SSH|SSH 隧道|SSH トンネル|SSH 터널|SSH-туннель|Tunel SSH|SSH-tunnel|SSH टनल
+SSH Tunnel|Tunnel SSH|SSH-Tunnel|Tunnel SSH|Túnel SSH|SSH 隧道|SSH トンネル|SSH 터널|SSH-туннель|Tunel SSH|SSH-tunnel|SSH टनल
 Statistics API|API de statistiques|Statistik-API|API statistiche|API de estadísticas|统计 API|統計 API|통계 API|API статистики|API statystyk|Statistieken-API|आँकड़े API
-Status page|Page d'état|Statusseite|Pagina di stato|Página de estado|状态页|ステータスページ|상태 페이지|Страница статуса|Strona stanu|Statuspagina|स्थिति पृष्ठ
+Status Page|Page d'état|Statusseite|Pagina di stato|Página de estado|状态页|ステータスページ|상태 페이지|Страница статуса|Strona stanu|Statuspagina|स्थिति पृष्ठ
 Notifications|Notifications|Benachrichtigungen|Notifiche|Notificaciones|通知|通知|알림|Уведомления|Powiadomienia|Meldingen|सूचनाएँ
-History & backup|Historique et sauvegarde|Verlauf & Sicherung|Cronologia e backup|Historial y copia de seguridad|历史与备份|履歴とバックアップ|기록 및 백업|История и резервные копии|Historia i kopia zapasowa|Geschiedenis & back-up|इतिहास और बैकअप
+History & Backup|Historique et sauvegarde|Verlauf & Sicherung|Cronologia e backup|Historial y copia de seguridad|历史与备份|履歴とバックアップ|기록 및 백업|История и резервные копии|Historia i kopia zapasowa|Geschiedenis & back-up|इतिहास और बैकअप
 Web UI|Interface web|Weboberfläche|Interfaccia web|Interfaz web|Web 界面|Web UI|웹 UI|Веб-интерфейс|Interfejs WWW|Webinterface|वेब UI
-Single sign-on|Authentification unique|Single Sign-On|Single sign-on|Inicio de sesión único|单点登录|シングルサインオン|싱글 사인온|Единый вход|Jednokrotne logowanie|Eenmalige aanmelding|सिंगल साइन-ऑन
-Sign-in security|Sécurité de connexion|Anmeldesicherheit|Sicurezza di accesso|Seguridad de inicio de sesión|登录安全|サインインのセキュリティ|로그인 보안|Безопасность входа|Bezpieczeństwo logowania|Aanmeldbeveiliging|साइन-इन सुरक्षा
-API tokens|Jetons d'API|API-Token|Token API|Tokens de API|API 令牌|API トークン|API 토큰|API-токены|Tokeny API|API-tokens|API टोकन
-API reference|Référence de l'API|API-Referenz|Riferimento API|Referencia de la API|API 参考|API リファレンス|API 참조|Справочник API|Dokumentacja API|API-referentie|API संदर्भ
-New token|Nouveau jeton|Neues Token|Nuovo token|Nuevo token|新令牌|新しいトークン|새 토큰|Новый токен|Nowy token|Nieuw token|नया टोकन
+Single Sign-On|Authentification unique|Single Sign-On|Single Sign-On|Inicio de sesión único|单点登录|シングルサインオン|싱글 사인온|Единый вход|Jednokrotne logowanie|Eenmalige aanmelding|सिंगल साइन-ऑन
+Sign-In Security|Sécurité de connexion|Anmeldesicherheit|Sicurezza di accesso|Seguridad de inicio de sesión|登录安全|サインインのセキュリティ|로그인 보안|Безопасность входа|Bezpieczeństwo logowania|Aanmeldbeveiliging|साइन-इन सुरक्षा
+API Tokens|Jetons d'API|API-Token|Token API|Tokens de API|API 令牌|API トークン|API 토큰|API-токены|Tokeny API|API-tokens|API टोकन
+API Reference|Référence de l'API|API-Referenz|Riferimento API|Referencia de la API|API 参考|API リファレンス|API 참조|Справочник API|Dokumentacja API|API-referentie|API संदर्भ
+New Token|Nouveau jeton|Neues Token|Nuovo token|Nuevo token|新令牌|新しいトークン|새 토큰|Новый токен|Nowy token|Nieuw token|नया टोकन
 Create token|Créer le jeton|Token erstellen|Crea token|Crear token|创建令牌|トークンを作成|토큰 생성|Создать токен|Utwórz token|Token aanmaken|टोकन बनाएँ
 Revoke|Révoquer|Widerrufen|Revoca|Revocar|撤销|取り消す|취소|Отозвать|Unieważnij|Intrekken|निरस्त करें
 Last used|Dernière utilisation|Zuletzt verwendet|Ultimo utilizzo|Último uso|上次使用|最終使用|마지막 사용|Последнее использование|Ostatnio użyty|Laatst gebruikt|अंतिम उपयोग
 Added|Ajouté|Hinzugefügt|Aggiunto|Añadido|添加时间|追加日|추가됨|Добавлено|Dodano|Toegevoegd|जोड़ा गया
 Passkeys|Clés d'accès|Passkeys|Passkey|Llaves de acceso|通行密钥|パスキー|패스키|Ключи доступа|Klucze dostępu|Passkeys|पासकी
 Add a passkey|Ajouter une clé d'accès|Passkey hinzufügen|Aggiungi una passkey|Añadir una llave de acceso|添加通行密钥|パスキーを追加|패스키 추가|Добавить ключ доступа|Dodaj klucz dostępu|Passkey toevoegen|पासकी जोड़ें
-Two-factor sign-in|Connexion à deux facteurs|Zwei-Faktor-Anmeldung|Accesso a due fattori|Inicio de sesión en dos pasos|双因素登录|2 要素サインイン|2단계 로그인|Двухфакторный вход|Logowanie dwuskładnikowe|Tweestapsaanmelding|दो-चरणीय साइन-इन
+Two-Factor Sign-In|Connexion à deux facteurs|Zwei-Faktor-Anmeldung|Accesso a due fattori|Inicio de sesión en dos pasos|双因素登录|2 要素サインイン|2단계 로그인|Двухфакторный вход|Logowanie dwuskładnikowe|Tweestapsaanmelding|दो-चरणीय साइन-इन
 Set up two-factor sign-in|Configurer la connexion à deux facteurs|Zwei-Faktor-Anmeldung einrichten|Configura l'accesso a due fattori|Configurar el inicio de sesión en dos pasos|设置双因素登录|2 要素サインインを設定|2단계 로그인 설정|Настроить двухфакторный вход|Skonfiguruj logowanie dwuskładnikowe|Tweestapsaanmelding instellen|दो-चरणीय साइन-इन सेट करें
 Copy codes|Copier les codes|Codes kopieren|Copia codici|Copiar códigos|复制代码|コードをコピー|코드 복사|Копировать коды|Kopiuj kody|Codes kopiëren|कोड कॉपी करें
 New template|Nouveau modèle|Neue Vorlage|Nuovo modello|Nueva plantilla|新模板|新しいテンプレート|새 템플릿|Новый шаблон|Nowy szablon|Nieuw sjabloon|नया टेम्पलेट
@@ -205,18 +205,18 @@ Export library|Exporter la bibliothèque|Bibliothek exportieren|Esporta libreria
 Use|Utiliser|Verwenden|Usa|Usar|使用|使用|사용|Использовать|Użyj|Gebruiken|उपयोग करें
 Duplicate|Dupliquer|Duplizieren|Duplica|Duplicar|复制|複製|복제|Дублировать|Duplikuj|Dupliceren|डुप्लिकेट करें
 Variables|Variables|Variablen|Variabili|Variables|变量|変数|변수|Переменные|Zmienne|Variabelen|चर
-Health checks|Contrôles de santé|Zustandsprüfungen|Controlli di stato|Comprobaciones de salud|健康检查|ヘルスチェック|상태 확인|Проверки состояния|Kontrole kondycji|Statuscontroles|स्वास्थ्य जाँच
+Health Checks|Contrôles de santé|Zustandsprüfungen|Controlli di stato|Comprobaciones de salud|健康检查|ヘルスチェック|상태 확인|Проверки состояния|Kontrole kondycji|Statuscontroles|स्वास्थ्य जाँच
 Backups|Sauvegardes|Sicherungen|Backup|Copias de seguridad|备份|バックアップ|백업|Резервные копии|Kopie zapasowe|Back-ups|बैकअप
 Maintenance mode|Mode maintenance|Wartungsmodus|Modalità manutenzione|Modo de mantenimiento|维护模式|メンテナンスモード|유지 관리 모드|Режим обслуживания|Tryb konserwacji|Onderhoudsmodus|रखरखाव मोड
 Maintenance|Maintenance|Wartung|Manutenzione|Mantenimiento|维护|メンテナンス|유지 관리|Обслуживание|Konserwacja|Onderhoud|रखरखाव
-Live Caddy logs|Journaux Caddy en direct|Live-Caddy-Protokolle|Log Caddy in tempo reale|Registros de Caddy en vivo|实时 Caddy 日志|Caddy のライブログ|실시간 Caddy 로그|Журналы Caddy в реальном времени|Logi Caddy na żywo|Live Caddy-logboeken|लाइव Caddy लॉग
-Auto-scroll|Défilement auto|Automatisch scrollen|Scorrimento automatico|Desplazamiento automático|自动滚动|自動スクロール|자동 스크롤|Автопрокрутка|Autoprzewijanie|Automatisch scrollen|ऑटो-स्क्रॉल
+Live Caddy Logs|Journaux Caddy en direct|Live-Caddy-Protokolle|Log Caddy in tempo reale|Registros de Caddy en vivo|实时 Caddy 日志|Caddy のライブログ|실시간 Caddy 로그|Журналы Caddy в реальном времени|Logi Caddy na żywo|Live Caddy-logboeken|लाइव Caddy लॉग
+Auto-Scroll|Défilement auto|Automatisch scrollen|Scorrimento automatico|Desplazamiento automático|自动滚动|自動スクロール|자동 스크롤|Автопрокрутка|Autoprzewijanie|Automatisch scrollen|ऑटो-स्क्रॉल
 Clear|Effacer|Leeren|Pulisci|Limpiar|清除|クリア|지우기|Очистить|Wyczyść|Wissen|साफ़ करें
 Server|Serveur|Server|Server|Servidor|服务器|サーバー|서버|Сервер|Serwer|Server|सर्वर
 Started|Démarré|Gestartet|Avviato|Iniciado|启动时间|開始|시작됨|Запущен|Uruchomiono|Gestart|शुरू हुआ
 Executable|Exécutable|Programm|Eseguibile|Ejecutable|可执行文件|実行ファイル|실행 파일|Исполняемый файл|Plik wykonywalny|Programma|निष्पादन योग्य
 Command line|Ligne de commande|Befehlszeile|Riga di comando|Línea de comandos|命令行|コマンドライン|명령줄|Командная строка|Wiersz poleceń|Opdrachtregel|कमांड लाइन
-Caddy performance|Performances de Caddy|Caddy-Leistung|Prestazioni di Caddy|Rendimiento de Caddy|Caddy 性能|Caddy のパフォーマンス|Caddy 성능|Производительность Caddy|Wydajność Caddy|Caddy-prestaties|Caddy प्रदर्शन
+Caddy Performance|Performances de Caddy|Caddy-Leistung|Prestazioni di Caddy|Rendimiento de Caddy|Caddy 性能|Caddy のパフォーマンス|Caddy 성능|Производительность Caddy|Wydajność Caddy|Caddy-prestaties|Caddy प्रदर्शन
 Reset counters|Réinitialiser les compteurs|Zähler zurücksetzen|Azzera contatori|Restablecer contadores|重置计数器|カウンターをリセット|카운터 초기화|Сбросить счётчики|Resetuj liczniki|Tellers resetten|काउंटर रीसेट करें
 None|Aucun|Keine|Nessuno|Ninguno|无|なし|없음|Нет|Brak|Geen|कोई नहीं
 None yet.|Aucun pour l'instant.|Noch keine.|Ancora nessuno.|Ninguno todavía.|暂无。|まだありません。|아직 없습니다.|Пока нет.|Jeszcze brak.|Nog geen.|अभी कोई नहीं।
@@ -224,11 +224,11 @@ never|jamais|nie|mai|nunca|从不|なし|없음|никогда|nigdy|nooit|क�
 (optional)|(facultatif)|(optional)|(facoltativo)|(opcional)|（可选）|（任意）|(선택 사항)|(необязательно)|(opcjonalnie)|(optioneel)|(वैकल्पिक)
 Setup guide|Guide de configuration|Einrichtungsanleitung|Guida all'installazione|Guía de configuración|设置指南|セットアップガイド|설정 가이드|Руководство по настройке|Przewodnik konfiguracji|Installatiehandleiding|सेटअप गाइड
 Worth doing next|À faire ensuite|Als Nächstes sinnvoll|Prossimi passi consigliati|Siguientes pasos recomendados|建议下一步|次にやること|다음에 할 일|Что сделать дальше|Warto zrobić dalej|De moeite waard om nu te doen|आगे करने योग्य
-Local accounts|Comptes locaux|Lokale Konten|Account locali|Cuentas locales|本地帐户|ローカルアカウント|로컬 계정|Локальные учётные записи|Konta lokalne|Lokale accounts|स्थानीय खाते
+Local Accounts|Comptes locaux|Lokale Konten|Account locali|Cuentas locales|本地帐户|ローカルアカウント|로컬 계정|Локальные учётные записи|Konta lokalne|Lokale accounts|स्थानीय खाते
 Client ID|ID client|Client-ID|ID client|ID de cliente|客户端 ID|クライアント ID|클라이언트 ID|ID клиента|ID klienta|Client-ID|क्लाइंट ID
-Client secret|Secret client|Client-Geheimnis|Segreto client|Secreto de cliente|客户端密钥|クライアントシークレット|클라이언트 시크릿|Секрет клиента|Sekret klienta|Clientgeheim|क्लाइंट सीक्रेट
-Areas of the app|Zones de l'application|Bereiche der App|Aree dell'app|Áreas de la aplicación|应用区域|アプリの領域|앱 영역|Разделы приложения|Obszary aplikacji|Onderdelen van de app|ऐप के क्षेत्र
-Special permissions|Autorisations spéciales|Sonderrechte|Permessi speciali|Permisos especiales|特殊权限|特別な権限|특수 권한|Особые разрешения|Uprawnienia specjalne|Speciale rechten|विशेष अनुमतियाँ
+Client Secret|Secret client|Client-Geheimnis|Segreto client|Secreto de cliente|客户端密钥|クライアントシークレット|클라이언트 시크릿|Секрет клиента|Sekret klienta|Clientgeheim|क्लाइंट सीक्रेट
+Areas of the App|Zones de l'application|Bereiche der App|Aree dell'app|Áreas de la aplicación|应用区域|アプリの領域|앱 영역|Разделы приложения|Obszary aplikacji|Onderdelen van de app|ऐप के क्षेत्र
+Special Permissions|Autorisations spéciales|Sonderrechte|Permessi speciali|Permisos especiales|特殊权限|特別な権限|특수 권한|Особые разрешения|Uprawnienia specjalne|Speciale rechten|विशेष अनुमतियाँ
 My account: sign-in security and API tokens|Mon compte : sécurité de connexion et jetons d'API|Mein Konto: Anmeldesicherheit und API-Token|Il mio account: sicurezza di accesso e token API|Mi cuenta: seguridad de inicio de sesión y tokens de API|我的帐户：登录安全和 API 令牌|マイアカウント：サインインのセキュリティと API トークン|내 계정: 로그인 보안 및 API 토큰|Моя учётная запись: безопасность входа и API-токены|Moje konto: bezpieczeństwo logowania i tokeny API|Mijn account: aanmeldbeveiliging en API-tokens|मेरा खाता: साइन-इन सुरक्षा और API टोकन
 Collapse sidebar|Réduire la barre latérale|Seitenleiste einklappen|Comprimi barra laterale|Contraer barra lateral|折叠侧边栏|サイドバーを折りたたむ|사이드바 접기|Свернуть боковую панель|Zwiń pasek boczny|Zijbalk inklappen|साइडबार छोटा करें
 Hosts with unapplied changes|Hôtes avec des modifications non appliquées|Hosts mit nicht angewendeten Änderungen|Host con modifiche non applicate|Hosts con cambios sin aplicar|有未应用更改的主机|未適用の変更があるホスト|적용되지 않은 변경이 있는 호스트|Хосты с неприменёнными изменениями|Hosty z niezastosowanymi zmianami|Hosts met niet-toegepaste wijzigingen|बिना लागू परिवर्तनों वाले होस्ट
@@ -248,7 +248,7 @@ On|Activé|An|Attivato|Activado|开启|オン|켬|Вкл.|Włączone|Aan|चा�
 Search|Rechercher|Suchen|Cerca|Buscar|搜索|検索|검색|Поиск|Szukaj|Zoeken|खोजें
 Filter|Filtrer|Filtern|Filtra|Filtrar|筛选|フィルター|필터|Фильтр|Filtruj|Filteren|फ़िल्टर
 All|Tous|Alle|Tutti|Todos|全部|すべて|전체|Все|Wszystkie|Alle|सभी
-My account|Mon compte|Mein Konto|Il mio account|Mi cuenta|我的帐户|マイアカウント|내 계정|Моя учётная запись|Moje konto|Mijn account|मेरा खाता
+My Account|Mon compte|Mein Konto|Il mio account|Mi cuenta|我的帐户|マイアカウント|내 계정|Моя учётная запись|Moje konto|Mijn account|मेरा खाता
 Dashboard & Performance|Tableau de bord et performances|Dashboard & Leistung|Pannello e prestazioni|Panel y rendimiento|仪表板与性能|ダッシュボードとパフォーマンス|대시보드 및 성능|Панель и производительность|Pulpit i wydajność|Dashboard & prestaties|डैशबोर्ड और प्रदर्शन
 TLS, ACME & DNS-01|TLS, ACME et DNS-01|TLS, ACME & DNS-01|TLS, ACME e DNS-01|TLS, ACME y DNS-01|TLS、ACME 与 DNS-01|TLS、ACME と DNS-01|TLS, ACME 및 DNS-01|TLS, ACME и DNS-01|TLS, ACME i DNS-01|TLS, ACME & DNS-01|TLS, ACME और DNS-01
 Users & Permissions|Utilisateurs et autorisations|Benutzer & Berechtigungen|Utenti e permessi|Usuarios y permisos|用户与权限|ユーザーと権限|사용자 및 권한|Пользователи и права|Użytkownicy i uprawnienia|Gebruikers & rechten|उपयोगकर्ता और अनुमतियाँ
@@ -256,7 +256,7 @@ Caddy running|Caddy en cours|Caddy läuft|Caddy in esecuzione|Caddy en ejecució
 Caddy stopped|Caddy arrêté|Caddy gestoppt|Caddy fermato|Caddy detenido|Caddy 已停止|Caddy 停止中|Caddy 중지됨|Caddy остановлен|Caddy zatrzymany|Caddy gestopt|Caddy रुका हुआ
 Pending changes|Modifications en attente|Ausstehende Änderungen|Modifiche in sospeso|Cambios pendientes|待应用的更改|保留中の変更|대기 중인 변경|Ожидающие изменения|Oczekujące zmiany|Wachtende wijzigingen|लंबित परिवर्तन
 · Apply|· Appliquer|· Anwenden|· Applica|· Aplicar|· 应用|· 適用|· 적용|· Применить|· Zastosuj|· Toepassen|· लागू करें
-Auto-refresh|Actualisation auto|Auto-Aktualisierung|Aggiornamento automatico|Actualización automática|自动刷新|自動更新|자동 새로고침|Автообновление|Autoodświeżanie|Automatisch vernieuwen|ऑटो-रीफ़्रेश
+Auto-Refresh|Actualisation auto|Auto-Aktualisierung|Aggiornamento automatico|Actualización automática|自动刷新|自動更新|자동 새로고침|Автообновление|Autoodświeżanie|Automatisch vernieuwen|ऑटो-रीफ़्रेश
 Review in Sites & Routes|Vérifier dans Sites et routes|In Sites & Routen prüfen|Rivedi in Siti e route|Revisar en Sitios y rutas|在站点与路由中查看|サイトとルートで確認|사이트 및 경로에서 검토|Проверить в разделе «Сайты и маршруты»|Sprawdź w Witryny i trasy|Bekijken in Sites & routes|साइटें और रूट में देखें
 Global settings changed since the last apply.|Les paramètres globaux ont changé depuis la dernière application.|Globale Einstellungen wurden seit dem letzten Anwenden geändert.|Le impostazioni globali sono cambiate dall'ultima applicazione.|Los ajustes globales cambiaron desde la última aplicación.|自上次应用以来全局设置已更改。|前回の適用後に全体設定が変更されました。|마지막 적용 이후 전역 설정이 변경되었습니다.|Глобальные настройки изменились после последнего применения.|Ustawienia globalne zmieniły się od ostatniego zastosowania.|Algemene instellingen zijn gewijzigd sinds de laatste toepassing.|पिछली बार लागू करने के बाद वैश्विक सेटिंग्स बदली हैं।
 Updates every second. Hover a chart to pause it.|Mise à jour chaque seconde. Survolez un graphique pour le mettre en pause.|Aktualisiert sich jede Sekunde. Zum Anhalten mit der Maus über ein Diagramm fahren.|Si aggiorna ogni secondo. Passa sopra un grafico per metterlo in pausa.|Se actualiza cada segundo. Pasa el ratón por un gráfico para pausarlo.|每秒更新。将鼠标悬停在图表上可暂停。|毎秒更新されます。グラフにカーソルを合わせると一時停止します。|매초 업데이트됩니다. 차트에 마우스를 올리면 일시 중지됩니다.|Обновляется каждую секунду. Наведите на график, чтобы приостановить.|Aktualizacja co sekundę. Najedź na wykres, aby go wstrzymać.|Wordt elke seconde bijgewerkt. Beweeg over een grafiek om te pauzeren.|हर सेकंड अपडेट होता है। रोकने के लिए चार्ट पर होवर करें।
@@ -334,23 +334,23 @@ Wildcards|Jokers|Wildcards|Wildcard|Comodines|通配符|ワイルドカード|�
 Storage|Stockage|Speicher|Archiviazione|Almacenamiento|存储|ストレージ|저장소|Хранилище|Magazyn|Opslag|स्टोरेज
 Local CA|AC locale|Lokale CA|CA locale|CA local|本地 CA|ローカル CA|로컬 CA|Локальный ЦС|Lokalny urząd CA|Lokale CA|स्थानीय CA
 ACME & DNS-01|ACME et DNS-01|ACME & DNS-01|ACME e DNS-01|ACME y DNS-01|ACME 与 DNS-01|ACME と DNS-01|ACME 및 DNS-01|ACME и DNS-01|ACME i DNS-01|ACME & DNS-01|ACME और DNS-01
-HTTPS & unknown hosts|HTTPS et hôtes inconnus|HTTPS & unbekannte Hosts|HTTPS e host sconosciuti|HTTPS y hosts desconocidos|HTTPS 与未知主机|HTTPS と不明なホスト|HTTPS 및 알 수 없는 호스트|HTTPS и неизвестные хосты|HTTPS i nieznane hosty|HTTPS & onbekende hosts|HTTPS और अज्ञात होस्ट
-fail2ban rules|Règles fail2ban|fail2ban-Regeln|Regole fail2ban|Reglas de fail2ban|fail2ban 规则|fail2ban ルール|fail2ban 규칙|Правила fail2ban|Reguły fail2ban|fail2ban-regels|fail2ban नियम
-CrowdSec connection|Connexion CrowdSec|CrowdSec-Verbindung|Connessione CrowdSec|Conexión con CrowdSec|CrowdSec 连接|CrowdSec 接続|CrowdSec 연결|Подключение к CrowdSec|Połączenie z CrowdSec|CrowdSec-verbinding|CrowdSec कनेक्शन
-Certificates in use|Certificats utilisés|Verwendete Zertifikate|Certificati in uso|Certificados en uso|正在使用的证书|使用中の証明書|사용 중인 인증서|Используемые сертификаты|Używane certyfikaty|Certificaten in gebruik|उपयोग में प्रमाणपत्र
-Certificates in storage|Certificats stockés|Gespeicherte Zertifikate|Certificati archiviati|Certificados almacenados|存储中的证书|保存済みの証明書|저장된 인증서|Сертификаты в хранилище|Certyfikaty w magazynie|Opgeslagen certificaten|स्टोरेज में प्रमाणपत्र
-Wildcard certificates|Certificats joker|Wildcard-Zertifikate|Certificati wildcard|Certificados comodín|通配符证书|ワイルドカード証明書|와일드카드 인증서|Wildcard-сертификаты|Certyfikaty wieloznaczne|Wildcardcertificaten|वाइल्डकार्ड प्रमाणपत्र
-Caddy local CA|AC locale de Caddy|Lokale Caddy-CA|CA locale di Caddy|CA local de Caddy|Caddy 本地 CA|Caddy ローカル CA|Caddy 로컬 CA|Локальный ЦС Caddy|Lokalny urząd CA Caddy|Lokale Caddy-CA|Caddy स्थानीय CA
-Backend health checks|Contrôles de santé des backends|Backend-Zustandsprüfungen|Controlli di stato dei backend|Comprobaciones de salud de backends|后端健康检查|バックエンドのヘルスチェック|백엔드 상태 확인|Проверки состояния бэкендов|Kontrole kondycji backendów|Backend-statuscontroles|बैकएंड स्वास्थ्य जाँच
-Statistics history|Historique des statistiques|Statistikverlauf|Cronologia statistiche|Historial de estadísticas|统计历史|統計履歴|통계 기록|История статистики|Historia statystyk|Statistiekgeschiedenis|आँकड़ों का इतिहास
-Public status page|Page d'état publique|Öffentliche Statusseite|Pagina di stato pubblica|Página de estado pública|公共状态页|公開ステータスページ|공개 상태 페이지|Публичная страница статуса|Publiczna strona stanu|Openbare statuspagina|सार्वजनिक स्थिति पृष्ठ
-Caddy process|Processus Caddy|Caddy-Prozess|Processo Caddy|Proceso de Caddy|Caddy 进程|Caddy プロセス|Caddy 프로세스|Процесс Caddy|Proces Caddy|Caddy-proces|Caddy प्रक्रिया
-Listening ports|Ports d'écoute|Lauschende Ports|Porte in ascolto|Puertos de escucha|监听端口|待ち受けポート|수신 포트|Порты прослушивания|Porty nasłuchu|Luisterpoorten|सुनने वाले पोर्ट
-Applying changes|Application des modifications|Änderungen anwenden|Applicazione delle modifiche|Aplicación de cambios|应用更改|変更の適用|변경 사항 적용|Применение изменений|Stosowanie zmian|Wijzigingen toepassen|परिवर्तन लागू करना
-HTTPS upgrade|Passage en HTTPS|HTTPS-Umleitung|Passaggio a HTTPS|Redirección a HTTPS|HTTPS 升级|HTTPS へのアップグレード|HTTPS 업그레이드|Переход на HTTPS|Przejście na HTTPS|HTTPS-upgrade|HTTPS अपग्रेड
-Unknown hosts|Hôtes inconnus|Unbekannte Hosts|Host sconosciuti|Hosts desconocidos|未知主机|不明なホスト|알 수 없는 호스트|Неизвестные хосты|Nieznane hosty|Onbekende hosts|अज्ञात होस्ट
+HTTPS & Unknown Hosts|HTTPS et hôtes inconnus|HTTPS & unbekannte Hosts|HTTPS e host sconosciuti|HTTPS y hosts desconocidos|HTTPS 与未知主机|HTTPS と不明なホスト|HTTPS 및 알 수 없는 호스트|HTTPS и неизвестные хосты|HTTPS i nieznane hosty|HTTPS & onbekende hosts|HTTPS और अज्ञात होस्ट
+fail2ban Rules|Règles fail2ban|fail2ban-Regeln|Regole fail2ban|Reglas de fail2ban|fail2ban 规则|fail2ban ルール|fail2ban 규칙|Правила fail2ban|Reguły fail2ban|fail2ban-regels|fail2ban नियम
+CrowdSec Connection|Connexion CrowdSec|CrowdSec-Verbindung|Connessione CrowdSec|Conexión con CrowdSec|CrowdSec 连接|CrowdSec 接続|CrowdSec 연결|Подключение к CrowdSec|Połączenie z CrowdSec|CrowdSec-verbinding|CrowdSec कनेक्शन
+Certificates in Use|Certificats utilisés|Verwendete Zertifikate|Certificati in uso|Certificados en uso|正在使用的证书|使用中の証明書|사용 중인 인증서|Используемые сертификаты|Używane certyfikaty|Certificaten in gebruik|उपयोग में प्रमाणपत्र
+Certificates in Storage|Certificats stockés|Gespeicherte Zertifikate|Certificati archiviati|Certificados almacenados|存储中的证书|保存済みの証明書|저장된 인증서|Сертификаты в хранилище|Certyfikaty w magazynie|Opgeslagen certificaten|स्टोरेज में प्रमाणपत्र
+Wildcard Certificates|Certificats joker|Wildcard-Zertifikate|Certificati wildcard|Certificados comodín|通配符证书|ワイルドカード証明書|와일드카드 인증서|Wildcard-сертификаты|Certyfikaty wieloznaczne|Wildcardcertificaten|वाइल्डकार्ड प्रमाणपत्र
+Caddy Local CA|AC locale de Caddy|Lokale Caddy-CA|CA locale di Caddy|CA local de Caddy|Caddy 本地 CA|Caddy ローカル CA|Caddy 로컬 CA|Локальный ЦС Caddy|Lokalny urząd CA Caddy|Lokale Caddy-CA|Caddy स्थानीय CA
+Backend Health Checks|Contrôles de santé des backends|Backend-Zustandsprüfungen|Controlli di stato dei backend|Comprobaciones de salud de backends|后端健康检查|バックエンドのヘルスチェック|백엔드 상태 확인|Проверки состояния бэкендов|Kontrole kondycji backendów|Backend-statuscontroles|बैकएंड स्वास्थ्य जाँच
+Statistics History|Historique des statistiques|Statistikverlauf|Cronologia statistiche|Historial de estadísticas|统计历史|統計履歴|통계 기록|История статистики|Historia statystyk|Statistiekgeschiedenis|आँकड़ों का इतिहास
+Public Status Page|Page d'état publique|Öffentliche Statusseite|Pagina di stato pubblica|Página de estado pública|公共状态页|公開ステータスページ|공개 상태 페이지|Публичная страница статуса|Publiczna strona stanu|Openbare statuspagina|सार्वजनिक स्थिति पृष्ठ
+Caddy Process|Processus Caddy|Caddy-Prozess|Processo Caddy|Proceso de Caddy|Caddy 进程|Caddy プロセス|Caddy 프로세스|Процесс Caddy|Proces Caddy|Caddy-proces|Caddy प्रक्रिया
+Listening Ports|Ports d'écoute|Lauschende Ports|Porte in ascolto|Puertos de escucha|监听端口|待ち受けポート|수신 포트|Порты прослушивания|Porty nasłuchu|Luisterpoorten|सुनने वाले पोर्ट
+Applying Changes|Application des modifications|Änderungen anwenden|Applicazione delle modifiche|Aplicación de cambios|应用更改|変更の適用|변경 사항 적용|Применение изменений|Stosowanie zmian|Wijzigingen toepassen|परिवर्तन लागू करना
+HTTPS Upgrade|Passage en HTTPS|HTTPS-Umleitung|Passaggio a HTTPS|Redirección a HTTPS|HTTPS 升级|HTTPS へのアップグレード|HTTPS 업그레이드|Переход на HTTPS|Przejście na HTTPS|HTTPS-upgrade|HTTPS अपग्रेड
+Unknown Hosts|Hôtes inconnus|Unbekannte Hosts|Host sconosciuti|Hosts desconocidos|未知主机|不明なホスト|알 수 없는 호스트|Неизвестные хосты|Nieznane hosty|Onbekende hosts|अज्ञात होस्ट
 Watching|Surveillance|Beobachtung|In osservazione|Vigilando|监视中|監視中|감시 중|Наблюдение|Obserwowane|Bewaking|निगरानी
-fail2ban bans|Bannissements fail2ban|fail2ban-Sperren|Ban fail2ban|Bloqueos de fail2ban|fail2ban 封禁|fail2ban の禁止|fail2ban 차단|Блокировки fail2ban|Blokady fail2ban|fail2ban-blokkades|fail2ban प्रतिबंध
-CrowdSec decisions|Décisions CrowdSec|CrowdSec-Entscheidungen|Decisioni CrowdSec|Decisiones de CrowdSec|CrowdSec 决策|CrowdSec の判定|CrowdSec 결정|Решения CrowdSec|Decyzje CrowdSec|CrowdSec-beslissingen|CrowdSec निर्णय
+fail2ban Bans|Bannissements fail2ban|fail2ban-Sperren|Ban fail2ban|Bloqueos de fail2ban|fail2ban 封禁|fail2ban の禁止|fail2ban 차단|Блокировки fail2ban|Blokady fail2ban|fail2ban-blokkades|fail2ban प्रतिबंध
+CrowdSec Decisions|Décisions CrowdSec|CrowdSec-Entscheidungen|Decisioni CrowdSec|Decisiones de CrowdSec|CrowdSec 决策|CrowdSec の判定|CrowdSec 결정|Решения CrowdSec|Decyzje CrowdSec|CrowdSec-beslissingen|CrowdSec निर्णय
 Monitoring|Surveillance|Überwachung|Monitoraggio|Monitorización|监控|監視|모니터링|Мониторинг|Monitorowanie|Monitoring|निगरानी
 Notes & Tags|Notes et étiquettes|Notizen & Tags|Note e tag|Notas y etiquetas|备注与标签|メモとタグ|메모 및 태그|Заметки и метки|Notatki i tagi|Notities & tags|नोट्स और टैग

@@ -32,15 +32,24 @@
   }
   const I18N_SKIP = 'script,style,code,pre,textarea,.no-i18n,.log-line,.code-input,.caddyfile-view';
   const I18N_ATTRS = ['placeholder', 'title', 'aria-label'];
+  // Lookups ignore letter case, so a label re-cased to Proper Case keeps its translation.
+  function trLookup(k) {
+    const d = i18n.dict;
+    if (d[k] !== undefined) return d[k];
+    if (!i18n.lower || i18n.lower.src !== d) {
+      i18n.lower = { src: d, map: new Map(Object.keys(d).map((x) => [x.toLowerCase(), d[x]])) };
+    }
+    return i18n.lower.map.get(k.toLowerCase());
+  }
   function trText(s) {
     if (!i18n.dict) return s;
     const k = s.trim();
     if (!k) return s;
-    const v = i18n.dict[k];
+    const v = trLookup(k);
     return v === undefined ? s : s.replace(k, v);
   }
   // t() translates a string built in code (toasts, dialogs) when it has an entry.
-  function t(s) { return i18n.dict && i18n.dict[s] !== undefined ? i18n.dict[s] : s; }
+  function t(s) { const v = i18n.dict ? trLookup(s) : undefined; return v === undefined ? s : v; }
   window.cmddyT = t;
   function translateNode(root) {
     if (!i18n.dict || !root) return;
