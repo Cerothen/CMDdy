@@ -1,0 +1,12 @@
+# Starts cmddy-update.service when CMDdy's web UI asks for an update (it writes the
+# release tag to /var/spool/cmddy-update/request). CMDdy itself never gains privileges;
+# to turn this off: sudo systemctl mask --now cmddy-update.path
+[Unit]
+Description=CMDdy: watch for update requests from the web UI
+
+[Path]
+PathExists=/var/spool/cmddy-update/request
+Unit=cmddy-update.service
+
+[Install]
+WantedBy=multi-user.target
