@@ -1349,8 +1349,13 @@ option:disabled { color: var(--text-muted); }
    scrolls, so the open menu is part of the page flow instead of its own scroller. */
 @media (max-width: 820px) {
   .app-shell { position: relative; }
-  .sidebar { position: absolute; top: var(--sb-top, 0px); bottom: auto; height: auto; min-height: 100vh; min-height: 100dvh; max-height: 100vh; max-height: 100dvh; overflow: hidden; }
-  .sidebar.open { max-height: none; overflow: visible; }
+  .sidebar { position: absolute; top: 0; bottom: auto; height: auto; min-height: 100vh; min-height: 100dvh; max-height: 100vh; max-height: 100dvh; overflow: hidden; }
+  /* Open: drawer and backdrop are pinned to the viewport and the page behind is locked
+     (body.nav-locked), so you can't scroll past the menu. Closed: the page scrolls
+     normally, so mobile browsers can still fold their bars away. */
+  .sidebar.open { position: fixed; top: 0; bottom: 0; left: 0; height: 100vh; height: 100dvh; max-height: none; overflow-y: auto; overscroll-behavior: contain; }
+  .sidebar-backdrop.show { position: fixed; inset: 0; height: 100vh; height: 100dvh; }
+  body.nav-locked { position: fixed; left: 0; right: 0; overflow: hidden; }
 }
 
 /* Live log cards that fold into a thin title bar (Settings > Caddy, SSH tunnel) */
