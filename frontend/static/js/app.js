@@ -3832,7 +3832,8 @@
       if (x.basic_auth_group_id) add('basic_auth', 'Basic auth');
       if (x.security_policy_id) add('security_policy', 'caddy-security');
       if (x.access_list_id) add('access_list', 'IP access list');
-      if (x.rate_limit && ['custom', 'both', 'global'].includes(x.rate_limit.mode)) add('rate_limit', 'Rate limited', 'badge-muted');
+      // Only what the host sets itself: inherited or global-only settings get no badge.
+      if (x.rate_limit && ['custom', 'both'].includes(x.rate_limit.mode)) add('rate_limit', 'Rate limited', 'badge-muted');
     }
     if (x.lan_only) add('lan_only', 'LAN only');
     if (x.ip_match_type && x.ip_match_values) add('ip_list', `IP ${x.ip_match_not ? 'block' : 'allow'} list`);
