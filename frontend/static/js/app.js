@@ -640,7 +640,10 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && popEl && !popEl.classList.contains('hidden')) { hidePop(); } });
   window.addEventListener('resize', hidePop);
-  window.addEventListener('scroll', (e) => { if (popEl && !popEl.contains(e.target)) hidePop(); }, true);
+  window.addEventListener('scroll', (e) => {
+    if (!popEl || popEl.classList.contains('hidden') || popEl.contains(e.target)) return;
+    if (popFor && popFor.isConnected) placePop(popFor); else hidePop();
+  }, true);
 
   // Async actions: the clicked button is disabled with a spinner until the request ends,
   // so a save can't be sent twice (every page except Sites & Routes, which keeps its own).
@@ -3017,8 +3020,8 @@
     const elOf = (id) => document.querySelector(`.dw[data-w="${id}"]`);
     if (!window.GridStack) { gridEl.classList.add('dash-fallback'); return; }
     const grid = window.GridStack.init({
-      column: 12, cellHeight: DASH_CELL, margin: 8, float: false, staticGrid: true, animate: true,
-      handle: '.dw-grip', resizable: { handles: 'e,s,se' },
+      column: 12, cellHeight: DASH_CELL, margin: 8, float: false, staticGrid: true, animate: false,
+      handle: '.dw-grip', resizable: { handles: 'e,s,se' }, alwaysShowResizeHandle: true,
       columnOpts: { breakpointForWindow: true, breakpoints: [{ w: 640, c: 1 }, { w: 1100, c: 6 }] },
     }, gridEl);
     state.dashGrid = grid;
@@ -3050,7 +3053,10 @@
     // Auto-height widgets follow their content as data loads.
     const fit = new window.ResizeObserver((entries) => entries.forEach((en) => {
       const el = en.target.closest('.grid-stack-item');
-      if (el && el.gridstackNode && el.gridstackNode.sizeToContent) grid.resizeToContent(el);
+      const n = el && el.gridstackNode;
+      if (!n || !n.sizeToContent) return;
+      const rows = Math.ceil((en.target.offsetHeight + 16) / DASH_CELL);
+      if (rows !== n.h) grid.resizeToContent(el);
     }));
     gridEl.querySelectorAll('.dw-body').forEach((b) => fit.observe(b));
     // Re-flow visible widgets in the given order, packing them left to right.
@@ -3883,7 +3889,17 @@
     if (!document.body.dataset.menusBound) {
       document.body.dataset.menusBound = '1';
       document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
-      window.addEventListener('scroll', (e) => { if (!(e.target.closest && e.target.closest('.menu-pop'))) closeMenus(); }, true);
+      // Open menus follow their button when the page or a table scrolls.
+      window.addEventListener('scroll', (e) => {
+        if (e.target.closest && e.target.closest('.menu-pop')) return;
+        document.querySelectorAll('.menu-pop.menu-fixed:not(.hidden)').forEach((p) => {
+          const b = p.parentElement.querySelector('.menu-btn');
+          if (!b || !b.isConnected) return;
+          const br = b.getBoundingClientRect();
+          p.style.left = `${Math.max(8, Math.min(br.right - p.offsetWidth, window.innerWidth - p.offsetWidth - 8))}px`;
+          p.style.top = `${br.bottom + 4 + p.offsetHeight > window.innerHeight - 8 ? Math.max(8, br.top - p.offsetHeight - 4) : br.bottom + 4}px`;
+        });
+      }, true);
       window.addEventListener('resize', () => closeMenus());
     }
   }
@@ -7488,7 +7504,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>
         </fieldset>
         <fieldset class="fieldset"><legend>Authentication</legend>
-        <div class="form-group"><label>Sign In With</label>
+        <div class="form-group"><label>Authentication Method</label>
           <label class="toggle-label"><input type="radio" name="tn-auth" value="key" ${s.auth !== 'password' ? 'checked' : ''}> SSH Key (Recommended)</label>
           <label class="toggle-label"><input type="radio" name="tn-auth" value="password" ${s.auth === 'password' ? 'checked' : ''}> Password</label></div>
         <div class="tn-key-fields">
@@ -11791,7 +11807,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const scope = e.type === 'submit' ? e.target : (btn && (btn.closest('form') || btn.closest('.modal') || btn.closest('.card')));
       if (!scope) return;
       prepareInputs(scope);
-      const native = state.currentRoute !== 'sites';
+      // Native constraints (required, pattern...) only stop real form submits, so a required
+      // field elsewhere in the same card never blocks an unrelated button.
+      const native = state.currentRoute !== 'sites' && (e.type === 'submit' || (btn && btn.type === 'submit' && btn.form));
       const bad = [...scope.querySelectorAll('input, textarea, select')].filter((el) => {
         if (ruleFor(el)) return !checkInput(el);
         if (!native || el.disabled || !el.offsetParent || !el.willValidate || el.checkValidity()) return false;
