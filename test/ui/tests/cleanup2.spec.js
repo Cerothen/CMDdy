@@ -2,12 +2,16 @@
 const { test, expect } = require('@playwright/test');
 const { signIn, api, watchErrors } = require('./helpers');
 
-test('Build Center lists built binaries right under the current binary', async ({ page }) => {
+test('Build Center links to the binary picker in Settings > Caddy instead of listing builds', async ({ page }) => {
   await signIn(page);
   await page.goto('/#/build');
   const titles = await page.locator('#bc-lock > .card h3').allTextContents();
   expect(titles[0]).toBe('Current Caddy binary');
-  expect(titles[1]).toBe('Built Caddy binaries');
+  expect(titles).not.toContain('Built Caddy binaries');
+  expect(titles).not.toContain('Modules in the current binary');
+  await page.click('#btn-choose-binary');
+  await expect(page).toHaveURL(/#\/settings\/caddy/);
+  await expect(page.locator('#binaries-list .bin-row').first()).toBeVisible();
 });
 
 test('host dialog: route changes enable Save and are only stored with the host', async ({ page }) => {

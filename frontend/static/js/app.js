@@ -7651,15 +7651,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <p class="muted">These take effect immediately and don't need an apply.</p></div>
             ${isAdmin() ? `<div class="btn-row"><button type="button" id="gs-bin-upload" class="btn btn-secondary btn-sm" title="Use your own Caddy executable (checked before it is kept)">Upload Caddy...</button>
               <button type="button" id="gs-bin-download" class="btn btn-secondary btn-sm" title="Download a standard Caddy for ${esc(bins.target || 'this system')} from caddyserver.com">Download official Caddy</button></div>` : ''}</div>
-          <div class="form-row bin-row">
-            <div class="form-group"><label>Caddy binary</label>
-              <select id="gs-binary" ${isAdmin() ? '' : 'disabled'}>
-                ${opt('', `config.yaml caddy_bin (${(bins.yaml_bin || '').split(/[\\/]/).pop()})`, bins.selected || '')}
-                ${(bins.binaries || []).map((b) => opt(b.name, binaryLabel(b), bins.selected)).join('')}
-              </select>
-              <p class="muted small mono" id="gs-binary-current">In use: ${esc(bins.current || '')}</p></div>
-            ${isAdmin() ? '<div class="form-group bin-btn"><label>&nbsp;</label><button type="button" id="gs-binary-apply" class="btn btn-secondary">Use selected binary</button></div>' : ''}
-          </div>
+          <h4 class="sub-head" id="gs-binaries">Caddy binary</h4>
+          <div id="binaries-list"><p class="muted">Loading...</p></div>
           <label class="toggle-label block"><input type="checkbox" id="gs-autostart" ${checked(gs.auto_start_caddy)}> Start Caddy automatically when CMDdy starts</label>
           <p class="muted small indent">Runs the last applied configuration, so unapplied edits stay pending.</p>
           <label class="toggle-label block"><input type="checkbox" id="gs-autorestart" ${checked(gs.auto_restart_caddy)}> Restart Caddy automatically if it crashes</label>
@@ -7904,16 +7897,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       upBtn.onclick = () => openUploadCaddy(bins.target, () => renderSettings(opts));
       document.getElementById('gs-bin-download').onclick = (e) => downloadOfficialCaddy(e.target, () => renderSettings(opts));
     }
-    const binBtn = document.getElementById('gs-binary-apply');
-    if (binBtn) {
-      binBtn.onclick = async () => {
-        const name = document.getElementById('gs-binary').value;
-        const running = state.lastStatus && state.lastStatus.running;
-        if (running && !await confirmAction('Switch binary and restart Caddy now? Sites are briefly unavailable during the restart.')) return;
-        binBtn.disabled = true;
-        if (await switchBinary(name, true)) renderSettings(opts);
-        binBtn.disabled = false;
-      };
+    loadBinaries();
+    if (state.scrollToBinaries) {
+      state.scrollToBinaries = false;
+      const t = document.getElementById('gs-binaries');
+      if (t && t.scrollIntoView) setTimeout(() => t.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     }
     const syncRestart = () => document.querySelectorAll('.gs-restart-opts').forEach((el) => el.classList.toggle('hidden', !document.getElementById('gs-autorestart').checked));
     document.getElementById('gs-autorestart').onchange = syncRestart;
@@ -9941,7 +9929,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <p>No Caddy executable was found (<span class="mono">${esc(caps.caddy_bin || 'caddy')}</span>), so the other pages are hidden until one exists.
           Pick any plugins below (or none, for a standard Caddy) and press <strong>Build Caddy</strong>. Go and xcaddy are downloaded into <span class="mono">data/build</span> if they are missing.
           The new binary is used straight away and Caddy starts automatically.</p>
-        ${isAdmin() ? '' : '<p class="form-error">Ask an admin to build Caddy.</p>'}
+        ${isAdmin() ? `<p>Or skip the build: <button type="button" class="btn btn-secondary btn-sm" id="bc-get-official">Download official Caddy</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="bc-get-upload">Upload Caddy...</button></p>` : '<p class="form-error">Ask an admin to build Caddy.</p>'}
       </div>` : ''}
       <fieldset id="bc-lock" class="bc-lock">
       <div class="card">
@@ -9960,15 +9949,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             ${capBadge(caps.remote_host, 'remote-host')}
             ${capBadge(caps.waf, 'Coraza WAF')}
             <button id="btn-refresh-caps" class="btn btn-secondary btn-sm">Re-check</button>
+            <a id="btn-choose-binary" class="btn btn-secondary btn-sm" href="#/settings/caddy" title="Pick, upload or download the Caddy binary in Settings > Caddy">Choose binary...</a>
           </div>
         </div>
         ${caps.error && !state.buildOnly ? `<p class="form-error">${esc(caps.error)}</p>` : ''}
-      </div>
-
-      <div class="card">
-        <div class="card-header"><div><h3>Built Caddy binaries</h3>
-          <p class="muted">Pick which one runs here or in Settings > Caddy.</p></div></div>
-        <div id="binaries-list"><p class="muted">Loading...</p></div>
       </div>
 
       ${editable ? `<div class="card">
@@ -10010,14 +9994,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <pre id="build-output" class="log-viewer hidden build-output"></pre>
       </div>
 
-      <div class="card ${state.buildOnly ? 'hidden' : ''}">
-        <div class="card-header"><h3>Modules in the current binary</h3>
-          <input type="search" id="modules-filter" class="input-sm" placeholder="Filter modules..."></div>
-        <div id="modules-list" class="modules-list mono muted">Loading...</div>
-      </div>
       </fieldset>`;
 
     document.getElementById('btn-refresh-caps').onclick = async () => { await loadCapabilities(); renderPlugins(); };
+    document.getElementById('btn-choose-binary').onclick = () => { state.scrollToBinaries = true; };
+    const getOfficial = document.getElementById('bc-get-official');
+    if (getOfficial) {
+      const done = async () => { await loadCapabilities(); renderPlugins(); };
+      getOfficial.onclick = (e) => downloadOfficialCaddy(e.target, done);
+      document.getElementById('bc-get-upload').onclick = () => openUploadCaddy('', done);
+    }
     document.getElementById('sp-search').oninput = filterSupportedPlugins;
     const addPlugin = async (path, version = '') => {
       try {
@@ -10107,7 +10093,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       showBuild(b, announce);
       if (b.state === 'running') { bcTimer = setTimeout(() => pollBuild(true), 1000); return; }
       if (!announce) return;
-      loadBinaries();
       loadToolchain();
       if (b.state === 'failed') {
         Toast.show(b.error || 'The build failed', 'error', 8000);
@@ -10120,18 +10105,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       }
     };
     if (isAdmin()) pollBuild(false);
-    document.getElementById('modules-filter').oninput = (e) => {
-      const q = e.target.value.toLowerCase();
-      document.querySelectorAll('#modules-list > div').forEach((d) => d.classList.toggle('hidden', !d.textContent.toLowerCase().includes(q)));
-    };
     loadPluginsList();
-    loadInstalledModules();
-    loadBinaries();
     if (editable) loadToolchain();
-  }
-
-  function binaryLabel(b) {
-    return `${b.name}${b.plugins && b.plugins.length ? ` (${b.plugins.join(', ')})` : ' (standard)'}`;
   }
 
   // Switch Caddy to a build ("" = config.yaml caddy_bin); restarts Caddy when it is running.
@@ -10230,46 +10205,140 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
   }
 
+  // Caddy binaries table (Settings > Caddy): the one in use is pinned as the first row
+  // of every page; the others are paged, BIN_PAGE rows per page including it.
+  const BIN_PAGE = 5;
+  let binPage = 0;
+  const binSel = new Set();
+  const BIN_SOURCE = { upload: 'uploaded', official: 'official download' };
+
   async function loadBinaries() {
     const wrap = document.getElementById('binaries-list');
     if (!wrap) return;
-    try {
-      const res = await API.get('/api/caddy/binaries');
-      const list = res.binaries || [];
-      const admin = isAdmin();
-      const inUse = (p) => p === res.current;
-      const rows = [{ name: '', label: 'config.yaml caddy_bin', path: res.yaml_bin, plugins: null, built_at: null, size: null }]
-        .concat(list.map((b) => ({ ...b, label: b.name })));
-      wrap.innerHTML = `<div class="table-wrap"><table>
-        <thead><tr><th>Binary</th><th>Plugins</th><th>Built</th><th>Size</th><th></th></tr></thead>
-        <tbody>${rows.map((b) => `<tr>
-          <td><span class="mono">${esc(b.label)}</span>${b.name === '' && res.yaml_bin_found === false ? ' <span class="badge badge-danger">not found</span>' : (inUse(b.path) ? ' <span class="badge badge-accent">in use</span>' : '')}
-            ${b.name === '' ? `<div class="muted small mono">${esc(b.path)}</div>` : ''}</td>
-          <td>${b.plugins === null ? '<span class="muted">as configured</span>' : (b.plugins.length ? b.plugins.map((p) => `<span class="badge badge-muted">${esc(p)}</span>`).join(' ') : '<span class="muted">standard</span>')}</td>
-          <td class="nowrap">${b.built_at ? esc(formatTime(b.built_at)) : ''}</td>
-          <td class="nowrap">${b.size ? formatBytes(b.size) : ''}</td>
-          <td class="nowrap">${admin && !inUse(b.path) ? `<button class="btn btn-primary btn-sm bin-use" data-name="${esc(b.name)}">Use</button>
-            ${b.name ? `<button class="btn btn-danger btn-sm bin-del" data-name="${esc(b.name)}">Delete</button>` : ''}` : ''}</td>
-        </tr>`).join('')}</tbody></table></div>
-        ${list.length === 0 ? '<p class="muted small" style="margin-top:8px">No custom builds yet.</p>' : ''}`;
-      wrap.querySelectorAll('.bin-use').forEach((b) => {
-        b.onclick = async () => {
-          const running = state.lastStatus && state.lastStatus.running;
-          if (running && !await confirmAction('Switch binary and restart Caddy now? Sites are briefly unavailable during the restart.')) return;
-          b.disabled = true;
-          if (await switchBinary(b.dataset.name, true)) renderPlugins();
-          b.disabled = false;
-        };
-      });
-      wrap.querySelectorAll('.bin-del').forEach((b) => {
-        b.onclick = async () => {
-          if (!await confirmAction(`Delete ${b.dataset.name}?`)) return;
-          try { await API.del(`/api/caddy/binaries/${encodeURIComponent(b.dataset.name)}`); Toast.show('Binary deleted', 'success'); loadBinaries(); } catch (e) { Toast.show(e.message, 'error'); }
-        };
-      });
-    } catch (e) {
+    let res;
+    try { res = await API.get('/api/caddy/binaries'); } catch (e) {
       wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+      return;
     }
+    const admin = isAdmin();
+    const inUse = (b) => b.path === res.current;
+    const rows = [{ name: '', label: 'config.yaml caddy_bin', path: res.yaml_bin, plugins: null, built_at: null, size: null, source: 'config' }]
+      .concat((res.binaries || []).map((b) => ({ ...b, label: b.name })));
+    const pinned = rows.find(inUse);
+    const rest = rows.filter((b) => b !== pinned);
+    const per = pinned ? BIN_PAGE - 1 : BIN_PAGE;
+    const pages = Math.max(1, Math.ceil(rest.length / per));
+    binPage = Math.min(Math.max(binPage, 0), pages - 1);
+    const shown = (pinned ? [pinned] : []).concat(rest.slice(binPage * per, binPage * per + per));
+    const names = new Set(rows.map((b) => b.name));
+    [...binSel].forEach((n) => { if (!names.has(n) || (pinned && pinned.name === n)) binSel.delete(n); });
+    const deletable = (b) => admin && b.name !== '' && !inUse(b);
+    const pluginsCell = (b) => {
+      if (b.source === 'config') return '<span class="muted">as configured</span>';
+      if (BIN_SOURCE[b.source]) return `<span class="badge badge-info">${BIN_SOURCE[b.source]}</span>`;
+      return b.plugins && b.plugins.length ? b.plugins.map((x) => `<span class="badge badge-muted">${esc(x)}</span>`).join(' ') : '<span class="muted">standard</span>';
+    };
+    const byName = new Map(rows.map((b) => [b.name, b]));
+    wrap.innerHTML = `
+      ${admin ? `<div class="bulk-bar" id="bin-bulk-bar">
+        <label class="toggle-label"><input type="checkbox" id="bin-bulk-all"> <span id="bin-bulk-count">Select binaries for bulk actions</span></label>
+        <span class="bulk-actions ${binSel.size ? '' : 'hidden'}" id="bin-bulk-actions">
+          <div class="menu-wrap bulk-menu"><button type="button" class="btn btn-primary btn-sm menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="bin-bulk-menu">Bulk Actions &#9662;</button>
+            <div class="menu-pop hidden" role="menu" id="bin-bulk-menu">
+              <button type="button" role="menuitem" class="menu-item menu-danger" data-binbulk="delete">Delete</button>
+            </div></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="bin-bulk-clear">Clear selection</button>
+        </span>
+      </div>` : ''}
+      <div class="table-wrap"><table class="bin-table">
+      <thead><tr>${admin ? '<th class="col-sel"></th>' : ''}<th>Binary</th><th>Plugins</th><th>Built</th><th>Size</th><th></th></tr></thead>
+      <tbody>${shown.map((b, i) => `<tr class="bin-row${inUse(b) ? ' bin-inuse' : ''}" data-name="${esc(b.name)}">
+        ${admin ? `<td class="col-sel">${deletable(b) ? `<input type="checkbox" class="bin-sel" data-name="${esc(b.name)}" ${binSel.has(b.name) ? 'checked' : ''} aria-label="Select ${esc(b.label)}">` : ''}</td>` : ''}
+        <td><span class="mono">${esc(b.label)}</span>${b.name === '' && res.yaml_bin_found === false ? ' <span class="badge badge-danger">not found</span>' : (inUse(b) ? ' <span class="badge badge-accent">in use</span>' : '')}
+          ${b.name === '' ? `<div class="muted small mono">${esc(b.path)}</div>` : ''}</td>
+        <td>${pluginsCell(b)}</td>
+        <td class="nowrap">${b.built_at ? esc(formatTime(b.built_at)) : ''}</td>
+        <td class="nowrap">${b.size ? formatBytes(b.size) : ''}</td>
+        <td class="nowrap row-actions" data-name="${esc(b.name)}">
+          <button type="button" class="btn btn-secondary btn-sm bin-mods" title="List the modules compiled into this binary">Modules</button>
+          ${admin && !inUse(b) ? '<button type="button" class="btn btn-primary btn-sm bin-use">Use</button>' : ''}
+          ${menuHtml(`bin-menu-${binPage}-${i}`, [
+            { cls: 'bin-info', label: 'Details' },
+            deletable(b) && { sep: true },
+            deletable(b) && { cls: 'bin-del', label: 'Delete', danger: true },
+          ])}</td>
+      </tr>`).join('')}</tbody></table></div>
+      ${pages > 1 ? `<div class="btn-row pager" id="bin-pager"><button type="button" class="btn btn-secondary btn-sm" id="bin-prev" ${binPage === 0 ? 'disabled' : ''}>Previous</button>
+        <span class="muted small">Page ${binPage + 1} of ${pages}</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="bin-next" ${binPage >= pages - 1 ? 'disabled' : ''}>Next</button></div>` : ''}
+      ${rows.length === 1 ? '<p class="muted small" style="margin-top:8px">No custom builds, uploads or downloads yet.</p>' : ''}
+      <p class="muted small mono" id="gs-binary-current">In use: ${esc(res.current || '')}</p>`;
+    bindMenus(wrap);
+    const nameOf = (el) => el.closest('.row-actions').dataset.name;
+    const delBins = async (list) => {
+      if (!await confirmAction(`Delete ${list.length === 1 ? list[0] : `${list.length} binaries`}?${list.length > 1 ? `\n\n${list.join('\n')}` : ''}`)) return;
+      let ok = 0;
+      for (const n of list) {
+        try { await API.del(`/api/caddy/binaries/${encodeURIComponent(n)}`); ok++; binSel.delete(n); } catch (e) { Toast.show(`${n}: ${e.message}`, 'error'); }
+      }
+      if (ok) Toast.show(ok === 1 ? 'Binary deleted' : `${ok} binaries deleted`, 'success');
+      loadBinaries();
+    };
+    wrap.querySelectorAll('.bin-mods').forEach((b) => {
+      b.onclick = () => { const r = byName.get(nameOf(b)); showBinaryModules(r.name, r.label); };
+    });
+    wrap.querySelectorAll('.bin-use').forEach((b) => {
+      b.onclick = async () => {
+        const running = state.lastStatus && state.lastStatus.running;
+        if (running && !await confirmAction('Switch binary and restart Caddy now? Sites are briefly unavailable during the restart.')) return;
+        b.disabled = true;
+        if (await switchBinary(nameOf(b), true)) { binPage = 0; loadBinaries(); }
+        b.disabled = false;
+      };
+    });
+    wrap.querySelectorAll('.bin-info').forEach((b) => {
+      b.onclick = () => {
+        const r = byName.get(nameOf(b));
+        const ov = openOverlay(`Caddy binary: ${r.label}`, `
+          <div class="kv-grid">
+            <span>Path</span><span class="mono small wrap-any">${esc(r.path || '')}</span>
+            <span>Source</span><span>${r.source === 'config' ? 'config.yaml caddy_bin' : (BIN_SOURCE[r.source] ? esc(BIN_SOURCE[r.source]) : 'built in the Build Center')}</span>
+            ${r.source === 'build' ? `<span>Plugins</span><span>${pluginsCell(r)}</span>` : ''}
+            ${r.built_at ? `<span>Added</span><span>${esc(formatTime(r.built_at))}</span>` : ''}
+            ${r.size ? `<span>Size</span><span>${formatBytes(r.size)}</span>` : ''}
+            <span>In use</span><span>${inUse(r) ? 'yes' : 'no'}</span>
+            <span>Built for</span><span class="mono">${esc(res.target || '')}</span>
+          </div>
+          <div class="modal-footer"><button type="button" class="btn btn-secondary" id="bi-close">Close</button></div>`);
+        ov.$('#bi-close').onclick = ov.close;
+      };
+    });
+    wrap.querySelectorAll('.bin-del').forEach((b) => { b.onclick = () => delBins([nameOf(b)]); });
+    const prev = wrap.querySelector('#bin-prev');
+    if (prev) {
+      prev.onclick = () => { binPage -= 1; loadBinaries(); };
+      wrap.querySelector('#bin-next').onclick = () => { binPage += 1; loadBinaries(); };
+    }
+    if (!admin) return;
+    const syncBins = () => {
+      wrap.querySelector('#bin-bulk-count').textContent = binSel.size ? `${binSel.size} selected` : 'Select binaries for bulk actions';
+      wrap.querySelector('#bin-bulk-actions').classList.toggle('hidden', binSel.size === 0);
+      const vis = [...wrap.querySelectorAll('.bin-sel')];
+      const all = wrap.querySelector('#bin-bulk-all');
+      all.checked = vis.length > 0 && vis.every((x) => x.checked);
+      all.indeterminate = !all.checked && binSel.size > 0;
+      all.disabled = vis.length === 0;
+    };
+    wrap.querySelectorAll('.bin-sel').forEach((cb) => {
+      cb.onchange = () => { if (cb.checked) binSel.add(cb.dataset.name); else binSel.delete(cb.dataset.name); syncBins(); };
+    });
+    wrap.querySelector('#bin-bulk-all').onchange = (e) => {
+      wrap.querySelectorAll('.bin-sel').forEach((cb) => { cb.checked = e.target.checked; if (cb.checked) binSel.add(cb.dataset.name); else binSel.delete(cb.dataset.name); });
+      syncBins();
+    };
+    wrap.querySelector('#bin-bulk-clear').onclick = () => { binSel.clear(); loadBinaries(); };
+    wrap.querySelector('[data-binbulk="delete"]').onclick = () => delBins([...binSel]);
+    syncBins();
   }
 
   async function loadToolchain() {
@@ -10316,15 +10385,26 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     }
   }
 
-  async function loadInstalledModules() {
-    const wrap = document.getElementById('modules-list');
-    if (!wrap) return;
+  // The modules compiled into one binary ("" = config.yaml caddy_bin), in a dialog.
+  async function showBinaryModules(name, label) {
+    const ov = openOverlay(`Modules: ${label || name || 'config.yaml caddy_bin'}`, `
+      <input type="search" id="bm-filter" class="input-sm" placeholder="Filter modules..." aria-label="Filter modules">
+      <p class="muted small" id="bm-count"></p>
+      <div id="bm-list" class="modules-list mono muted">Loading...</div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="bm-close">Close</button></div>`, { large: true });
+    ov.$('#bm-close').onclick = ov.close;
+    const list = ov.$('#bm-list');
     try {
-      const mods = await API.get('/api/plugins/modules');
-      if (!mods || mods.length === 0) { wrap.textContent = 'Could not inspect the Caddy binary (check caddy_bin in config.yaml).'; return; }
-      wrap.innerHTML = mods.map((m) => `<div>${esc(m)}</div>`).join('');
-    } catch {
-      wrap.textContent = 'Failed to list modules.';
+      const res = await API.get(`/api/caddy/binaries/modules?name=${encodeURIComponent(name || '')}`);
+      const mods = res.modules || [];
+      ov.$('#bm-count').textContent = `${mods.length} modules`;
+      list.innerHTML = mods.length ? mods.map((m) => `<div>${esc(m)}</div>`).join('') : 'No modules reported.';
+      ov.$('#bm-filter').oninput = (e) => {
+        const q = e.target.value.toLowerCase();
+        list.querySelectorAll('div').forEach((d) => d.classList.toggle('hidden', !d.textContent.toLowerCase().includes(q)));
+      };
+    } catch (e) {
+      list.innerHTML = `<span class="form-error">${esc(e.message)}</span>`;
     }
   }
 

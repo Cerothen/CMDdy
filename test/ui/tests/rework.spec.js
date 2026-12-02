@@ -77,3 +77,29 @@ test('setup guide can download the official Caddy instead of building one', asyn
   expect(posts).toBe(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('settings: binaries table pins the one in use, pages by 5 and lists modules per binary', async ({ page }) => {
+  const errors = watchErrors(page);
+  const builds = Array.from({ length: 9 }, (_, i) => ({ name: `caddy_std_2099010${i}-000000`, path: `/d/bin/caddy_std_2099010${i}-000000`, size: 1000, built_at: '2099-01-01T00:00:00Z', plugins: [], source: 'build' }));
+  await page.route('**/api/caddy/binaries', (route) => route.fulfill({ json: { current: builds[6].path, yaml_bin: '/usr/bin/caddy', yaml_bin_found: true, target: 'linux/amd64', binaries: builds } }));
+  await page.route('**/api/caddy/binaries/modules?*', (route) => route.fulfill({ json: { modules: ['http', 'http.handlers.reverse_proxy', 'tls'] } }));
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  const rows = page.locator('#binaries-list .bin-row');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toHaveAttribute('data-name', builds[6].name);
+  await expect(rows.first().locator('td.row-actions > .btn')).toHaveText(['Modules']);
+  await expect(rows.nth(1).locator('td.row-actions > .btn')).toHaveText(['Modules', 'Use']);
+  await page.click('#bin-next');
+  await expect(rows.first()).toHaveAttribute('data-name', builds[6].name);
+  await expect(page.locator('#bin-pager')).toContainText('Page 2 of 3');
+  await rows.first().locator('.bin-mods').click();
+  await expect(page.locator('#bm-count')).toHaveText('3 modules');
+  await page.fill('#bm-filter', 'reverse');
+  await expect(page.locator('#bm-list div:visible')).toHaveCount(1);
+  await page.click('#bm-close');
+  await rows.nth(1).locator('.bin-sel').check();
+  await expect(page.locator('#bin-bulk-count')).toHaveText('1 selected');
+  await expect(page.locator('#bin-bulk-actions')).toBeVisible();
+  expect(errors, errors.join('\n')).toEqual([]);
+});
