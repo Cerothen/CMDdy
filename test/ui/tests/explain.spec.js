@@ -34,3 +34,36 @@ test('request popup explains the recorded request and warns about drift', async 
   await expect(page.locator('#rd-why-box .tester-drift')).toBeVisible();
   expect(body.request_id).toBe(9);
 });
+
+test('request popup bans an unbanned IP and then offers to extend the ban', async ({ page }) => {
+  let bans = [];
+  const posts = [];
+  await page.route('**/api/plugins/capabilities', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), fail2ban: true } });
+  });
+  await page.route(/\/api\/requests\?/, (route) => route.fulfill({ json: { total: 1, rows: [
+    { id: 11, ts: Date.now(), host: 'shop.example.com', host_id: 0, method: 'GET', path: '/login', status: 401, ip: '198.51.100.7', category: 'auth' },
+  ] } }));
+  await page.route(/\/api\/threat\/bans(\?.*)?$/, (route) => {
+    if (route.request().method() === 'POST') {
+      const b = route.request().postDataJSON();
+      posts.push(b);
+      bans = [{ id: 1, ip: b.ip, host_id: 0, expires_at: new Date(Date.now() + 3600e3).toISOString() }];
+      return route.fulfill({ status: 201, json: bans[0] });
+    }
+    return route.fulfill({ json: bans });
+  });
+  await signIn(page);
+  await page.goto('/#/requests');
+  await page.locator('.rq-row[data-id="11"]').click();
+  const btn = page.locator('#rd-ban');
+  await expect(btn).toHaveText('Ban IP');
+  await btn.click();
+  await expect(btn).toHaveText('Extend ban');
+  await expect(page.locator('#rd-ban-state')).toContainText('Banned until');
+  await btn.click();
+  await expect.poll(() => posts.length).toBe(2);
+  expect(posts[0]).toMatchObject({ ip: '198.51.100.7', extend: false });
+  expect(posts[1]).toMatchObject({ ip: '198.51.100.7', extend: true });
+});
