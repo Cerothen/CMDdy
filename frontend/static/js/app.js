@@ -4757,12 +4757,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       ov.$$('.thr-override').forEach((el) => el.classList.toggle('hidden', !c0('#h-thr-override')));
     };
     ['#h-fail2ban', '#h-crowdsec', '#h-thr-override'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncF2B); });
-    const syncHealth = () => {
-      const m = $('#hh-mode').value || (gsHealth && gsHealth.mode) || 'http';
-      ov.$$('.hh-http').forEach((el) => el.classList.toggle('hidden', m !== 'http'));
-      ov.$$('.hh-probe').forEach((el) => el.classList.toggle('hidden', m === 'http'));
-    };
+    const syncHealth = () => syncHealthFields(ov.el, 'hh', healthKind($('#h-type').value, $('#h-l4-transport') ? $('#h-l4-transport').value : h.l4_protocol), gsHealth);
     $('#hh-mode').addEventListener('change', syncHealth);
+    $('#h-type').addEventListener('change', syncHealth);
+    if ($('#h-l4-transport')) $('#h-l4-transport').addEventListener('change', syncHealth);
     syncHealth();
     if (!isNew) {
       API.get('/api/health').then((all) => { const el = $('#hh-status-now'); if (el) el.innerHTML = healthBadge((all || {})[h.id]); }).catch(() => {});
@@ -5380,8 +5378,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       e.preventDefault();
       const v = (id) => ($(id)?.value || '').trim();
       const own = (ov.el.querySelector('input[name="r-acc-src"]:checked') || {}).value === 'own';
+      let rHealth = { mode: '' };
+      if (v('#r-type') === 'reverse_proxy') {
+        try { rHealth = readRouteHealth(ov.el); } catch (err) {
+          Toast.show(err.message, 'error', 7000);
+          ov.el.querySelector('.tab-btn[data-tab="health"]')?.click();
+          return;
+        }
+      }
       const payload = {
-        path_matcher: v('#r-path'), type: v('#r-type'), ...rUps.read(), load_balance: readLB(ov.el, 'rl'), health: readRouteHealth(ov.el),
+        path_matcher: v('#r-path'), type: v('#r-type'), ...rUps.read(), load_balance: readLB(ov.el, 'rl'), health: rHealth,
         strip_prefix: v('#r-strip'), prepend_prefix: v('#r-prepend'), websocket: Boolean($('#r-websocket')?.checked),
         proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
         custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
@@ -5455,52 +5461,34 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
   }
 
-  // A route's health check: its own, or the host's check applied to the route's upstreams.
+  // A route's health check: Inherit Parent (no check of its own) or its own check.
   function routeHealthHtml(rh, host) {
     rh = rh || {};
     const hh = (host && host.health) || {};
-    const hostMode = { '': 'the host\'s check', off: 'off', tcp: 'TCP connect', ping: 'ping', http: 'HTTP(S) request' }[hh.mode || ''] || hh.mode;
+    const hostMode = HEALTH_LABELS[hh.mode] || 'its global default';
     return `<legend>Health check</legend>
-      <p class="muted small">A route whose upstreams are the host's is covered by the host's check and isn't checked twice. A failed route check is shown as a partial outage of the host; a failed host check is a full outage.</p>
+      <p class="muted small">Inherit Parent uses the host's check and starts no check of its own. A route with its own check gets its own path and the host's first domain as Host header. A failed route check is shown as a partial outage of the host; a failed host check is a full outage.</p>
       <div class="form-row">
         <div class="form-group"><label>Check type</label>
           <select id="rh-mode">
-            ${opt('', `Same as the host (${hostMode})`, rh.mode || '')}
-            ${opt('http', 'HTTP(S) request (run by Caddy)', rh.mode)}
-            ${opt('tcp', 'TCP connect to the upstream port', rh.mode)}
-            ${opt('ping', 'Ping the upstream host', rh.mode)}
-            ${opt('off', 'Off', rh.mode)}
+            ${opt('', `Inherit Parent (${hostMode})`, rh.mode || '')}
+            ${['http', 'http_passive', 'tcp', 'ping', 'off'].map((m) => opt(m, HEALTH_LABELS[m], rh.mode)).join('')}
           </select></div>
-        <div class="form-group rh-own"><label>Target <span class="muted small">(blank = the route's upstream)</span></label>
-          <input type="text" id="rh-target" value="${esc(rh.target || '')}" placeholder="/health or https://10.0.0.5/health"></div>
       </div>
-      <div class="form-row rh-own rh-http">
-        <div class="form-group"><label>Expected status</label><input type="text" id="rh-status" value="${esc(rh.expect_status || '')}" placeholder="200-399"></div>
-        <div class="form-group"><label>Response must contain</label><input type="text" id="rh-body" value="${esc(rh.expect_body || '')}" placeholder="ok"></div>
-      </div>
-      <div class="form-row rh-own">
-        <div class="form-group"><label>Check every</label>${durField('rh-interval', rh.interval_sec || null, { placeholder: 'global default', min: 5, max: 86400 })}</div>
-        <div class="form-group"><label>Timeout</label>${durField('rh-timeout', rh.timeout_sec || null, { placeholder: 'global default', min: 1, max: 600 })}</div>
-      </div>`;
+      ${healthCheckFields('rh', rh, routeHealthDefaults)}`;
   }
+  let routeHealthDefaults = {};
   function bindRouteHealth(root) {
     const sel = root.querySelector('#rh-mode');
-    const sync = () => {
-      const m = sel.value;
-      root.querySelectorAll('.rh-own').forEach((el) => el.classList.toggle('hidden', m === '' || m === 'off'));
-      root.querySelectorAll('.rh-http').forEach((el) => el.classList.toggle('hidden', m !== 'http'));
-    };
+    const sync = () => syncHealthFields(root, 'rh', 'route', routeHealthDefaults);
     sel.addEventListener('change', sync);
     sync();
+    if (!routeHealthDefaults.tcp) {
+      API.get('/api/health/settings').then((g) => { routeHealthDefaults = g || {}; sync(); }).catch(() => {});
+    }
   }
   function readRouteHealth(root) {
-    const v = (id) => (root.querySelector(id)?.value || '').trim();
-    const mode = v('#rh-mode');
-    if (mode === '' || mode === 'off') return { mode };
-    return {
-      mode, target: v('#rh-target'), expect_status: mode === 'http' ? v('#rh-status') : '', expect_body: mode === 'http' ? v('#rh-body') : '',
-      interval_sec: readDur(root, 'rh-interval'), timeout_sec: readDur(root, 'rh-timeout'),
-    };
+    return readHealthFields(root, 'rh');
   }
 
   // ---------- Advanced: line-level code injection ----------
@@ -7682,6 +7670,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       API.get('/api/health/settings').catch(() => ({})),
       API.get('/api/stats/history/settings').catch(() => ({ settings: {}, info: { rows: {} } })),
     ]);
+    const ha = hs.http_active || {};
+    const hp = hs.http_passive || {};
+    const ht = hs.tcp || {};
+    const hpg = hs.ping || {};
     const f2bOk = state.caps.fail2ban;
     const csOk = state.caps.crowdsec || state.caps.crowdsec_l4;
     const geoOk = state.caps.geoip;
@@ -7813,34 +7805,58 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="health">
         <div class="card">
           <div class="card-header"><div><h3>Backend health checks</h3>
-            <p class="muted">Defaults for every host with a backend. Each host can override them in its Health tab.</p></div>
+            <p class="muted">Defaults for every host with a backend. Each host and route can choose its own check in its Monitoring tab.</p></div></div>
+          <fieldset class="fieldset"><legend>Default check</legend>
+            <div class="form-row">
+              <div class="form-group"><label>Hosts that inherit the global check use</label>
+                <select id="hs-mode">${opt('tcp', 'TCP Connect (default)', hs.mode)}${opt('http_passive', 'HTTP Passive (Caddy watches live traffic)', hs.mode)}${opt('ping', 'Ping', hs.mode)}${opt('off', 'Off (only hosts that choose a check)', hs.mode)}</select>
+                <p class="muted small">Layer 4 UDP hosts are off unless they choose L4 Passive; layer 4 TCP hosts get L4 Passive for HTTP Passive. HTTP Active needs a path, so it is chosen per host.</p></div>
+            </div>
+          </fieldset>
+          <fieldset class="fieldset"><legend>HTTP Active</legend>
+            <p class="muted small">Caddy requests each host's path (set on the host) and sends the host's first domain as Host header.</p>
+            <div class="form-row">
+              <div class="form-group"><label>Check every <span class="muted small">(health_interval)</span></label>${durField('hs-ha-interval', ha.interval_sec, { min: 5, max: 86400, placeholder: '30s' })}</div>
+              <div class="form-group"><label>Timeout <span class="muted small">(health_timeout)</span></label>${durField('hs-ha-timeout', ha.timeout_sec, { min: 1, max: 600, placeholder: '5s' })}</div>
+              <div class="form-group"><label>Expected status <span class="muted small">(health_status)</span></label><input type="text" id="hs-ha-status" value="${esc(ha.expect_status || '')}" placeholder="2xx"></div>
+            </div>
+          </fieldset>
+          <fieldset class="fieldset"><legend>HTTP Passive</legend>
+            <p class="muted small">No probes: Caddy marks an upstream down after failed requests. Layer 4 hosts with L4 Passive use the first two values for failed connections.</p>
+            <div class="form-row">
+              <div class="form-group"><label>A failure counts for <span class="muted small">(fail_duration)</span></label><input type="text" id="hs-hp-faildur" value="${esc(hp.fail_duration || '')}" placeholder="30s"></div>
+              <div class="form-group"><label>Failures before down <span class="muted small">(max_fails)</span></label><input type="number" id="hs-hp-maxfails" min="1" max="100" value="${esc(hp.max_fails || 1)}"></div>
+              <div class="form-group"><label>Responses that count as failures <span class="muted small">(unhealthy_status)</span></label><input type="text" id="hs-hp-unhealthy" value="${esc(hp.unhealthy_status || '')}" placeholder="5xx"></div>
+            </div>
+          </fieldset>
+          ${[['tcp', 'TCP Connect', 'CMDdy opens a connection to each upstream port.', ht], ['ping', 'Ping', 'CMDdy pings each upstream host.', hpg]].map(([k, title, desc, d]) => `
+          <fieldset class="fieldset"><legend>${title}</legend>
+            <p class="muted small">${desc}</p>
+            <div class="form-row">
+              <div class="form-group"><label>Check every</label>${durField(`hs-${k}-interval`, d.interval_sec, { min: 5, max: 86400, placeholder: '30s' })}</div>
+              <div class="form-group"><label>Timeout</label>${durField(`hs-${k}-timeout`, d.timeout_sec, { min: 1, max: 600, placeholder: '5s' })}</div>
+              <div class="form-group"><label>Failed checks before "down"</label><input type="number" id="hs-${k}-fails" min="1" max="20" value="${esc(d.fail_threshold || 2)}"></div>
+            </div>
+          </fieldset>`).join('')}
+        </div>
+        <div class="card">
+          <div class="card-header"><div><h3>Down page and reload</h3>
+            <p class="muted">What visitors see while a backend is down, and how Caddy gets the page.</p></div>
             <a class="btn btn-secondary btn-sm" href="/api/health/preview" target="_blank" rel="noopener">Preview down page</a></div>
-          <div class="form-row">
-            <div class="form-group"><label>Default check</label>
-              <select id="hs-mode">${opt('http', 'HTTP(S) request, run by Caddy (default)', hs.mode)}${opt('tcp', 'TCP connect to the backend port', hs.mode)}${opt('ping', 'Ping the backend host', hs.mode)}${opt('off', 'Off (only hosts that turn it on)', hs.mode)}</select>
-              <p class="muted small">Layer 4 hosts get a TCP connect check instead of HTTP; UDP layer 4 hosts are not checked unless they turn it on.</p></div>
-            <div class="form-group"><label>Check every</label>${durField('hs-interval', hs.interval_sec, { min: 5, max: 86400, placeholder: '30s' })}</div>
-            <div class="form-group"><label>Timeout</label>${durField('hs-timeout', hs.timeout_sec, { min: 1, max: 600, placeholder: '5s' })}</div>
-            <div class="form-group"><label>Failed checks before "down"</label><input type="number" id="hs-fails" min="1" max="20" value="${esc(hs.fail_threshold)}"></div>
-          </div>
-          <div class="form-row">
-            <div class="form-group"><label>HTTP checks: path</label><input type="text" id="hs-path" value="${esc(hs.http_path)}" placeholder="/"></div>
-            <div class="form-group"><label>Expected status</label><input type="text" id="hs-status" value="${esc(hs.expect_status)}" placeholder="200-399"></div>
-            <div class="form-group"><label>Response must contain <span class="muted small">(optional)</span></label><input type="text" id="hs-body" value="${esc(hs.expect_body || '')}" placeholder="ok"></div>
-          </div>
           <label class="toggle-label block"><input type="checkbox" id="hs-page" ${checked(hs.down_page)}> Show a "backend down" page (HTTP 503) instead of Caddy's error</label>
           <div class="form-row">
             <div class="form-group"><label>After the backend is down for</label>${durField('hs-after', hs.down_after_sec, { zero: 'straight away', max: 86400, placeholder: '2m' })}</div>
             <div class="form-group"><label>Page heading</label><input type="text" id="hs-title" value="${esc(hs.page_title)}"></div>
             <div class="form-group"><label>Page auto-refresh</label>${durField('hs-retry', hs.retry_after_sec, { zero: 'off', max: 3600, placeholder: '30s' })}</div>
-            <div class="form-group"><label>Reload Caddy automatically when a down page needs it</label>
-              <select id="hs-autoapply">${opt('idle', 'Yes, when there are no other unapplied changes', hs.auto_apply || 'idle')}${opt('always', 'Yes, always (also applies other saved changes)', hs.auto_apply)}${opt('never', 'No, I apply myself', hs.auto_apply)}</select></div>
           </div>
           <div class="form-group"><label>Page message <span class="muted small">({host} = host name, {since} = when it went down)</span></label>
             <input type="text" id="hs-msg" value="${esc(hs.page_message)}"></div>
           <div class="form-group"><label>Custom page HTML <span class="muted small">(optional; replaces the built-in page)</span></label>
             <textarea id="hs-html" rows="3" class="code-input" placeholder="<!doctype html>...">${esc(hs.page_html || '')}</textarea></div>
-          <p class="muted small">Forward-auth (sign-in) servers with health checks turned on use these timings too, and show a "sign-in unavailable" page with the same look while they are down.</p>
+          <div class="form-group"><label>Reload Caddy automatically when a down page needs it</label>
+            <select id="hs-autoapply">${opt('temp_caddyfile', 'Add the page to the running Caddyfile only (default)', hs.auto_apply || 'temp_caddyfile')}${opt('clean_only', 'Reload only if there are no other unapplied changes', hs.auto_apply)}${opt('apply_all', '⚠ Reload and apply all pending changes', hs.auto_apply)}${opt('disabled', 'Off: no automatic reload', hs.auto_apply)}</select>
+            <p class="muted small" id="hs-autoapply-help"></p></div>
+          <p class="muted small">Forward-auth (sign-in) servers with health checks turned on use the HTTP Active timings, and show a "sign-in unavailable" page with the same look while they are down.</p>
         </div>
         </div>
         <div class="tab-pane" data-pane="stats">
@@ -7990,9 +8006,28 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     const num = (id) => Number(document.getElementById(id).value) || 0;
     const val = (id) => document.getElementById(id).value;
+    const AUTO_APPLY_HELP = {
+      temp_caddyfile: 'Caddy reloads the running Caddyfile with only the down page added. Other unapplied changes stay unapplied.',
+      clean_only: 'Caddy reloads only when no other host has unapplied changes; otherwise you apply yourself.',
+      apply_all: 'Danger: the reload also applies every other saved but unapplied change.',
+      disabled: 'No automatic reload. Apply yourself to show a page the running configuration lacks.',
+    };
+    const syncAutoApply = () => {
+      const sel = document.getElementById('hs-autoapply');
+      const help = document.getElementById('hs-autoapply-help');
+      if (!sel || !help) return;
+      help.textContent = AUTO_APPLY_HELP[sel.value] || '';
+      help.classList.toggle('text-danger', sel.value === 'apply_all');
+      sel.classList.toggle('input-invalid', sel.value === 'apply_all');
+    };
+    document.getElementById('hs-autoapply')?.addEventListener('change', syncAutoApply);
+    syncAutoApply();
+    const probeIn = (k) => ({ interval_sec: readDur(main, `hs-${k}-interval`, { blank: 30 }), timeout_sec: readDur(main, `hs-${k}-timeout`, { blank: 5 }), fail_threshold: num(`hs-${k}-fails`) || 2 });
     const readHealthSettings = () => ({
-      mode: val('hs-mode'), interval_sec: readDur(main, 'hs-interval', { blank: 30 }), timeout_sec: readDur(main, 'hs-timeout', { blank: 5 }), fail_threshold: num('hs-fails'),
-      http_path: val('hs-path').trim() || '/', expect_status: val('hs-status').trim(), expect_body: val('hs-body').trim(),
+      mode: val('hs-mode'),
+      http_active: { interval_sec: readDur(main, 'hs-ha-interval', { blank: 30 }), timeout_sec: readDur(main, 'hs-ha-timeout', { blank: 5 }), expect_status: val('hs-ha-status').trim() },
+      http_passive: { fail_duration: val('hs-hp-faildur').trim(), max_fails: num('hs-hp-maxfails'), unhealthy_status: val('hs-hp-unhealthy').trim() },
+      tcp: probeIn('tcp'), ping: probeIn('ping'),
       down_page: document.getElementById('hs-page').checked, down_after_sec: readDur(main, 'hs-after'),
       page_title: val('hs-title').trim(), page_message: val('hs-msg').trim(), page_html: val('hs-html'), retry_after_sec: readDur(main, 'hs-retry'), auto_apply: val('hs-autoapply'),
     });
@@ -9272,48 +9307,121 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
   }
 
-  // Host editor: Health tab.
-  // The global default check as a host gets it: layer 4 hosts get TCP instead of HTTP,
-  // and UDP ones are not checked (mirrors l4DefaultMode on the server).
-  function hostDefaultHealthMode(h, mode) {
-    if (!h || h.type !== 'l4' || mode === 'off') return mode;
-    if (String(h.l4_protocol || '').toLowerCase() === 'udp') return 'off';
-    return mode === 'http' ? 'tcp' : mode;
+  // Health check types per host kind (mirrors models.HealthModesFor on the server).
+  const HEALTH_MODES = {
+    http: ['', 'http', 'http_passive', 'tcp', 'ping', 'off'],
+    l4_tcp: ['', 'l4_passive', 'tcp', 'ping', 'off'],
+    l4_udp: ['', 'off', 'l4_passive'],
+    route: ['', 'http', 'http_passive', 'tcp', 'ping', 'off'],
+    global: ['tcp', 'http_passive', 'ping', 'off'],
+  };
+  const HEALTH_LABELS = {
+    http: 'HTTP Active (Caddy requests a path)', http_passive: 'HTTP Passive (Caddy watches live traffic)',
+    l4_passive: 'L4 Passive (Caddy watches live connections)', tcp: 'TCP Connect', ping: 'Ping', off: 'Off',
+  };
+  function healthKind(type, proto) {
+    if (type !== 'l4') return 'http';
+    return String(proto || '').toLowerCase() === 'udp' ? 'l4_udp' : 'l4_tcp';
+  }
+  // The global default check as a host kind gets it (mirrors health.ResolveMode).
+  function hostDefaultHealthMode(kind, mode) {
+    if (kind === 'l4_udp') return 'off';
+    if (kind === 'l4_tcp' && mode === 'http_passive') return 'l4_passive';
+    return mode || 'tcp';
+  }
+  // Shows the fields of the selected check type and only the types the kind allows.
+  // prefix is "hh" (host) or "rh" (route); routes inherit the parent instead of a default.
+  function syncHealthFields(root, prefix, kind, g) {
+    const sel = root.querySelector(`#${prefix}-mode`);
+    if (!sel) return;
+    g = g || {};
+    const allowed = HEALTH_MODES[kind] || HEALTH_MODES.http;
+    Array.from(sel.options).forEach((o) => { o.hidden = !allowed.includes(o.value); o.disabled = o.hidden; });
+    if (!allowed.includes(sel.value)) sel.value = '';
+    const dm = hostDefaultHealthMode(kind, g.mode);
+    const first = sel.querySelector('option[value=""]');
+    if (first && kind !== 'route') first.textContent = `Inherit global (${HEALTH_LABELS[dm] || dm})`;
+    const m = sel.value || (kind === 'route' ? '' : dm);
+    const show = (cls, on) => root.querySelectorAll(`.${prefix}-${cls}`).forEach((el) => el.classList.toggle('hidden', !on));
+    show('target', ['http', 'tcp', 'ping'].includes(m));
+    show('http', m === 'http');
+    show('timing', ['http', 'tcp', 'ping'].includes(m));
+    show('passive', m === 'http_passive' || m === 'l4_passive');
+    show('passive-http', m === 'http_passive');
+    show('probe', m === 'tcp' || m === 'ping');
+    const tl = root.querySelector(`#${prefix}-target-label`);
+    const ti = root.querySelector(`#${prefix}-target`);
+    if (tl && ti) {
+      tl.innerHTML = m === 'http' ? 'Path <span class="muted small">(health_uri, required)</span>' : `Target <span class="muted small">(blank = the ${kind === 'route' ? 'route' : 'host'}'s upstream)</span>`;
+      ti.placeholder = m === 'http' ? '/health or https://10.0.0.5:8443/health' : '10.0.0.5:8096';
+      ti.required = m === 'http';
+    }
+    const d = { http: g.http_active, tcp: g.tcp, ping: g.ping }[m] || {};
+    const iv = root.querySelector(`#${prefix}-interval`);
+    const to = root.querySelector(`#${prefix}-timeout`);
+    if (iv) { iv.placeholder = durStr(d.interval_sec || 30); iv.dataset.global = iv.placeholder; }
+    if (to) { to.placeholder = durStr(d.timeout_sec || 5); to.dataset.global = to.placeholder; }
+  }
+  // The fields shared by the host's and a route's health check (prefix "hh" or "rh").
+  function healthCheckFields(prefix, hh, g) {
+    g = g || {};
+    const a = g.http_active || {};
+    const p = g.http_passive || {};
+    const ga = (v) => `data-global="${esc(v)}"`;
+    return `<div class="form-row ${prefix}-target"><div class="form-group"><label id="${prefix}-target-label">Target</label>
+          <input type="text" id="${prefix}-target" value="${esc(hh.target || '')}"></div></div>
+      <div class="form-row ${prefix}-http">
+        <div class="form-group"><label>Expected status <span class="muted small">(health_status)</span></label>
+          <input type="text" id="${prefix}-status" value="${esc(hh.expect_status || '')}" placeholder="${esc(a.expect_status || '2xx')}" ${ga(a.expect_status || '2xx')}></div>
+      </div>
+      <div class="form-row ${prefix}-timing">
+        <div class="form-group"><label>Check every <span class="muted small">(health_interval)</span></label>
+          ${durField(`${prefix}-interval`, hh.interval_sec || null, { placeholder: '30s', min: 5, max: 86400 })}</div>
+        <div class="form-group"><label>Timeout <span class="muted small">(health_timeout)</span></label>
+          ${durField(`${prefix}-timeout`, hh.timeout_sec || null, { placeholder: '5s', min: 1, max: 600 })}</div>
+      </div>
+      <div class="form-row ${prefix}-passive">
+        <div class="form-group"><label>A failure counts for <span class="muted small">(fail_duration)</span></label>
+          <input type="text" id="${prefix}-faildur" value="${esc(hh.fail_duration || '')}" placeholder="${esc(p.fail_duration || '30s')}" ${ga(p.fail_duration || '30s')}></div>
+        <div class="form-group"><label>Failures before down <span class="muted small">(max_fails)</span></label>
+          <input type="number" id="${prefix}-maxfails" min="1" max="100" value="${esc(hh.max_fails || '')}" placeholder="${esc(p.max_fails || 1)}" ${ga(p.max_fails || 1)}></div>
+        <div class="form-group ${prefix}-passive-http"><label>Responses that count as failures <span class="muted small">(unhealthy_status)</span></label>
+          <input type="text" id="${prefix}-unhealthy" value="${esc(hh.unhealthy_status || '')}" placeholder="${esc(p.unhealthy_status || '5xx')}" ${ga(p.unhealthy_status || '5xx')}></div>
+      </div>
+      <p class="muted small ${prefix}-http">Caddy sends the check to each upstream with the Host header set to the host's first domain. More options (expected body, headers) go in the Advanced (Code) tab.</p>
+      <p class="muted small ${prefix}-passive">No probes are sent: Caddy marks an upstream down after failed requests or connections, for the duration above.</p>`;
+  }
+  function readHealthFields(root, prefix) {
+    const v = (id) => (root.querySelector(id)?.value || '').trim();
+    const mode = v(`#${prefix}-mode`);
+    const out = { mode };
+    if (mode === 'http' || mode === 'tcp' || mode === 'ping') {
+      Object.assign(out, { target: v(`#${prefix}-target`), interval_sec: readDur(root, `${prefix}-interval`), timeout_sec: readDur(root, `${prefix}-timeout`) });
+      if (mode === 'http') {
+        if (!out.target) throw new Error('HTTP Active health checks need a path (health_uri), e.g. /health');
+        out.expect_status = v(`#${prefix}-status`);
+      }
+    } else if (mode === 'http_passive' || mode === 'l4_passive') {
+      Object.assign(out, { fail_duration: v(`#${prefix}-faildur`), max_fails: Number(v(`#${prefix}-maxfails`)) || 0 });
+      if (mode === 'http_passive') out.unhealthy_status = v(`#${prefix}-unhealthy`);
+    }
+    return out;
   }
 
+  // Host editor: Health tab.
   function healthTabHtml(h, gsH) {
     const hh = h.health || {};
     const g = gsH || {};
-    const dm = hostDefaultHealthMode(h, g.mode);
-    const gMode = { off: 'off', tcp: 'TCP connect', ping: 'ping', http: 'HTTP(S) request, run by Caddy' }[dm] || dm;
     const ga = (v) => `data-global="${esc(v)}"`;
     return `<fieldset class="fieldset"><legend>Backend health check</legend>
-      <p class="muted">Checks that this host's backend answers and records the results in the host's statistics. HTTP(S) checks are run by Caddy itself, so a backend going down or coming back needs no reload; TCP and ping checks are run by CMDdy. Blank fields use the global defaults from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>; each field says where its value comes from.</p>
+      <p class="muted">Checks that this host's backend answers and records the results in the host's statistics. HTTP and L4 checks run inside Caddy, so a backend going down or coming back needs no reload; TCP connect and ping are run by CMDdy. Blank fields use the defaults from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>.</p>
       <div class="form-row">
         <div class="form-group"><label>Check type</label>
-          <select id="hh-mode" ${ga(gMode)}>
-            ${opt('', `Global default (${gMode})`, hh.mode || '')}
-            ${opt('tcp', 'TCP connect to the backend port', hh.mode)}
-            ${opt('ping', 'Ping the backend host', hh.mode)}
-            ${opt('http', 'HTTP(S) request', hh.mode)}
-            ${opt('off', 'Off', hh.mode)}
+          <select id="hh-mode">
+            ${['', 'http', 'http_passive', 'l4_passive', 'tcp', 'ping', 'off'].map((m) => opt(m, m ? HEALTH_LABELS[m] : 'Inherit global', hh.mode || '')).join('')}
           </select></div>
-        <div class="form-group"><label>Target <span class="muted small">(blank = this host's upstream)</span></label>
-          <input type="text" id="hh-target" value="${esc(hh.target || '')}" placeholder="10.0.0.5:8096, https://app.lan/health or /health"></div>
       </div>
-      <div class="form-row hh-http">
-        <div class="form-group"><label>Expected status</label>
-          <input type="text" id="hh-status" value="${esc(hh.expect_status || '')}" placeholder="${esc(g.expect_status || '200-399')}" ${ga(g.expect_status || '200-399')}></div>
-        <div class="form-group"><label>Response must contain</label>
-          <input type="text" id="hh-body" value="${esc(hh.expect_body || '')}" placeholder="${esc(g.expect_body || 'ok')}" ${ga(g.expect_body || 'anything')}></div>
-      </div>
-      <p class="muted small hh-http">Caddy sends the check to each upstream with the host's upstream TLS settings, and shows the "backend down" page as soon as no upstream is healthy.</p>
-      <div class="form-row">
-        <div class="form-group"><label>Check every</label>
-          ${durField('hh-interval', hh.interval_sec || null, { placeholder: durStr(g.interval_sec || 30), min: 5, max: 86400, attrs: ga(durStr(g.interval_sec || 30)) })}</div>
-        <div class="form-group"><label>Timeout</label>
-          ${durField('hh-timeout', hh.timeout_sec || null, { placeholder: durStr(g.timeout_sec || 5), min: 1, max: 600, attrs: ga(durStr(g.timeout_sec || 5)) })}</div>
-      </div>
+      ${healthCheckFields('hh', hh, g)}
       </fieldset>
       <fieldset class="fieldset http-only">
         <legend>"Backend down" page</legend>
@@ -9329,12 +9437,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
   function readHealthTab(root) {
     const v = (id) => (root.querySelector(id)?.value || '').trim();
-    return {
-      mode: v('#hh-mode'), target: v('#hh-target'), expect_status: v('#hh-status'), expect_body: v('#hh-body'),
-      skip_tls_verify: Boolean(root.querySelector('#hh-insecure')?.checked),
-      interval_sec: readDur(root, 'hh-interval'), timeout_sec: readDur(root, 'hh-timeout'),
-      down_page: v('#hh-page'), down_after_sec: readDur(root, 'hh-after'),
-    };
+    return { ...readHealthFields(root, 'hh'), down_page: v('#hh-page'), down_after_sec: readDur(root, 'hh-after') };
   }
 
   // ========== Host export / import ==========

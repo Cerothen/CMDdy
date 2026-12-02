@@ -584,15 +584,15 @@ test('route editor has load balancing, upstreams, headers and its own health che
   await page.locator('.tab-btn[data-tab="health"]').last().click();
   await expect(page.locator('#rh-target')).toBeHidden();
   await page.selectOption('#rh-mode', 'http');
+  await expect(page.locator('#rh-status')).toBeVisible();
   await page.fill('#rh-target', '/api/health');
-  await page.fill('#rh-body', 'ok');
   await page.getByRole('button', { name: 'Add route', exact: true }).click();
   await page.locator('#host-form button[type=submit], .modal-footer-fixed button[type=submit]').last().click();
   await expect.poll(async () => ((await api(page, 'GET', `/api/hosts/${id}/routes`)).data || []).length).toBe(1);
   const route = (await api(page, 'GET', `/api/hosts/${id}/routes`)).data[0];
   expect(route.upstreams.map((u) => u.host)).toEqual(['10.0.0.20', '10.0.0.21']);
   expect(route.load_balance.policy).toBe('round_robin');
-  expect(route.health).toMatchObject({ mode: 'http', target: '/api/health', expect_body: 'ok' });
+  expect(route.health).toMatchObject({ mode: 'http', target: '/api/health' });
   await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
@@ -614,6 +614,39 @@ test('health badges show a partial outage and a sign-in outage', async ({ page }
   overall = 'auth_down';
   await page.reload();
   await expect(badge).toHaveText(/Sign-in down/);
+  await api(page, 'DELETE', `/api/hosts/${id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('health settings page groups checks by type and offers the four reload modes', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/monitoring/health');
+  await expect(page.locator('#hs-mode')).toHaveValue('tcp');
+  expect(await page.locator('#hs-mode option').evaluateAll((os) => os.map((o) => o.value))).toEqual(['tcp', 'http_passive', 'ping', 'off']);
+  for (const legend of ['HTTP Active', 'HTTP Passive', 'TCP Connect', 'Ping']) {
+    await expect(page.locator('legend', { hasText: legend }).first()).toBeVisible();
+  }
+  await expect(page.locator('#hs-path')).toHaveCount(0);
+  expect(await page.locator('#hs-autoapply option').evaluateAll((os) => os.map((o) => o.value))).toEqual(['temp_caddyfile', 'clean_only', 'apply_all', 'disabled']);
+  await expect(page.locator('#hs-autoapply')).toHaveValue('temp_caddyfile');
+  await page.selectOption('#hs-autoapply', 'apply_all');
+  await expect(page.locator('#hs-autoapply-help')).toHaveClass(/text-danger/);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('layer 4 UDP hosts only offer off and L4 passive', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const r = await api(page, 'POST', '/api/hosts', { name: 'udp-health', type: 'l4', l4_protocol: 'udp', l4_matcher: 'any', dest_host: '127.0.0.1', dest_port: '53', port_80: false, port_443: false, custom_ports: 'udp:23458' });
+  const id = r.data.id;
+  expect(r.data.health.mode || '').toBe('');
+  await page.goto('/#/sites');
+  await page.locator(`.site-card[data-id="${id}"] .btn-edit-host`).click();
+  await page.locator('.tab-btn[data-tab="health"]').first().click();
+  const visible = await page.locator('#hh-mode option').evaluateAll((os) => os.filter((o) => !o.hidden).map((o) => o.value));
+  expect(visible).toEqual(['', 'off', 'l4_passive']);
+  await expect(page.locator('#hh-mode option[value=""]')).toHaveText(/Off/);
   await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
