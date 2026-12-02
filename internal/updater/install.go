@@ -46,6 +46,7 @@ type InstallInfo struct {
 	Arch       string `json:"arch"`
 	Exe        string `json:"exe"`
 	Manager    string `json:"manager,omitempty"` // package manager of a KindPackage install
+	Helper     bool   `json:"helper,omitempty"`  // a KindPackage install updates through the root update helper
 }
 
 // built lists the OS / architecture pairs the release workflow builds archives for.
@@ -59,7 +60,7 @@ func Detect(exe string) InstallInfo {
 	in := detect(exe, runtime.GOOS, runtime.GOARCH, os.Getenv, fileExists)
 	if in.Kind == KindPackage {
 		pm := packageManager(runtime.GOOS, fileExists, filepath.Glob, os.ReadFile, func(n string) bool { _, err := exec.LookPath(n); return err == nil })
-		return packageInfo(in, pm, pm != "" && CanAdminister(), currentUser())
+		return packageInfo(in, pm, pm != "" && CanAdminister(), HelperReady(SpoolDir), currentUser())
 	}
 	if in.SelfUpdate {
 		if err := writable(filepath.Dir(exe)); err != nil {

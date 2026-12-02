@@ -341,15 +341,33 @@ func TestPackageManagerAndAssets(t *testing.T) {
 
 func TestPackageInfoPermission(t *testing.T) {
 	in := InstallInfo{Kind: KindPackage}
-	got := packageInfo(in, PMDpkg, false, "cmddy")
-	if got.SelfUpdate || !strings.Contains(got.Reason, "lacks the permission") || got.Manager != PMDpkg {
+	got := packageInfo(in, PMDpkg, false, false, "cmddy")
+	if got.SelfUpdate || !strings.Contains(got.Reason, "update helper") || got.Manager != PMDpkg {
 		t.Errorf("no permission: %+v", got)
 	}
-	if got := packageInfo(in, PMDpkg, true, "root"); !got.SelfUpdate || got.Reason != "" {
+	if got := packageInfo(in, PMDpkg, true, false, "root"); !got.SelfUpdate || got.Reason != "" || got.Helper {
 		t.Errorf("root: %+v", got)
 	}
-	if got := packageInfo(in, "", true, "root"); got.SelfUpdate {
+	if got := packageInfo(in, PMDpkg, false, true, "cmddy"); !got.SelfUpdate || got.Reason != "" || !got.Helper {
+		t.Errorf("helper: %+v", got)
+	}
+	if got := packageInfo(in, PMDpkg, true, true, "root"); got.Helper {
+		t.Errorf("root updates directly, not through the helper: %+v", got)
+	}
+	if got := packageInfo(in, "", true, true, "root"); got.SelfUpdate {
 		t.Errorf("unknown manager must not self-update: %+v", got)
+	}
+}
+
+func TestPackageNameCommand(t *testing.T) {
+	for _, pm := range []string{PMDpkg, PMRpm, PMPacman, PMPkg} {
+		argv := PackageNameCommand(pm, "/x/f")
+		if len(argv) == 0 || !strings.Contains(strings.Join(argv, " "), "/x/f") {
+			t.Errorf("%s: %v", pm, argv)
+		}
+	}
+	if VerifyPackageName(PMApk, "/x/f") != nil {
+		t.Error("apk has no name check and must pass")
 	}
 }
 
