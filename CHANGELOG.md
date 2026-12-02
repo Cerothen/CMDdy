@@ -7,6 +7,19 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.1242] - 2026-12-02
+
+### Added
+- Bulk export, re-issue and delete for stored certificates.
+- Upload a validated Caddy executable or download the official one (Settings > Caddy and the setup guide).
+- Cancel a running Caddy build.
+
+### Changed
+- Certificate and Caddy binary rows show two buttons and a menu.
+- Caddy binaries table moved to Settings > Caddy (paged, in-use pinned, modules per binary); Build Center cards removed.
+- Builds show in the build notification with a log dialog.
+- Default health check is HTTP (run by Caddy); layer 4: TCP for TCP hosts, off for UDP hosts.
+
 ## [2026.12.02.0439] - 2026-12-02
 
 ### Fixed

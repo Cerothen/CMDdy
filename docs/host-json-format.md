@@ -157,11 +157,11 @@ Evaluated for every request **before** any route or target, in this order: fail2
 
 ### 4.6 Health check (host)
 
-`health` (HostHealth). All zero values mean "use the global health settings" (global default: TCP check every 30 s, timeout 5 s, down page after 120 s).
+`health` (HostHealth). All zero values mean "use the global health settings" (global default: HTTP check run by Caddy every 30 s, timeout 5 s, down page after 120 s; layer 4 hosts get TCP for the `tcp` transport and no check for `udp`).
 
 | Field | Type | Notes |
 |---|---|---|
-| `mode` | string | `""` = global default (only applies when the host has a backend), `off`, `tcp`, `ping` (ICMP), `http`. TCP and ping are run by CMDdy; HTTP checks are run by Caddy inside `reverse_proxy` (active health checks, unhealthy upstreams are taken out of rotation). |
+| `mode` | string | `""` = global default (only applies when the host has a backend; for layer 4 hosts HTTP becomes TCP, and `udp` hosts are off), `off`, `tcp`, `ping` (ICMP), `http`. TCP and ping are run by CMDdy; HTTP checks are run by Caddy inside `reverse_proxy` (active health checks, unhealthy upstreams are taken out of rotation). |
 | `target` | string | `""` = the host's upstream(s). Otherwise `host:port`, a host, or for `http` a URL (`https://…`) or a path (`/healthz`). An HTTP target that is not a URL or `/path` is rejected. |
 | `expect_status` | string | `200`, `200-399`, `2xx`, or comma lists like `200,204`. `""` = global (`200-399`). |
 | `expect_body` | string | Text the response must contain. |
