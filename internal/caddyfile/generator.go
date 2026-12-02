@@ -2003,14 +2003,7 @@ func (g *Generator) writeReverseProxyFull(buf *strings.Builder, scheme, host, po
 		}
 	}
 
-	var upstreams []string
-	for _, hst := range parseCSV(host) {
-		u := fmt.Sprintf("%s://%s", scheme, hst)
-		if port != "" && !strings.Contains(strings.TrimPrefix(hst, "["), "]:") && strings.Count(hst, ":") == 0 {
-			u = fmt.Sprintf("%s:%s", u, port)
-		}
-		upstreams = append(upstreams, u)
-	}
+	upstreams, tlsOn80 := upstreamAddrs(scheme, host, port)
 
 	lines := lbLines(lb, len(upstreams))
 	if websocket {
@@ -2032,15 +2025,9 @@ func (g *Generator) writeReverseProxyFull(buf *strings.Builder, scheme, host, po
 	if ph.XRealIP {
 		lines = append(lines, "header_up X-Real-IP {remote_host}")
 	}
-	if ph.XForwardedFor {
-		lines = append(lines, "header_up X-Forwarded-For {remote_host}")
-	}
-	if ph.XForwardedProto {
-		lines = append(lines, "header_up X-Forwarded-Proto {scheme}")
-	}
-	if ph.XForwardedHost {
-		lines = append(lines, "header_up X-Forwarded-Host {host}")
-	}
+	// X-Forwarded-For, -Proto and -Host are sent by Caddy itself (from the client, or
+	// passed on from trusted proxies), so their switches need no header_up line; Caddy
+	// warns that one is unnecessary.
 	if ph.XForwardedPort {
 		lines = append(lines, "header_up X-Forwarded-Port {server_port}")
 	}
@@ -2069,7 +2056,12 @@ func (g *Generator) writeReverseProxyFull(buf *strings.Builder, scheme, host, po
 			lines = append(lines, "header_down "+t)
 		}
 	}
-	if ph.TLSInsecureSkipVerify && scheme == "https" {
+	switch {
+	case tlsOn80 && ph.TLSInsecureSkipVerify:
+		lines = append(lines, "transport http {\n\ttls\n\ttls_insecure_skip_verify\n}")
+	case tlsOn80:
+		lines = append(lines, "transport http {\n\ttls\n}")
+	case ph.TLSInsecureSkipVerify && scheme == "https":
 		lines = append(lines, "transport http {\n\ttls_insecure_skip_verify\n}")
 	}
 	lines = append(lines, healthLines...)
@@ -2085,6 +2077,39 @@ func (g *Generator) writeReverseProxyFull(buf *strings.Builder, scheme, host, po
 		}
 	}
 	buf.WriteString(indent + "}\n")
+}
+
+// upstreamAddrs builds the reverse_proxy upstream addresses. Caddy rejects http:// on
+// port 443 and https:// on port 80, so those are written without a scheme: plain HTTP
+// is Caddy's default, and HTTPS on port 80 gets "transport http { tls }" (tlsOn80).
+// The scheme is left off every address then, since Caddy wants them all alike.
+func upstreamAddrs(scheme, host, port string) (addrs []string, tlsOn80 bool) {
+	type up struct{ host, port string }
+	var ups []up
+	clash := false
+	for _, hst := range parseCSV(host) {
+		u := up{host: hst}
+		if port != "" && !strings.Contains(strings.TrimPrefix(hst, "["), "]:") && strings.Count(hst, ":") == 0 {
+			u.port = port
+		} else if i := strings.LastIndex(hst, ":"); i > 0 && (!strings.HasPrefix(hst, "[") || strings.Contains(hst, "]:")) {
+			u.host, u.port = hst[:i], hst[i+1:]
+		}
+		if (scheme == "http" && u.port == "443") || (scheme == "https" && u.port == "80") {
+			clash = true
+		}
+		ups = append(ups, u)
+	}
+	for _, u := range ups {
+		a := u.host
+		if u.port != "" {
+			a += ":" + u.port
+		}
+		if !clash {
+			a = scheme + "://" + a
+		}
+		addrs = append(addrs, a)
+	}
+	return addrs, clash && scheme == "https"
 }
 
 func (g *Generator) writeStaticSite(buf *strings.Builder, rootDir string, browse bool, indent string) {
