@@ -7,6 +7,20 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.2227] - 2026-12-02
+
+### Added
+- Sites & Routes Features filter, clickable hostnames, foldable Layer 4 / HTTP(S) groups.
+- Backend Health widget Open button; `hostnames`, `tls_mode` and `type` in /api/health/summary rows; `route_features` on /api/hosts items.
+
+### Changed
+- Host feature badges only for host-set (non-inherited, enabled) settings; route-only features get one route-coloured badge.
+
+### Fixed
+- /api/access-usage counts items linked by a route's own access settings.
+- Auto table filters survive refreshes; dashboard widget removal page error.
+- Caddy health checks use the `health_headers` block for the Host header.
+
 ## [2026.12.02.2033] - 2026-12-02
 
 ### Added
