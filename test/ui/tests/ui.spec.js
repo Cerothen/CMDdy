@@ -650,3 +650,30 @@ test('layer 4 UDP hosts only offer off and L4 passive', async ({ page }) => {
   await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('a row menu on Sites & Routes stays open across background refreshes', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.addInitScript(() => localStorage.setItem('cmddy_refresh_ms', '2000'));
+  await signIn(page);
+  const r = await api(page, 'POST', '/api/hosts', { name: 'menu-host', hostnames: `menu-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
+  const id = r.data.id;
+  let polls = 0;
+  await page.route('**/api/health', (route) => {
+    polls += 1;
+    const overall = polls % 2 ? 'up' : 'partial';
+    route.fulfill({ json: { [id]: { host_id: id, mode: 'tcp', state: 'up', checked_by: 'cmddy', overall,
+      routes: overall === 'partial' ? [{ route_id: 9, path: '/api/*', state: 'down' }] : [] } } });
+  });
+  await page.goto('/#/sites');
+  const card = page.locator(`.site-card[data-id="${id}"]`);
+  await card.locator('.menu-btn').click();
+  const menu = page.locator(`#host-menu-${id}`);
+  await expect(menu).toBeVisible();
+  const start = polls;
+  await expect.poll(() => polls - start, { timeout: 15000 }).toBeGreaterThanOrEqual(3);
+  await expect(card.locator('.health-badge')).toBeVisible(); // updated in place
+  await expect(menu).toBeVisible();
+  await expect(card.locator('.menu-btn')).toHaveAttribute('aria-expanded', 'true');
+  await api(page, 'DELETE', `/api/hosts/${id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

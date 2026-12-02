@@ -1387,3 +1387,4 @@ option:disabled { color: var(--text-muted); }
   .ep-table td.ep-notecol { order: 5; flex: 1 1 100%; min-width: 0; }
   .ep-table tr.ep-empty td { flex: 1 1 100%; }
 }
+.site-live-health { display: contents; }

@@ -3532,8 +3532,22 @@
 
     const grouped = hosts.some(isL4Host) && hosts.some((x) => !isL4Host(x));
     const show = state.siteListPrefs;
-    listEl.innerHTML = hosts.map((h, idx) => {
+    // Live values (health badge, traffic stats) sit in their own wrappers so a refresh
+    // updates them in place. The rest of a card only changes with the host itself: while
+    // it stays the same (same signature), cards, their buttons and any open row menu are
+    // kept, so polling never closes a menu the user is about to click.
+    const liveHealth = (h) => healthBadge((healthMap || {})[h.id], false);
+    const liveStats = (h) => {
       const s = h.stats;
+      return !show.stats ? '' : s && h.type !== 'l4' ? `<div class="site-stats">
+              <span title="Requests">&#8645; ${formatNum(s.accesses)} req</span>
+              <span title="Bandwidth sent">&#8681; ${formatBytes(s.bandwidth)}</span>
+              <span title="Server errors (5xx)" class="${s.errors ? 'warn' : ''}">&#9888; ${formatNum(s.errors)} err</span>
+              <span title="Average latency">&#9201; ${formatMs(s.avg_latency_ms)}</span>
+              <span title="Last request">${esc(relTime(s.last_access))}</span>
+            </div>` : (h.type === 'l4' ? '' : '<div class="site-stats muted">No traffic recorded yet</div>');
+    };
+    const cardHtml = (h, idx, live) => {
       const head = !grouped || (idx > 0 && isL4Host(hosts[idx - 1]) === isL4Host(h)) ? '' : (isL4Host(h)
         ? '<div class="site-group-head" data-group="l4"><strong>Layer 4 (TCP/UDP)</strong> <span class="muted small">Matched first on every port they share with HTTP sites; unmatched connections continue to the HTTP(S) hosts below.</span></div>'
         : '<div class="site-group-head" data-group="http"><strong>HTTP(S)</strong></div>');
@@ -3541,9 +3555,9 @@
       return `${head}
         <div class="site-card ${h.pending ? 'pending' : ''} ${h.enabled ? '' : 'disabled'} ${h.color ? 'has-color' : ''}" data-id="${h.id}"
              data-search="${esc(search)}" style="${h.color ? `--host-color:${esc(h.color)}` : ''}" ${h.can_edit ? 'draggable="true"' : ''}>
-          ${h.can_edit ? `<input type="checkbox" class="bulk-sel" data-id="${h.id}" title="Select for bulk actions" ${checked(state.selectedHosts.has(h.id))}><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>` : '<span class="drag-spacer"></span>'}
+          ${h.can_edit ? `<input type="checkbox" class="bulk-sel" data-id="${h.id}" title="Select for bulk actions" ${live ? checked(state.selectedHosts.has(h.id)) : ''}><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>` : '<span class="drag-spacer"></span>'}
           <div class="site-info">
-            <div class="site-title"><span class="order-num">${idx + 1}</span><span class="site-name">${esc(h.name)}</span>${hostBadges(h, show)}${healthBadge((healthMap || {})[h.id], false)}</div>
+            <div class="site-title"><span class="order-num">${idx + 1}</span><span class="site-name">${esc(h.name)}</span>${hostBadges(h, show)}<span class="site-live-health">${live ? liveHealth(h) : ''}</span></div>
             <div class="site-meta">
               <span class="mono">${esc(h.hostnames || (h.type === 'l4' ? '(any)' : ':80'))}</span>
               ${show.ports ? `<span class="site-ports">Ports: ${esc(hostPorts(h).join(', ') || 'default')}</span>` : ''}
@@ -3551,13 +3565,7 @@
             </div>
             ${h.notes && show.notes ? `<div class="site-notes">${esc(h.notes)}</div>` : ''}
             ${show.routes && (h.routes || []).length ? `<div class="site-routes">${h.routes.map((rt) => siteRouteHtml(rt, show)).join('')}</div>` : ''}
-            ${!show.stats ? '' : s && h.type !== 'l4' ? `<div class="site-stats">
-              <span title="Requests">&#8645; ${formatNum(s.accesses)} req</span>
-              <span title="Bandwidth sent">&#8681; ${formatBytes(s.bandwidth)}</span>
-              <span title="Server errors (5xx)" class="${s.errors ? 'warn' : ''}">&#9888; ${formatNum(s.errors)} err</span>
-              <span title="Average latency">&#9201; ${formatMs(s.avg_latency_ms)}</span>
-              <span title="Last request">${esc(relTime(s.last_access))}</span>
-            </div>` : (h.type === 'l4' ? '' : '<div class="site-stats muted">No traffic recorded yet</div>')}
+            <div class="site-live-stats">${live ? liveStats(h) : ''}</div>
           </div>
           <div class="site-actions">
             ${h.can_edit ? '<button type="button" class="btn btn-warning btn-sm btn-insert-before hidden" title="Move the selected hosts to just above this one">Insert before</button>' : ''}
@@ -3578,7 +3586,26 @@
             ], 'Actions')}
           </div>
         </div>`;
-    }).join('');
+    };
+    const sig = hosts.map((h, idx) => cardHtml(h, idx, false)).join('');
+    if (listEl.dataset.sig === sig && listEl.querySelector('.site-card')) {
+      hosts.forEach((h) => {
+        const card = listEl.querySelector(`.site-card[data-id="${h.id}"]`);
+        if (!card) return;
+        const hEl = card.querySelector('.site-live-health');
+        const sEl = card.querySelector('.site-live-stats');
+        const hv = liveHealth(h);
+        const sv = liveStats(h);
+        if (hEl && hEl.innerHTML !== hv) hEl.innerHTML = hv;
+        if (sEl && sEl.innerHTML !== sv) sEl.innerHTML = sv;
+      });
+      return;
+    }
+    // The host list changed: re-render, reopening the row menu that was open.
+    const openMenu = listEl.querySelector('.menu-pop:not(.hidden)');
+    const openMenuId = openMenu ? openMenu.id : '';
+    listEl.innerHTML = hosts.map((h, idx) => cardHtml(h, idx, true)).join('');
+    listEl.dataset.sig = sig;
 
     hosts.forEach((h, idx) => {
       const card = listEl.querySelector(`.site-card[data-id="${h.id}"]`);
@@ -3629,6 +3656,14 @@
     });
 
     bindMenus(listEl);
+    if (openMenuId) {
+      const pop = document.getElementById(openMenuId);
+      if (pop && listEl.contains(pop)) {
+        pop.classList.remove('hidden');
+        const b = pop.parentElement.querySelector('.menu-btn');
+        if (b) b.setAttribute('aria-expanded', 'true');
+      }
+    }
     bindHostDrag(listEl, hosts);
     // Drop selections of hosts that no longer exist.
     const ids = new Set(hosts.map((h) => h.id));
