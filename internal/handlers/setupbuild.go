@@ -195,7 +195,7 @@ func (h *Handler) handleBuildCaddy(w http.ResponseWriter, r *http.Request) {
 // database so the wizard is not shown again.
 func (h *Handler) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	if !h.CaddyAvailable() {
-		middleware.ErrorResponse(w, http.StatusConflict, "build Caddy first: the first setup step can't be skipped")
+		middleware.ErrorResponse(w, http.StatusConflict, "add Caddy first (build, upload or download it): the first setup step can't be skipped")
 		return
 	}
 	if !h.isInstalled() {
