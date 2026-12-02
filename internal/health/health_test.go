@@ -33,6 +33,7 @@ func TestStatusSpec(t *testing.T) {
 
 func TestEffective(t *testing.T) {
 	gs := models.DefaultHealthSettings()
+	gs.Mode = models.HealthTCP
 	h := &models.Host{ID: 1, Enabled: true, Type: "reverse_proxy", DestScheme: "https", DestHost: "10.0.0.5, 10.0.0.6:9000", DestPort: "8443"}
 	c := Effective(h, gs)
 	if c.Mode != "tcp" || strings.Join(c.Targets, ",") != "10.0.0.5:8443,10.0.0.6:9000" {
@@ -94,6 +95,7 @@ func TestProbesAndMonitor(t *testing.T) {
 	id, _ := db.CreateHost(&models.Host{Name: "Emby", Hostnames: "emby.example.com", Type: "reverse_proxy", Enabled: true, DestScheme: "http", DestHost: host, DestPort: port,
 		Health: models.HostHealth{DownAfterSec: 1}})
 	gs := models.DefaultHealthSettings()
+	gs.Mode = models.HealthTCP // checked by CMDdy, not Caddy
 	gs.FailThreshold = 1
 	_ = db.SaveHealthSettings(gs)
 	rec := hoststats.New(db)
@@ -133,5 +135,34 @@ func TestProbesAndMonitor(t *testing.T) {
 	_, tot, _ := rec.History(id, "hour")
 	if tot.HcOK != 1 || tot.HcFail != 2 {
 		t.Fatalf("health stats %+v", tot)
+	}
+}
+
+// The built-in default is an HTTP check run by Caddy; layer 4 hosts that follow it get
+// TCP (TCP transport) or no check (UDP). Explicit host settings are left alone.
+func TestDefaultModes(t *testing.T) {
+	gs := models.DefaultHealthSettings()
+	if gs.Mode != models.HealthHTTP || (models.HealthSettings{}).Normalized().Mode != models.HealthHTTP {
+		t.Fatalf("default mode %q", gs.Mode)
+	}
+	web := &models.Host{Enabled: true, Type: "reverse_proxy", DestScheme: "http", DestHost: "10.0.0.5", DestPort: "8080"}
+	if c := Effective(web, gs); c.Mode != models.HealthHTTP || !c.ByCaddy {
+		t.Errorf("proxy host: %+v", c)
+	}
+	tcp := &models.Host{Enabled: true, Type: "l4", L4Protocol: "tcp", DestHost: "10.0.0.6", DestPort: "5432"}
+	if c := Effective(tcp, gs); c.Mode != models.HealthTCP || strings.Join(c.Targets, ",") != "10.0.0.6:5432" {
+		t.Errorf("l4 tcp host: %+v", c)
+	}
+	udp := &models.Host{Enabled: true, Type: "l4", L4Protocol: "udp", DestHost: "10.0.0.7", DestPort: "53"}
+	if c := Effective(udp, gs); c.Mode != models.HealthOff {
+		t.Errorf("l4 udp host: %+v", c)
+	}
+	udp.Health.Mode = models.HealthPing // an explicit choice wins
+	if c := Effective(udp, gs); c.Mode != models.HealthPing {
+		t.Errorf("explicit ping on udp host: %+v", c)
+	}
+	gs.Mode = models.HealthOff
+	if c := Effective(tcp, gs); c.Mode != models.HealthOff {
+		t.Errorf("global off should stay off for l4: %+v", c)
 	}
 }

@@ -4758,7 +4758,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     ['#h-fail2ban', '#h-crowdsec', '#h-thr-override'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncF2B); });
     const syncHealth = () => {
-      const m = $('#hh-mode').value || (gsHealth && gsHealth.mode) || 'tcp';
+      const m = $('#hh-mode').value || (gsHealth && gsHealth.mode) || 'http';
       ov.$$('.hh-http').forEach((el) => el.classList.toggle('hidden', m !== 'http'));
       ov.$$('.hh-probe').forEach((el) => el.classList.toggle('hidden', m === 'http'));
     };
@@ -7817,7 +7817,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <a class="btn btn-secondary btn-sm" href="/api/health/preview" target="_blank" rel="noopener">Preview down page</a></div>
           <div class="form-row">
             <div class="form-group"><label>Default check</label>
-              <select id="hs-mode">${opt('tcp', 'TCP connect to the backend port', hs.mode)}${opt('ping', 'Ping the backend host', hs.mode)}${opt('http', 'HTTP(S) request', hs.mode)}${opt('off', 'Off (only hosts that turn it on)', hs.mode)}</select></div>
+              <select id="hs-mode">${opt('http', 'HTTP(S) request, run by Caddy (default)', hs.mode)}${opt('tcp', 'TCP connect to the backend port', hs.mode)}${opt('ping', 'Ping the backend host', hs.mode)}${opt('off', 'Off (only hosts that turn it on)', hs.mode)}</select>
+              <p class="muted small">Layer 4 hosts get a TCP connect check instead of HTTP; UDP layer 4 hosts are not checked unless they turn it on.</p></div>
             <div class="form-group"><label>Check every</label>${durField('hs-interval', hs.interval_sec, { min: 5, max: 86400, placeholder: '30s' })}</div>
             <div class="form-group"><label>Timeout</label>${durField('hs-timeout', hs.timeout_sec, { min: 1, max: 600, placeholder: '5s' })}</div>
             <div class="form-group"><label>Failed checks before "down"</label><input type="number" id="hs-fails" min="1" max="20" value="${esc(hs.fail_threshold)}"></div>
@@ -9272,10 +9273,19 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // Host editor: Health tab.
+  // The global default check as a host gets it: layer 4 hosts get TCP instead of HTTP,
+  // and UDP ones are not checked (mirrors l4DefaultMode on the server).
+  function hostDefaultHealthMode(h, mode) {
+    if (!h || h.type !== 'l4' || mode === 'off') return mode;
+    if (String(h.l4_protocol || '').toLowerCase() === 'udp') return 'off';
+    return mode === 'http' ? 'tcp' : mode;
+  }
+
   function healthTabHtml(h, gsH) {
     const hh = h.health || {};
     const g = gsH || {};
-    const gMode = { off: 'off', tcp: 'TCP connect', ping: 'ping', http: 'HTTP(S) request' }[g.mode] || g.mode;
+    const dm = hostDefaultHealthMode(h, g.mode);
+    const gMode = { off: 'off', tcp: 'TCP connect', ping: 'ping', http: 'HTTP(S) request, run by Caddy' }[dm] || dm;
     const ga = (v) => `data-global="${esc(v)}"`;
     return `<fieldset class="fieldset"><legend>Backend health check</legend>
       <p class="muted">Checks that this host's backend answers and records the results in the host's statistics. HTTP(S) checks are run by Caddy itself, so a backend going down or coming back needs no reload; TCP and ping checks are run by CMDdy. Blank fields use the global defaults from <a href="#/monitoring/health">Monitoring &rarr; Health checks</a>; each field says where its value comes from.</p>

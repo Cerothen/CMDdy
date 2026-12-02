@@ -99,6 +99,7 @@ func Effective(h *models.Host, gs models.HealthSettings) Config {
 		if target == "" && (h.Type == "static" || h.Type == "custom" || strings.TrimSpace(h.DestHost) == "") {
 			c.Mode = models.HealthOff
 		}
+		c.Mode = l4DefaultMode(h, c.Mode)
 	}
 	if !h.Enabled {
 		c.Mode = models.HealthOff
@@ -189,6 +190,22 @@ func Effective(h *models.Host, gs models.HealthSettings) Config {
 		c.ByCaddy = false
 	}
 	return c
+}
+
+// l4DefaultMode adapts the global default check to a layer 4 host: an HTTP request
+// means nothing to a raw TCP service, so TCP hosts get a TCP connect check, and UDP
+// hosts (nothing to connect to) are not checked. Other hosts keep mode.
+func l4DefaultMode(h *models.Host, mode string) string {
+	if h.Type != "l4" || mode == models.HealthOff {
+		return mode
+	}
+	if strings.EqualFold(strings.TrimSpace(h.L4Protocol), "udp") {
+		return models.HealthOff
+	}
+	if mode == models.HealthHTTP {
+		return models.HealthTCP
+	}
+	return mode
 }
 
 // PageEnabledFor reports whether the generated Caddyfile should include the down-page
