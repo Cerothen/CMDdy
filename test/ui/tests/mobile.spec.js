@@ -14,8 +14,13 @@ test('phone: the open menu scrolls with the page so browser bars can fold away',
   const css = await sb.evaluate((el) => { const c = getComputedStyle(el); return { pos: c.position, ov: c.overflowY }; });
   expect(css.pos).toBe('absolute');
   expect(css.ov).toBe('visible');
-  // The whole menu, footer included, is reachable by scrolling the document.
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  // The whole menu, footer included, is reachable by scrolling the document
+  // (the page itself may be taller than the menu, so scroll to the footer, not the end).
+  const y = await page.locator('.sidebar-footer').evaluate((el) => {
+    window.scrollTo(0, el.getBoundingClientRect().bottom + window.scrollY - window.innerHeight);
+    return window.scrollY;
+  });
+  expect(y).toBeGreaterThan(0);
   await expect(page.locator('.sidebar-footer')).toBeInViewport();
   await page.locator('#sidebar-backdrop').click({ position: { x: PHONE.width - 10, y: 100 } });
   await expect(sb).not.toHaveClass(/\bopen\b/);
