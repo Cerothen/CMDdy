@@ -2019,13 +2019,28 @@
     document.getElementById('st-sub').textContent = t.reconnects ? `${sub} · ${t.reconnects} reconnect${t.reconnects === 1 ? '' : 's'}` : sub;
   }
 
+  // On phones the open menu is pinned to the viewport and the page behind it is locked,
+  // so it can't be scrolled away; the lock is lifted (and the scroll position restored)
+  // as soon as it closes, so normal page scrolling still lets browser bars fold away.
+  const phoneNav = window.matchMedia ? window.matchMedia('(max-width: 820px)') : null;
+  function lockPage(lock) {
+    const b = document.body;
+    if (lock && !b.classList.contains('nav-locked')) {
+      b.dataset.navY = String(window.scrollY);
+      b.style.top = `-${window.scrollY}px`;
+      b.classList.add('nav-locked');
+    } else if (!lock && b.classList.contains('nav-locked')) {
+      const y = Number(b.dataset.navY || 0);
+      b.classList.remove('nav-locked');
+      b.style.top = '';
+      window.scrollTo(0, y);
+    }
+  }
   function setSidebarOpen(open) {
     const sb = document.getElementById('sidebar');
-    // On phones the open menu scrolls with the page (not inside itself) so mobile
-    // browsers can fold their address and navigation bars away; start it where the user is.
-    if (open) sb.style.setProperty('--sb-top', `${window.scrollY}px`);
     sb.classList.toggle('open', open);
     document.getElementById('sidebar-backdrop').classList.toggle('show', open);
+    lockPage(open && Boolean(phoneNav && phoneNav.matches));
   }
 
   function setSidebarCollapsed(collapsed) {
@@ -11267,6 +11282,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (ll) { ll.innerHTML = languageSelectHtml('login-lang-select'); bindLanguageSelect('login-lang-select'); }
     document.getElementById('sidebar-toggle').onclick = () => setSidebarOpen(!document.getElementById('sidebar').classList.contains('open'));
     document.getElementById('sidebar-backdrop').onclick = () => setSidebarOpen(false);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.getElementById('sidebar').classList.contains('open')) setSidebarOpen(false); });
+    if (phoneNav && phoneNav.addEventListener) phoneNav.addEventListener('change', () => { if (!phoneNav.matches) setSidebarOpen(false); });
     document.getElementById('sidebar-collapse').onclick = () => setSidebarCollapsed(!document.getElementById('app-shell').classList.contains('sidebar-collapsed'));
     setSidebarCollapsed(localStorage.getItem('cmddy_sidebar_collapsed') === '1');
     document.getElementById('sc-apply').onclick = (e) => applyConfig(e.target);
