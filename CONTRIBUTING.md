@@ -6,6 +6,11 @@
 2. Work on a branch and open a pull request against `main`. CI must pass before it is merged.
 3. Keep each pull request to one change, with tests for new behaviour.
 
+## Web UI
+
+Changes to the web UI follow [STYLEGUIDE.md](STYLEGUIDE.md) (layout, casing, theme tokens,
+validation, tables, responsive rules). Its checklist (§10) is the review list for new UI.
+
 ## Commit messages
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):
