@@ -9883,10 +9883,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   async function openHostStats(host) {
     const ov = openOverlay(`Statistics: ${esc(host.name)}`, `
       <div class="tabs" id="st-ranges">${STAT_RANGES.map(([k, l]) => `<button type="button" class="tab-btn" data-range="${k}">${esc(l)}</button>`).join('')}</div>
-      <div id="st-body"><p class="muted">Loading...</p></div>
-      ${host.type !== 'l4' ? `<details class="fieldset tester-box" id="st-why"><summary><strong>Why was this blocked?</strong> <span class="muted small">Test which rule lets a request through or blocks it</span></summary>
-        ${requestTesterHtml('st-t')}</details>` : ''}`, { xl: true });
-    bindRequestTester(ov.el, 'st-t', () => host.id);
+      <div id="st-body"><p class="muted">Loading...</p></div>`, { xl: true });
     let current = 'day';
     let timer = null;
     const load = async () => {

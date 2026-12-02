@@ -1,6 +1,6 @@
 // "Why was this blocked?" placement, request quick-ban and the compact plugin table.
 const { test, expect } = require('@playwright/test');
-const { signIn } = require('./helpers');
+const { signIn, api } = require('./helpers');
 
 const result = {
   verdict: 'Blocked by GeoIP country filter', ip: '203.0.113.9', path: '/admin', method: 'GET', host_name: 'Shop',
@@ -76,4 +76,13 @@ test('build page plugin table keeps each plugin on one compact row', async ({ pa
   await expect(row).toBeVisible();
   const h = await row.evaluate((el) => el.getBoundingClientRect().height);
   expect(h).toBeLessThan(40);
+});
+
+test('host statistics popup has no "Why was this blocked?" tester', async ({ page }) => {
+  await signIn(page);
+  const id = (await api(page, 'POST', '/api/hosts', { name: `stats-nowhy-${Date.now()}`, hostnames: `nowhy-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' })).data.id;
+  await page.goto('/#/sites');
+  await page.locator(`.site-card[data-id="${id}"] .btn-stats-host`).click();
+  await expect(page.locator('#st-ranges')).toBeVisible();
+  await expect(page.locator('#st-why')).toHaveCount(0);
 });

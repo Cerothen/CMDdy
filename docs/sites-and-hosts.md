@@ -28,7 +28,7 @@ global one:
 | **Routes** | Path routes inside this host ([Routes](routes.md)) |
 | **Certificates & TLS** | Certificate source, TLS versions, Force HTTPS, HSTS ([Certificates and TLS](certificates-tls.md)) |
 | **Access Control** | LAN only, IP lists, access lists, basic auth, forward auth, caddy-security, rate limits ([Access control](access-control.md)) |
-| **Threat Blocking** | fail2ban, CrowdSec, web firewall and GeoIP ([Threat blocking](threat-blocking.md)); the "why was this blocked" tester is on the host's Statistics popup |
+| **Threat Blocking** | fail2ban, CrowdSec, web firewall and GeoIP ([Threat blocking](threat-blocking.md)); the "why was this blocked" tester is on the Dashboard, Threat Blocking overview and Request history |
 | **Monitoring** | Health check, down page, maintenance, request history, statistics API ([Monitoring](monitoring.md)) |
 | **Notes & Tags** | Colour, notes, security tags |
 | **Advanced (Code)** | Your own Caddyfile lines, and "Show where each line comes from" |
