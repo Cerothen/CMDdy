@@ -1910,6 +1910,16 @@ func (db *DB) CreateBan(b *models.Ban) (int64, error) {
 	return res.LastInsertId()
 }
 
+// SetBanExpiry changes when an active ban ends (nil = never).
+func (db *DB) SetBanExpiry(id int64, exp *time.Time) error {
+	var v interface{}
+	if exp != nil {
+		v = exp.UTC()
+	}
+	_, err := db.conn.Exec(`UPDATE bans SET expires_at = ? WHERE id = ? AND unbanned_at IS NULL`, v, id)
+	return err
+}
+
 // Unban lifts every active ban of ip (hostID < 0 = any host) and returns how many were lifted.
 func (db *DB) Unban(ip string, hostID int64, by string) (int64, error) {
 	q := `UPDATE bans SET unbanned_at = ?, unbanned_by = ? WHERE ip = ? AND unbanned_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`
