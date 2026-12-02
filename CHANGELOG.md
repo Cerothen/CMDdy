@@ -7,6 +7,11 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.0229] - 2026-12-02
+
+### Fixed
+- Phone tab bars no longer cover page content.
+
 ## [2026.12.02.0207] - 2026-12-02
 
 ### Added
