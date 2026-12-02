@@ -45,13 +45,14 @@ func TestAdminMalformedWrites(t *testing.T) {
 	h, mux := routeTestServer(t)
 	ck := login(t, mux, "superadmin", "secret123")
 	skip := map[string]bool{
-		"POST /api/logout":          true,
-		"POST /api/caddy/start":     true, // starts processes
-		"POST /api/caddy/stop":      true,
-		"POST /api/caddy/reload":    true,
-		"POST /api/updates/install": true,
-		"POST /api/updates/check":   true, // network
-		"POST /api/geoip/download":  true,
+		"POST /api/logout":                  true,
+		"POST /api/caddy/start":             true, // starts processes
+		"POST /api/caddy/stop":              true,
+		"POST /api/caddy/reload":            true,
+		"POST /api/updates/install":         true,
+		"POST /api/updates/check":           true, // network
+		"POST /api/geoip/download":          true,
+		"POST /api/caddy/binaries/download": true, // network
 	}
 	for _, r := range h.routes {
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || skip[r.Method+" "+r.Path] ||
