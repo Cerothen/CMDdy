@@ -22,12 +22,16 @@ if [ "$1" = "configure" ]; then
 	fi
 	chown root:cmddy /etc/cmddy/config.yaml
 	chmod 0640 /etc/cmddy/config.yaml
+	# Update helper: CMDdy drops update requests in the spool; root reports in the status folder.
+	install -d -o root -g cmddy -m 0770 /var/spool/cmddy-update
+	install -d -o root -g root -m 0755 /var/lib/cmddy-update
 
 	if [ -d /run/systemd/system ]; then
 		systemctl daemon-reload >/dev/null 2>&1 || true
 		if [ -z "$2" ]; then
 			systemctl enable cmddy.service >/dev/null 2>&1 || true
 		fi
+		systemctl enable --now cmddy-update.path >/dev/null 2>&1 || true
 		if systemctl is-active --quiet caddy.service 2>/dev/null; then
 			echo "Note: the distribution's caddy.service is running and holds ports 80 and 443."
 			echo "CMDdy runs Caddy itself; stop it with: sudo systemctl disable --now caddy"

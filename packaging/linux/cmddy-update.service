@@ -1,0 +1,13 @@
+# CMDdy's root update helper, started by cmddy-update.path. It takes the requested
+# release tag, downloads that release from GitHub itself, checks it against the release's
+# SHA256SUMS and that it is the cmddy package, installs it with the package manager and
+# restarts cmddy.service. The result goes to /var/lib/cmddy-update/status.json.
+[Unit]
+Description=CMDdy: install an update requested from the web UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/cmddy --apply-update-request
+TimeoutStartSec=20min
