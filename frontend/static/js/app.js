@@ -264,8 +264,356 @@
     });
   }
   new window.MutationObserver((muts) => {
-    muts.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) linkLabels(n); }));
+    muts.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) { linkLabels(n); enhanceUI(n); } }));
   }).observe(document.documentElement, { childList: true, subtree: true });
+
+  // ========== Shared UI primitives (see STYLEGUIDE.md) ==========
+  // Small vanilla helpers every page uses for the same look and behaviour. They read
+  // only theme tokens, so they follow the active colour theme.
+
+  // Proper Case for headers and labels: every word capitalised except short connecting
+  // words, with technical acronyms and brand names kept as they are written.
+  const PC_SMALL = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'so', 'yet', 'as', 'at', 'by', 'in', 'of', 'on', 'to', 'up', 'via', 'per', 'vs', 'from', 'with', 'into', 'over', 'than', 'off']);
+  const PC_KEEP = ['SSH', 'TLS', 'SSL', 'API', 'IP', 'IPs', 'URL', 'URLs', 'URI', 'DNS', 'DNS-01', 'HTTP', 'HTTPS', 'TCP', 'UDP', 'L4', 'WAF', 'JSON', 'YAML', 'PEM', 'CIDR', 'SNI', 'ALPN', 'ACME', 'CA', 'OIDC', 'SAML', 'SSO', 'TOTP', 'LAN', 'ID', 'IdP', 'UI', 'CPU', 'CRS', 'XML', 'HTML', 'HSTS', 'PROXY', 'GeoIP', 'GeoLite2', 'MaxMind', 'SQLite', 'Caddyfile', 'CMDdy', 'CrowdSec', 'Coraza', 'SecLang', 'xcaddy', 'fail2ban', 'caddy-security', 'caddy-l4', 'OpenSSH', 'plink.exe', 'WebSocket', 'Let\'s', 'Encrypt', 'Go', 'ms', 'h', 's', '5xx', '4xx', '2FA'];
+  const PC_MAP = new Map(PC_KEEP.map((w) => [w.toLowerCase(), w]));
+  function toProperCase(s) {
+    const words = String(s).split(/(\s+|\/|-(?=[a-z]))/);
+    let idx = 0;
+    const real = words.filter((w) => /\w/.test(w)).length;
+    return words.map((w) => {
+      if (!/\w/.test(w)) return w;
+      idx += 1;
+      const m = w.match(/^([("'“]*)(.*?)([)"'”.,:;?!]*)$/);
+      const [, pre, core, post] = m;
+      const keep = PC_MAP.get(core.toLowerCase());
+      if (keep) return pre + keep + post;
+      if (/[A-Z].*[A-Z]|\d|[{}<>_.]/.test(core)) return w;
+      if (idx > 1 && idx < real && PC_SMALL.has(core.toLowerCase())) return pre + core.toLowerCase() + post;
+      return pre + core.charAt(0).toUpperCase() + core.slice(1) + post;
+    }).join('');
+  }
+  window.cmddyProperCase = toProperCase;
+
+  // ⓘ next to a label: opens a themed popover on hover and on click/tap.
+  function infoHtml(text) {
+    if (!text) return '';
+    return ` <button type="button" class="info-btn" data-info="${esc(text)}" aria-label="More information" aria-expanded="false">&#9432;</button>`;
+  }
+  // Boxed section inside a card (the "Backend health checks" pattern).
+  function sectionHtml({ title, info, badge, body, cls = '' }) {
+    return `<fieldset class="fieldset ${cls}"><legend>${esc(title)}${badge ? ` ${badge}` : ''}${infoHtml(info)}</legend>${body}</fieldset>`;
+  }
+  // Card that folds into a title bar (the Live Caddy Logs pattern); its open state is remembered.
+  function foldCardHtml({ id, title, sub = '', badge = '', open = false, body, actions = '' }) {
+    return `<details class="card card-fold log-fold" id="${esc(id)}" data-fold-default="${open ? '1' : '0'}"${open ? ' open' : ''}><summary><h3>${esc(title)}${badge ? ` ${badge}` : ''}</h3>${sub ? `<span class="muted small">${esc(sub)}</span>` : ''}${actions ? `<span class="fold-actions">${actions}</span>` : ''}</summary>
+      <div class="log-fold-body">${body}</div></details>`;
+  }
+  function copyHtml(value, label = 'Copy') {
+    return `<button type="button" class="copy-btn" data-copy="${esc(value)}" title="${esc(label)}" aria-label="${esc(label)}">&#10697;</button>`;
+  }
+  // Local time on screen, full local and ISO date-time on hover.
+  function timeHtml(ts, text) {
+    if (!ts) return '<span class="muted">–</span>';
+    const d = new Date(typeof ts === 'number' && ts < 1e12 ? ts * 1000 : ts);
+    if (Number.isNaN(d.getTime())) return esc(String(ts));
+    return `<time datetime="${d.toISOString()}" title="${esc(`${d.toLocaleString()} · ${d.toISOString()}`)}">${esc(text || d.toLocaleString())}</time>`;
+  }
+  // Up to `max` inline badges, then a "+ N More" badge that lists everything.
+  function badgeList(items, { max = 4, cls = 'badge-tag', empty = '<span class="muted">–</span>' } = {}) {
+    const list = (items || []).filter((x) => x !== null && x !== undefined && x !== '').map(String);
+    if (!list.length) return empty;
+    const shown = list.slice(0, max).map((x) => `<span class="badge ${cls}">${esc(x)}</span>`).join(' ');
+    const rest = list.length - max;
+    return `<span class="badge-list">${shown}${rest > 0 ? ` <button type="button" class="badge badge-more" data-more="${esc(JSON.stringify(list))}">+ ${rest} More</button>` : ''}</span>`;
+  }
+  function skeletonHtml(kind = 'table', rows = 4) {
+    const line = (w) => `<span class="sk-line" style="width:${w}%"></span>`;
+    if (kind === 'form') return `<div class="skeleton" aria-busy="true" aria-label="Loading">${Array.from({ length: rows }, () => `<div class="sk-field">${line(30)}<span class="sk-box"></span></div>`).join('')}</div>`;
+    if (kind === 'card') return `<div class="skeleton" aria-busy="true" aria-label="Loading">${line(40)}${line(90)}${line(75)}</div>`;
+    return `<div class="skeleton" aria-busy="true" aria-label="Loading">${Array.from({ length: rows }, (_, i) => `<div class="sk-row">${line(90 - (i % 3) * 12)}</div>`).join('')}</div>`;
+  }
+  function emptyHtml(text, cta = '') {
+    return `<div class="empty-state"><p>${esc(text)}</p>${cta}</div>`;
+  }
+  // Shared pager for long tables (logs, bans, audit history...). onPage(n) is 0-based.
+  function pagerHtml(id, page, pages, total) {
+    if (pages <= 1) return '';
+    return `<nav class="pager" id="${esc(id)}" aria-label="Pages"><button type="button" class="btn btn-secondary btn-sm" data-pg="${page - 1}" ${page <= 0 ? 'disabled' : ''} aria-label="Previous page">&#8249;</button>
+      <span class="muted small">Page ${page + 1} of ${pages}${total !== undefined ? ` · ${formatNum(total)} total` : ''}</span>
+      <button type="button" class="btn btn-secondary btn-sm" data-pg="${page + 1}" ${page >= pages - 1 ? 'disabled' : ''} aria-label="Next page">&#8250;</button></nav>`;
+  }
+  function bindPager(root, id, onPage) {
+    const nav = root.querySelector(`#${id}`);
+    if (nav) nav.querySelectorAll('[data-pg]').forEach((b) => { b.onclick = () => onPage(Number(b.dataset.pg)); });
+  }
+
+  // One shared popover for ⓘ buttons and "+ N More" badges.
+  let popEl = null;
+  let popFor = null;
+  let popPinned = false;
+  function popover() {
+    if (!popEl) {
+      popEl = document.createElement('div');
+      popEl.className = 'ui-pop hidden';
+      popEl.setAttribute('role', 'tooltip');
+      popEl.id = 'ui-pop';
+      document.body.appendChild(popEl);
+    }
+    return popEl;
+  }
+  function placePop(btn) {
+    const p = popover();
+    const r = btn.getBoundingClientRect();
+    p.style.left = '0px';
+    p.style.top = '0px';
+    const w = p.offsetWidth;
+    const h = p.offsetHeight;
+    const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8));
+    const below = r.bottom + 6 + h <= window.innerHeight - 8;
+    p.style.left = `${left}px`;
+    p.style.top = `${below ? r.bottom + 6 : Math.max(8, r.top - h - 6)}px`;
+  }
+  function showPop(btn, html, pinned) {
+    const p = popover();
+    if (popFor && popFor !== btn) popFor.setAttribute('aria-expanded', 'false');
+    p.innerHTML = html;
+    p.classList.remove('hidden');
+    popFor = btn;
+    popPinned = pinned;
+    btn.setAttribute('aria-expanded', 'true');
+    btn.setAttribute('aria-describedby', 'ui-pop');
+    placePop(btn);
+  }
+  function hidePop() {
+    if (!popEl) return;
+    popEl.classList.add('hidden');
+    if (popFor) popFor.setAttribute('aria-expanded', 'false');
+    popFor = null;
+    popPinned = false;
+  }
+  function popContent(btn) {
+    if (btn.dataset.info !== undefined) return `<div class="ui-pop-text">${esc(t(btn.dataset.info))}</div>`;
+    let list = [];
+    try { list = JSON.parse(btn.dataset.more || '[]'); } catch { /* bad data */ }
+    return `<ul class="ui-pop-list">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  }
+
+  // Searchable select: the native <select> stays the value holder (so every reader keeps
+  // working); a text box filters its options in a themed list. Applied to select[data-search].
+  function enhanceSelect(sel) {
+    if (sel.dataset.ssBound) return;
+    sel.dataset.ssBound = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'ss-wrap';
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    sel.classList.add('ss-native');
+    sel.tabIndex = -1;
+    sel.setAttribute('aria-hidden', 'true');
+    const box = document.createElement('input');
+    box.type = 'text';
+    box.className = 'ss-input';
+    box.setAttribute('role', 'combobox');
+    box.setAttribute('aria-autocomplete', 'list');
+    box.setAttribute('aria-expanded', 'false');
+    box.autocomplete = 'off';
+    box.spellcheck = false;
+    if (sel.id) { box.id = `${sel.id}-search`; const lab = document.querySelector(`label[for="${sel.id}"]`); if (lab) lab.htmlFor = box.id; }
+    wrap.appendChild(box);
+    const list = document.createElement('ul');
+    list.className = 'ss-list hidden';
+    list.setAttribute('role', 'listbox');
+    list.id = `ss-${++labelSeq}`;
+    box.setAttribute('aria-controls', list.id);
+    document.body.appendChild(list);
+    let active = -1;
+    const label = () => { const o = sel.options[sel.selectedIndex]; return o ? o.textContent.trim() : ''; };
+    const sync = () => { box.value = label(); box.disabled = sel.disabled; box.placeholder = t('Search...'); };
+    const opts = () => [...sel.options].filter((o) => !o.hidden);
+    const draw = (q) => {
+      const needle = (q || '').trim().toLowerCase();
+      const items = opts().filter((o) => !needle || o.textContent.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle));
+      list.innerHTML = items.length ? items.map((o, i) => `<li role="option" id="${list.id}-${i}" data-v="${esc(o.value)}" class="${o.selected ? 'sel' : ''}${o.disabled ? ' dis' : ''}" aria-selected="${o.selected}">${esc(o.textContent.trim()) || '&nbsp;'}</li>`).join('')
+        : `<li class="ss-none muted">${esc(t('No matches'))}</li>`;
+      active = items.findIndex((o) => o.selected);
+      mark();
+    };
+    const mark = () => {
+      const lis = [...list.querySelectorAll('li[data-v]')];
+      lis.forEach((li, i) => li.classList.toggle('act', i === active));
+      if (lis[active]) { lis[active].scrollIntoView({ block: 'nearest' }); box.setAttribute('aria-activedescendant', lis[active].id); }
+    };
+    const place = () => {
+      const r = box.getBoundingClientRect();
+      list.style.minWidth = `${Math.min(r.width, window.innerWidth - 16)}px`;
+      list.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - list.offsetWidth - 8))}px`;
+      const below = window.innerHeight - r.bottom;
+      list.style.maxHeight = `${Math.max(140, Math.min(320, (below > 180 ? below : r.top) - 16))}px`;
+      list.style.top = below > 180 ? `${r.bottom + 4}px` : `${Math.max(8, r.top - list.offsetHeight - 4)}px`;
+    };
+    const open = () => {
+      if (sel.disabled || !list.classList.contains('hidden')) return;
+      list.style.zIndex = String(overlayZ + 50);
+      list.classList.remove('hidden');
+      box.setAttribute('aria-expanded', 'true');
+      box.select();
+      draw('');
+      place();
+    };
+    const close = () => {
+      list.classList.add('hidden');
+      box.setAttribute('aria-expanded', 'false');
+      sync();
+    };
+    const pick = (v) => {
+      if (sel.value !== v) {
+        sel.value = v;
+        sel.dispatchEvent(new Event('input', { bubbles: true }));
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      close();
+    };
+    box.addEventListener('focus', open);
+    box.addEventListener('click', open);
+    box.addEventListener('input', () => { open(); draw(box.value); place(); });
+    box.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== box) close(); }, 150));
+    box.addEventListener('keydown', (e) => {
+      const lis = [...list.querySelectorAll('li[data-v]')];
+      if (e.key === 'ArrowDown') { e.preventDefault(); open(); active = Math.min(lis.length - 1, active + 1); mark(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); mark(); }
+      if (e.key === 'Enter' && !list.classList.contains('hidden')) { e.preventDefault(); if (lis[active] && !lis[active].classList.contains('dis')) pick(lis[active].dataset.v); }
+      if (e.key === 'Escape' && !list.classList.contains('hidden')) { e.preventDefault(); e.stopPropagation(); close(); }
+    });
+    list.addEventListener('mousedown', (e) => {
+      const li = e.target.closest('li[data-v]');
+      e.preventDefault();
+      if (li && !li.classList.contains('dis')) pick(li.dataset.v);
+    });
+    sel.addEventListener('change', sync);
+    new window.MutationObserver(sync).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    window.addEventListener('scroll', (e) => { if (!list.contains(e.target) && !list.classList.contains('hidden')) place(); }, true);
+    // Remove the floating list when the field leaves the page.
+    const gone = new window.MutationObserver(() => { if (!box.isConnected) { list.remove(); gone.disconnect(); } });
+    gone.observe(document.body, { childList: true, subtree: true });
+    sync();
+  }
+
+  // Show/hide toggle on secret fields (passwords, keys, tokens).
+  function enhanceSecret(inp) {
+    if (inp.dataset.secretBound || inp.dataset.nosecret !== undefined) return;
+    inp.dataset.secretBound = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'secret-wrap';
+    inp.parentNode.insertBefore(wrap, inp);
+    wrap.appendChild(inp);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'secret-toggle';
+    b.setAttribute('aria-label', t('Show'));
+    b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = '&#128065;';
+    b.onclick = () => {
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      b.setAttribute('aria-pressed', String(show));
+      b.setAttribute('aria-label', t(show ? 'Hide' : 'Show'));
+      b.classList.toggle('on', show);
+    };
+    wrap.appendChild(b);
+  }
+
+  // Applied to everything drawn on any page or dialog.
+  function enhanceUI(root) {
+    if (!root || !root.querySelectorAll) return;
+    const all = (sel) => (root.matches && root.matches(sel) ? [root] : []).concat([...root.querySelectorAll(sel)]);
+    all('select[data-search]').forEach(enhanceSelect);
+    all('input[type="password"], input.secret').forEach(enhanceSecret);
+    all('input[readonly][data-copyable]').forEach((inp) => {
+      if (inp.dataset.copyBound) return;
+      inp.dataset.copyBound = '1';
+      inp.insertAdjacentHTML('afterend', copyHtml(inp.value));
+      inp.addEventListener('input', () => { inp.nextElementSibling.dataset.copy = inp.value; });
+    });
+    all('details.card-fold[id]').forEach((d) => {
+      if (d.dataset.foldBound) return;
+      d.dataset.foldBound = '1';
+      let v = null;
+      try { v = window.localStorage.getItem(`cmddy_fold_${d.id}`); } catch { /* storage blocked */ }
+      if (v !== null) d.open = v === '1';
+    });
+  }
+
+  document.addEventListener('toggle', (e) => {
+    const d = e.target;
+    if (d.matches && d.matches('details.card-fold[id]')) { try { window.localStorage.setItem(`cmddy_fold_${d.id}`, d.open ? '1' : '0'); } catch { /* storage blocked */ } }
+  }, true);
+  document.addEventListener('click', (e) => {
+    const copy = e.target.closest('.copy-btn');
+    if (copy) {
+      e.preventDefault();
+      const done = () => Toast.show(t('Copied'), 'success', 1800);
+      if (navigator.clipboard) navigator.clipboard.writeText(copy.dataset.copy || '').then(done).catch(() => Toast.show(t('Copy failed'), 'error'));
+      return;
+    }
+    const btn = e.target.closest('.info-btn, .badge-more');
+    if (btn) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (popFor === btn && popPinned) hidePop(); else showPop(btn, popContent(btn), true);
+      return;
+    }
+    if (popEl && !popEl.contains(e.target)) hidePop();
+  });
+  document.addEventListener('pointerover', (e) => {
+    const btn = e.target.closest && e.target.closest('.info-btn');
+    if (btn && e.pointerType === 'mouse' && !popPinned) showPop(btn, popContent(btn), false);
+  });
+  document.addEventListener('pointerout', (e) => {
+    const btn = e.target.closest && e.target.closest('.info-btn');
+    if (btn && popFor === btn && !popPinned && !btn.contains(e.relatedTarget)) hidePop();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && popEl && !popEl.classList.contains('hidden')) { hidePop(); } });
+  window.addEventListener('resize', hidePop);
+  window.addEventListener('scroll', (e) => { if (popEl && !popEl.contains(e.target)) hidePop(); }, true);
+
+  // Async actions: the clicked button is disabled with a spinner until the request ends,
+  // so a save can't be sent twice (every page except Sites & Routes, which keeps its own).
+  let busyBtn = null;
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    busyBtn = b && !b.closest('.menu-pop, .info-btn, .copy-btn, .secret-toggle, .tab-btn') ? b : null;
+  }, true);
+  function markBusy(method) {
+    const b = busyBtn;
+    busyBtn = null;
+    if (!b || method === 'GET' || state.currentRoute === 'sites' || !b.isConnected || b.disabled) return () => {};
+    b.disabled = true;
+    b.classList.add('btn-busy');
+    b.setAttribute('aria-busy', 'true');
+    return () => { b.disabled = false; b.classList.remove('btn-busy'); b.removeAttribute('aria-busy'); };
+  }
+
+  // Unsaved changes: forms marked data-track-dirty warn before navigation and page unload.
+  const dirtyBase = new WeakMap();
+  function trackDirty(form) {
+    if (!form) return;
+    form.dataset.trackDirty = '1';
+    dirtyBase.set(form, formState(form));
+  }
+  function dirtyForms() {
+    return [...document.querySelectorAll('[data-track-dirty]')].filter((f) => dirtyBase.has(f) && dirtyBase.get(f) !== formState(f));
+  }
+  function resetDirty(scope) {
+    document.querySelectorAll('[data-track-dirty]').forEach((f) => { if (!scope || f.contains(scope) || scope.contains(f)) dirtyBase.set(f, formState(f)); });
+  }
+  window.addEventListener('beforeunload', (e) => { if (dirtyForms().length) { e.preventDefault(); e.returnValue = ''; } });
+  // Resolves true when there is nothing unsaved or the user chose to discard it.
+  async function leaveDirty() {
+    if (!dirtyForms().length) return true;
+    const ok = await confirmAction('You have unsaved changes. Leave without saving them?', { title: 'Unsaved Changes', ok: 'Leave', danger: true });
+    if (ok) resetDirty();
+    return ok;
+  }
 
   // ========== Stackable overlays ==========
   let overlayZ = 200;
@@ -379,7 +727,7 @@
       let done = false;
       const finish = (v) => { if (!done) { done = true; resolve(v); } };
       const ov = openOverlay(esc(opts.title || 'Please confirm'), `
-        <p class="confirm-text">${esc(message).replace(/\n/g, '<br>')}</p>
+        <p class="confirm-text">${esc(message).replace(/\n/g, '<br>')}</p>${opts.target ? `<p class="confirm-target"><strong>${esc(opts.target)}</strong></p>` : ''}
         <div class="modal-footer"><button type="button" class="btn btn-secondary" data-act="no">Cancel</button>
           <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-act="yes">${esc(ok)}</button></div>`,
       { onClose: () => finish(false) });
@@ -421,7 +769,10 @@
         opts.headers['Content-Type'] = 'application/json';
         opts.body = JSON.stringify(body);
       }
-      const res = await fetch(path, opts);
+      const unbusy = markBusy(method);
+      let res;
+      try { res = await fetch(path, opts); } finally { unbusy(); }
+      if (res.ok && method !== 'GET') resetDirty(document.activeElement);
       if (res.status === 401 && path !== '/api/login') {
         showLogin();
         throw new Error('Authentication required');
@@ -3355,7 +3706,10 @@
   // A "⋯" button that opens a small menu. items: {id|cls, label, title, danger, disabled,
   // href} or {sep: true}; false entries are skipped. Bind with bindMenus(container).
   function menuHtml(id, items, label = 'More') {
-    const list = items.filter(Boolean);
+    // Destructive items always go last, red, after a divider.
+    const plain = items.filter((x) => x && !x.danger);
+    const danger = items.filter((x) => x && x.danger);
+    const list = danger.length ? plain.concat([{ sep: true }], danger) : plain;
     while (list.length && list[0].sep) list.shift();
     while (list.length && list[list.length - 1].sep) list.pop();
     const rows = list.filter((x, i) => !(x.sep && list[i - 1] && list[i - 1].sep));
@@ -3390,10 +3744,16 @@
         pop.classList.toggle('hidden', !open);
         btn.setAttribute('aria-expanded', String(open));
         if (open) {
-          // Open upwards when there is no room below.
+          // Float above the page (scrolling tables can't clip it); open upwards when
+          // there is no room below.
           pop.classList.remove('menu-up');
-          const r = pop.getBoundingClientRect();
-          if (r.bottom > window.innerHeight - 8) pop.classList.add('menu-up');
+          pop.classList.add('menu-fixed');
+          pop.style.zIndex = String(overlayZ + 50);
+          const br = btn.getBoundingClientRect();
+          const pw = pop.offsetWidth;
+          const ph = pop.offsetHeight;
+          pop.style.left = `${Math.max(8, Math.min(br.right - pw, window.innerWidth - pw - 8))}px`;
+          pop.style.top = `${br.bottom + 4 + ph > window.innerHeight - 8 ? Math.max(8, br.top - ph - 4) : br.bottom + 4}px`;
           const first = pop.querySelector('.menu-item:not([disabled])');
           if (first) first.focus();
         }
@@ -3410,6 +3770,8 @@
     if (!document.body.dataset.menusBound) {
       document.body.dataset.menusBound = '1';
       document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
+      window.addEventListener('scroll', (e) => { if (!(e.target.closest && e.target.closest('.menu-pop'))) closeMenus(); }, true);
+      window.addEventListener('resize', () => closeMenus());
     }
   }
 
@@ -11297,7 +11659,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       b.disabled = false;
       refreshTopbarStatus();
     };
-    window.addEventListener('hashchange', () => { if (state.user) navigate(window.location.hash); });
+    state.lastHash = window.location.hash;
+    window.addEventListener('hashchange', async () => {
+      if (!state.user) return;
+      if (!(await leaveDirty())) { window.history.replaceState(null, '', state.lastHash || '#/dashboard'); return; }
+      navigate(window.location.hash);
+      state.lastHash = window.location.hash;
+    });
     document.addEventListener('visibilitychange', () => { if (!document.hidden && state.user) refreshTopbarStatus(); });
 
     const pend = document.getElementById('topbar-pending');
