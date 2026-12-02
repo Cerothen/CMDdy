@@ -129,3 +129,41 @@ func TestCaddyHealthValidate(t *testing.T) {
 		t.Fatalf("caddy rejected the health check configuration: %v\n%s", err, res)
 	}
 }
+
+// temp_caddyfile reload mode: the down page switch is added to the running Caddyfile
+// without anything else from the database.
+func TestSpliceDownPage(t *testing.T) {
+	db, gen, _, _, _ := healthScenario(t)
+	id, err := db.CreateHost(&models.Host{Name: "Media", Hostnames: "media.example.com", Type: "reverse_proxy", Enabled: true, Port443: true,
+		DestScheme: "http", DestHost: "10.0.0.30", DestPort: "8096", Health: models.HostHealth{Mode: models.HealthOff}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, err := gen.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gen.SpliceDownPage(running, id); ok {
+		t.Fatal("spliced a page for a host without a CMDdy check")
+	}
+	h, _ := db.GetHost(id)
+	h.Health = models.HostHealth{Mode: models.HealthTCP}
+	h.Notes = "unapplied edit"
+	if err := db.UpdateHost(h); err != nil {
+		t.Fatal(err)
+	}
+	out, ok := gen.SpliceDownPage(running, id)
+	if !ok {
+		t.Fatal("not spliced")
+	}
+	file := health.PageFile(id)
+	if strings.Count(out, file) != 2 || !strings.Contains(out, "media.example.com {\n\t# Backend down page") {
+		t.Errorf("switch not at the top of the site block:\n%s", out)
+	}
+	if strings.Contains(out, "unapplied edit") {
+		t.Error("other unapplied changes were included")
+	}
+	if again, ok := gen.SpliceDownPage(out, id); !ok || again != out {
+		t.Error("splicing twice should change nothing")
+	}
+}
