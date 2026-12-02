@@ -6,7 +6,7 @@ test('Build Center links to the binary picker in Settings > Caddy instead of lis
   await signIn(page);
   await page.goto('/#/build');
   const titles = await page.locator('#bc-lock > .card h3').allTextContents();
-  expect(titles[0]).toBe('Current Caddy binary');
+  expect(titles[0]).toBe('Current Caddy Binary');
   expect(titles).not.toContain('Built Caddy binaries');
   expect(titles).not.toContain('Modules in the current binary');
   await page.click('#btn-choose-binary');
