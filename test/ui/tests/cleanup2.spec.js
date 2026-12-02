@@ -124,7 +124,7 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Settings > Caddy shows the supervisor on top, live logs at the bottom and a Caddy stats dialog', async ({ page }) => {
+test('Settings > Caddy shows the supervisor on top, folded live logs second and a Caddy stats dialog', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await page.goto('/#/settings/caddy');
@@ -136,8 +136,14 @@ test('Settings > Caddy shows the supervisor on top, live logs at the bottom and 
   const yTop = (await top.boundingBox()).y;
   const yForm = (await page.locator('#settings-form').boundingBox()).y;
   const yLogs = (await logs.boundingBox()).y;
-  expect(yTop).toBeLessThan(yForm);
-  expect(yLogs).toBeGreaterThan(yForm);
+  expect(yTop).toBeLessThan(yLogs);
+  expect(yLogs).toBeLessThan(yForm);
+  // The log card is a thin title bar, closed until clicked.
+  expect(await logs.evaluate((el) => el.open)).toBe(false);
+  await expect(page.locator('#log-viewer')).toBeHidden();
+  expect((await logs.boundingBox()).height).toBeLessThan(60);
+  await logs.locator('summary').click();
+  await expect(page.locator('#log-viewer')).toBeVisible();
   await expect.poll(() => page.locator('#log-viewer .log-line').count(), { timeout: 20000 }).toBeGreaterThan(0);
 
   await page.click('#btn-caddy-stats');
@@ -155,13 +161,17 @@ test('Settings > Caddy shows the supervisor on top, live logs at the bottom and 
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Settings > SSH tunnel: statistics open in a dialog from a card at the top, the log stays at the bottom', async ({ page }) => {
+test('Settings > SSH tunnel: statistics open in a dialog from a card at the top, the folded log is second', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await page.goto('/#/settings/tunnel');
   const cards = page.locator('#tunnel-pane > .card');
   await expect(cards.first()).toHaveAttribute('id', 'tn-top-card');
-  await expect(cards.last()).toContainText('Tunnel log');
+  await expect(cards.nth(1)).toHaveAttribute('id', 'tn-log-card');
+  expect(await cards.nth(1).evaluate((el) => el.open)).toBe(false);
+  await expect(page.locator('#tn-log')).toBeHidden();
+  await cards.nth(1).locator('summary').click();
+  await expect(page.locator('#tn-log')).toBeVisible();
   await expect(page.locator('#tunnel-pane #tn-status')).toHaveCount(0);
   await expect(page.locator('#tunnel-pane #tn-hist')).toHaveCount(0);
   await page.click('#tn-stats-btn');
