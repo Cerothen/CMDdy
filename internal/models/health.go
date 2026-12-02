@@ -30,11 +30,12 @@ type HealthSettings struct {
 	AutoApply string `json:"auto_apply"`
 }
 
-// DefaultHealthSettings checks every proxy backend over TCP every 30 seconds and shows
-// the "backend down" page after two minutes of downtime.
+// DefaultHealthSettings checks every HTTP proxy backend with an HTTP request (run by
+// Caddy) every 30 seconds and shows the "backend down" page after two minutes of
+// downtime. Layer 4 hosts that follow the default use TCP (UDP ones are not checked).
 func DefaultHealthSettings() HealthSettings {
 	return HealthSettings{
-		Mode: HealthTCP, IntervalSec: 30, TimeoutSec: 5, FailThreshold: 2, HTTPPath: "/",
+		Mode: HealthHTTP, IntervalSec: 30, TimeoutSec: 5, FailThreshold: 2, HTTPPath: "/",
 		ExpectStatus: "200-399", DownPage: true, DownAfterSec: 120,
 		PageTitle: "Service temporarily unavailable", PageMessage: "{host} is not responding right now. This page will retry automatically.",
 		RetryAfterSec: 30,

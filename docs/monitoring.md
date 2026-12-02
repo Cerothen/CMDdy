@@ -41,6 +41,10 @@ reload. With several upstreams Caddy stops sending traffic to the unhealthy ones
 which Caddy can't do, and Layer 4 hosts are checked by CMDdy. Results feed the dashboard, per-host uptime and
 notifications. Response times for Caddy-checked hosts come from the timings of real requests.
 
+The global default is an **HTTP(S)** check (run by Caddy) for HTTP hosts. Layer 4 hosts that follow the
+default get a **TCP** check when they use the TCP transport and **no check** when they use UDP. A host's own
+check type always wins.
+
 Every proxy to the same backend address gets the same check, because Caddy keeps one health result per
 address.
 
