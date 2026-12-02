@@ -16,11 +16,11 @@ func TestReverseProxySchemePortClash(t *testing.T) {
 		scheme, host, port string
 		want, not          []string
 	}{
-		{"http", "10.20.20.3", "443", []string{"reverse_proxy 10.20.20.3:443 {"}, []string{"http://", "transport"}},
+		{"http", "10.20.20.3", "443", []string{"reverse_proxy 10.20.20.3:443\n"}, []string{"http://", "transport"}},
 		{"http", "10.0.0.1,10.0.0.2:443", "8080", []string{"reverse_proxy 10.0.0.1:8080 10.0.0.2:443"}, []string{"http://"}},
 		{"https", "10.0.0.5", "80", []string{"reverse_proxy 10.0.0.5:80 {", "\ttls\n", "tls_insecure_skip_verify"}, []string{"https://"}},
 		{"https", "10.0.0.5", "8443", []string{"reverse_proxy https://10.0.0.5:8443 {", "tls_insecure_skip_verify"}, []string{"\ttls\n"}},
-		{"http", "10.0.0.5", "8080", []string{"reverse_proxy http://10.0.0.5:8080 {"}, nil},
+		{"http", "10.0.0.5", "8080", []string{"reverse_proxy http://10.0.0.5:8080\n"}, nil},
 	}
 	for _, c := range cases {
 		var b strings.Builder
