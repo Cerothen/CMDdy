@@ -761,6 +761,8 @@ func (h *Handler) applyConfig(start bool) (string, error) {
 	}
 	// Make sure every ban file referenced by the config exists before Caddy loads it.
 	h.threat.Refresh()
+	// Hostnames may have changed: attribute traffic to hosts with the new list.
+	h.history.InvalidateHosts()
 	content, err := h.generator.Render()
 	if err != nil {
 		return "", fmt.Errorf("failed to generate Caddyfile: %w", err)
