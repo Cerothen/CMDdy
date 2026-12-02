@@ -1,6 +1,6 @@
 // UI checks for the certificates, Caddy binaries and Build Center rework.
 const { test, expect } = require('@playwright/test');
-const { signIn, watchErrors } = require('./helpers');
+const { ADMIN, signIn, setInstalled, watchErrors } = require('./helpers');
 
 const fakeCert = (n) => ({ id: `acme/${n}.example.com`, name: `${n}.example.com`, subject: `${n}.example.com`, names: [`${n}.example.com`],
   issuer_name: "Let's Encrypt", status: 'valid', not_after: '2099-01-01T00:00:00Z', has_key: true, hosts: [] });
@@ -45,4 +45,35 @@ test('settings: upload a Caddy executable shows the server check result', async 
   expect(uploaded).toBe(9);
   await expect(page.locator('#gs-bin-download')).toBeVisible();
   expect(errors.filter((e) => !/400/.test(e)), errors.join('\n')).toEqual([]);
+});
+
+test('setup guide can download the official Caddy instead of building one', async ({ page }) => {
+  const errors = watchErrors(page);
+  await setInstalled(page, false);
+  let caddy = false;
+  let posts = 0;
+  await page.route('**/api/status', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), caddy_available: caddy } });
+  });
+  await page.route('**/api/setup/caddy-build', (route) => {
+    if (route.request().method() === 'POST') posts++;
+    return route.fulfill({ json: { state: 'idle', output: '', caddy_available: caddy } });
+  });
+  await page.route('**/api/caddy/binaries/download', (route) => {
+    caddy = true;
+    return route.fulfill({ status: 201, json: { binary: { name: 'caddy_official_20990101-000000' }, version: 'v2.10.0', activated: true, running: false } });
+  });
+  await page.goto('/');
+  await page.fill('#login-username', ADMIN.user);
+  await page.fill('#login-password', ADMIN.pass);
+  await page.locator('#login-form button[type=submit]').click();
+  await expect(page.locator('.wz-title')).toHaveText('Installing Caddy');
+  await expect(page.locator('#wz-next')).toBeDisabled();
+  await page.click('#wz-cb-download');
+  await expect(page.locator('#wz-cb-state')).toContainText('Caddy is ready');
+  await expect(page.locator('#wz-next')).toBeEnabled();
+  await expect(page.locator('#wz-cb-choose')).toBeHidden();
+  expect(posts).toBe(0);
+  expect(errors, errors.join('\n')).toEqual([]);
 });
