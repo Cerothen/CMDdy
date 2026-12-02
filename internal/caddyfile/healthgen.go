@@ -341,3 +341,46 @@ func (g *Generator) writeInternalAuthSites(buf *strings.Builder) {
 		buf.WriteString("}\n\n")
 	}
 }
+
+// SpliceDownPage adds a host's "backend down" page switch to a running Caddyfile, for
+// a reload that shows the page without applying other unapplied changes. The switch
+// goes at the top of the host's site block, found by its "# Host: ... (id N" comment
+// and its address line. ok is false when the host or its block can't be found (for
+// example when its addresses have unapplied changes) or the page is not enabled.
+func (g *Generator) SpliceDownPage(running string, hostID int64) (string, bool) {
+	host, err := g.db.GetHost(hostID)
+	if err != nil || host == nil || !health.PageEnabledFor(host, g.db.GetHealthSettings()) {
+		return "", false
+	}
+	if strings.Contains(running, health.PageFile(hostID)) {
+		return running, true
+	}
+	gs, err := g.db.GetGlobalSettings()
+	if err != nil {
+		return "", false
+	}
+	siteLine := strings.Join(g.siteAddresses(host, g.forceHTTPS(host, gs)), ", ") + " {"
+	marker := fmt.Sprintf("(id %d, type ", hostID)
+	lines := strings.SplitAfter(running, "\n")
+	found := false
+	for i, l := range lines {
+		t := strings.TrimRight(l, "\r\n")
+		if strings.HasPrefix(t, "# Host: ") && strings.Contains(t, marker) {
+			found = true
+			continue
+		}
+		if !found {
+			continue
+		}
+		if strings.HasPrefix(t, "# Host: ") {
+			return "", false // the next host: this one's block wasn't found
+		}
+		if t == siteLine {
+			var block strings.Builder
+			g.writeDownPage(&block, host, "\t")
+			out := strings.Join(lines[:i+1], "") + block.String() + strings.Join(lines[i+1:], "")
+			return out, true
+		}
+	}
+	return "", false
+}

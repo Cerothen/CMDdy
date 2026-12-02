@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/health"
+	"github.com/Cerothen/CMDdy/internal/models"
 )
 
 // pageNeedsApply reports whether a shown down page is missing from the running Caddyfile.
@@ -19,8 +20,10 @@ func (h *Handler) pageNeedsApply(id int64) bool {
 }
 
 // autoApplyForPage reloads Caddy when a down page (backend or sign-in) has to be shown but
-// the running configuration doesn't contain its switch yet. Depending on the health
-// setting it only does so when there are no other unapplied edits.
+// the running configuration doesn't contain its switch yet. The health setting picks how:
+// temp_caddyfile adds just the switch to the running Caddyfile (other unapplied changes
+// stay unapplied), clean_only applies only when nothing else is unapplied, apply_all
+// applies everything, disabled never reloads.
 func (h *Handler) autoApplyForPage(id int64) {
 	time.Sleep(2 * time.Second) // let several pages switch on together
 	h.autoMu.Lock()
@@ -28,17 +31,28 @@ func (h *Handler) autoApplyForPage(id int64) {
 	if !h.pageNeedsApply(id) || !h.supervisor.Status().Running {
 		return
 	}
-	hs := h.db.GetHealthSettings()
-	mode := hs.AutoApply
-	if mode == "never" {
+	mode := models.NormalizeAutoApply(h.db.GetHealthSettings().AutoApply)
+	if mode == models.AutoApplyDisabled {
 		return
+	}
+	if mode == models.AutoApplyTemp && id > 0 {
+		if done, err := h.applyDownPageOnly(id); done {
+			if err != nil {
+				log.Printf("auto-reload for down page: %v", err)
+				_ = h.audit.LogSystem("auto_apply_failed", err.Error())
+				return
+			}
+			_ = h.audit.LogSystem("auto_apply", "Caddy reloaded with the down page added to the running Caddyfile (other unapplied changes left as they are)")
+			return
+		}
+		mode = models.AutoApplyClean // the host's block isn't in the running file as generated now
 	}
 	// Would the freshly generated config include the switch at all?
 	content, err := h.generator.Render()
 	if err != nil || !strings.Contains(content, health.PageFile(id)) {
 		return
 	}
-	if mode != "always" {
+	if mode != models.AutoApplyAll {
 		hosts, _ := h.db.ListHosts()
 		for _, ho := range hosts {
 			if ho.Pending && ho.ID != id {
@@ -57,6 +71,39 @@ func (h *Handler) autoApplyForPage(id int64) {
 	_ = h.audit.LogSystem("auto_apply", "Caddy reloaded automatically so the down page can be shown")
 }
 
+// applyDownPageOnly reloads Caddy with the running Caddyfile plus the host's down page
+// switch. done is false when the switch can't be added that way.
+func (h *Handler) applyDownPageOnly(id int64) (done bool, err error) {
+	h.applyMu.Lock()
+	defer h.applyMu.Unlock()
+	path := h.generator.CaddyfilePath()
+	prev, err := os.ReadFile(path)
+	if err != nil {
+		return false, nil
+	}
+	content, ok := h.generator.SpliceDownPage(string(prev), id)
+	if !ok || content == string(prev) {
+		return false, nil
+	}
+	cfGuardMu.Lock()
+	err = os.WriteFile(path, []byte(content), 0o600)
+	if err == nil {
+		h.recordApplied(content)
+	}
+	cfGuardMu.Unlock()
+	if err != nil {
+		return true, err
+	}
+	if err := h.supervisor.ReloadContent(content); err != nil {
+		cfGuardMu.Lock()
+		_ = os.WriteFile(path, prev, 0o600)
+		h.recordApplied(string(prev))
+		cfGuardMu.Unlock()
+		return true, err
+	}
+	return true, nil
+}
+
 // runAutoApplyWatch re-checks every minute for shown down pages the running config can't
 // serve (for example after a restart, or once other unapplied edits have been applied).
 func (h *Handler) runAutoApplyWatch(stop <-chan struct{}) {
@@ -72,7 +119,7 @@ func (h *Handler) runAutoApplyWatch(stop <-chan struct{}) {
 		}
 		h.checkListFiles(listSeen)
 		h.checkCaddyfileDrift()
-		if h.db.GetHealthSettings().AutoApply == "never" {
+		if models.NormalizeAutoApply(h.db.GetHealthSettings().AutoApply) == models.AutoApplyDisabled {
 			continue
 		}
 		for id, st := range h.health.All() {
