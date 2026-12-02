@@ -62,7 +62,8 @@ func CaddyLines(c Config) []string {
 		out = append(out, "health_upstream "+c.HealthUpstream)
 	}
 	if c.HostHeader != "" {
-		out = append(out, "health_header Host "+quoteArg(c.HostHeader))
+		// Caddy only has the block form: health_headers { Host <value> }.
+		out = append(out, "health_headers {", "\tHost "+quoteArg(c.HostHeader), "}")
 	}
 	out = append(out, fmt.Sprintf("health_interval %ds", int(c.Interval.Seconds())))
 	out = append(out, fmt.Sprintf("health_timeout %ds", int(c.Timeout.Seconds())))
