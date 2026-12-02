@@ -86,10 +86,14 @@ See [Users and permissions](users-permissions.md#single-sign-on).
 
 ## History & backup
 
-- **Configuration history:** every Apply is saved (the last 30). View the diff against the current file and
-  restore any of them.
+- **Configuration history:** every Apply is saved. Admins set how many are kept (default 50). Pin a snapshot
+  to keep it for good: pinned snapshots don't count toward the limit and are never removed as the oldest.
+  The list is paged, newest first. View the diff against the current file and restore any of them.
 - **Full backup:** one zip with the database, `config.yaml`, the Caddyfile, auth and ban files, and
   certificates.
+- **Reset to a fresh install** (admins): deletes everything in the data directory (database, history,
+  certificates, Caddy builds, logs) and restarts CMDdy as a new installation with the setup guide.
+  `config.yaml` is kept. Confirm with your two-factor code, or your password if you have no two-factor sign-in.
 
 > **Warning:** A full backup contains private keys, password hashes and API secrets. Store it like a password.
 

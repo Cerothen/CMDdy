@@ -8047,26 +8047,76 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Config history & backup (Global Settings tab) ==========
-  async function loadHistoryPane(editable) {
+  // Reset to a fresh install: confirmed with the admin's two-factor code, or their
+  // password when they have no two-factor sign-in.
+  async function openResetDialog() {
+    let tfa = false;
+    try { tfa = Boolean((await API.get('/api/me/2fa')).enabled); } catch { /* fall back to the password */ }
+    const ov = openOverlay('Reset CMDdy to a fresh install', `
+      <p><strong>Everything in the data directory is deleted</strong>: all hosts, routes, users, settings, statistics, configuration history, certificates, Caddy builds and logs. CMDdy then restarts as a new installation with the setup guide. config.yaml (and the superuser sign-in in it) is kept.</p>
+      <p class="form-error">This can't be undone. Download a full backup first if you may need anything back.</p>
+      <div class="form-group"><label for="rs-secret">${tfa ? 'Code from your authenticator app' : 'Your password'}</label>
+        <input id="rs-secret" type="${tfa ? 'text' : 'password'}" ${tfa ? 'inputmode="numeric" autocomplete="one-time-code" maxlength="12"' : 'autocomplete="current-password"'}></div>
+      <div id="rs-err" class="form-error small"></div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="rs-cancel">Cancel</button><button type="button" class="btn btn-danger" id="rs-go" disabled>Delete everything and reset</button></div>`, {});
+    const input = ov.$('#rs-secret');
+    const go = ov.$('#rs-go');
+    input.oninput = () => { go.disabled = !input.value.trim(); };
+    input.focus();
+    ov.$('#rs-cancel').onclick = ov.close;
+    const submit = async () => {
+      if (go.disabled) return;
+      go.disabled = true;
+      ov.$('#rs-err').textContent = '';
+      try {
+        await API.post('/api/system/reset', tfa ? { code: input.value.trim() } : { password: input.value });
+      } catch (e) { ov.$('#rs-err').textContent = e.message; go.disabled = false; return; }
+      ov.close();
+      Toast.show('CMDdy is resetting and will restart as a new installation...', 'success', 15000);
+      // Wait for the restart, then load the sign-in page of the new installation.
+      const started = Date.now();
+      const wait = async () => {
+        try { const r = await fetch('/api/sso/providers', { cache: 'no-store' }); if (r.ok && Date.now() - started > 3000) { window.location.href = '/'; return; } } catch { /* restarting */ }
+        if (Date.now() - started < 120000) setTimeout(wait, 1500); else window.location.href = '/';
+      };
+      setTimeout(wait, 2000);
+    };
+    go.onclick = submit;
+    input.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+  }
+
+  let historyPage = 1;
+  async function loadHistoryPane(editable, page) {
     const pane = document.getElementById('history-pane');
     if (!pane) return;
+    if (page) historyPage = page;
     let data;
-    try { data = await API.get('/api/snapshots'); } catch (e) { pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    try { data = await API.get(`/api/snapshots?page=${historyPage}&per_page=20`); } catch (e) { pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    historyPage = data.page || 1;
     const list = data.snapshots || [];
+    const first = (historyPage - 1) * (data.per_page || 20);
     pane.innerHTML = `
       <div class="card">
         <div class="card-header"><div><h3>Configuration history</h3>
-          <p class="muted">Every successful Apply saves the Caddyfile and all host, route, auth and global settings (the last ${esc(data.keep)} are kept). Restoring brings the settings back as unapplied changes, so you can review them before applying. The current state is saved first, so a restore can be undone too.</p></div>
+          <p class="muted">Every successful Apply saves the Caddyfile and all host, route, auth and global settings. The newest ${esc(data.keep)} are kept; pinned snapshots don't count toward that and are never removed automatically. Restoring brings the settings back as unapplied changes, so you can review them before applying. The current state is saved first, so a restore can be undone too.</p></div>
           ${editable ? '<button type="button" id="hist-snap" class="btn btn-secondary btn-sm">Save snapshot now</button>' : ''}</div>
+        ${isAdmin() ? `<div class="form-row hist-keep-row"><div class="form-group"><label for="hist-keep">Snapshots to keep</label>
+          <div class="copy-row"><input type="number" id="hist-keep" min="1" max="1000" value="${esc(data.keep)}"><button type="button" class="btn btn-secondary btn-sm" id="hist-keep-save">Save</button></div>
+          <div class="muted small">${esc(data.total)} saved, ${esc(data.pinned || 0)} pinned. Older unpinned snapshots beyond the limit are removed.</div></div></div>` : ''}
         ${list.length ? `<div class="table-wrap"><table>
-          <thead><tr><th>Saved</th><th>What</th><th>By</th><th>Hosts</th><th></th></tr></thead>
-          <tbody>${list.map((x) => `<tr data-name="${esc(x.name)}">
+          <thead><tr><th></th><th>Saved</th><th>What</th><th>By</th><th>Hosts</th><th></th></tr></thead>
+          <tbody>${list.map((x) => `<tr data-name="${esc(x.name)}" class="${x.pinned ? 'hist-pinned' : ''}">
+            <td>${editable ? `<button type="button" class="btn btn-ghost btn-sm hist-pin" aria-pressed="${x.pinned ? 'true' : 'false'}" title="${x.pinned ? 'Unpin: count toward the limit again' : 'Pin: keep for good, outside the limit'}">${x.pinned ? '&#128204;' : '&#9675;'}</button>` : (x.pinned ? '&#128204;' : '')}</td>
             <td class="nowrap" title="${esc(x.name)}">${esc(formatTime(x.time))}<div class="muted small">${esc(relTime(x.time))}</div></td>
-            <td>${esc(x.note || '')} ${x.current ? '<span class="badge badge-accent">Running now</span>' : ''} ${x.has_db ? '' : '<span class="badge badge-muted" title="Only the Caddyfile was saved">Caddyfile only</span>'}</td>
+            <td>${esc(x.note || '')} ${x.pinned ? '<span class="badge badge-accent">Pinned</span>' : ''} ${x.current ? '<span class="badge badge-accent">Running now</span>' : ''} ${x.has_db ? '' : '<span class="badge badge-muted" title="Only the Caddyfile was saved">Caddyfile only</span>'}</td>
             <td>${esc(x.by || '')}</td><td>${esc(x.hosts ?? '')}</td>
             <td class="nowrap"><button type="button" class="btn btn-secondary btn-sm hist-view">View changes</button>
               ${isAdmin() && x.has_db ? '<button type="button" class="btn btn-warning btn-sm hist-restore">Restore</button>' : ''}
-              ${editable ? '<button type="button" class="btn btn-ghost btn-sm hist-del" title="Delete this snapshot">&#10005;</button>' : ''}</td></tr>`).join('')}</tbody></table></div>`
+              ${editable ? '<button type="button" class="btn btn-ghost btn-sm hist-del" title="Delete this snapshot">&#10005;</button>' : ''}</td></tr>`).join('')}</tbody></table></div>
+          <div class="pager" id="hist-pager"><span class="muted small">${(first + 1).toLocaleString()}–${(first + list.length).toLocaleString()} of ${Number(data.total).toLocaleString()}</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="hist-prev" ${historyPage <= 1 ? 'disabled' : ''}>Previous</button>
+            <span class="muted small">Page ${historyPage} of ${data.pages || 1}</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="hist-next" ${historyPage >= (data.pages || 1) ? 'disabled' : ''}>Next</button></div>`
         : '<p class="muted">No snapshots yet. One is saved the next time you apply.</p>'}
       </div>
       ${isAdmin() ? `<div class="card">
@@ -8078,7 +8128,25 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <button type="button" id="bk-go" class="btn btn-primary btn-sm">Download full backup</button>
         </div>
         <p class="muted small">To restore on a new machine: stop CMDdy, unzip, copy the files in <span class="mono">data/</span> into the data directory and config.yaml next to the program, then start it.</p>
+      </div>
+      <div class="card card-danger" id="reset-card">
+        <div class="card-header"><div><h3>Reset to a fresh install</h3>
+          <p class="muted">Deletes everything in the data directory (the database with all hosts, users, settings, statistics and history, certificates, Caddy builds and logs) and restarts CMDdy as a new installation with the setup guide. config.yaml and its superuser sign-in are kept. This can't be undone: download a full backup first.</p></div>
+          <button type="button" id="reset-go" class="btn btn-danger btn-sm">Reset CMDdy...</button></div>
       </div>` : ''}`;
+    const keepSave = document.getElementById('hist-keep-save');
+    if (keepSave) keepSave.onclick = async () => {
+      const n = parseInt(document.getElementById('hist-keep').value, 10);
+      if (!(n >= 1 && n <= 1000)) { Toast.show('Enter a number from 1 to 1000', 'error'); return; }
+      if (n < data.keep && !await confirmAction(`Keep only the newest ${n} unpinned snapshots? Older unpinned ones are deleted now.`)) return;
+      try { await API.put('/api/snapshots/settings', { keep: n }); Toast.show('Saved', 'success'); loadHistoryPane(editable); } catch (e) { Toast.show(e.message, 'error'); }
+    };
+    const prev = document.getElementById('hist-prev');
+    if (prev) prev.onclick = () => loadHistoryPane(editable, historyPage - 1);
+    const next = document.getElementById('hist-next');
+    if (next) next.onclick = () => loadHistoryPane(editable, historyPage + 1);
+    const reset = document.getElementById('reset-go');
+    if (reset) reset.onclick = openResetDialog;
     const snap = document.getElementById('hist-snap');
     if (snap) snap.onclick = async () => {
       const note = await promptText('Note for this snapshot (optional)', '', { title: 'Save snapshot', ok: 'Save snapshot' });
@@ -8116,6 +8184,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           loadHistoryPane(editable);
           applyConfig(null);
         } catch (e) { Toast.show(e.message, 'error', 8000); rs.disabled = false; }
+      };
+      const pin = tr.querySelector('.hist-pin');
+      if (pin) pin.onclick = async () => {
+        try { await API.post(`/api/snapshots/${encodeURIComponent(name)}/pin`, { pinned: !x.pinned }); loadHistoryPane(editable); } catch (e) { Toast.show(e.message, 'error'); }
       };
       const del = tr.querySelector('.hist-del');
       if (del) del.onclick = async () => {

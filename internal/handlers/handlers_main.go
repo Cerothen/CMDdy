@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/audit"
@@ -63,6 +64,9 @@ type Handler struct {
 	bans       banDigest
 	maint      maintState
 	configFile string // config.yaml in use, for backups
+	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
+	// wipes the data directory after shutting down, then starts again.
+	resetPending atomic.Bool
 
 	applyMu sync.Mutex // serialises generate + reload/start
 	// buildJob is the background Caddy build (setup guide or Build Center).
@@ -376,6 +380,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/setup/caddy-build", adminMw(h.handleBuildStatus))
 	mux.Handle("POST /api/setup/caddy-build", adminMw(h.handleSetupBuildStart))
 	mux.Handle("POST /api/setup/complete", adminMw(h.handleSetupComplete))
+	mux.Handle("POST /api/system/reset", adminMw(h.handleFactoryReset))
 	mux.Handle("PUT /api/settings/status-page", adminMw(h.handleSaveStatusPage))
 	mux.Handle("GET /api/dashboard/stats", authed(h.handleDashboardStats))
 	mux.Handle("GET /api/settings/tunnel", authed(h.handleGetTunnel))

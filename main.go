@@ -442,7 +442,11 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		case <-stop:
 			log.Printf("service stop requested, shutting down...")
 		case <-restartCh:
-			log.Printf("update installed, restarting...")
+			if h.ResetRequested() {
+				log.Printf("reset to a fresh install requested, restarting...")
+			} else {
+				log.Printf("update installed, restarting...")
+			}
 			restartExe = h.Executable()
 		}
 		h.Shutdown()
@@ -455,6 +459,17 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
 			log.Printf("HTTP server shutdown error: %v", err)
+		}
+		if h.ResetRequested() {
+			// Everything is stopped: delete the data (config.yaml stays) so the restart
+			// comes up as a new installation.
+			keyPath := db.KeyPath()
+			_ = db.Close()
+			if err := wipeDataDir(dataDir, []string{cfg.LoadedFrom}, []string{cfg.DBPath, cfg.RequestsDBPath, keyPath}); err != nil {
+				log.Printf("reset: some files could not be deleted: %v", err)
+			} else {
+				log.Printf("reset: data directory %s wiped", dataDir)
+			}
 		}
 	}()
 

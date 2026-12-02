@@ -66,6 +66,20 @@ func (s *AuthService) Authenticate(username, password string) (*models.Session, 
 	return s.NewSession(userID, username, role)
 }
 
+// CheckPassword reports whether password is username's password (superuser or database
+// user), without signing in.
+func (s *AuthService) CheckPassword(username, password string) bool {
+	if s.superUser != "" && username == s.superUser {
+		return bcrypt.CompareHashAndPassword([]byte(s.superPassHash), []byte(password)) == nil
+	}
+	user, err := s.db.GetUserByUsername(username)
+	if err != nil {
+		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+		return false
+	}
+	return bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) == nil
+}
+
 // NewSession signs a user in (password, single sign-on or passkey) and returns the session.
 func (s *AuthService) NewSession(userID int64, username, role string) (*models.Session, error) {
 	tokenBytes := make([]byte, 32)

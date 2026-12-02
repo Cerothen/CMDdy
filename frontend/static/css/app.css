@@ -1285,3 +1285,9 @@ option:disabled { color: var(--text-muted); }
 .rel-row .rel-notes .help-doc { max-height: 320px; overflow: auto; padding: 8px 0; }
 .rel-row.rel-current { border-color: var(--accent); }
 #upd-releases { gap: 8px; }
+
+/* Danger-zone card (Settings > History & backup: reset to a fresh install) */
+.card-danger { border-color: rgba(255, 92, 114, 0.45); }
+.card-danger h3 { color: var(--danger); }
+.hist-pinned td { background: var(--accent-soft, rgba(80, 160, 255, 0.06)); }
+.hist-keep-row input[type="number"] { max-width: 110px; }
