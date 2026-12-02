@@ -7394,9 +7394,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="modal-footer">
         ${e.host_id ? '<button type="button" class="btn btn-secondary" id="rd-host">Same host</button>' : ''}
         <button type="button" class="btn btn-secondary" id="rd-ip">Same client IP</button>
+        ${state.caps.fail2ban && e.ip && canEditAnyHost() ? '<span class="muted small" id="rd-ban-state"></span><button type="button" class="btn btn-danger hidden" id="rd-ban">Ban IP</button>' : ''}
         <button type="button" class="btn btn-primary" id="rd-close">Close</button>
       </div>`, { large: true });
     ov.$('#rd-close').onclick = ov.close;
+    bindRequestBan(ov, e);
     const refilter = (patch) => {
       let f = {};
       try { f = JSON.parse(localStorage.getItem('cmddy_req_filter') || '{}'); } catch { /* none */ }
@@ -7412,6 +7414,37 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         .catch((err) => { const box = ov.$('#rd-why'); if (box) box.innerHTML = `<p class="form-error">${esc(err.message)}</p>`; });
     }
     if (ov.$('#rd-host')) ov.$('#rd-host').onclick = () => refilter({ host: String(e.host_id) });
+  }
+
+  // fail2ban quick action in the request popup: "Ban IP" when the client isn't banned,
+  // "Extend ban" (by the policy's ban time) when it is.
+  function bindRequestBan(ov, e) {
+    const btn = ov.$('#rd-ban');
+    if (!btn) return;
+    const label = ov.$('#rd-ban-state');
+    let banTime = 3600;
+    let banned = null;
+    const refresh = async () => {
+      const [bans, ts] = await Promise.all([API.get('/api/threat/bans').catch(() => []), API.get('/api/threat/settings').catch(() => ({}))]);
+      if (!ov.el.isConnected) return;
+      const pol = (ts && (ts.policy || (ts.settings && ts.settings.policy))) || {};
+      if (Number.isFinite(pol.ban_time)) banTime = pol.ban_time;
+      banned = (bans || []).find((b) => b.ip === e.ip && (!b.host_id || b.host_id === e.host_id)) || null;
+      btn.textContent = banned ? 'Extend ban' : 'Ban IP';
+      btn.disabled = Boolean(banned && !banned.expires_at);
+      btn.title = banned ? (banned.expires_at ? `Adds ${durText(banTime)} to the ban` : 'Banned permanently') : `Ban ${e.ip} for ${banTime ? durText(banTime) : 'ever'}`;
+      label.textContent = banned ? (banned.expires_at ? `Banned until ${formatTime(banned.expires_at)}` : 'Banned permanently') : 'Not banned';
+      btn.classList.remove('hidden');
+    };
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        await API.post('/api/threat/bans', { ip: e.ip, host_id: e.host_id || 0, duration: banTime, extend: Boolean(banned), reason: `from request history (${e.method || ''} ${e.path || ''})`.trim() });
+        Toast.show(banned ? `Extended the ban of ${e.ip}` : `Banned ${e.ip}`, 'success');
+      } catch (err) { Toast.show(err.message, 'error'); }
+      await refresh();
+    };
+    refresh();
   }
 
   // ---------- Build Center: plugins CMDdy supports ----------
