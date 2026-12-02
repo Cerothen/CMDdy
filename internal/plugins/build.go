@@ -29,6 +29,7 @@ type BuiltBinary struct {
 	Size    int64     `json:"size"`
 	BuiltAt time.Time `json:"built_at"`
 	Plugins []string  `json:"plugins"` // short plugin names taken from the file name
+	Source  string    `json:"source"`  // build, upload or official
 }
 
 var (
@@ -120,10 +121,13 @@ func (m *Manager) ListBuiltBinaries() []BuiltBinary {
 		if t, err := time.ParseInLocation("20060102-150405", mt[2], time.Local); err == nil {
 			b.BuiltAt = t
 		}
-		if mt[1] != "std" {
+		b.Source, b.Plugins = SourceBuild, []string{}
+		switch mt[1] {
+		case "std":
+		case SourceUpload, SourceOfficial:
+			b.Source = mt[1]
+		default:
 			b.Plugins = strings.Split(mt[1], "-")
-		} else {
-			b.Plugins = []string{}
 		}
 		out = append(out, b)
 	}

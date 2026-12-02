@@ -7634,7 +7634,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="caddy">
         <div class="card">
           <div class="card-header"><div><h3>Caddy process</h3>
-            <p class="muted">These take effect immediately and don't need an apply.</p></div></div>
+            <p class="muted">These take effect immediately and don't need an apply.</p></div>
+            ${isAdmin() ? `<div class="btn-row"><button type="button" id="gs-bin-upload" class="btn btn-secondary btn-sm" title="Use your own Caddy executable (checked before it is kept)">Upload Caddy...</button>
+              <button type="button" id="gs-bin-download" class="btn btn-secondary btn-sm" title="Download a standard Caddy for ${esc(bins.target || 'this system')} from caddyserver.com">Download official Caddy</button></div>` : ''}</div>
           <div class="form-row bin-row">
             <div class="form-group"><label>Caddy binary</label>
               <select id="gs-binary" ${isAdmin() ? '' : 'disabled'}>
@@ -7883,6 +7885,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     document.querySelectorAll('input[name="gs-unknown"]').forEach((r) => { r.onchange = sync; });
     sync();
+    const upBtn = document.getElementById('gs-bin-upload');
+    if (upBtn) {
+      upBtn.onclick = () => openUploadCaddy(bins.target, () => renderSettings(opts));
+      document.getElementById('gs-bin-download').onclick = (e) => downloadOfficialCaddy(e.target, () => renderSettings(opts));
+    }
     const binBtn = document.getElementById('gs-binary-apply');
     if (binBtn) {
       binBtn.onclick = async () => {
@@ -10128,6 +10135,67 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     }
   }
 
+  // A new binary was uploaded or downloaded: say so, and offer to use it unless it
+  // already is (it is used straight away when no Caddy was available).
+  function binaryAdded(res, onDone) {
+    const v = res.version ? ` (${res.version})` : '';
+    if (res.activated) {
+      Toast.show(`Caddy${v} is ready and in use. Starting Caddy...`, 'success', 8000);
+      refreshTopbarStatus();
+    } else {
+      Toast.show(`Caddy${v} added as ${res.binary.name}`, 'success', 6000);
+      promptUseBinary(res.binary.name, res.running);
+    }
+    if (onDone) onDone(res);
+  }
+
+  // Download a standard Caddy for this OS and CPU from caddyserver.com.
+  async function downloadOfficialCaddy(btn, onDone) {
+    const label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Downloading...'; }
+    try {
+      binaryAdded(await API.post('/api/caddy/binaries/download', {}), onDone);
+    } catch (e) { Toast.show(e.message, 'error', 9000); }
+    if (btn) { btn.disabled = false; btn.textContent = label; }
+  }
+
+  // Upload your own Caddy executable. The server checks that it is Caddy, built for this
+  // OS and CPU, before keeping it.
+  function openUploadCaddy(target, onDone) {
+    const ov = openOverlay('Upload a Caddy executable', `
+      <p>Pick a Caddy executable built for <span class="mono">${esc(target || 'this system')}</span>. It is checked before it is kept: it must be an executable for this OS and CPU, built from Caddy (<span class="mono">github.com/caddyserver/caddy/v2</span>), and answer <span class="mono">caddy version</span>. Anything else is refused.</p>
+      <div class="form-group" style="margin-top:10px"><label for="cu-file">Caddy executable</label><input type="file" id="cu-file"></div>
+      <p class="muted small">It is saved in <span class="mono">data/bin</span> as <span class="mono">caddy_upload_&lt;date-time&gt;</span>. The maximum size is 400 MB.</p>
+      <p class="form-error hidden" id="cu-err"></p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cu-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="cu-go" disabled>Upload and check</button>
+      </div>`, { sticky: true });
+    const file = ov.$('#cu-file');
+    const go = ov.$('#cu-go');
+    const err = ov.$('#cu-err');
+    file.onchange = () => { go.disabled = !file.files.length; err.classList.add('hidden'); };
+    ov.$('#cu-cancel').onclick = ov.close;
+    go.onclick = async () => {
+      const f = file.files[0];
+      if (!f) return;
+      go.disabled = true;
+      go.textContent = 'Uploading and checking...';
+      try {
+        const res = await fetch('/api/caddy/binaries/upload', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+        ov.close();
+        binaryAdded(data, onDone);
+      } catch (e) {
+        err.textContent = e.message;
+        err.classList.remove('hidden');
+        go.disabled = false;
+        go.textContent = 'Upload and check';
+      }
+    };
+  }
+
   function promptUseBinary(name, running) {
     if (!name) return;
     const ov = openOverlay('Build finished', `
@@ -10144,6 +10212,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const ok = await switchBinary(name, true);
       ov.close();
       if (ok && state.currentRoute === 'build') renderPlugins();
+      if (ok && state.currentRoute === 'settings') renderSettings();
     };
   }
 

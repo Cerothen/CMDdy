@@ -30,3 +30,19 @@ test('certificates: two row buttons, the rest in a menu, bulk actions for the se
   expect(bulk.ids).toEqual(['acme/a.example.com', 'acme/b.example.com']);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('settings: upload a Caddy executable shows the server check result', async ({ page }) => {
+  const errors = watchErrors(page);
+  let uploaded = 0;
+  await page.route('**/api/caddy/binaries/upload', (route) => { uploaded = route.request().postDataBuffer().length; return route.fulfill({ status: 400, json: { error: 'not a Caddy executable for this system: it is not a Go program (Caddy is one)' } }); });
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  await page.click('#gs-bin-upload');
+  await expect(page.locator('#cu-go')).toBeDisabled();
+  await page.setInputFiles('#cu-file', { name: 'caddy', mimeType: 'application/octet-stream', buffer: Buffer.from('not caddy') });
+  await page.click('#cu-go');
+  await expect(page.locator('#cu-err')).toContainText('not a Caddy executable');
+  expect(uploaded).toBe(9);
+  await expect(page.locator('#gs-bin-download')).toBeVisible();
+  expect(errors.filter((e) => !/400/.test(e)), errors.join('\n')).toEqual([]);
+});
