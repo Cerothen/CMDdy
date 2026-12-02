@@ -7,6 +7,21 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.2033] - 2026-12-02
+
+### Added
+- Responsive dashboard grid (GridStack.js 14.1.1, vendored): 12/6/1 columns, edge and corner resizing, auto height.
+- Style guide primitives: info popovers, searchable selects, secret show/hide, copy buttons, fold cards, skeletons, empty states, pager, unsaved-changes guard.
+- STYLEGUIDE.md and AGENTS.md.
+
+### Changed
+- Proper Case labels with explanations in info popovers; case-insensitive translation lookups.
+- Validation uses validator.js 13.15.35 (vendored) with inline errors; busy spinners on mutating buttons.
+- Theme tokens replace literal colours; tabs show plugin status as a dot; sticky row actions, monospace addresses, table filters.
+
+### Fixed
+- Phone menu stays fixed while open and locks the page behind it.
+
 ## [2026.12.02.1744] - 2026-12-02
 
 ### Added
