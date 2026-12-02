@@ -6637,9 +6637,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     ${d.token_set ? `<div class="card"><div class="card-header"><div><h3>How to call it</h3>
         <p class="muted">${d.enabled ? '' : '<b>The global key is off</b>: turn it on above for these to work. '}Treat the token like a password: anyone with it can read these statistics. It can also be sent as a header (<span class="mono">Authorization: Bearer &lt;token&gt;</span> or <span class="mono">X-API-Token</span>) so it stays out of logs.</p></div></div>
       <div class="form-group"><label>Token</label><div class="copy-row"><input type="text" readonly class="mono" id="sa-token" value="${esc(tok)}"><button type="button" class="btn btn-secondary btn-sm sa-copy" data-copy="${esc(tok)}">Copy</button></div></div>
-      <table class="data-table compact sa-examples"><thead><tr><th>What</th><th>URL</th><th></th></tr></thead><tbody>
+      <div class="table-wrap"><table class="data-table compact sa-examples"><thead><tr><th>What</th><th>URL</th><th></th></tr></thead><tbody>
         ${examples.map(([what, u]) => `<tr><td>${esc(what)}</td><td class="mono small sa-url">${esc(u)}</td><td><button type="button" class="btn btn-ghost btn-xs sa-copy" data-copy="${esc(u)}">Copy</button></td></tr>`).join('')}
-      </tbody></table>
+      </tbody></table></div>
       <p class="muted small">Parameters: <span class="mono">scope</span> = all (default), global or hosts · <span class="mono">host</span> = hostname, host name or id (comma-separated for several; on its own it returns just those hosts) · <span class="mono">types</span> = ${esc([...new Set([...d.all_types, ...d.all_host_types])].join(', '))} (comma-separated). Groups you turned off above are never returned.</p>
       <p class="muted small">With a header instead of the URL token: <span class="mono">curl -H "Authorization: Bearer ${esc(tok)}" "${esc(base)}?scope=global"</span></p>
       <p class="muted small">Prometheus scrape job: <span class="mono">- job_name: cmddy &nbsp; metrics_path: ${esc(new URL(base).pathname)}/metrics &nbsp; authorization: { credentials: ${esc(tok)} } &nbsp; static_configs: [{ targets: ['${esc(window.location.host)}'] }]</span>${window.location.protocol === 'https:' ? ' (add scheme: https)' : ''}</p>
@@ -6848,14 +6848,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="stat-card"><div class="stat-label">SSH keep-alive round trip</div><div class="stat-value">${st.keepalive_ms ? fmtMs(st.keepalive_ms) : '–'}</div><div class="stat-sub">Time for the server to answer</div></div>
         <div class="stat-card"><div class="stat-label">Visitor addresses</div><div class="stat-value">${!st.passing_ips ? 'Off' : (st.ip_ports || []).length ? 'Passed' : 'Not yet'}</div><div class="stat-sub">${!st.passing_ips ? 'Caddy sees 127.0.0.1' : (st.ip_ports || []).length ? `Ports ${esc((st.ip_ports || []).join(', '))}${st.last_client_ip ? ` · last ${esc(st.last_client_ip)}` : ''}` : 'Apply the configuration so Caddy accepts them'}</div></div>
       </div>` : ''}
-      ${st.client === 'built-in' && (st.ports || []).length ? `<table class="data-table compact tn-ports"><thead><tr><th>Port</th><th>To Caddy</th><th>Connections</th><th>Received</th><th>Sent</th><th>Now</th></tr></thead><tbody>
-        ${st.ports.map((p) => `<tr><td class="mono">${esc(p.remote_bind)}:${esc(p.remote_port)}${p.note ? ` <span class="muted">${esc(p.note)}</span>` : ''}</td><td class="mono">127.0.0.1:${esc(p.local_port)}</td><td>${formatNum(p.active)} open · ${formatNum(p.conns)} total</td><td>${esc(fmtBytes(p.bytes_in))}</td><td>${esc(fmtBytes(p.bytes_out))}</td><td>${esc(fmtBytes(Math.round((p.rate_in || 0) + (p.rate_out || 0))))}/s</td></tr>`).join('')}</tbody></table>
+      ${st.client === 'built-in' && (st.ports || []).length ? `<div class="table-wrap"><table class="data-table compact tn-ports"><thead><tr><th>Port</th><th>To Caddy</th><th>Connections</th><th>Received</th><th>Sent</th><th>Now</th></tr></thead><tbody>
+        ${st.ports.map((p) => `<tr><td class="mono">${esc(p.remote_bind)}:${esc(p.remote_port)}${p.note ? ` <span class="muted">${esc(p.note)}</span>` : ''}</td><td class="mono">127.0.0.1:${esc(p.local_port)}</td><td>${formatNum(p.active)} open · ${formatNum(p.conns)} total</td><td>${esc(fmtBytes(p.bytes_in))}</td><td>${esc(fmtBytes(p.bytes_out))}</td><td>${esc(fmtBytes(Math.round((p.rate_in || 0) + (p.rate_out || 0))))}/s</td></tr>`).join('')}</tbody></table></div>
         <p class="muted small">Received = visitors to Caddy, sent = Caddy to visitors, since CMDdy started. "Now" is the rate over the last 5 seconds.</p>` : ''}
       ${st.state === 'connected' ? `<p class="muted small">Checks: ${st.probe_via ? esc(st.probe_via) : 'off'}${st.probe_via && st.preflight && !st.preflight.checks ? ' (waiting for the server check)' : ''}${st.caddy_checked && !String(st.caddy_checked).startsWith('0001') ? ` · Caddy through the tunnel: ${st.caddy_ok ? '<span class="badge badge-accent">answers</span>' : `<span class="badge badge-danger" title="${esc(st.caddy_error || '')}">not answering</span>`}` : ''}</p>` : ''}
       ${st.state === 'connected' && (st.cipher || st.socket) ? `<p class="muted small">${st.cipher ? `Cipher: <span class="mono">${esc(st.cipher)}</span> (${esc(st.cipher_why || '')})` : esc(st.cipher_why || '')}${st.socket ? ` · ${esc(st.socket)}` : ''}${st.latency_alert ? ' · <span class="badge badge-warning">slow round trip</span>' : ''}</p>` : ''}
       <p class="muted small">Forwarding: ${(st.forwards || []).length ? (st.forwards || []).map((f) => `<span class="mono">${esc(f)}</span>`).join(', ') : 'nothing'}</p>
-      ${fails.length ? `<h4 class="sub-head">Recent drops</h4><table class="data-table compact"><thead><tr><th>When</th><th>Ran for</th><th>Reason</th></tr></thead><tbody>
-        ${fails.slice(0, 15).map((f) => `<tr><td>${esc(formatTime(f.time))}</td><td>${esc(fmtDuration(f.ran_sec))}</td><td>${esc(f.reason)}</td></tr>`).join('')}</tbody></table>` : ''}`;
+      ${fails.length ? `<h4 class="sub-head">Recent drops</h4><div class="table-wrap"><table class="data-table compact"><thead><tr><th>When</th><th>Ran for</th><th>Reason</th></tr></thead><tbody>
+        ${fails.slice(0, 15).map((f) => `<tr><td>${esc(formatTime(f.time))}</td><td>${esc(fmtDuration(f.ran_sec))}</td><td>${esc(f.reason)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
   }
 
   function fmtDuration(sec) {
@@ -6912,8 +6912,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <h4 class="sub-head">Ports to forward</h4>
         <p class="muted small">The remote server listens on <b>bind address : remote port</b> and sends each connection to <b>local port</b> on this machine. Use 0.0.0.0 to listen on every interface of the remote server (needs <span class="mono">GatewayPorts clientspecified</span> in its sshd_config); 127.0.0.1 only accepts connections made on the remote server itself. Remote ports below 1024 need a root login.</p>
-        <table class="data-table compact tn-fwds"><thead><tr><th>Remote bind address</th><th>Remote port</th><th>Local port (Caddy)</th><th>Note</th><th></th></tr></thead>
-          <tbody id="tn-fwd-body">${(s.forwards || []).map(tunnelFwdRow).join('')}</tbody></table>
+        <div class="table-wrap"><table class="data-table compact tn-fwds"><thead><tr><th>Remote bind address</th><th>Remote port</th><th>Local port (Caddy)</th><th>Note</th><th></th></tr></thead>
+          <tbody id="tn-fwd-body">${(s.forwards || []).map(tunnelFwdRow).join('')}</tbody></table></div>
         <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="tn-add">Add port</button>
           <button type="button" class="btn btn-secondary btn-sm" id="tn-suggest" title="Add the ports your enabled hosts listen on">Add the ports my hosts use</button></div>
         <h4 class="sub-head">Keeping it alive</h4>
