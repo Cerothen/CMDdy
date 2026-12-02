@@ -1388,3 +1388,14 @@ option:disabled { color: var(--text-muted); }
   .ep-table tr.ep-empty td { flex: 1 1 100%; }
 }
 .site-live-health { display: contents; }
+
+/* Compact tables (Build Center plugin lists): one short line per row. */
+.table-compact th, .table-compact td { padding: 4px 8px; line-height: 1.35; vertical-align: middle; }
+.table-compact .sp-cat th { padding-top: 8px; padding-bottom: 4px; }
+.table-compact .sp-name { white-space: nowrap; }
+.table-compact .sp-desc { max-width: 0; width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge-sm { font-size: 0.72rem; padding: 1px 6px; }
+@media (max-width: 700px) {
+  .table-compact .sp-name { white-space: normal; }
+  .table-compact .sp-desc { white-space: normal; max-width: none; }
+}

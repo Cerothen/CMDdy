@@ -67,3 +67,13 @@ test('request popup bans an unbanned IP and then offers to extend the ban', asyn
   expect(posts[0]).toMatchObject({ ip: '198.51.100.7', extend: false });
   expect(posts[1]).toMatchObject({ ip: '198.51.100.7', extend: true });
 });
+
+test('build page plugin table keeps each plugin on one compact row', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await signIn(page);
+  await page.goto('/#/build');
+  const row = page.locator('#supported-plugins tr.sp-row').first();
+  await expect(row).toBeVisible();
+  const h = await row.evaluate((el) => el.getBoundingClientRect().height);
+  expect(h).toBeLessThan(40);
+});
