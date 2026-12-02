@@ -1,0 +1,88 @@
+const { test, expect } = require('@playwright/test');
+const { watchErrors, signIn, api } = require('./helpers');
+
+test('host list: route-only features get a route badge, a feature filter finds them, groups fold, hostnames open the site', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const stamp = Date.now();
+  const fa = (await api(page, 'POST', '/api/forward-auth', { name: `sso-${stamp}`, url: 'http://sso:9000', auth_path: '/auth', preset: 'custom' })).data;
+  const both = (await api(page, 'POST', '/api/hosts', { name: `feat-both-${stamp}`, hostnames: `both-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80', lan_only: true })).data.id;
+  const routed = (await api(page, 'POST', '/api/hosts', { name: `feat-route-${stamp}`, hostnames: `route-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' })).data.id;
+  const l4 = (await api(page, 'POST', '/api/hosts', { name: `feat-l4-${stamp}`, type: 'l4', l4_protocol: 'tcp', l4_matcher: 'any', dest_host: '127.0.0.1', dest_port: '22', port_80: false, port_443: false, custom_ports: 'tcp:23460' })).data.id;
+  const lanRoute = { path_matcher: '/admin/*', type: 'reverse_proxy', dest_host: '10.0.0.1', dest_port: '81', access_override: true, access: { lan_only: true, forward_auth_id: fa.id } };
+  await api(page, 'POST', `/api/hosts/${both}/routes`, lanRoute);
+  await api(page, 'POST', `/api/hosts/${routed}/routes`, lanRoute);
+
+  // Forward auth used only by routes is not "unused".
+  const usage = (await api(page, 'GET', '/api/access-usage')).data;
+  expect((usage.forward_auth[String(fa.id)] || { hosts: [] }).hosts.length).toBe(2);
+
+  await page.goto('/#/sites');
+  const card = (id) => page.locator(`.site-card[data-id="${id}"]`);
+  // LAN only on the host and a route: one badge, host colour. Only on a route: route colour.
+  await expect(card(both).locator('.badge[data-feat="lan_only"]')).toHaveCount(1);
+  await expect(card(both).locator('.badge-route[data-feat="lan_only"]')).toHaveCount(0);
+  await expect(card(both).locator('.badge-route[data-feat="forward_auth"]')).toHaveCount(1);
+  await expect(card(routed).locator('.badge-route[data-feat="lan_only"]')).toHaveCount(1);
+
+  // Hostnames open the site in a new tab.
+  const link = card(routed).locator('a.site-link');
+  await expect(link).toHaveAttribute('href', `https://route-${stamp}.example.com`);
+  await expect(link).toHaveAttribute('target', '_blank');
+
+  // Feature filter: all checked features must match (host or route).
+  await page.fill('#sites-filter', `feat-`);
+  await page.click('#sites-feat-btn');
+  await page.locator('#sites-feat input[value="forward_auth"]').check();
+  await expect(card(both)).toBeVisible();
+  await expect(card(routed)).toBeVisible();
+  await expect(card(l4)).toBeHidden();
+  await page.locator('#sites-feat input[value="routes"]').check();
+  await expect(card(routed)).toBeVisible();
+  await expect(page.locator('#sites-feat-btn')).toContainText('(2)');
+  await page.locator('#sites-feat input[value="routes"]').uncheck();
+  await page.locator('#sites-feat input[value="forward_auth"]').uncheck();
+  await page.keyboard.press('Escape');
+  await expect(card(l4)).toBeVisible();
+
+  // The Layer 4 group folds and stays folded after a reload.
+  await page.locator('.site-group-head[data-group="l4"] .group-fold').click();
+  await expect(card(l4)).toBeHidden();
+  await expect(card(both)).toBeVisible();
+  await page.reload();
+  await expect(card(both)).toBeVisible();
+  await expect(card(l4)).toBeHidden();
+  await page.locator('.site-group-head[data-group="l4"] .group-fold').click();
+  await expect(card(l4)).toBeVisible();
+
+  for (const id of [both, routed, l4]) await api(page, 'DELETE', `/api/hosts/${id}`);
+  await api(page, 'DELETE', `/api/forward-auth/${fa.id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('dashboard Backend Health keeps its filter across refreshes and opens sites in a new tab', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.addInitScript(() => localStorage.setItem('cmddy_refresh_ms', '2000'));
+  await signIn(page);
+  const stamp = Date.now();
+  const ids = [];
+  for (let i = 0; i < 11; i++) {
+    const r = await api(page, 'POST', '/api/hosts', { name: `hc-${i}-${stamp}`, hostnames: `hc${i}-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '9', health: { mode: 'tcp' } });
+    ids.push(r.data.id);
+  }
+  await page.goto('/#/dashboard');
+  const box = page.locator('#dash-health .tt-search');
+  await expect(box).toBeVisible();
+  await box.fill(`hc-3-${stamp}`);
+  await expect(page.locator('#dash-health tbody tr:not(.hidden)')).toHaveCount(1);
+  const open = page.locator('#dash-health tbody tr:not(.hidden) .dh-open');
+  await expect(open).toHaveAttribute('href', `https://hc3-${stamp}.example.com`);
+  await expect(open).toHaveAttribute('target', '_blank');
+  // A refresh redraws the table; the filter stays.
+  await page.locator('#dash-health table').evaluate((t) => { t.dataset.old = '1'; });
+  await expect(page.locator('#dash-health table[data-old]')).toHaveCount(0, { timeout: 15000 });
+  await expect(page.locator('#dash-health .tt-search')).toHaveValue(`hc-3-${stamp}`);
+  await expect(page.locator('#dash-health tbody tr:not(.hidden)')).toHaveCount(1);
+  for (const id of ids) await api(page, 'DELETE', `/api/hosts/${id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

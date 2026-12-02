@@ -1493,3 +1493,15 @@ td.mono, .val-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, C
   input[type="checkbox"], input[type="radio"] { min-width: 20px; min-height: 20px; }
   .toggle-label { min-height: var(--touch); display: flex; align-items: center; gap: 8px; }
 }
+
+/* Sites & Routes list: route-only feature badges, foldable groups, feature filter. */
+.badge-route { background: transparent; color: var(--info); border: 1px dashed var(--info-line); }
+.site-group-head .group-fold { background: none; border: 0; padding: 0; color: var(--text); font: inherit; cursor: pointer; display: inline-flex; align-items: baseline; gap: 6px; min-height: var(--touch); }
+.site-group-head .fold-chev { display: inline-block; transition: transform 0.15s; color: var(--text-muted); }
+.site-group-head.is-folded .fold-chev { transform: rotate(-90deg); }
+.feat-filter .menu-pop { min-width: 200px; max-height: 60vh; overflow-y: auto; }
+.menu-check { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; font-size: 0.88rem; cursor: pointer; white-space: nowrap; }
+.menu-check:hover { background: var(--row-hover); }
+.feat-filter .menu-btn.is-active { border-color: var(--accent); color: var(--accent); }
+.site-hosts a.site-link { color: inherit; text-decoration: underline dotted; }
+.site-hosts a.site-link:hover { color: var(--accent); }
