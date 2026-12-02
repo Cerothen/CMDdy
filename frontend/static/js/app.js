@@ -1044,19 +1044,21 @@
         out.textContent = cb.output;
         if (atEnd) out.scrollTop = out.scrollHeight;
       }
+      if (out) out.classList.toggle('hidden', !cb.output);
       st.innerHTML = cbReady()
         ? '<span class="badge badge-accent">Caddy is ready</span> Continue with Next.'
         : (cb.state === 'failed'
           ? `<span class="form-error">${esc(cb.error || 'The build failed.')}</span>`
-          : `${esc(cb.stage || 'Building Caddy')}${cb.step ? ` (step ${cb.step} of ${cb.steps})` : ''}... This can take several minutes.`);
+          : (cb.state === 'running' ? `${esc(cb.stage || 'Building Caddy')}${cb.step ? ` (step ${cb.step} of ${cb.steps})` : ''}... This can take several minutes.` : ''));
       $('#wz-cb-retry-row').classList.toggle('hidden', cb.state !== 'failed');
+      $('#wz-cb-choose').classList.toggle('hidden', cbReady() || cb.state === 'running');
       if (step === 0) $('#wz-next').disabled = !cbReady();
       lockClose();
     };
     const pollCaddyBuild = async () => {
       clearTimeout(cbTimer);
       try { showCaddyBuild(await API.get('/api/setup/caddy-build')); } catch { /* transient; keep polling */ }
-      if (cb.state === 'running' || (cb.state === 'idle' && !cbReady())) { cbTimer = setTimeout(pollCaddyBuild, 1000); return; }
+      if (cb.state === 'running') { cbTimer = setTimeout(pollCaddyBuild, 1000); return; }
       if (cbReady()) {
         Toast.show(`Caddy built and in use${cb.name ? ` (${cb.name})` : ''}`, 'success');
         await refreshTopbarStatus();
@@ -1140,13 +1142,25 @@
     if (needCaddy) {
       steps.unshift({
         title: 'Installing Caddy',
-        html: () => `<p>No Caddy executable was found, so CMDdy is building a standard Caddy for this machine and will start using it straight away. The guide continues once it is ready.</p>
+        html: () => `<p>No Caddy executable was found. Choose how to get one: CMDdy starts using it straight away, and the guide continues once it is ready.</p>
+          <div class="btn-row" id="wz-cb-choose">
+            <button type="button" class="btn btn-primary" id="wz-cb-download">Download official Caddy</button>
+            <button type="button" class="btn btn-secondary" id="wz-cb-upload">Upload Caddy...</button>
+            <button type="button" class="btn btn-secondary" id="wz-cb-build">Build Caddy here</button>
+          </div>
+          <p class="muted small"><strong>Download</strong> fetches a standard Caddy for this machine from caddyserver.com (quickest). <strong>Upload</strong> takes your own Caddy executable, checked before it is used. <strong>Build</strong> compiles a standard Caddy with Go and xcaddy (several minutes). Plugins can be added later in the Build Center.</p>
           <p id="wz-cb-state" class="small"></p>
-          <pre id="wz-cb-out" class="log-viewer build-output"></pre>
+          <pre id="wz-cb-out" class="log-viewer build-output hidden"></pre>
           <div class="btn-row hidden" id="wz-cb-retry-row"><button type="button" class="btn btn-primary" id="wz-cb-retry">Try again</button>${firstRun ? '' : '<a href="#/build" class="wz-link">Open the Build Center</a>'}</div>`,
         bind: () => {
           $('#wz-cb-retry').onclick = () => { cb = { state: 'idle', output: cb.output }; startCaddyBuild(); };
-          startCaddyBuild();
+          $('#wz-cb-build').onclick = startCaddyBuild;
+          const added = (res) => { if (res.activated || res.binary) { cb = { state: 'done', caddy_available: true, name: res.binary && res.binary.name }; showCaddyBuild(); } };
+          $('#wz-cb-download').onclick = (e) => downloadOfficialCaddy(e.target, added);
+          $('#wz-cb-upload').onclick = () => openUploadCaddy('', added);
+          // Pick up a build that is already running (or done) instead of offering the choices.
+          if (cb.state === 'running' || cbReady()) showCaddyBuild();
+          else pollCaddyBuild();
         },
         blocked: () => !cbReady(),
       });

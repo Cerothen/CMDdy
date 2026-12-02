@@ -35,7 +35,7 @@ test('an installed admin does not get the setup guide', async ({ page }) => {
   await expect(page.locator('.modal-overlay')).toHaveCount(0);
 });
 
-test('setup guide builds Caddy first when none is found and blocks Next until it is ready', async ({ page }) => {
+test('setup guide can build Caddy when none is found and blocks Next until it is ready', async ({ page }) => {
   const errors = watchErrors(page);
   await setInstalled(page, false);
   const done = await watchSetupComplete(page);
@@ -72,6 +72,11 @@ test('setup guide builds Caddy first when none is found and blocks Next until it
   await page.locator('#login-form button[type=submit]').click();
   const overlay = page.locator('.modal-overlay');
   await expect(overlay.locator('.wz-title')).toHaveText('Installing Caddy');
+  // Nothing starts by itself: build, upload or download is the user's choice.
+  await expect(page.locator('#wz-cb-choose')).toBeVisible();
+  expect(starts).toBe(0);
+  await page.click('#wz-cb-build');
+  await expect(page.locator('#wz-cb-choose')).toBeHidden();
   await expect(page.locator('#wz-cb-out')).toContainText('Preparing the Go toolchain');
   await expect(page.locator('#wz-next')).toBeDisabled();
   // Can't be closed while building: no close button, Escape does nothing.
