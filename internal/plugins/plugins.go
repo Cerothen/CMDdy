@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -47,6 +48,8 @@ type Manager struct {
 	dataDir   string
 	// busy is set while a build or a build-file cleanup runs; only one may run at a time.
 	busy atomic.Bool
+	// cancelBuild stops the running build (nil when none runs); guarded by mu.
+	cancelBuild context.CancelFunc
 }
 
 // New creates a new plugins Manager.

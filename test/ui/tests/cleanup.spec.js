@@ -130,8 +130,9 @@ test('certificates tab offers importing certificates, and hosts pick a custom ce
   await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
 });
 
-test('a running Caddy build shows a sticky progress bar away from the Build Center and jumps to the log when started', async ({ page }) => {
+test('a running Caddy build shows the build notification on every page, with the log and a cancel button', async ({ page }) => {
   let build = { state: 'idle', output: '', steps: 6 };
+  let cancels = 0;
   await page.route('**/api/plugins/build', (route) => {
     if (route.request().method() === 'POST') {
       build = { state: 'running', source: 'build_center', output: 'go: downloading a\n', step: 3, steps: 6, stage: 'Downloading modules', elapsed: 5 };
@@ -139,22 +140,32 @@ test('a running Caddy build shows a sticky progress bar away from the Build Cent
     }
     return route.fulfill({ json: build });
   });
+  await page.route('**/api/plugins/build/cancel', (route) => {
+    cancels++;
+    build = { state: 'cancelled', error: 'The build was cancelled', output: 'go: downloading a\nBuild cancelled.\n', steps: 6 };
+    return route.fulfill({ status: 202, json: build });
+  });
   await page.setViewportSize({ width: 1280, height: 600 });
   await signIn(page);
   await page.goto('/#/build');
   await page.click('#btn-build-caddy');
-  await expect(page.locator('#build-progress')).toBeInViewport();
-  await expect(page.locator('#build-sticky')).toBeHidden(); // not on the Build Center itself
-  await page.goto('/#/dashboard');
   const bar = page.locator('#build-sticky');
+  await expect(bar).toBeVisible(); // on the Build Center too, instead of a log in the card
+  await expect(page.locator('#build-output')).toHaveCount(0);
+  await expect(bar.locator('#bs-open')).toBeHidden();
+  await page.goto('/#/dashboard');
   await expect(bar).toBeVisible();
   await expect(bar.locator('.bs-stage')).toHaveText('Downloading modules');
-  await expect(bar.locator('.bs-meta')).toHaveText('Step 3 of 6');
-  // Back on the Build Center, the running build's progress is shown again.
-  await bar.click();
-  await expect(page.locator('#build-progress')).toBeVisible();
-  await expect(page.locator('#bp-stage')).toHaveText('Downloading modules');
-  build = { state: 'done', name: 'caddy_x', output: 'ok\n', steps: 6 };
+  await expect(bar.locator('.bs-meta')).toContainText('Step 3 of 6');
+  await expect(bar.locator('#bs-open')).toBeVisible();
+  await bar.locator('#bs-log').click();
+  await expect(page.locator('#bl-out')).toContainText('go: downloading a');
+  await page.click('#bl-cancel');
+  await page.locator('.modal-footer [data-act="yes"]').click();
+  await expect(page.locator('#bl-stage')).toContainText('Cancelled');
+  await expect(page.locator('#bl-cancel')).toBeHidden();
+  expect(cancels).toBe(1);
+  await expect(bar).toBeHidden();
 });
 
 test('clicking a request shows why it was blocked as the decision steps', async ({ page }) => {
