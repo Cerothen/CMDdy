@@ -1115,7 +1115,7 @@ func routeFeatures(routes []models.Route) []string {
 		add("basic_auth", a.BasicAuthGroupID != nil)
 		add("security_policy", a.SecurityPolicyID != nil)
 		add("access_list", a.AccessListID != nil)
-		add("rate_limit", a.RateLimit.Mode == "custom" || a.RateLimit.Mode == "both" || a.RateLimit.Mode == "global")
+		add("rate_limit", a.RateLimit.Mode == "custom" || a.RateLimit.Mode == "both")
 		add("lan_only", a.LANOnly)
 		add("ip_list", a.IPMatchType != "" && a.IPMatchValues != "")
 		add("geoip", a.GeoIPMode != "" && a.GeoIPMode != "none")
