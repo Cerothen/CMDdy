@@ -86,6 +86,8 @@ reload**.
 Builds Caddy from source with `xcaddy`, which is the standard tool from the Caddy project for adding plugins.
 Builds are kept side by side in `data/bin` so you can switch between them. See [Build Center](build-center.md).
 
+The web UI's layout, components and rules are described in [STYLEGUIDE.md](../STYLEGUIDE.md).
+
 ## What happens when you press Apply
 
 1. The generator renders the complete Caddyfile from the database.
