@@ -169,6 +169,14 @@ func TestWriteTextPingAndClose(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Done not closed after client close")
 	}
+	// The handler's deferred Close must not send a second close frame.
+	c.Close()
+	if err := c.WriteText([]byte("late")); err == nil {
+		t.Fatal("write after close succeeded")
+	}
+	if _, err := br.ReadByte(); err == nil {
+		t.Fatal("frame sent after the close handshake")
+	}
 }
 
 func TestServerClose(t *testing.T) {
