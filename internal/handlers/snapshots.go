@@ -55,15 +55,14 @@ func (h *Handler) takeSnapshot(caddyfile, by, note string, onlyIfChanged bool) (
 		}
 	}
 	now := time.Now()
-	name := now.Format("20060102-150405")
-	dir := filepath.Join(root, name)
-	for i := 2; ; i++ {
-		if _, err := os.Stat(dir); os.IsNotExist(err) {
-			break
-		}
-		name = fmt.Sprintf("%s-%d", now.Format("20060102-150405"), i)
-		dir = filepath.Join(root, name)
+	base := now.Format("20060102-150405")
+	name := base
+	// Several snapshots in one second get -2, -3...: always after the highest one taken
+	// in that second, so a pruned name is never reused out of order.
+	if next := nextSnapshotSuffix(root, base); next > 1 {
+		name = fmt.Sprintf("%s-%d", base, next)
 	}
+	dir := filepath.Join(root, name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -82,6 +81,31 @@ func (h *Handler) takeSnapshot(caddyfile, by, note string, onlyIfChanged bool) (
 	_ = writeSnapshotMeta(dir, meta)
 	h.pruneSnapshots()
 	return &meta, nil
+}
+
+// snapNameKey splits a snapshot name into its time part and its same-second number.
+func snapNameKey(name string) (string, int) {
+	base, n := name, 1
+	if len(name) > 15 && name[15] == '-' {
+		base = name[:15]
+		if v, err := strconv.Atoi(name[16:]); err == nil {
+			n = v
+		}
+	}
+	return base, n
+}
+
+// nextSnapshotSuffix returns the number for a new snapshot taken in the second base
+// (1 = no suffix).
+func nextSnapshotSuffix(root, base string) int {
+	entries, _ := os.ReadDir(root)
+	next := 1
+	for _, e := range entries {
+		if b, n := snapNameKey(e.Name()); b == base && n+1 > next {
+			next = n + 1
+		}
+	}
+	return next
 }
 
 // pruneSnapshots removes the oldest unpinned snapshots beyond the configured limit.
@@ -136,7 +160,14 @@ func (h *Handler) listSnapshots() []snapshotMeta {
 		m.HasDB = err == nil
 		out = append(out, m)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
+	sort.Slice(out, func(i, j int) bool {
+		bi, ni := snapNameKey(out[i].Name)
+		bj, nj := snapNameKey(out[j].Name)
+		if bi != bj {
+			return bi > bj
+		}
+		return ni > nj
+	})
 	return out
 }
 
