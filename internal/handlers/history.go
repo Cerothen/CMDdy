@@ -375,6 +375,9 @@ type healthSummaryRow struct {
 	Name        string              `json:"name"`
 	Kind        string              `json:"kind"` // host or auth
 	Enabled     bool                `json:"enabled"`
+	Hostnames   string              `json:"hostnames,omitempty"` // hosts only: to link to the site
+	TLSMode     string              `json:"tls_mode,omitempty"`
+	Type        string              `json:"type,omitempty"`
 	Status      models.HealthStatus `json:"status"`
 	Outages     int                 `json:"outages"`      // went down in the window
 	DownSeconds int64               `json:"down_seconds"` // time spent down in the window
@@ -442,7 +445,7 @@ func (h *Handler) handleHealthSummary(w http.ResponseWriter, r *http.Request) {
 		h.withApplied(&st)
 		evs, _ := h.db.HealthEvents(host.ID, from, 1000)
 		o, d, last := downtime(evs, from, now, st.State == "down", st.Since)
-		rows = append(rows, healthSummaryRow{ID: host.ID, Name: host.Name, Kind: "host", Enabled: host.Enabled, Status: st, Outages: o, DownSeconds: d, LastOutage: last})
+		rows = append(rows, healthSummaryRow{ID: host.ID, Name: host.Name, Kind: "host", Enabled: host.Enabled, Hostnames: host.Hostnames, TLSMode: host.TLSMode, Type: host.Type, Status: st, Outages: o, DownSeconds: d, LastOutage: last})
 	}
 	if fas, err := h.db.ListForwardAuths(); err == nil {
 		prov := h.health.Providers()

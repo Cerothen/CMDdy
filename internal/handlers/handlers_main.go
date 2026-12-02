@@ -1084,6 +1084,43 @@ type hostView struct {
 	Stats        *models.SiteStats `json:"stats,omitempty"`
 	// Routes is a summary of the nested routes, only with ?routes=1 (Sites & Routes list).
 	Routes []routeBrief `json:"routes,omitempty"`
+	// RouteFeatures are the access features set by the host's enabled routes (keys as in
+	// routeFeatures), for the host list's route badges and feature filter.
+	RouteFeatures []string `json:"route_features,omitempty"`
+}
+
+// routeFeatures lists the access features a set of routes turn on, each key once.
+func routeFeatures(routes []models.Route) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	add := func(k string, on bool) {
+		if on && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	for _, rt := range routes {
+		if rt.Disabled {
+			continue
+		}
+		add("forward_auth", rt.ForwardAuthID != nil)
+		if m := rt.WAF.Mode; m == "detect" || m == "block" {
+			add("waf", true)
+		}
+		if !rt.AccessOverride {
+			continue
+		}
+		a := rt.Access
+		add("forward_auth", a.ForwardAuthID != nil)
+		add("basic_auth", a.BasicAuthGroupID != nil)
+		add("security_policy", a.SecurityPolicyID != nil)
+		add("access_list", a.AccessListID != nil)
+		add("rate_limit", a.RateLimit.Mode == "custom" || a.RateLimit.Mode == "both" || a.RateLimit.Mode == "global")
+		add("lan_only", a.LANOnly)
+		add("ip_list", a.IPMatchType != "" && a.IPMatchValues != "")
+		add("geoip", a.GeoIPMode != "" && a.GeoIPMode != "none")
+	}
+	return out
 }
 
 // routeBrief is what the Sites & Routes list shows of a route (no access settings).
@@ -1119,6 +1156,7 @@ func (h *Handler) handleListHosts(w http.ResponseWriter, r *http.Request) {
 		}
 		if routes, err := h.db.ListRoutesByHost(hosts[i].ID); err == nil {
 			v.RouteCount = len(routes)
+			v.RouteFeatures = routeFeatures(routes)
 			if withRoutes {
 				for _, rt := range routes {
 					v.Routes = append(v.Routes, routeBrief{ID: rt.ID, PathMatcher: rt.PathMatcher, Type: rt.Type, DestScheme: rt.DestScheme,
