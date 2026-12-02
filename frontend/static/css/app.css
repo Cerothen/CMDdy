@@ -1340,3 +1340,14 @@ option:disabled { color: var(--text-muted); }
   .sidebar { position: absolute; top: var(--sb-top, 0px); bottom: auto; height: auto; min-height: 100vh; min-height: 100dvh; max-height: 100vh; max-height: 100dvh; overflow: hidden; }
   .sidebar.open { max-height: none; overflow: visible; }
 }
+
+/* Live log cards that fold into a thin title bar (Settings > Caddy, SSH tunnel) */
+.card.log-fold { padding: 0; }
+.log-fold > summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 14px; cursor: pointer; list-style: none; user-select: none; }
+.log-fold > summary::-webkit-details-marker { display: none; }
+.log-fold > summary::before { content: "\25B8"; color: var(--text-muted); transition: transform 0.15s; }
+.log-fold[open] > summary::before { transform: rotate(90deg); }
+.log-fold > summary h3 { font-size: 0.92rem; margin: 0; }
+.log-fold[open] > summary { border-bottom: 1px solid var(--border); }
+.log-fold-body { padding: 12px 14px 14px; }
+.log-fold-body > .checkbox-row { margin-bottom: 10px; }

@@ -2316,16 +2316,22 @@
     });
     on('btn-setup-guide', openSetupWizard);
   }
-  function logsCardHtml() {
-    return `<div class="card" id="dash-logs-card">
-        <div class="card-header">
-          <h3>Live Caddy logs</h3>
-          <div class="checkbox-row">
+  // logsCardHtml is the Live Caddy logs card; fold makes it a thin title bar that opens on click.
+  function logsCardHtml({ fold = false } = {}) {
+    const controls = `<div class="checkbox-row">
             <label class="toggle-label"><input type="checkbox" id="chk-log-stream" ${checked(state.logStreaming)}> Live stream</label>
             <label class="toggle-label"><input type="checkbox" id="chk-log-scroll" ${checked(state.logAutoScroll)}> Auto-scroll</label>
             <label class="toggle-label"><input type="checkbox" id="chk-log-access" ${checked(state.hideAccessLogs)}> Hide access &amp; admin API logs</label>
             <button type="button" id="btn-clear-logs" class="btn btn-secondary btn-sm">Clear</button>
-          </div>
+          </div>`;
+    if (fold) {
+      return `<details class="card log-fold" id="dash-logs-card"><summary><h3>Live Caddy logs</h3></summary>
+        <div class="log-fold-body">${controls}<div id="log-viewer" class="log-viewer"></div></div></details>`;
+    }
+    return `<div class="card" id="dash-logs-card">
+        <div class="card-header">
+          <h3>Live Caddy logs</h3>
+          ${controls}
         </div>
         <div id="log-viewer" class="log-viewer"></div>
       </div>`;
@@ -6848,6 +6854,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     wrap.innerHTML = `<div class="card" id="tn-top-card">
       <div class="card-header"><div><h3>Tunnel statistics</h3><p class="muted" id="tn-top-state">${topBadge(d.status || {})}</p></div>
         <button type="button" class="btn btn-secondary btn-sm" id="tn-stats-btn">Tunnel stats</button></div></div>
+      <details class="card log-fold" id="tn-log-card"><summary><h3>Tunnel log</h3><span class="muted small">Output of the SSH client (passwords are hidden)</span></summary>
+        <div class="log-fold-body"><pre class="log-viewer" id="tn-log"></pre></div></details>
       <div class="card">
       <div class="card-header"><div><h3>SSH tunnel</h3>
         <p class="muted">For a proxy without a public IP address: CMDdy logs in to a remote server with SSH and asks it to listen on the ports below. Connections the remote server receives come down the tunnel to Caddy here. The remote server only needs SSH with port forwarding allowed. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded.</p></div></div>
@@ -6912,9 +6920,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${admin ? `<div class="form-actions"><button type="button" class="btn btn-primary" id="tn-save">Save tunnel settings</button>
           <button type="button" class="btn btn-secondary" id="tn-restart">Reconnect now</button>
           ${s.host_key || d.known_host ? '<button type="button" class="btn btn-secondary" id="tn-forget">Forget host key</button>' : ''}</div>` : ''}
-      </fieldset></div>
-      <div class="card"><div class="card-header"><div><h3>Tunnel log</h3><p class="muted">Output of the SSH client (passwords are hidden).</p></div></div>
-        <pre class="log-viewer" id="tn-log"></pre></div>`;
+      </fieldset></div>`;
     const logEl = wrap.querySelector('#tn-log');
     const showLog = (st) => {
       const atEnd = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 20;
@@ -7552,7 +7558,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Global Settings ==========
-  // Settings > Caddy shows the dashboard's Caddy Supervisor card on top and Live Caddy logs at the bottom.
+  // Settings > Caddy shows the dashboard's Caddy Supervisor card on top and a folded Live Caddy logs card second.
   function showSettingsCaddyCards(on) {
     const top = document.getElementById('settings-caddy-top');
     const bottom = document.getElementById('settings-caddy-bottom');
@@ -7600,6 +7606,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     main.innerHTML = `
       <div class="tabs settings-tabs" id="settings-tabs">${SET_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
       <div id="settings-caddy-top" class="hidden">${supervisorCardHtml({ id: 'settings-supervisor-card', stats: true })}</div>
+      <div id="settings-caddy-bottom" class="hidden">${logsCardHtml({ fold: true })}</div>
       <form id="settings-form"><fieldset ${editable ? '' : 'disabled'} class="plain-fieldset">
         <div class="tab-pane" data-pane="caddy">
         <div class="card">
@@ -7818,8 +7825,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="webui"><div id="webui-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
         <div class="tab-pane" data-pane="sso"><div id="sso-pane"><div class="card"><p class="muted">Loading...</p></div></div></div>
         ${editable ? '<div class="form-actions" id="settings-save-row"><button type="submit" class="btn btn-primary">Save settings</button><span class="muted small">Saves the settings on this tab.</span></div>' : ''}
-      </fieldset></form>
-      <div id="settings-caddy-bottom" class="hidden">${logsCardHtml()}</div>`;
+      </fieldset></form>`;
     const setTab = (tab) => {
       if (!SET_TABS.some(([k]) => k === tab)) tab = 'caddy';
       main.querySelectorAll('#settings-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
