@@ -207,6 +207,7 @@ body {
   color: var(--text);
   line-height: 1.5;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .hidden { display: none !important; }
@@ -1330,3 +1331,12 @@ option:disabled { color: var(--text-muted); }
 .gl-bar-val { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .gl-kv { grid-template-columns: max-content minmax(0, 1fr); }
 .gl-kv > span { overflow-wrap: anywhere; }
+
+/* ===== Phones: off-canvas menu scrolls with the page =====
+   Mobile browsers only fold their address/navigation bars away when the document
+   scrolls, so the open menu is part of the page flow instead of its own scroller. */
+@media (max-width: 820px) {
+  .app-shell { position: relative; }
+  .sidebar { position: absolute; top: var(--sb-top, 0px); bottom: auto; height: auto; min-height: 100vh; min-height: 100dvh; max-height: 100vh; max-height: 100dvh; overflow: hidden; }
+  .sidebar.open { max-height: none; overflow: visible; }
+}
