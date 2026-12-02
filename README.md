@@ -191,8 +191,8 @@ workflow exercises it on every change; "limited tests" means some unit tests but
   closed if the plugin is missing.
 - **Rate limits** (caddy-ratelimit): global zones keyed by client IP, hostname, header or path, with per-host
   overrides.
-- **"Why was this blocked?"** (Threat Blocking page and the host's Threat Blocking tab) walks a host's rules for a given IP, path and country and tells you which rule
-  decides.
+- **"Why was this blocked?"** (Dashboard widget, Threat Blocking page, host statistics and request history) walks a host's rules in Caddy's order for a given IP, path, method and country (or a recorded request) and tells you which rule
+  decides, down to the backend's own response.
 
 ### Threat blocking
 
