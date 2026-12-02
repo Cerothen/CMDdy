@@ -192,11 +192,14 @@ func (m *Manager) InstallBinary(src io.Reader, source string) (BuiltBinary, stri
 	if err != nil {
 		return BuiltBinary{}, "", err
 	}
+	// Names carry the time to the second; two installs in the same second take the next free one.
 	at := time.Now()
 	name := fmt.Sprintf("caddy_%s_%s%s", source, at.Format("20060102-150405"), ext)
 	target := filepath.Join(m.BinDir(), name)
-	if fileExists(target) {
-		return BuiltBinary{}, "", fmt.Errorf("%s already exists; try again in a second", name)
+	for i := 0; fileExists(target) && i < 60; i++ {
+		at = at.Add(time.Second)
+		name = fmt.Sprintf("caddy_%s_%s%s", source, at.Format("20060102-150405"), ext)
+		target = filepath.Join(m.BinDir(), name)
 	}
 	if err := os.Rename(tmpName, target); err != nil {
 		return BuiltBinary{}, "", err

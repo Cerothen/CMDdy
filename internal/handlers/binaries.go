@@ -311,6 +311,10 @@ func (h *Handler) handleBinaryModules(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusNotFound, err.Error())
 		return
 	}
+	if !executableExists(p) {
+		middleware.ErrorResponse(w, http.StatusNotFound, "Caddy executable not found: "+p)
+		return
+	}
 	mods, err := plugins.ModulesOf(p)
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
