@@ -83,6 +83,7 @@ type hostErrors struct {
 type Recorder struct {
 	db *database.DB
 
+	flushMu  sync.Mutex // one flush at a time (timer, chart reads and shutdown)
 	mu       sync.Mutex
 	pending  map[[2]int64]*database.StatRow // (host, minute) -> counts not yet written
 	errs     map[int64]*hostErrors
@@ -110,6 +111,7 @@ func (r *Recorder) SetDown(hostID int64, down bool) {
 
 type logEntry struct {
 	Logger    string  `json:"logger"`
+	TS        float64 `json:"ts"`
 	Msg       string  `json:"msg"`
 	Duration  float64 `json:"duration"`
 	Size      float64 `json:"size"`
@@ -125,11 +127,18 @@ type logEntry struct {
 	} `json:"request"`
 }
 
+// normHost lowercases a Host header or configured hostname and drops the scheme, port,
+// path, IPv6 brackets and the trailing dot of a fully qualified name.
 func normHost(h string) string {
 	h = strings.TrimSpace(strings.ToLower(h))
+	h = strings.TrimPrefix(strings.TrimPrefix(h, "https://"), "http://")
+	if i := strings.IndexByte(h, '/'); i >= 0 {
+		h = h[:i]
+	}
 	if x, _, err := net.SplitHostPort(h); err == nil {
 		h = x
 	}
+	h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
 	return strings.TrimSuffix(h, ".")
 }
 
@@ -137,21 +146,18 @@ func (r *Recorder) refreshLocked() {
 	if time.Since(r.loadedAt) < time.Minute && r.patterns != nil {
 		return
 	}
-	r.loadedAt = time.Now()
 	hosts, err := r.db.ListHosts()
 	if err != nil {
-		return
+		return // keep the old list and try again on the next line (the database may be busy)
 	}
+	r.loadedAt = time.Now()
 	p := map[string]int64{}
 	for _, h := range hosts {
 		if h.Type == "l4" {
 			continue
 		}
 		for _, n := range models.SplitList(h.Hostnames) {
-			n = strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(n), "https://"), "http://")
-			if i := strings.IndexAny(n, ":/"); i >= 0 {
-				n = n[:i]
-			}
+			n = normHost(n)
 			if _, ok := p[n]; !ok && n != "" {
 				p[n] = h.ID
 			}
@@ -208,7 +214,15 @@ func (r *Recorder) HandleLogLine(line string) {
 	if host == "" {
 		return
 	}
+	// Count the request in the minute it happened, not the minute the line was read
+	// (lines can arrive late after a restart or under load).
 	now := time.Now()
+	at := now
+	if e.TS > 0 {
+		if t := time.Unix(0, int64(e.TS*float64(time.Second))); t.Before(now.Add(time.Minute)) {
+			at = t
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	id := r.hostIDLocked(host)
@@ -242,7 +256,7 @@ func (r *Recorder) HandleLogLine(line string) {
 		return
 	}
 
-	key := [2]int64{id, Align(ResMinute, now).Unix()}
+	key := [2]int64{id, Align(ResMinute, at).Unix()}
 	row := r.pending[key]
 	if row == nil {
 		row = &database.StatRow{HostID: id, Res: ResMinute, TS: key[1]}
@@ -353,8 +367,12 @@ func (r *Recorder) AddHealth(hostID int64, ok bool, ms float64) {
 	}
 }
 
-// Flush writes pending counts to the database.
+// Flush writes pending counts to the database. Only one flush runs at a time, and when
+// the write fails (for example the database is locked) the counts go back into the
+// pending set so the next flush stores them instead of losing them.
 func (r *Recorder) Flush() error {
+	r.flushMu.Lock()
+	defer r.flushMu.Unlock()
 	r.mu.Lock()
 	if len(r.pending) == 0 {
 		r.mu.Unlock()
@@ -366,12 +384,47 @@ func (r *Recorder) Flush() error {
 	}
 	r.pending = map[[2]int64]*database.StatRow{}
 	r.mu.Unlock()
-	return r.db.AddStats(rows)
+	err := r.db.AddStats(rows)
+	if err != nil {
+		r.requeue(rows)
+	}
+	return err
 }
 
-// Run flushes every 15 seconds and condenses hourly (when enabled) until stop closes.
+// requeue adds rows that could not be written back into the pending counts.
+func (r *Recorder) requeue(rows []database.StatRow) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, x := range rows {
+		key := [2]int64{x.HostID, x.TS}
+		row := r.pending[key]
+		if row == nil {
+			c := x
+			r.pending[key] = &c
+			continue
+		}
+		row.Requests += x.Requests
+		row.S2xx += x.S2xx
+		row.S3xx += x.S3xx
+		row.S4xx += x.S4xx
+		row.S5xx += x.S5xx
+		row.Dropped += x.Dropped
+		row.BytesOut += x.BytesOut
+		row.BytesIn += x.BytesIn
+		row.DurSumMs += x.DurSumMs
+		if x.DurMaxMs > row.DurMaxMs {
+			row.DurMaxMs = x.DurMaxMs
+		}
+		row.HcOK += x.HcOK
+		row.HcFail += x.HcFail
+		row.HcMsSum += x.HcMsSum
+		row.DownReqs += x.DownReqs
+	}
+}
+
+// Run flushes every 5 seconds and condenses hourly (when enabled) until stop closes.
 func (r *Recorder) Run(stop <-chan struct{}) {
-	flush := time.NewTicker(15 * time.Second)
+	flush := time.NewTicker(5 * time.Second)
 	defer flush.Stop()
 	condense := time.NewTicker(time.Hour)
 	defer condense.Stop()

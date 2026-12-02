@@ -334,7 +334,8 @@ func (s *Store) HandleLogLine(line string) {
 	}
 }
 
-// Flush writes buffered rows.
+// Flush writes buffered rows. When the write fails (for example the database is
+// locked) the rows go back to the front of the buffer for the next flush, up to a cap.
 func (s *Store) Flush() error {
 	s.mu.Lock()
 	rows := s.buf
@@ -343,6 +344,22 @@ func (s *Store) Flush() error {
 	if len(rows) == 0 {
 		return nil
 	}
+	err := s.write(rows)
+	if err != nil {
+		s.mu.Lock()
+		s.buf = append(rows, s.buf...)
+		if over := len(s.buf) - maxBuffered; over > 0 {
+			s.buf = s.buf[over:] // drop the oldest rather than grow without bound
+		}
+		s.mu.Unlock()
+	}
+	return err
+}
+
+// maxBuffered caps the rows kept in memory while the database refuses writes.
+const maxBuffered = 20000
+
+func (s *Store) write(rows []Entry) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
