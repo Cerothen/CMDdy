@@ -1013,7 +1013,7 @@
     let cb = { state: 'idle' };
     let cbTimer = null;
     const cbReady = () => cb.state === 'done' || cb.caddy_available === true;
-    // First run (config.yaml installed: false): building Caddy can't be skipped; once
+    // First run (setup not yet marked complete in the database): building Caddy can't be skipped; once
     // Caddy is ready, finishing or leaving the guide (the other steps are optional)
     // marks the installation as set up so the guide isn't shown again.
     const firstRun = Boolean(state.user && state.user.installed === false);
@@ -1836,7 +1836,7 @@
     await refreshTopbarStatus();
     if (!state.statusTimer) state.statusTimer = setInterval(refreshTopbarStatus, 5000);
     navigate(window.location.hash || '#/dashboard');
-    // First run: until config.yaml says installed: true, admins get the setup guide at
+    // First run: until setup is marked complete in the database, admins get the setup guide at
     // every sign-in (its first step, building Caddy, can't be skipped).
     if (user.role === 'admin' && user.installed === false) openSetupWizard();
   }

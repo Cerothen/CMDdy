@@ -331,7 +331,7 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	h.SetUITLS(uiTLS)
 	h.RegisterRoutes(mux)
 	h.SetConfigFile(cfg.LoadedFrom)
-	h.SetInstalled(installedState(cfg, db))
+	installedState(cfg, db)
 	h.SetTunnelBinaries(cfg.SSHBin, cfg.PlinkBin)
 	restartCh := make(chan struct{}, 1)
 	h.SetRestart(func() {
@@ -549,22 +549,28 @@ func serveHelpFile(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// installedState says whether the first-run setup wizard has been completed. A config
-// from before the installed flag has no installed key: such an installation counts as
-// set up when its database already has users or hosts, so an upgrade isn't sent back
-// through the wizard, and the answer is written to config.yaml.
+// installedState records in the database, once, whether first-run setup is complete
+// and returns it. A database from before the flag counts as set up when config.yaml
+// says "installed: true" (written by v2026.12.01.2306) or it already has users or
+// hosts, so an upgrade isn't sent back through the setup wizard. A new database is not.
 func installedState(cfg *config.Config, db *database.DB) bool {
-	if cfg.Installed != nil {
-		return *cfg.Installed
+	inst, set, err := db.Installed()
+	if err != nil {
+		log.Printf("could not read the setup state: %v", err)
+		return true // never lock an existing install into the wizard on a read error
 	}
-	has, err := db.HasUsersOrHosts()
+	if set {
+		return inst
+	}
+	inst, err = db.HasUsersOrHosts()
 	if err != nil {
 		log.Printf("could not check for an existing setup: %v", err)
 	}
-	if cfg.LoadedFrom != "" {
-		if err := config.SetInstalled(cfg.LoadedFrom, has); err != nil {
-			log.Printf("could not save installed: %t in %s: %v", has, cfg.LoadedFrom, err)
-		}
+	if cfg.Installed != nil && *cfg.Installed {
+		inst = true
 	}
-	return has
+	if err := db.SetInstalled(inst); err != nil {
+		log.Printf("could not save the setup state: %v", err)
+	}
+	return inst
 }

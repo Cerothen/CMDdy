@@ -30,7 +30,7 @@ async function setInstalled(page, value) {
 }
 
 async function signIn(page, user = ADMIN.user, pass = ADMIN.pass) {
-  // Skip the first-run setup guide (shown to admins until config.yaml says installed).
+  // Skip the first-run setup guide (shown to admins until setup is complete).
   await setInstalled(page, true);
   await page.goto('/');
   await expect(page.locator('#login-form')).toBeVisible();
