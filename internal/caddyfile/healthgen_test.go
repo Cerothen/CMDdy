@@ -59,7 +59,7 @@ func TestCaddyHealthChecksGenerated(t *testing.T) {
 	for _, want := range []string{
 		// Host check: Caddy runs it.
 		"reverse_proxy http://10.0.0.10:8080 {", "health_uri /healthz", "health_interval 15s", "health_timeout 3s", "health_status 200",
-		"health_header Host app.example.com",
+		"health_headers {", "Host app.example.com",
 		// Inherit Parent route on the host's backend: no probe, a distinct dial name.
 		"reverse_proxy tcp/10.0.0.10:8080\n",
 		// Route on another backend: its own check, load balancing kept.
@@ -114,7 +114,7 @@ func TestRouteHealthConfig(t *testing.T) {
 			r.Health = models.HostHealth{Mode: models.HealthHTTP, Target: "/same/health"}
 			c = health.RouteConfig(host, &r, gs)
 			lines := strings.Join(health.CaddyLines(c), "|")
-			if !c.Distinct || strings.Join(c.Dials, ",") != "tcp/10.0.0.10:8080" || !strings.Contains(lines, "health_uri /same/health") || !strings.Contains(lines, "health_header Host app.example.com") {
+			if !c.Distinct || strings.Join(c.Dials, ",") != "tcp/10.0.0.10:8080" || !strings.Contains(lines, "health_uri /same/health") || !strings.Contains(lines, "health_headers {|\tHost app.example.com|}") {
 				t.Errorf("overridden route: %+v %s", c, lines)
 			}
 		}

@@ -28,7 +28,7 @@ func TestCaddyStatusAndLines(t *testing.T) {
 		t.Fatalf("effective: %+v", c)
 	}
 	got := strings.Join(CaddyLines(c), "\n")
-	for _, want := range []string{"health_uri /ready?full=1", "health_upstream 10.0.0.9:9443", "health_interval 20s", "health_timeout 4s", "health_follow_redirects", "health_body `a\\+b`", "health_header Host app.example.com"} {
+	for _, want := range []string{"health_uri /ready?full=1", "health_upstream 10.0.0.9:9443", "health_interval 20s", "health_timeout 4s", "health_follow_redirects", "health_body `a\\+b`", "health_headers {\n\tHost app.example.com\n}"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lines missing %q:\n%s", want, got)
 		}

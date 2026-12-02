@@ -49,7 +49,7 @@ type Config struct {
 	Dials          []string
 	URI            string // health_uri
 	HealthUpstream string // health_upstream (a target on another address)
-	HostHeader     string // health_header Host (the host's primary domain)
+	HostHeader     string // health_headers { Host } (the host's primary domain)
 	// Passive checks (HTTP Passive, L4 Passive).
 	Passive         bool
 	L4Passive       bool // caddy-l4 passive options on the layer4 proxy (Mode is off: CMDdy can't read it)
