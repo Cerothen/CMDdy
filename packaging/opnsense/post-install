@@ -12,6 +12,10 @@ install -d -o cmddy -g cmddy -m 0700 /var/db/cmddy /var/db/cmddy/home
 install -d -o cmddy -g cmddy -m 0750 /var/db/cmddy/log
 install -d -o root -g cmddy -m 0750 /usr/local/etc/cmddy
 install -d -m 0755 /etc/rc.conf.d /var/run
+# Update helper (cron job in /usr/local/etc/cron.d): CMDdy drops update requests in the
+# spool; root reports in the status folder.
+install -d -o root -g cmddy -m 0770 /var/spool/cmddy-update
+install -d -o root -g wheel -m 0755 /var/db/cmddy-update
 # /var/log may be a full RAM disk on OPNsense: the service then logs to /var/db/cmddy/log.
 if ! install -d -o cmddy -g cmddy -m 0750 /var/log/cmddy 2>/dev/null; then
 	echo "Note: /var/log/cmddy could not be created (/var/log full?); CMDdy logs to /var/db/cmddy/log/cmddy.log instead."
