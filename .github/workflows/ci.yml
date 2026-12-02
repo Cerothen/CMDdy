@@ -176,6 +176,14 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           if [ "${{ steps.pw.outputs.cache-hit }}" = true ]; then npx playwright install-deps chromium; else npx playwright install --with-deps chromium; fi
+      - name: Vendored libraries match npm
+        working-directory: test/ui
+        run: |
+          cmp node_modules/validator/validator.min.js ../../frontend/static/vendor/validator/validator.min.js
+          cmp node_modules/gridstack/dist/gridstack-all.js ../../frontend/static/vendor/gridstack/gridstack-all.js
+          cmp node_modules/gridstack/dist/gridstack.min.css ../../frontend/static/vendor/gridstack/gridstack.min.css
+          test "$(node -p "require('validator/package.json').version")" = "$(cat ../../frontend/static/vendor/validator/VERSION)"
+          test "$(node -p "require('gridstack/package.json').version")" = "$(cat ../../frontend/static/vendor/gridstack/VERSION)"
       - name: Run UI tests
         working-directory: test/ui
         env:

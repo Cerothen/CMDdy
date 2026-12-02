@@ -40,3 +40,6 @@ NOTICE      text eol=lf
 
 # Generated license bundle: collapsed in diffs and excluded from language stats
 THIRD_PARTY_LICENSES.md linguist-generated=true -diff
+
+# Third-party browser libraries, kept byte-identical to their npm packages
+frontend/static/vendor/** -text linguist-vendored=true -diff
