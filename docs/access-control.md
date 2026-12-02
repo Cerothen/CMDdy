@@ -107,8 +107,8 @@ and distributed rate limiting).
 
 ## "Why was this blocked?"
 
-A tester on the Dashboard (widget, by hostname), the Threat Blocking page's **Overview** tab, a host's
-**Statistics** popup and the **Request history** detail popup. Enter an IP, path, method and country and
+A tester on the Dashboard (widget, by hostname), the Threat Blocking page's **Overview** tab and the
+**Request history** detail popup. Enter an IP, path, method and country and
 CMDdy walks the host's rules in the order Caddy runs them: web firewall, fail2ban, CrowdSec, LAN and IP
 rules, GeoIP, access list, rate limits, maintenance and down pages, sign-in (the route's own rules when it
 overrides the host), the route, backend health and finally the backend's own answer.
