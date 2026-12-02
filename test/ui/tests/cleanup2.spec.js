@@ -89,9 +89,11 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   const corner = w('binary').locator('.ui-resizable-se');
   await corner.scrollIntoViewIfNeeded();
   const box = await corner.boundingBox();
-  await page.mouse.move(box.x + 5, box.y + 5);
+  // The handle is a rotated square: press its centre, not a corner.
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
   await page.mouse.down();
-  await page.mouse.move(box.x + 5, box.y + 150, { steps: 8 });
+  await page.mouse.move(cx, cy + 150, { steps: 8 });
   await page.mouse.up();
   await expect(w('binary')).toHaveClass(/dw-fixed/);
   await expect(w('binary').locator('.dw-autoh')).toBeEnabled();
