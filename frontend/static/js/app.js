@@ -579,14 +579,16 @@
   // Async actions: the clicked button is disabled with a spinner until the request ends,
   // so a save can't be sent twice (every page except Sites & Routes, which keeps its own).
   let busyBtn = null;
+  let busyAt = 0;
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     busyBtn = b && !b.closest('.menu-pop, .info-btn, .copy-btn, .secret-toggle, .tab-btn') ? b : null;
+    busyAt = Date.now();
   }, true);
   function markBusy(method) {
     const b = busyBtn;
     busyBtn = null;
-    if (!b || method === 'GET' || state.currentRoute === 'sites' || !b.isConnected || b.disabled) return () => {};
+    if (!b || Date.now() - busyAt > 1500 || method === 'GET' || state.currentRoute === 'sites' || !b.isConnected || b.disabled) return () => {};
     b.disabled = true;
     b.classList.add('btn-busy');
     b.setAttribute('aria-busy', 'true');
@@ -11539,50 +11541,98 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Input rules ==========
-  // Stricter input for fields with a known shape: ports are whole numbers 1-65535, host
-  // names and addresses can't contain spaces, IP lists hold one IP or CIDR per line.
-  // Characters that can never be valid are dropped as they are typed; anything else that
-  // is wrong is marked, explained in the field's tooltip, and stops the save.
-  const IPV4 = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}';
-  const ipRe = new RegExp(`^(?:${IPV4}(?:/(?:3[0-2]|[12]?\\d))?|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%[\\w.]+)?(?:/(?:12[0-8]|1[01]\\d|\\d?\\d))?)$`);
-  const hostRe = /^(?:\[[\w:.%]+\]|[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*|\{[\w.-]+\})$/;
-  const validPort = (v) => /^\d{1,5}$/.test(v) && Number(v) >= 1 && Number(v) <= 65535;
-  const lines = (v) => String(v).split(/\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
+  // Fields with a known shape are checked with validator.js (vendored) plus the native HTML
+  // constraints (required, min, max, step, pattern, type). Rules are declarative: a
+  // selector, the validator.js methods any one of which must accept each item, how a
+  // multi-value field splits into items, and the message. Markup can declare the same
+  // with data-v="isIP|isIPRange" data-v-list="lines" data-v-allow="private_ranges"
+  // data-v-opts='{"isFQDN":{"require_tld":false}}' data-v-msg="...".
+  // Characters that can never be valid are dropped as they are typed (strip); a wrong
+  // value is explained beneath the field and stops the save.
+  const FQDN_LOOSE = { require_tld: false, allow_underscores: true };
+  const FQDN_WILD = { require_tld: false, allow_underscores: true, allow_wildcard: true };
+  const URL_HTTP = { protocols: ['http', 'https'], require_protocol: true, require_tld: false, allow_underscores: true };
+  const PLACEHOLDER = /^\{[\w.-]+\}$/;
   const INPUT_RULES = [
-    { sel: '.ep-pt, #r-dest-port, #tn-port, #tn-check-port, input[type="number"][id$="port"]', strip: /[^0-9]/g, max: 5,
-      check: (v) => (!v || validPort(v) ? '' : 'Enter a port number from 1 to 65535') },
-    { sel: '.ep-host, #tn-host, #sp-hostname', strip: /[\s,/]/g,
-      check: (v) => (!v || hostRe.test(v) || ipRe.test(v) ? '' : 'Enter one host name or IP address (letters, digits, dots and dashes)') },
-    { sel: '#r-dest-host', strip: /\s/g,
-      check: (v) => (!v || v.split(',').every((x) => { const [hh, pp] = x.startsWith('[') ? [x.slice(0, x.indexOf(']') + 1), x.slice(x.indexOf(']') + 2)] : (x.split(':').length === 2 ? x.split(':') : [x, '']); return hostRe.test(hh) && (!pp || validPort(pp)); }) ? '' : 'Host names or IPs, comma separated, each with an optional :port') },
-    { sel: '#h-hostnames',
-      check: (v) => { const bad = lines(v).find((x) => /\s|,/.test(x.replace(/^\s+|\s+$/g, '')) || !/^(?:https?:\/\/)?[A-Za-z0-9*_.:\-[\]{}]+(?:\/\S*)?$/.test(x)); return bad ? `Not a host name: "${bad}" (one per line, no spaces)` : ''; } },
-    { sel: '#wild-domain', strip: /[\s/]/g,
-      check: (v) => (!v || /^(?!\*\.)[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(v) ? '' : 'Enter the domain only, e.g. example.com (it becomes *.example.com)') },
-    { sel: '[id$="-l4-sni"], [id$="-l4-httphost"]',
-      check: (v) => (!v || v.split(',').map((x) => x.trim()).every((x) => /^(?:\*\.)?[A-Za-z0-9_.-]+$/.test(x)) ? '' : 'Host names, comma separated (wildcards like *.example.com allowed)') },
-    { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"]',
-      check: (v) => { const bad = lines(v).find((x) => !ipRe.test(x)); return bad ? `Not an IP address or CIDR range: "${bad}"` : ''; } },
-    { sel: '[id$="-ip-values"]',
-      check: (v, el) => {
-        const type = el.closest('form, .tab-pane, fieldset')?.querySelector('[id$="-ip-type"]');
-        if (!type || type.value !== 'remote_ip') return '';
-        const bad = String(v).split(/[\s,]+/).filter(Boolean).find((x) => !ipRe.test(x) && x !== 'private_ranges');
-        return bad ? `Not an IP address or CIDR range: "${bad}"` : '';
-      } },
-    { sel: '#tls-email, #su-email, #wz-email, input[type="email"]', strip: /\s/g,
-      check: (v) => (!v || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? '' : 'Enter an email address') },
-    { sel: '#fa-url, #gs-cs-url, #gs-redirect-url', strip: /\s/g,
-      check: (v) => (!v || /^https?:\/\/[^\s/]+/.test(v) ? '' : 'Enter a full URL starting with http:// or https://') },
+    { sel: '.ep-pt, #r-dest-port, #tn-port, #tn-check-port, input[type="number"][id$="port"], input[data-v="isPort"]', strip: /[^0-9]/g, max: 5, v: ['isPort'],
+      msg: 'Enter a port number from 1 to 65535' },
+    { sel: '.ep-host, #tn-host, #sp-hostname', strip: /[\s,/]/g, v: ['isFQDN', 'isIP'], opts: { isFQDN: FQDN_LOOSE }, alt: [PLACEHOLDER, /^\[[\w:.%]+\]$/],
+      msg: 'Enter one host name or IP address (letters, digits, dots and dashes)' },
+    { sel: '#r-dest-host', strip: /\s/g, list: 'comma', port: true, v: ['isFQDN', 'isIP'], opts: { isFQDN: FQDN_LOOSE }, alt: [PLACEHOLDER],
+      msg: 'Host names or IPs, comma separated, each with an optional :port' },
+    { sel: '#h-hostnames', list: 'lines', port: true, v: ['isFQDN', 'isIP', 'isURL'], opts: { isFQDN: FQDN_WILD, isURL: { require_tld: false, allow_underscores: true } },
+      alt: [PLACEHOLDER, /^:\d{1,5}$/, /^\*$/], msg: 'Not a host name: "{item}" (one per line, no spaces)' },
+    { sel: '#wild-domain', strip: /[\s/]/g, v: ['isFQDN'], pattern: /^(?!\*\.)/,
+      msg: 'Enter the domain only, e.g. example.com (it becomes *.example.com)' },
+    { sel: '[id$="-l4-sni"], [id$="-l4-httphost"]', list: 'comma', v: ['isFQDN'], opts: { isFQDN: FQDN_WILD },
+      msg: 'Host names, comma separated (wildcards like *.example.com allowed)' },
+    { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"], #ts-ignore, #ts-cs-ignore, #h-maint-bypass, #sa-ips, input[id$="-ip"][data-ban]',
+      list: 'lines', v: ['isIP', 'isIPRange'], allow: ['private_ranges'], msg: 'Not an IP address or CIDR range: "{item}"' },
+    { sel: '[id$="-ip-values"]', list: 'space', v: ['isIP', 'isIPRange'], allow: ['private_ranges'], when: ['[id$="-ip-type"]', 'remote_ip'],
+      msg: 'Not an IP address or CIDR range: "{item}"' },
+    { sel: '#tls-email, #su-email, #wz-email, input[type="email"]', strip: /\s/g, v: ['isEmail'], msg: 'Enter an email address' },
+    { sel: '#fa-url, #gs-cs-url, #gs-redirect-url, #sso-public, #fa-login, input[type="url"]', strip: /\s/g, v: ['isURL'], opts: { isURL: URL_HTTP },
+      msg: 'Enter a full URL starting with http:// or https://' },
+    { sel: '#sp-host, #sp-cookie', strip: /\s/g, v: ['isFQDN'], opts: { isFQDN: FQDN_LOOSE }, alt: [/^\.[\w.-]+$/], msg: 'Enter a host name, e.g. auth.example.com' },
+    { sel: '#sp-admins', list: 'lines', v: ['isEmail'], msg: 'Not an email address: "{item}"' },
+    { sel: '#ts-mm-id', strip: /[^0-9]/g, v: ['isInt'], opts: { isInt: { min: 1 } }, msg: 'Enter the numeric MaxMind account ID' },
+    { sel: '#rf-country', v: ['isISO31661Alpha2'], msg: 'Enter a two-letter country code, e.g. DE' },
   ];
-  function ruleFor(el) { return INPUT_RULES.find((r) => el.matches && el.matches(r.sel)); }
+  const SPLIT = { lines: /\n/, comma: /,/, space: /[\s,]+/ };
+  function attrRule(el) {
+    if (!el.dataset || !el.dataset.v) return null;
+    let opts = {};
+    try { opts = el.dataset.vOpts ? JSON.parse(el.dataset.vOpts) : {}; } catch { /* bad markup */ }
+    return { v: el.dataset.v.split('|'), list: el.dataset.vList, allow: el.dataset.vAllow ? el.dataset.vAllow.split('|') : [], opts, msg: el.dataset.vMsg || 'Check this value: "{item}"' };
+  }
+  function ruleFor(el) { return (el.matches && INPUT_RULES.find((r) => el.matches(r.sel))) || attrRule(el); }
+  function itemOk(r, item) {
+    if (!window.validator) return true;
+    if ((r.allow || []).includes(item) || (r.alt || []).some((re) => re.test(item))) return true;
+    if (r.pattern && !r.pattern.test(item)) return false;
+    const tryAll = (x) => r.v.some((m) => window.validator[m] && window.validator[m](x, (r.opts || {})[m]));
+    if (tryAll(item)) return true;
+    if (!r.port) return false;
+    // host:port (or [v6]:port): the host part must pass and the port must be a port.
+    const m = item.match(/^(\[[^\]]+\]|[^:]+):(\d{1,5})$/);
+    return Boolean(m) && window.validator.isPort(m[2]) && (tryAll(m[1].replace(/^\[|\]$/g, '')) || (r.alt || []).some((re) => re.test(m[1])));
+  }
+  function ruleMessage(r, el) {
+    const v = el.value.trim();
+    if (!v || el.disabled) return '';
+    if (r.when) {
+      const scope = el.closest('form, .tab-pane, fieldset');
+      const ctl = scope && scope.querySelector(r.when[0]);
+      if (!ctl || ctl.value !== r.when[1]) return '';
+    }
+    const items = r.list ? v.split(SPLIT[r.list]).map((x) => x.trim()).filter((x) => x && !(r.list === 'lines' && x.startsWith('#'))) : [v];
+    const bad = items.find((x) => !itemOk(r, x));
+    return bad === undefined ? '' : t(r.msg).replace('{item}', bad);
+  }
+  // Inline message beneath the field (Sites & Routes dialogs keep their tooltip style).
+  function showFieldError(el, msg) {
+    const anchor = el.closest('.ss-wrap, .secret-wrap, .dur-field') || el;
+    let p = anchor.nextElementSibling && anchor.nextElementSibling.classList.contains('field-error') ? anchor.nextElementSibling : null;
+    if (!msg || state.currentRoute === 'sites') { if (p) p.remove(); el.removeAttribute('aria-invalid'); return; }
+    if (!p) {
+      p = document.createElement('p');
+      p.className = 'field-error';
+      p.id = `${el.id || `fld-${++labelSeq}`}-err`;
+      p.setAttribute('role', 'alert');
+      anchor.insertAdjacentElement('afterend', p);
+    }
+    p.textContent = msg;
+    el.setAttribute('aria-invalid', 'true');
+    el.setAttribute('aria-describedby', p.id);
+  }
   function checkInput(el) {
     const r = ruleFor(el);
     if (!r) return true;
-    const msg = el.disabled ? '' : r.check(el.value.trim(), el);
+    const msg = ruleMessage(r, el);
     el.setCustomValidity(msg);
     el.classList.toggle('input-invalid', Boolean(msg));
     if (msg) el.title = msg; else if (el.dataset.ruleTitle !== undefined) el.title = el.dataset.ruleTitle;
+    showFieldError(el, msg);
     return !msg;
   }
   function prepareInputs(root) {
@@ -11593,7 +11643,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       el.dataset.ruled = '1';
       el.dataset.ruleTitle = el.title || '';
       if (r.max && el.type !== 'number') el.maxLength = r.max;
-      if (r.strip === INPUT_RULES[0].strip) { el.inputMode = 'numeric'; if (el.type === 'number') { el.min = el.min || '1'; el.max = el.max || '65535'; el.step = '1'; } }
+      if (r.v.includes('isPort')) { el.inputMode = 'numeric'; if (el.type === 'number') { el.min = el.min || '1'; el.max = el.max || '65535'; el.step = '1'; } }
       el.spellcheck = false;
       el.autocapitalize = 'off';
       if (el.value) checkInput(el);
@@ -11603,7 +11653,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     document.addEventListener('input', (e) => {
       const el = e.target;
       const r = ruleFor(el);
-      if (!r) return;
+      if (!r) { if (el.classList && el.closest('.form-group') && el.validity && el.validity.valid) showFieldError(el, ''); return; }
       if (r.strip && el.type !== 'number') {
         const pos = el.selectionStart;
         const v = el.value.replace(r.strip, '');
@@ -11612,20 +11662,32 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       checkInput(el);
     }, true);
     document.addEventListener('change', (e) => { if (e.target.matches && e.target.matches('[id$="-ip-type"]')) { const f = e.target.closest('form, .tab-pane, fieldset'); if (f) f.querySelectorAll('[id$="-ip-values"]').forEach(checkInput); } }, true);
-    // A save inside a form or dialog with a wrong field is stopped before it runs.
+    // A save inside a form or dialog with a wrong field is stopped before it runs: every
+    // message is shown beneath its field and the first wrong field is scrolled to and focused.
     const guard = (e) => {
-      const t = e.target.closest ? e.target.closest('button[type="submit"], .btn-primary') : null;
-      const scope = e.type === 'submit' ? e.target : (t && (t.closest('form') || t.closest('.modal') || t.closest('.card')));
+      const btn = e.target.closest ? e.target.closest('button[type="submit"], .btn-primary') : null;
+      const scope = e.type === 'submit' ? e.target : (btn && (btn.closest('form') || btn.closest('.modal') || btn.closest('.card')));
       if (!scope) return;
       prepareInputs(scope);
-      const bad = [...scope.querySelectorAll('input, textarea')].filter((el) => ruleFor(el) && !checkInput(el));
+      const native = state.currentRoute !== 'sites';
+      const bad = [...scope.querySelectorAll('input, textarea, select')].filter((el) => {
+        if (ruleFor(el)) return !checkInput(el);
+        if (!native || el.disabled || !el.offsetParent || !el.willValidate || el.checkValidity()) return false;
+        showFieldError(el, el.validationMessage);
+        return true;
+      });
       if (!bad.length) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      busyBtn = null;
       const el = bad[0];
       const label = el.closest('.form-group')?.querySelector('label')?.textContent.trim() || el.getAttribute('aria-label') || el.placeholder || 'a field';
-      Toast.show(`Fix ${label.replace(/\s+/g, ' ').slice(0, 60)}: ${el.validationMessage}`, 'error', 6000);
-      if (el.offsetParent) { el.focus(); el.reportValidity(); }
+      Toast.show(`${t('Fix')} ${label.replace(/\s+/g, ' ').replace(/ⓘ/g, '').slice(0, 60)}: ${el.validationMessage}`, 'error', 6000);
+      if (el.offsetParent) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        const focusEl = el.classList.contains('ss-native') ? el.parentElement.querySelector('.ss-input') : el;
+        focusEl.focus({ preventScroll: true });
+      }
     };
     document.addEventListener('click', guard, true);
     document.addEventListener('submit', guard, true);
