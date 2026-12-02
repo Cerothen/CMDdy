@@ -225,6 +225,9 @@ func (h *Handler) handleCreateBan(w http.ResponseWriter, r *http.Request) {
 		HostID   int64  `json:"host_id"`
 		Duration int    `json:"duration"` // seconds, 0 = permanent
 		Reason   string `json:"reason"`
+		// Extend pushes out the end of the IP's active ban by Duration (from its current
+		// end, or now if that is sooner) instead of adding a second ban.
+		Extend bool `json:"extend"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
@@ -233,6 +236,13 @@ func (h *Handler) handleCreateBan(w http.ResponseWriter, r *http.Request) {
 	if err := h.checkHostEdit(r, req.HostID); err != nil {
 		middleware.ErrorResponse(w, http.StatusForbidden, err.Error())
 		return
+	}
+	if req.Extend {
+		if b, ok := h.extendBan(req.IP, req.HostID, req.Duration); ok {
+			h.auditLog(r, "ban_extend", fmt.Sprintf("Extended the ban of %s (host %d) by %ds", b.IP, b.HostID, req.Duration))
+			middleware.JSONResponse(w, http.StatusOK, b)
+			return
+		}
 	}
 	reason := strings.TrimSpace(req.Reason)
 	if reason == "" {
@@ -245,6 +255,42 @@ func (h *Handler) handleCreateBan(w http.ResponseWriter, r *http.Request) {
 	}
 	h.auditLog(r, "ban_create", fmt.Sprintf("Banned %s (host %d, %ds): %s", b.IP, req.HostID, req.Duration, reason))
 	middleware.JSONResponse(w, http.StatusCreated, b)
+}
+
+// extendBan moves the end of ip's active ban (on hostID, or a ban on every host) out by
+// dur seconds; dur 0 makes it permanent. ok is false when ip has no active ban.
+func (h *Handler) extendBan(ip string, hostID int64, dur int) (models.Ban, bool) {
+	p := net.ParseIP(strings.TrimSpace(ip))
+	if p == nil {
+		return models.Ban{}, false
+	}
+	list, err := h.db.ActiveBans()
+	if err != nil {
+		return models.Ban{}, false
+	}
+	for _, b := range list {
+		if !net.ParseIP(b.IP).Equal(p) || (b.HostID != 0 && b.HostID != hostID) {
+			continue
+		}
+		if b.ExpiresAt != nil {
+			if dur <= 0 {
+				b.ExpiresAt = nil
+			} else {
+				from := time.Now()
+				if b.ExpiresAt.After(from) {
+					from = *b.ExpiresAt
+				}
+				t := from.Add(time.Duration(dur) * time.Second)
+				b.ExpiresAt = &t
+			}
+			if err := h.db.SetBanExpiry(b.ID, b.ExpiresAt); err != nil {
+				return models.Ban{}, false
+			}
+			h.threat.Refresh()
+		}
+		return b, true
+	}
+	return models.Ban{}, false
 }
 
 func (h *Handler) handleUnban(w http.ResponseWriter, r *http.Request) {
