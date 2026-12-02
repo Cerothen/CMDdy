@@ -21,3 +21,39 @@ test('phone: the open menu scrolls with the page so browser bars can fold away',
   await expect(sb).not.toHaveClass(/\bopen\b/);
   expect(errors).toEqual([]);
 });
+
+test('phone: main pages do not scroll sideways', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await signIn(page);
+  for (const r of ['dashboard', 'sites', 'access', 'threats', 'certs', 'logs', 'requests', 'settings']) {
+    await page.goto(`/#/${r}`);
+    await expect(page.locator('#main-content')).not.toBeEmpty();
+    await page.waitForTimeout(400);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(over, `#/${r} is ${over}px too wide`).toBeLessThanOrEqual(1);
+  }
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('phone: host editor upstream rows fit the screen', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await signIn(page);
+  await page.goto('/#/sites');
+  await page.click('#btn-add-site');
+  if (await page.locator('#h-upstreams .ep-host').count() === 0) await page.click('#h-up-add');
+  const row = page.locator('#h-upstreams tr').filter({ has: page.locator('.ep-host') }).first();
+  const box = await row.boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+  await expect(row.locator('.ep-del')).toBeInViewport();
+});
+
+test('phone: settings tabs stay below the sticky title bar', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  await page.evaluate(() => window.scrollTo(0, 800));
+  const tabs = await page.locator('#settings-tabs').boundingBox();
+  const bar = await page.locator('.topbar').boundingBox();
+  expect(tabs.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+});
