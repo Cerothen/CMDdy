@@ -140,6 +140,13 @@ func validateRouteText(r *models.Route) error {
 	if !validHealthMode(r.Health.Mode, true) {
 		return fmt.Errorf("unknown health check type %q", r.Health.Mode)
 	}
+	if r.Type == "reverse_proxy" {
+		if err := validateHostHealth(&r.Health, models.HealthKindRoute); err != nil {
+			return err
+		}
+	} else if r.Health.Mode != "" && r.Health.Mode != models.HealthOff {
+		return fmt.Errorf("only reverse proxy routes have their own health check")
+	}
 	checks := []error{
 		singleToken("health check target", r.Health.Target),
 		singleLine("health check expected text", r.Health.ExpectBody),

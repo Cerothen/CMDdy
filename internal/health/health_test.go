@@ -41,7 +41,7 @@ func TestEffective(t *testing.T) {
 	}
 	h.Health = models.HostHealth{Mode: "http", Target: "/health", ExpectBody: "ok", IntervalSec: 10, DownPage: "off"}
 	c = Effective(h, gs)
-	if c.Targets[0] != "https://10.0.0.5:8443/health" || c.Interval != 10*time.Second || c.PageEnabled || c.ExpectBody != "ok" {
+	if !c.ByCaddy || c.URI != "/health" || c.Targets[0] != "10.0.0.5:8443" || c.Interval != 10*time.Second || c.PageEnabled || c.ExpectBody != "ok" {
 		t.Fatalf("%+v", c)
 	}
 	h.Health = models.HostHealth{Mode: "ping"}
@@ -96,7 +96,7 @@ func TestProbesAndMonitor(t *testing.T) {
 		Health: models.HostHealth{DownAfterSec: 1}})
 	gs := models.DefaultHealthSettings()
 	gs.Mode = models.HealthTCP // checked by CMDdy, not Caddy
-	gs.FailThreshold = 1
+	gs.TCP.FailThreshold = 1
 	_ = db.SaveHealthSettings(gs)
 	rec := hoststats.New(db)
 	m := NewMonitor(db, dir, rec)
@@ -138,15 +138,18 @@ func TestProbesAndMonitor(t *testing.T) {
 	}
 }
 
-// The built-in default is an HTTP check run by Caddy; layer 4 hosts that follow it get
-// TCP (TCP transport) or no check (UDP). Explicit host settings are left alone.
+// The built-in default is a TCP connect for every host except layer 4 UDP ones (off);
+// each kind only gets the check types it allows.
 func TestDefaultModes(t *testing.T) {
 	gs := models.DefaultHealthSettings()
-	if gs.Mode != models.HealthHTTP || (models.HealthSettings{}).Normalized().Mode != models.HealthHTTP {
+	if gs.Mode != models.HealthTCP || (models.HealthSettings{}).Normalized().Mode != models.HealthTCP {
 		t.Fatalf("default mode %q", gs.Mode)
 	}
+	if (models.HealthSettings{Mode: models.HealthHTTP}).Normalized().Mode != models.HealthTCP {
+		t.Error("a global HTTP active check (no per-host path) should fall back to TCP")
+	}
 	web := &models.Host{Enabled: true, Type: "reverse_proxy", DestScheme: "http", DestHost: "10.0.0.5", DestPort: "8080"}
-	if c := Effective(web, gs); c.Mode != models.HealthHTTP || !c.ByCaddy {
+	if c := Effective(web, gs); c.Mode != models.HealthTCP || c.ByCaddy {
 		t.Errorf("proxy host: %+v", c)
 	}
 	tcp := &models.Host{Enabled: true, Type: "l4", L4Protocol: "tcp", DestHost: "10.0.0.6", DestPort: "5432"}
@@ -157,12 +160,46 @@ func TestDefaultModes(t *testing.T) {
 	if c := Effective(udp, gs); c.Mode != models.HealthOff {
 		t.Errorf("l4 udp host: %+v", c)
 	}
-	udp.Health.Mode = models.HealthPing // an explicit choice wins
-	if c := Effective(udp, gs); c.Mode != models.HealthPing {
-		t.Errorf("explicit ping on udp host: %+v", c)
+	udp.Health.Mode = models.HealthPing // not allowed for UDP: falls back to off
+	if c := Effective(udp, gs); c.Mode != models.HealthOff {
+		t.Errorf("ping on udp host: %+v", c)
+	}
+	tcp.Health.Mode = models.HealthHTTP // HTTP checks are not allowed on layer 4
+	if m := ResolveMode(tcp, gs); m != models.HealthTCP {
+		t.Errorf("http on l4 tcp host resolved to %q", m)
+	}
+	tcp.Health.Mode = ""
+	gs.Mode = models.HealthHTTPPassive
+	if m := ResolveMode(tcp, gs); m != models.HealthL4Passive {
+		t.Errorf("global HTTP passive on l4 tcp host resolved to %q", m)
 	}
 	gs.Mode = models.HealthOff
 	if c := Effective(tcp, gs); c.Mode != models.HealthOff {
 		t.Errorf("global off should stay off for l4: %+v", c)
+	}
+	for kind, want := range map[string]string{
+		models.HealthKindHTTP:  ",http,http_passive,tcp,ping,off",
+		models.HealthKindL4TCP: ",l4_passive,tcp,ping,off",
+		models.HealthKindL4UDP: ",off,l4_passive",
+		models.HealthKindRoute: ",http,http_passive,tcp,ping,off",
+		"global":               "tcp,http_passive,ping,off",
+	} {
+		if got := strings.Join(models.HealthModesFor(kind), ","); got != want {
+			t.Errorf("%s modes %q, want %q", kind, got, want)
+		}
+	}
+}
+
+// Old saved settings map onto the per-type defaults and the new reload modes.
+func TestLegacySettings(t *testing.T) {
+	s := models.HealthSettings{Mode: "http", IntervalSec: 60, TimeoutSec: 9, FailThreshold: 4, ExpectStatus: "200-399", AutoApply: "never"}.Normalized()
+	if s.Mode != models.HealthTCP || s.TCP.IntervalSec != 60 || s.TCP.FailThreshold != 4 || s.Ping.TimeoutSec != 9 ||
+		s.HTTPActive.IntervalSec != 60 || s.HTTPActive.ExpectStatus != "200-399" || s.AutoApply != models.AutoApplyDisabled {
+		t.Fatalf("%+v", s)
+	}
+	for old, want := range map[string]string{"": models.AutoApplyTemp, "idle": models.AutoApplyClean, "always": models.AutoApplyAll, "apply_all": models.AutoApplyAll} {
+		if got := models.NormalizeAutoApply(old); got != want {
+			t.Errorf("%q -> %q, want %q", old, got, want)
+		}
 	}
 }

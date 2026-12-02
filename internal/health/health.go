@@ -49,7 +49,17 @@ type Config struct {
 	Dials          []string
 	URI            string // health_uri
 	HealthUpstream string // health_upstream (a target on another address)
-	// Covered: a route check left out because the host's check covers the same upstreams.
+	HostHeader     string // health_header Host (the host's primary domain)
+	// Passive checks (HTTP Passive, L4 Passive).
+	Passive         bool
+	L4Passive       bool // caddy-l4 passive options on the layer4 proxy (Mode is off: CMDdy can't read it)
+	FailDuration    string
+	MaxFails        int
+	UnhealthyStatus string
+	// Distinct: the route's upstreams are written with a "tcp/" dial so Caddy keeps
+	// its health apart from another handler's check of the same address.
+	Distinct bool
+	// Covered: a route that inherits the parent host's check (no check of its own).
 	Covered bool
 }
 
@@ -83,27 +93,84 @@ func upstreams(h *models.Host) []string {
 	return out
 }
 
+// ResolveMode is the check type a host uses: its own when allowed for its kind,
+// otherwise the global default as it applies to the kind (layer 4 UDP hosts are off by
+// default; layer 4 TCP hosts get L4 Passive for a global HTTP Passive default).
+func ResolveMode(h *models.Host, gs models.HealthSettings) string {
+	kind := models.HealthKind(h)
+	if m := h.Health.Mode; m != "" && models.HealthModeAllowed(kind, m) {
+		return m
+	}
+	switch kind {
+	case models.HealthKindL4UDP:
+		return models.HealthOff
+	case models.HealthKindL4TCP:
+		if gs.Mode == models.HealthHTTPPassive {
+			return models.HealthL4Passive
+		}
+	}
+	return gs.Mode
+}
+
+// PrimaryDomain is the host's first domain, sent as the Host header of Caddy's active
+// HTTP check ("" when it has none usable, e.g. a wildcard or an IP-only site).
+func PrimaryDomain(h *models.Host) string {
+	for _, raw := range strings.FieldsFunc(h.Hostnames, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\r' }) {
+		d := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(raw), "http://"), "https://")
+		d = strings.TrimRight(d, "/")
+		if hst, _, err := net.SplitHostPort(d); err == nil {
+			d = hst
+		}
+		if d == "" || strings.Contains(d, "*") || strings.HasPrefix(d, ":") {
+			continue
+		}
+		return d
+	}
+	return ""
+}
+
 // Effective resolves a host's health check from its override and the global defaults.
 func Effective(h *models.Host, gs models.HealthSettings) Config {
 	gs = gs.Normalized()
 	hh := h.Health
-	c := Config{
-		Mode: hh.Mode, Interval: time.Duration(gs.IntervalSec) * time.Second, Timeout: time.Duration(gs.TimeoutSec) * time.Second,
-		FailThreshold: gs.FailThreshold, ExpectStatus: gs.ExpectStatus, ExpectBody: gs.ExpectBody, SkipTLSVerify: hh.SkipTLSVerify,
-		PageEnabled: gs.DownPage, DownAfter: time.Duration(gs.DownAfterSec) * time.Second,
-	}
+	c := Config{Mode: ResolveMode(h, gs), SkipTLSVerify: hh.SkipTLSVerify,
+		PageEnabled: gs.DownPage, DownAfter: time.Duration(gs.DownAfterSec) * time.Second}
 	target := strings.TrimSpace(hh.Target)
-	if c.Mode == "" {
-		c.Mode = gs.Mode
+	if hh.Mode == "" || !models.HealthModeAllowed(models.HealthKind(h), hh.Mode) {
 		// The global default only applies to hosts that have a backend to check.
 		if target == "" && (h.Type == "static" || h.Type == "custom" || strings.TrimSpace(h.DestHost) == "") {
 			c.Mode = models.HealthOff
 		}
-		c.Mode = l4DefaultMode(h, c.Mode)
 	}
 	if !h.Enabled {
 		c.Mode = models.HealthOff
 	}
+	probe := gs.TCP
+	switch c.Mode {
+	case models.HealthPing:
+		probe = gs.Ping
+	case models.HealthHTTP:
+		probe = models.HealthProbe{IntervalSec: gs.HTTPActive.IntervalSec, TimeoutSec: gs.HTTPActive.TimeoutSec, FailThreshold: 1}
+		c.ExpectStatus = gs.HTTPActive.ExpectStatus
+		c.ExpectBody = gs.ExpectBody
+	case models.HealthHTTPPassive, models.HealthL4Passive:
+		c.FailDuration, c.MaxFails, c.UnhealthyStatus = gs.HTTPPassive.FailDuration, gs.HTTPPassive.MaxFails, gs.HTTPPassive.UnhealthyStatus
+		if d := strings.TrimSpace(hh.FailDuration); d != "" {
+			c.FailDuration = d
+		}
+		if hh.MaxFails > 0 {
+			c.MaxFails = hh.MaxFails
+		}
+		if u := strings.TrimSpace(hh.UnhealthyStatus); u != "" {
+			c.UnhealthyStatus = u
+		}
+		if c.Mode == models.HealthL4Passive {
+			c.UnhealthyStatus = ""
+		}
+	}
+	c.Interval = time.Duration(probe.IntervalSec) * time.Second
+	c.Timeout = time.Duration(probe.TimeoutSec) * time.Second
+	c.FailThreshold = probe.FailThreshold
 	if hh.IntervalSec >= 5 {
 		c.Interval = time.Duration(hh.IntervalSec) * time.Second
 	}
@@ -167,45 +234,28 @@ func Effective(h *models.Host, gs models.HealthSettings) Config {
 			}
 		}
 	case models.HealthHTTP:
-		c.setCaddyTarget(target, gs.HTTPPath, ups)
-		c.FailThreshold = max(c.FailThreshold, 1)
-		if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
-			c.Targets = []string{target}
-		} else {
-			scheme := h.DestScheme
-			if scheme == "" {
-				scheme = "http"
-			}
-			path := gs.HTTPPath
-			if strings.HasPrefix(target, "/") {
-				path = target
-			}
-			for _, u := range ups {
-				c.Targets = append(c.Targets, scheme+"://"+u+path)
-			}
+		if target == "" {
+			// health_uri is required; a host saved without one is not checked.
+			c.Mode = models.HealthOff
+			break
 		}
+		c.setCaddyTarget(target, "/", ups)
+		c.HostHeader = PrimaryDomain(h)
+		c.Targets = c.Dials
+	case models.HealthHTTPPassive:
+		c.ByCaddy, c.Passive, c.Dials, c.Targets = true, true, ups, ups
+	case models.HealthL4Passive:
+		// caddy-l4 has no health metrics to read: Caddy acts on it, CMDdy doesn't monitor it.
+		c.Passive = true
+		c.L4Passive = true
+		c.Mode = models.HealthOff
+		return c
 	}
 	if len(c.Targets) == 0 || (c.ByCaddy && len(c.Dials) == 0) {
 		c.Mode = models.HealthOff
 		c.ByCaddy = false
 	}
 	return c
-}
-
-// l4DefaultMode adapts the global default check to a layer 4 host: an HTTP request
-// means nothing to a raw TCP service, so TCP hosts get a TCP connect check, and UDP
-// hosts (nothing to connect to) are not checked. Other hosts keep mode.
-func l4DefaultMode(h *models.Host, mode string) string {
-	if h.Type != "l4" || mode == models.HealthOff {
-		return mode
-	}
-	if strings.EqualFold(strings.TrimSpace(h.L4Protocol), "udp") {
-		return models.HealthOff
-	}
-	if mode == models.HealthHTTP {
-		return models.HealthTCP
-	}
-	return mode
 }
 
 // PageEnabledFor reports whether the generated Caddyfile should include the down-page
@@ -248,8 +298,8 @@ func AuthPageFile(providerID int64) string { return fmt.Sprintf("auth-%d.down.ht
 // provider's internal proxy (see ProviderLines); CMDdy reads the result.
 func ProviderConfig(fa *models.ForwardAuthProvider, gs models.HealthSettings) Config {
 	gs = gs.Normalized()
-	c := Config{Mode: models.HealthOff, Interval: time.Duration(gs.IntervalSec) * time.Second, Timeout: time.Duration(gs.TimeoutSec) * time.Second,
-		FailThreshold: gs.FailThreshold, PageEnabled: gs.DownPage, DownAfter: time.Duration(gs.DownAfterSec) * time.Second}
+	c := Config{Mode: models.HealthOff, Interval: time.Duration(gs.HTTPActive.IntervalSec) * time.Second, Timeout: time.Duration(gs.HTTPActive.TimeoutSec) * time.Second,
+		FailThreshold: gs.TCP.FailThreshold, PageEnabled: gs.DownPage, DownAfter: time.Duration(gs.DownAfterSec) * time.Second}
 	if c.Timeout >= c.Interval {
 		c.Timeout = c.Interval - time.Second
 	}

@@ -59,6 +59,9 @@ func TestCaddyHealthChecksGenerated(t *testing.T) {
 	for _, want := range []string{
 		// Host check: Caddy runs it.
 		"reverse_proxy http://10.0.0.10:8080 {", "health_uri /healthz", "health_interval 15s", "health_timeout 3s", "health_status 200",
+		"health_header Host app.example.com",
+		// Inherit Parent route on the host's backend: no probe, a distinct dial name.
+		"reverse_proxy tcp/10.0.0.10:8080\n",
 		// Route on another backend: its own check, load balancing kept.
 		"lb_policy round_robin", "lb_retries 2", "health_uri /api/health", "health_body `ok \\(v1\\)`",
 		// Forward auth through the internal, health-checked proxy.
@@ -80,10 +83,10 @@ func TestCaddyHealthChecksGenerated(t *testing.T) {
 			t.Errorf("still contains %q", gone)
 		}
 	}
-	// Every reverse_proxy to 10.0.0.10:8080 carries the host's check (the covered route
-	// and the unchecked Mirror host), so Caddy's per-address result isn't overwritten.
-	if n := strings.Count(out, "health_uri /healthz"); n != 3 {
-		t.Errorf("health_uri /healthz written %d times, want 3:\n%s", n, out)
+	// The unchecked Mirror host on 10.0.0.10:8080 carries the host's check so Caddy's
+	// per-address result isn't overwritten; the inheriting route runs no second probe.
+	if n := strings.Count(out, "health_uri /healthz"); n != 2 {
+		t.Errorf("health_uri /healthz written %d times, want 2:\n%s", n, out)
 	}
 	if _, err := os.Stat(filepath.Join(health.PageDir(gen.DataDir()), health.CaddyPageFile(app))); err != nil {
 		t.Errorf("backend down page not written: %v", err)
@@ -104,7 +107,15 @@ func TestRouteHealthConfig(t *testing.T) {
 			}
 		default:
 			if c.Mode != models.HealthOff || !c.Covered {
-				t.Errorf("route on the host's upstream should be covered: %+v", c)
+				t.Errorf("inheriting route should have no check of its own: %+v", c)
+			}
+			// Overridden on the host's upstream: its own uri and Host header, distinct dial.
+			r := routes[i]
+			r.Health = models.HostHealth{Mode: models.HealthHTTP, Target: "/same/health"}
+			c = health.RouteConfig(host, &r, gs)
+			lines := strings.Join(health.CaddyLines(c), "|")
+			if !c.Distinct || strings.Join(c.Dials, ",") != "tcp/10.0.0.10:8080" || !strings.Contains(lines, "health_uri /same/health") || !strings.Contains(lines, "health_header Host app.example.com") {
+				t.Errorf("overridden route: %+v %s", c, lines)
 			}
 		}
 	}

@@ -187,12 +187,25 @@ func (h *Handler) handleGetHealthSettings(w http.ResponseWriter, r *http.Request
 
 func validHealthMode(m string, allowEmpty bool) bool {
 	switch m {
-	case models.HealthOff, models.HealthTCP, models.HealthPing, models.HealthHTTP:
+	case models.HealthOff, models.HealthTCP, models.HealthPing, models.HealthHTTP, models.HealthHTTPPassive, models.HealthL4Passive:
 		return true
 	case "":
 		return allowEmpty
 	}
 	return false
+}
+
+// healthKindName names a health check kind in error messages.
+func healthKindName(kind string) string {
+	switch kind {
+	case models.HealthKindL4TCP:
+		return "layer 4 TCP hosts"
+	case models.HealthKindL4UDP:
+		return "layer 4 UDP hosts"
+	case models.HealthKindRoute:
+		return "routes"
+	}
+	return "HTTP hosts"
 }
 
 func (h *Handler) handleSaveHealthSettings(w http.ResponseWriter, r *http.Request) {
@@ -202,32 +215,9 @@ func (h *Handler) handleSaveHealthSettings(w http.ResponseWriter, r *http.Reques
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if !validHealthMode(s.Mode, false) {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid default check type")
+	if err := validateHealthSettings(&s); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
-	}
-	if s.IntervalSec < 5 || s.IntervalSec > 86400 {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "the check interval must be between 5 seconds and 1 day")
-		return
-	}
-	if s.TimeoutSec < 1 || s.TimeoutSec >= s.IntervalSec {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "the timeout must be at least 1 second and shorter than the interval")
-		return
-	}
-	if s.FailThreshold < 1 || s.FailThreshold > 20 {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "failures before down must be between 1 and 20")
-		return
-	}
-	if s.DownAfterSec < 0 || s.DownAfterSec > 86400 {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "the down page delay must be between 0 and 86400 seconds")
-		return
-	}
-	if !health.ValidStatusSpec(s.ExpectStatus) {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "expected status must look like 200, 200-399 or 2xx")
-		return
-	}
-	if !strings.HasPrefix(s.HTTPPath, "/") {
-		s.HTTPPath = "/" + s.HTTPPath
 	}
 	s = s.Normalized()
 	if err := h.db.SaveHealthSettings(s); err != nil {
@@ -240,7 +230,7 @@ func (h *Handler) handleSaveHealthSettings(w http.ResponseWriter, r *http.Reques
 		h.markHostsPending()
 	}
 	h.health.Invalidate()
-	h.auditLog(r, "health_settings", fmt.Sprintf("Health checks: %s every %ds, down page=%v after %ds", s.Mode, s.IntervalSec, s.DownPage, s.DownAfterSec))
+	h.auditLog(r, "health_settings", fmt.Sprintf("Health checks: default %s, down page=%v after %ds, reload %s", s.Mode, s.DownPage, s.DownAfterSec, s.AutoApply))
 	middleware.JSONResponse(w, http.StatusOK, s)
 }
 
@@ -267,12 +257,95 @@ func (h *Handler) handleHealthPreview(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(health.RenderPage(s, name, time.Now().Add(-5*time.Minute))))
 }
 
-// validateHostHealth checks a host's health override.
-func validateHostHealth(hh *models.HostHealth) error {
+// validateHealthSettings checks the global health check defaults.
+func validateHealthSettings(s *models.HealthSettings) error {
+	if !models.HealthModeAllowed("global", s.Mode) {
+		return fmt.Errorf("the default check must be TCP connect, HTTP passive, ping or off (HTTP active needs a path per host)")
+	}
+	probe := func(name string, iv, to, fails int) error {
+		if iv < 5 || iv > 86400 {
+			return fmt.Errorf("%s: the check interval must be between 5 seconds and 1 day", name)
+		}
+		if to < 1 || to >= iv {
+			return fmt.Errorf("%s: the timeout must be at least 1 second and shorter than the interval", name)
+		}
+		if fails < 1 || fails > 20 {
+			return fmt.Errorf("%s: failures before down must be between 1 and 20", name)
+		}
+		return nil
+	}
+	d := models.DefaultHealthSettings()
+	if s.HTTPActive.IntervalSec == 0 {
+		s.HTTPActive = d.HTTPActive
+	}
+	if s.TCP.IntervalSec == 0 {
+		s.TCP = d.TCP
+	}
+	if s.Ping.IntervalSec == 0 {
+		s.Ping = d.Ping
+	}
+	if s.HTTPPassive.FailDuration == "" && s.HTTPPassive.MaxFails == 0 {
+		s.HTTPPassive = d.HTTPPassive
+	}
+	if err := probe("HTTP active", s.HTTPActive.IntervalSec, s.HTTPActive.TimeoutSec, 1); err != nil {
+		return err
+	}
+	if err := probe("TCP connect", s.TCP.IntervalSec, s.TCP.TimeoutSec, s.TCP.FailThreshold); err != nil {
+		return err
+	}
+	if err := probe("Ping", s.Ping.IntervalSec, s.Ping.TimeoutSec, s.Ping.FailThreshold); err != nil {
+		return err
+	}
+	if !health.ValidStatusSpec(s.HTTPActive.ExpectStatus) {
+		return fmt.Errorf("HTTP active: expected status must look like 200, 200-399 or 2xx")
+	}
+	if err := validatePassive(s.HTTPPassive.FailDuration, s.HTTPPassive.MaxFails, s.HTTPPassive.UnhealthyStatus); err != nil {
+		return fmt.Errorf("HTTP passive: %w", err)
+	}
+	if s.DownAfterSec < 0 || s.DownAfterSec > 86400 {
+		return fmt.Errorf("the down page delay must be between 0 and 86400 seconds")
+	}
+	switch s.AutoApply {
+	case "", models.AutoApplyTemp, models.AutoApplyClean, models.AutoApplyAll, models.AutoApplyDisabled:
+	default:
+		return fmt.Errorf("invalid reload mode %q", s.AutoApply)
+	}
+	return nil
+}
+
+// validatePassive checks passive health check options.
+func validatePassive(failDur string, maxFails int, unhealthy string) error {
+	if d := strings.TrimSpace(failDur); d != "" {
+		if v, err := time.ParseDuration(d); err != nil || v <= 0 {
+			return fmt.Errorf("fail duration must be a duration such as 30s")
+		}
+	}
+	if maxFails < 0 || maxFails > 100 {
+		return fmt.Errorf("max fails must be between 1 and 100")
+	}
+	for _, f := range strings.Fields(strings.ReplaceAll(unhealthy, ",", " ")) {
+		if !health.ValidStatusSpec(f) || strings.Contains(f, "-") {
+			return fmt.Errorf("unhealthy status must be codes or classes such as 500 502 5xx")
+		}
+	}
+	return nil
+}
+
+// validateHostHealth checks a host's (or, with kind route, a route's) health override.
+func validateHostHealth(hh *models.HostHealth, kind string) error {
 	hh.Mode = strings.TrimSpace(hh.Mode)
 	hh.Target = strings.TrimSpace(hh.Target)
 	if !validHealthMode(hh.Mode, true) {
 		return fmt.Errorf("invalid health check type %q", hh.Mode)
+	}
+	if !models.HealthModeAllowed(kind, hh.Mode) {
+		return fmt.Errorf("the %q health check is not available for %s", hh.Mode, healthKindName(kind))
+	}
+	if hh.Mode == models.HealthHTTP && hh.Target == "" {
+		return fmt.Errorf("HTTP active health checks need a path (health_uri), e.g. /health")
+	}
+	if err := validatePassive(hh.FailDuration, hh.MaxFails, hh.UnhealthyStatus); err != nil {
+		return err
 	}
 	if hh.IntervalSec != 0 && (hh.IntervalSec < 5 || hh.IntervalSec > 86400) {
 		return fmt.Errorf("the health check interval must be between 5 seconds and 1 day")
