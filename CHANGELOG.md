@@ -7,6 +7,11 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.0232] - 2026-12-02
+
+### Security
+- go-jose updated to v4.1.6 (GHSA alerts: JWK RSA DoS, JSON and CBC-HMAC panics).
+
 ## [2026.12.02.0229] - 2026-12-02
 
 ### Fixed
