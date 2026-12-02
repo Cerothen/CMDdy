@@ -27,26 +27,34 @@ load, total memory and disks.
 
 ## Health checks
 
-Each backend is checked on a schedule:
+| Check | Run by | Passes when |
+| --- | --- | --- |
+| **TCP Connect** (default) | CMDdy | the port accepts a connection |
+| **Ping** | CMDdy | the host answers ICMP echo |
+| **HTTP Active** | Caddy (`health_uri`, `health_interval`, `health_timeout`, `health_status`, `health_header Host`) | the host's path returns the expected status |
+| **HTTP Passive** | Caddy (`fail_duration`, `max_fails`, `unhealthy_status`) | live requests don't fail |
+| **L4 Passive** | caddy-l4 `proxy` (`fail_duration`, `max_fails`) | live connections don't fail |
 
-| Check | Passes when |
+Which types a host can use depends on its kind:
+
+| Kind | Types |
 | --- | --- |
-| **TCP** | the port accepts a connection |
-| **Ping** | the host answers ICMP echo |
-| **HTTP(S)** | the URL returns the expected status, and optionally contains expected text |
+| Global default | TCP Connect (default), HTTP Passive, Ping, Off |
+| HTTP hosts | Inherit global, HTTP Active, HTTP Passive, TCP Connect, Ping, Off |
+| Layer 4 TCP hosts | Inherit global, L4 Passive, TCP Connect, Ping, Off |
+| Layer 4 UDP hosts | Off (default), L4 Passive |
+| Routes of HTTP hosts | Inherit Parent (default), HTTP Active, HTTP Passive, TCP Connect, Ping, Off |
 
-**HTTP(S) checks are run by Caddy itself** (`health_uri` and the other `health_*` options of `reverse_proxy`).
-CMDdy reads each upstream's result from Caddy's metrics, so a backend going down or coming back never needs a
-reload. With several upstreams Caddy stops sending traffic to the unhealthy ones. **TCP** and **ping** checks,
-which Caddy can't do, and Layer 4 hosts are checked by CMDdy. Results feed the dashboard, per-host uptime and
-notifications. Response times for Caddy-checked hosts come from the timings of real requests.
+HTTP Active is set per host because it needs the host's path (`health_uri`, required); Caddy sends the host's first
+domain as `Host` header. CMDdy reads HTTP results from Caddy's metrics, so a backend going down or coming back never
+needs a reload, and Caddy stops sending traffic to unhealthy upstreams. L4 Passive acts inside Caddy only; CMDdy
+shows no state for it. **Monitoring → Health checks → Backend health checks** holds the default type and the
+default values of each type (HTTP Active: interval, timeout, expected status; HTTP Passive, also used by L4 Passive:
+fail duration, max fails, unhealthy status; TCP Connect and Ping: interval, timeout, failures before down).
 
-The global default is an **HTTP(S)** check (run by Caddy) for HTTP hosts. Layer 4 hosts that follow the
-default get a **TCP** check when they use the TCP transport and **no check** when they use UDP. A host's own
-check type always wins.
-
-Every proxy to the same backend address gets the same check, because Caddy keeps one health result per
-address.
+A host with another proxy to the same backend address gets the same check there, because Caddy keeps one health
+result per address. A route that inherits its parent runs no check of its own; a route with its own check on the
+host's upstreams is written with a `tcp/` dial so its result stays apart from the host's.
 
 ### Host, route and sign-in state
 
@@ -57,8 +65,7 @@ address.
 | **Sign-in down** | the host's forward-auth server is down, so nobody can sign in |
 | **Down** | the host's own backend is down (a full outage, recorded as downtime) |
 
-A route can have its own check, or follow the host's check applied to the route's upstreams. A route on the same
-upstreams as the host is covered by the host's check and is not checked twice. These states show on the
+A route can have its own check or inherit its parent's (no second check). These states show on the
 dashboard, the site cards, the status page and in the API (`overall`, `routes`, `auth_state` in `/api/health`).
 
 ### Backend down page
@@ -66,6 +73,16 @@ dashboard, the site cards, the status page and in the API (`overall`, `routes`, 
 Visitors get a clean **503** page instead of a proxy error. For HTTP checks Caddy shows it from its own error
 handling as soon as no upstream is healthy (or the backend doesn't answer). For TCP and ping checks it is shown
 after a configurable time; CMDdy switches it by writing a file the Caddyfile checks, so no reload is needed.
+
+The page's settings are on the **Down page and reload** card. When a page must be shown but the running
+configuration doesn't contain its switch yet, **Reload Caddy automatically when a down page needs it** decides:
+
+| Mode | What happens |
+| --- | --- |
+| `temp_caddyfile` (default) | Caddy reloads the running Caddyfile with only the page switch added; other unapplied changes stay unapplied until you apply |
+| `clean_only` | a full apply, only when no other host has unapplied changes |
+| `apply_all` (danger) | a full apply, including every other unapplied change |
+| `disabled` | no automatic reload |
 
 ## Maintenance mode
 

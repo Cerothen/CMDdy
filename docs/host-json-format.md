@@ -157,19 +157,24 @@ Evaluated for every request **before** any route or target, in this order: fail2
 
 ### 4.6 Health check (host)
 
-`health` (HostHealth). All zero values mean "use the global health settings" (global default: HTTP check run by Caddy every 30 s, timeout 5 s, down page after 120 s; layer 4 hosts get TCP for the `tcp` transport and no check for `udp`).
+`health` (HostHealth). All zero values mean "use the global health settings" (global default: TCP connect every 30 s, timeout 5 s, down page after 120 s; layer 4 `udp` hosts are off).
 
 | Field | Type | Notes |
 |---|---|---|
-| `mode` | string | `""` = global default (only applies when the host has a backend; for layer 4 hosts HTTP becomes TCP, and `udp` hosts are off), `off`, `tcp`, `ping` (ICMP), `http`. TCP and ping are run by CMDdy; HTTP checks are run by Caddy inside `reverse_proxy` (active health checks, unhealthy upstreams are taken out of rotation). |
-| `target` | string | `""` = the host's upstream(s). Otherwise `host:port`, a host, or for `http` a URL (`https://…`) or a path (`/healthz`). An HTTP target that is not a URL or `/path` is rejected. |
-| `expect_status` | string | `200`, `200-399`, `2xx`, or comma lists like `200,204`. `""` = global (`200-399`). |
-| `expect_body` | string | Text the response must contain. |
+| `mode` | string | Allowed per host kind (others are rejected on save): HTTP hosts `""`, `http`, `http_passive`, `tcp`, `ping`, `off`; layer 4 TCP hosts `""`, `l4_passive`, `tcp`, `ping`, `off`; layer 4 UDP hosts `""` (= off), `off`, `l4_passive`. `""` = global default (only when the host has a backend; a global `http_passive` becomes `l4_passive` on layer 4 TCP hosts). `http` (HTTP Active) and `http_passive` are run by Caddy in `reverse_proxy`, `l4_passive` by caddy-l4's `proxy`; `tcp` and `ping` are run by CMDdy. |
+| `target` | string | `http`: **required** `health_uri`, a path (`/healthz`) or a URL on another address (`https://10.0.0.9:9443/ready`, which adds `health_upstream`). `tcp`/`ping`: `""` = the host's upstream(s), or `host:port` / a host. |
+| `expect_status` | string | `http`: `health_status`. `200`, `200-399`, `2xx`, or comma lists like `200,204`. `""` = global (`2xx`). |
+| `expect_body` | string | `http`: text the response must contain (not shown in the editor; use the Advanced (Code) tab). |
 | `skip_tls_verify` | bool | For HTTPS checks. |
-| `interval_sec` | int | `0` = global, otherwise 5–86400. |
-| `timeout_sec` | int | `0` = global, otherwise 1–600 (clamped below the interval). |
+| `interval_sec` | int | `http`/`tcp`/`ping`: `0` = global for that type, otherwise 5–86400. |
+| `timeout_sec` | int | `http`/`tcp`/`ping`: `0` = global for that type, otherwise 1–600 (clamped below the interval). |
+| `fail_duration` | string | `http_passive`/`l4_passive`: duration a failure counts (`fail_duration`). `""` = global (`30s`). |
+| `max_fails` | int | `http_passive`/`l4_passive`: failures before down (`max_fails`), 1–100. `0` = global (`1`). |
+| `unhealthy_status` | string | `http_passive`: response codes counted as failures (`unhealthy_status`), e.g. `"5xx"` or `"502 503"`. `""` = global (`5xx`). |
 | `down_after_sec` | int | Show the down page after this long; `0` = global; `-1` = never; max 86400. |
 | `down_page` | string | `""` = global, `on`, `off`. Not used for `l4`. |
+
+HTTP Active also sends `health_header Host <first domain of the host>` (wildcards are skipped).
 
 ### 4.7 Other host sections
 
@@ -294,7 +299,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `custom_config` | string | `""` | `custom` routes: raw Caddyfile directives inside the `handle`. `l4` routes with matcher `custom`: raw caddy-l4 matcher lines. |
 | `forward_auth_id` | int or null | null | Adds forward auth **inside this route**, in addition to whatever the host already enforces. Reference into `forward_auth_providers`. |
 | `auth_bypass_paths` | string | `""` | Paths that skip the route's `forward_auth_id`. |
-| `health` | HostHealth | `{}` | Route backend check. `mode: ""` follows the host's check (a route on the same upstreams as the host is covered by the host's check). Same fields/limits as §4.6; `down_page` is ignored (the host's page covers routes). |
+| `health` | HostHealth | `{}` | Route backend check (`reverse_proxy` routes only). `mode: ""` = Inherit Parent: the route uses the host's check and gets no check of its own. Otherwise `http` (needs `target` as `health_uri`; Host header = the host's first domain), `http_passive`, `tcp`, `ping` or `off`. Same fields/limits as §4.6; `down_page` is ignored (the host's page covers routes). |
 | `waf` | WAFSettings | `{}` | Inherits the host's unless set (§4.7). |
 | `access_override` | bool | false | Use `access` instead of the host's access control for this route (§8.4). Ignored on disabled and `l4` routes. |
 | `access` | RouteAccess | `{}` | See §8.4. |
