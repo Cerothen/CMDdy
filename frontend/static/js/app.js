@@ -3822,7 +3822,9 @@
   }
 
   // opts.badges / opts.type (default true) come from Settings > Web UI > Sites & Routes list.
-  // Feature badges shared by hosts and routes: {k (filter key), label, cls, title}.
+  // Feature badges shared by hosts and routes: {k (filter key), label, cls, title}. A badge
+  // marks a feature the host turns on itself: inherited ("global default"), global-only and
+  // switched-off settings get none.
   const HOST_FEATURES = { forward_auth: 'Forward auth', basic_auth: 'Basic auth', security_policy: 'caddy-security', access_list: 'IP access list', rate_limit: 'Rate limited', lan_only: 'LAN only', ip_list: 'IP list', geoip: 'GeoIP filter', waf: 'WAF' };
   function accessFeatures(x) {
     const f = [];
@@ -3832,13 +3834,11 @@
       if (x.basic_auth_group_id) add('basic_auth', 'Basic auth');
       if (x.security_policy_id) add('security_policy', 'caddy-security');
       if (x.access_list_id) add('access_list', 'IP access list');
-      // Only what the host sets itself: inherited or global-only settings get no badge.
       if (x.rate_limit && ['custom', 'both'].includes(x.rate_limit.mode)) add('rate_limit', 'Rate limited', 'badge-muted');
     }
     if (x.lan_only) add('lan_only', 'LAN only');
     if (x.ip_match_type && x.ip_match_values) add('ip_list', `IP ${x.ip_match_not ? 'block' : 'allow'} list`);
-    if (x.geoip_mode === 'none') add('geoip_off', 'GeoIP off', 'badge-muted', 'Ignores the global GeoIP filter');
-    else if (x.geoip_mode) add('geoip', `GeoIP ${x.geoip_mode}`);
+    if (x.geoip_mode && x.geoip_mode !== 'none') add('geoip', `GeoIP ${x.geoip_mode}`);
     if (x.waf && ['detect', 'block'].includes(x.waf.mode)) add('waf', x.waf.mode === 'detect' ? 'WAF (log only)' : 'WAF', x.waf.mode === 'detect' ? 'badge-muted' : 'badge-warning');
     return f;
   }
@@ -3862,7 +3862,6 @@
     if (h.type !== 'l4') {
       if (h.tls_mode === 'internal') b.push('<span class="badge badge-warning">TLS internal</span>');
       if (h.tls_mode === 'custom') b.push('<span class="badge badge-muted">Custom cert</span>');
-      if (h.tls_mode === 'off') b.push('<span class="badge badge-muted">HTTP only</span>');
       if (h.force_https) b.push('<span class="badge badge-muted">Force HTTPS</span>');
       if (h.hsts_enabled) b.push('<span class="badge badge-muted">HSTS</span>');
     }
