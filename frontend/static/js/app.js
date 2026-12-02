@@ -3284,7 +3284,7 @@
       <div class="menu-pop hidden" role="menu" id="${esc(id)}">${rows.map((x) => {
         if (x.sep) return '<div class="menu-sep" role="separator"></div>';
         if (x.href) return `<a class="menu-item" role="menuitem" href="${esc(x.href)}">${x.label}</a>`;
-        return `<button type="button" role="menuitem" class="menu-item ${x.cls || ''} ${x.danger ? 'menu-danger' : ''}" ${x.id ? `id="${esc(x.id)}"` : ''} ${x.title ? `title="${esc(x.title)}"` : ''} ${x.disabled ? 'disabled' : ''}>${x.label}</button>`;
+        return `<button type="button" role="menuitem" class="menu-item ${x.cls || ''} ${x.danger ? 'menu-danger' : ''}" ${x.id ? `id="${esc(x.id)}"` : ''} ${x.part ? `data-part="${esc(x.part)}"` : ''} ${x.title ? `title="${esc(x.title)}"` : ''} ${x.disabled ? 'disabled' : ''}>${x.label}</button>`;
       }).join('')}</div></div>`;
   }
 
@@ -9523,13 +9523,28 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div><h3>Certificates in storage</h3><p class="muted">${admin ? 'Every certificate in Caddy\'s storage.' : 'Certificates for the hosts you can see.'}</p></div>
           <input type="search" id="certs-filter" class="input-sm" placeholder="Filter by name, issuer or host...">
         </div>
+        ${editor && list.length ? `<div class="bulk-bar" id="cert-bulk-bar">
+          <label class="toggle-label"><input type="checkbox" id="cert-bulk-all"> <span id="cert-bulk-count">Select certificates for bulk actions</span></label>
+          <span class="bulk-actions hidden" id="cert-bulk-actions">
+            <div class="menu-wrap bulk-menu"><button type="button" class="btn btn-primary btn-sm menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="cert-bulk-menu">Bulk Actions &#9662;</button>
+              <div class="menu-pop hidden" role="menu" id="cert-bulk-menu">
+                <button type="button" role="menuitem" class="menu-item" data-cbulk="export" title="Download the certificate chains (no private keys) as a zip">Export .crt (zip)</button>
+                ${admin ? `<div class="menu-sep" role="separator"></div>
+                <button type="button" role="menuitem" class="menu-item" data-cbulk="renew" title="Back up the selected certificates and have Caddy obtain new ones">Re-issue</button>
+                <div class="menu-sep" role="separator"></div>
+                <button type="button" role="menuitem" class="menu-item menu-danger" data-cbulk="delete">Delete</button>` : ''}
+              </div></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="cert-bulk-clear">Clear selection</button>
+          </span>
+        </div>` : ''}
         ${list.length === 0 ? `<p class="muted">No certificates in storage yet. Caddy obtains them when a host with automatic HTTPS is applied and its DNS points here.</p>` : `<div class="table-wrap"><table class="certs-table">
-          <thead><tr><th>Certificate</th><th>Issuer</th><th>Status</th><th>Expires</th><th>Hosts</th><th></th></tr></thead>
-          <tbody>${list.map((c) => {
+          <thead><tr>${editor ? '<th class="col-sel"></th>' : ''}<th>Certificate</th><th>Issuer</th><th>Status</th><th>Expires</th><th>Hosts</th><th></th></tr></thead>
+          <tbody>${list.map((c, ci) => {
             const [cls, label] = CERT_STATUS[c.status] || ['badge-muted', c.status || 'unknown'];
             const others = (c.names || []).filter((n) => n !== c.subject);
             const search = [c.subject, ...(c.names || []), c.issuer_name, ...(c.hosts || []).map((x) => x.name)].join(' ').toLowerCase();
             return `<tr class="cert-row" data-search="${esc(search)}">
+              ${editor ? `<td class="col-sel"><input type="checkbox" class="cert-sel" data-id="${esc(c.id)}" aria-label="Select ${esc(c.subject)}"></td>` : ''}
               <td><span class="mono">${esc(c.subject)}</span>${c.wildcard ? ' <span class="badge badge-info">wildcard</span>' : ''}${c.staging ? ' <span class="badge badge-warning">staging</span>' : ''}
                 ${others.length ? `<div class="muted small mono">+ ${others.map(esc).join(', ')}</div>` : ''}
                 ${c.error ? `<div class="form-error small">${esc(c.error)}</div>` : ''}</td>
@@ -9537,15 +9552,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <td><span class="badge ${cls}">${esc(label)}</span></td>
               <td class="nowrap">${c.not_after ? `${esc(formatTime(c.not_after))}<div class="muted small">${daysLeftText(c)}</div>` : ''}</td>
               <td>${(c.hosts || []).length ? c.hosts.slice(0, 4).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') + (c.hosts.length > 4 ? ` <button type="button" class="badge badge-muted badge-btn cert-more" data-id="${esc(c.id)}" title="Show all ${c.hosts.length} hosts">+${c.hosts.length - 4} more</button>` : '') : '<span class="muted small">no host</span>'}</td>
-              <td class="nowrap">
+              <td class="nowrap row-actions" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}" data-used="${(c.hosts || []).length}">
                 <button class="btn btn-secondary btn-sm cert-info" data-id="${esc(c.id)}">Details</button>
-                <div class="dropdown-inline">
-                  <button class="btn btn-secondary btn-sm cert-dl" data-id="${esc(c.id)}" data-part="cert" title="Certificate chain (PEM)">Export .crt</button>
-                  ${data.can_export_keys && c.has_key ? `<button class="btn btn-secondary btn-sm cert-dl" data-id="${esc(c.id)}" data-part="key" title="Private key (PEM)">.key</button>
-                  <button class="btn btn-secondary btn-sm cert-dl" data-id="${esc(c.id)}" data-part="pem" title="Chain + private key in one PEM file">.pem</button>` : ''}
-                </div>
-                ${admin ? `<button class="btn btn-warning btn-sm cert-renew" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}">Re-issue</button>
-                <button class="btn btn-danger btn-sm cert-del" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}" data-used="${(c.hosts || []).length}">Delete</button>` : ''}
+                ${admin ? `<button class="btn btn-warning btn-sm cert-renew" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}">Re-issue</button>` : ''}
+                ${menuHtml(`cert-menu-${ci}`, [
+                  { cls: 'cert-dl', label: 'Export .crt', title: 'Certificate chain (PEM)', part: 'cert' },
+                  data.can_export_keys && c.has_key && { cls: 'cert-dl', label: 'Export .key', title: 'Private key (PEM)', part: 'key' },
+                  data.can_export_keys && c.has_key && { cls: 'cert-dl', label: 'Export .pem', title: 'Chain + private key in one PEM file', part: 'pem' },
+                  admin && { sep: true },
+                  admin && { cls: 'cert-del', label: 'Delete', danger: true },
+                ])}
               </td>
             </tr>`;
           }).join('')}</tbody></table></div>`}
@@ -9600,6 +9616,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       filter.oninput = () => {
         const q = filter.value.trim().toLowerCase();
         document.querySelectorAll('.cert-row').forEach((r) => r.classList.toggle('hidden', Boolean(q) && !r.dataset.search.includes(q)));
+        syncCertBulk();
       };
     }
     const byId = Object.fromEntries(list.map((c) => [c.id, c]));
@@ -9640,9 +9657,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         certDetails(stored || { subject: `*.${w.domain}`, names: [`*.${w.domain}`], expires: w.expires, status_label: `<span class="badge ${cls}">${esc(label)}</span>` }, w.hosts || []);
       };
     });
+    bindMenus(main);
+    const rowData = (b) => (b.dataset.id ? b.dataset : b.closest('.row-actions').dataset);
     main.querySelectorAll('.cert-dl').forEach((b) => {
       b.onclick = async () => {
-        const c = byId[b.dataset.id];
+        const c = byId[rowData(b).id];
         const ext = { cert: 'crt', key: 'key', pem: 'pem' }[b.dataset.part];
         if (b.dataset.part !== 'cert' && !await confirmAction('This file contains the private key. Keep it secret. Download it?')) return;
         try { await API.download(`/api/certs/download?id=${encodeURIComponent(c.id)}&part=${b.dataset.part}`, `${c.name}.${ext}`); } catch (e) { Toast.show(e.message, 'error'); }
@@ -9659,11 +9678,66 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     });
     main.querySelectorAll('.cert-del').forEach((b) => {
       b.onclick = async () => {
-        const used = Number(b.dataset.used) > 0;
-        if (!await confirmAction(`Delete the certificate ${b.dataset.subject}? It is moved to data/cert-backups.${used ? ' Hosts still use it: Caddy obtains a new one when it next restarts.' : ''}`)) return;
-        try { await API.del(`/api/certs?id=${encodeURIComponent(b.dataset.id)}`); Toast.show('Certificate deleted (backup kept)', 'success'); renderCerts(); } catch (e) { Toast.show(e.message, 'error'); }
+        const d = rowData(b);
+        const used = Number(d.used) > 0;
+        if (!await confirmAction(`Delete the certificate ${d.subject}? It is moved to data/cert-backups.${used ? ' Hosts still use it: Caddy obtains a new one when it next restarts.' : ''}`)) return;
+        try { await API.del(`/api/certs?id=${encodeURIComponent(d.id)}`); Toast.show('Certificate deleted (backup kept)', 'success'); renderCerts(); } catch (e) { Toast.show(e.message, 'error'); }
       };
     });
+    // Bulk actions on the selected certificates (visible rows only for "select all").
+    const certSel = new Set();
+    const syncCertBulk = () => {
+      const n = certSel.size;
+      const cnt = document.getElementById('cert-bulk-count');
+      if (!cnt) return;
+      cnt.textContent = n ? `${n} selected` : 'Select certificates for bulk actions';
+      document.getElementById('cert-bulk-actions').classList.toggle('hidden', n === 0);
+      const vis = [...main.querySelectorAll('.cert-row:not(.hidden) .cert-sel')];
+      const all = document.getElementById('cert-bulk-all');
+      all.checked = vis.length > 0 && vis.every((x) => x.checked);
+      all.indeterminate = !all.checked && vis.some((x) => x.checked);
+    };
+    main.querySelectorAll('.cert-sel').forEach((cb) => {
+      cb.onchange = () => { if (cb.checked) certSel.add(cb.dataset.id); else certSel.delete(cb.dataset.id); syncCertBulk(); };
+    });
+    const bulkAll = document.getElementById('cert-bulk-all');
+    if (bulkAll) {
+      bulkAll.onchange = () => {
+        main.querySelectorAll('.cert-row:not(.hidden) .cert-sel').forEach((cb) => { cb.checked = bulkAll.checked; if (cb.checked) certSel.add(cb.dataset.id); else certSel.delete(cb.dataset.id); });
+        syncCertBulk();
+      };
+      document.getElementById('cert-bulk-clear').onclick = () => { certSel.clear(); main.querySelectorAll('.cert-sel').forEach((cb) => { cb.checked = false; }); syncCertBulk(); };
+      main.querySelectorAll('[data-cbulk]').forEach((b) => {
+        b.onclick = async () => {
+          const ids = [...certSel];
+          const action = b.dataset.cbulk;
+          if (!ids.length) return;
+          if (action === 'export') {
+            try {
+              const res = await fetch('/api/certs/bulk', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ids }) });
+              if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Export failed (${res.status})`); }
+              const url = URL.createObjectURL(await res.blob());
+              const a = document.createElement('a'); a.href = url; a.download = 'certificates.zip';
+              document.body.appendChild(a); a.click(); a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 2000);
+            } catch (e) { Toast.show(e.message, 'error'); }
+            return;
+          }
+          const names = ids.map((id) => (byId[id] ? byId[id].subject : id)).join('\n');
+          const running = state.lastStatus && state.lastStatus.running;
+          const msg = action === 'renew'
+            ? `Re-issue ${ids.length} certificate(s)? They are moved to data/cert-backups${running ? ' and Caddy restarts once to obtain new ones (sites are briefly unavailable)' : ''}. Watch Let's Encrypt rate limits.\n\n${names}`
+            : `Delete ${ids.length} certificate(s)? They are moved to data/cert-backups. Hosts that still use one get a new one when Caddy next restarts.\n\n${names}`;
+          if (!await confirmAction(msg)) return;
+          try {
+            const r = await API.post('/api/certs/bulk', { action, ids, restart: true });
+            const failed = Object.keys(r.failed || {}).length;
+            Toast.show(`${r.done} certificate(s) ${action === 'renew' ? 're-issued' : 'deleted'} (backups kept)${r.restarted ? '; Caddy restarted' : ''}${failed ? `; ${failed} failed` : ''}`, failed ? 'warning' : 'success', 8000);
+            setTimeout(renderCerts, action === 'renew' ? 1500 : 0);
+          } catch (e) { Toast.show(e.message, 'error', 9000); }
+        };
+      });
+    }
     main.querySelectorAll('.cert-renew, .wild-renew').forEach((b) => {
       b.onclick = async () => {
         const running = state.lastStatus && state.lastStatus.running;

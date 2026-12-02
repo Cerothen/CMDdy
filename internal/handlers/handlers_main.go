@@ -408,6 +408,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/certs/download", authed(h.handleDownloadCert))
 	mux.Handle("POST /api/certs/renew", adminMw(h.handleRenewCert))
 	mux.Handle("DELETE /api/certs", adminMw(h.handleDeleteCert))
+	mux.Handle("POST /api/certs/bulk", editorMw(h.handleBulkCerts))
 	mux.Handle("GET /api/certs/ca-root", authed(h.handleDownloadCARoot))
 	mux.Handle("GET /api/dns-providers", authed(h.handleListDNSProviders))
 	mux.Handle("POST /api/dns-providers", editorMw(h.handleCreateDNSProvider))

@@ -48,6 +48,7 @@ var apiSummaries = map[string]string{
 	"POST /api/certs/renew":              "Re-issue a certificate.",
 	"POST /api/custom-certs":             "Import a certificate and private key (PEM) from an external source.",
 	"DELETE /api/certs":                  "Delete a certificate from Caddy's storage (moved to cert-backups).",
+	"POST /api/certs/bulk":               "Bulk action on stored certificates: {action: export|renew|delete, ids} (export returns a zip of .crt files).",
 	"GET /api/dns-providers":             "List the configured DNS-01 challenge providers (secrets masked).",
 	"POST /api/dns-providers":            "Add a DNS-01 challenge provider.",
 	"GET /api/ui-tls":                    "The web UI's own HTTPS certificate.",
