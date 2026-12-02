@@ -2416,6 +2416,11 @@
     { id: 'binary', title: 'Caddy binary', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Caddy binary</h3>
         <p class="muted">Read once each time the Caddy process starts.</p></div></div><div id="dash-binary"><p class="muted">Loading...</p></div></div>` },
     { id: 'logs', title: 'Live Caddy logs', w: 12, html: () => logsCardHtml() },
+    { id: 'tunnel-log', title: 'SSH tunnel log', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-log-card"><div class="card-header">
+        <div><h3>SSH tunnel log</h3><p class="muted">Output of the SSH client (passwords are hidden).</p></div>
+        <div class="checkbox-row"><label class="toggle-label"><input type="checkbox" id="chk-tn-log-scroll" checked> Auto-scroll</label>
+          <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a></div></div>
+        <pre class="log-viewer" id="dash-tunnel-log"></pre></div>` },
     // Host system and glance widgets (see renderGlanceWidgets). off: hidden until added.
     { id: 'sys-glance', title: 'System at a glance', w: 12, html: () => gw('sys-glance', 'System at a glance', '<div class="gl-tiles" data-g="sys-glance"></div>') },
     { id: 'sys-cpu', title: 'CPU usage (gauge)', w: 4, off: true, html: () => gw('sys-cpu', 'CPU usage', '<div data-g="sys-cpu" class="gl-center"></div>') },
@@ -3016,6 +3021,7 @@
     if (!card) return;
     card.classList.toggle('hidden', !t);
     if (card.closest('.dw')) card.closest('.dw').classList.toggle('dw-empty', !t);
+    loadDashTunnelLog(t);
     if (!t) return;
     const tel = document.getElementById('dash-tunnel');
     if (!t.enabled) { tel.innerHTML = '<p class="muted">The tunnel is off. Turn it on in <a href="#/settings/tunnel">Settings &rarr; SSH tunnel</a> to publish your hosts through a public server without opening ports.</p>'; return; }
@@ -3030,6 +3036,23 @@
       ${tile('Traffic', esc(formatBytes((t.bytes_in || 0) + (t.bytes_out || 0))), `in ${esc(formatBytes(t.bytes_in || 0))} / out ${esc(formatBytes(t.bytes_out || 0))} · now ${esc(formatBytes(Math.round((t.rate_in_bps || 0) + (t.rate_out_bps || 0))))}/s`)}
       ${tile('Visitor addresses', t.passing_client_ips ? '<span class="badge badge-accent">Passed to Caddy</span>' : '<span class="badge badge-muted">Not passed</span>', t.passing_client_ips ? 'Caddy sees each visitor\'s real IP' : (t.client === 'system' ? 'the system ssh client can\'t pass them' : 'turned off in tunnel settings'))}
     </div>${t.last_error ? `<p class="form-error" style="margin-top:8px">${esc(t.last_error)}</p>` : ''}${t.hint ? `<p class="muted small">${esc(t.hint)}</p>` : ''}`;
+  }
+
+  // The SSH tunnel log widget: shown while a tunnel is set up, refreshed with the dashboard.
+  async function loadDashTunnelLog(t) {
+    const card = document.getElementById('dash-tunnel-log-card');
+    if (!card) return;
+    card.classList.toggle('hidden', !t);
+    const dw = card.closest('.dw');
+    if (dw) dw.classList.toggle('dw-empty', !t);
+    if (!t || (dw && dw.classList.contains('dw-hidden'))) return;
+    let st;
+    try { st = await API.get('/api/settings/tunnel/status'); } catch { return; }
+    const el = document.getElementById('dash-tunnel-log');
+    if (!el) return;
+    const follow = (document.getElementById('chk-tn-log-scroll') || {}).checked !== false;
+    el.textContent = (st.logs || []).map((l) => `${formatTime(l.time)}  ${l.text}`).join('\n') || 'Nothing yet.';
+    if (follow) el.scrollTop = el.scrollHeight;
   }
 
   async function loadDashHealth() {

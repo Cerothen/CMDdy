@@ -38,3 +38,21 @@ test('host system stats are served and the glance widgets render', async ({ page
   await expect(grid.locator('.dw[data-w="sys-cpu"]')).toBeVisible();
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('dashboard SSH tunnel log widget shows the tunnel log while a tunnel is set up', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.route('**/api/dashboard/stats', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.global = { ...(body.global || {}), tunnel: { enabled: true, state: 'connected', client: 'builtin', remote: 'relay.example.test' } };
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.route('**/api/settings/tunnel/status', (route) => route.fulfill({ json: { state: 'connected', logs: [{ time: new Date().toISOString(), text: 'tunnel-log-marker connected' }] } }));
+  await signIn(page);
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_layout')).forEach((k) => localStorage.removeItem(k)));
+  await page.goto('/#/dashboard');
+  const w = page.locator('#dash-grid .dw[data-w="tunnel-log"]');
+  await expect(w).toBeVisible();
+  await expect(w.locator('#dash-tunnel-log')).toContainText('tunnel-log-marker connected');
+  expect(errors).toEqual([]);
+});
