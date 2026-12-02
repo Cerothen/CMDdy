@@ -1359,11 +1359,10 @@ option:disabled { color: var(--text-muted); }
   .btn-sm { min-height: 34px; }
   .btn-xs { min-height: 28px; padding: 3px 9px; }
   .toggle-label input[type="checkbox"], .toggle-label input[type="radio"] { width: 20px; height: 20px; }
-  /* Settings tabs stay under the sticky title bar and scroll sideways instead of stacking. */
-  .settings-tabs { top: 58px; z-index: 50; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  /* Tab bars scroll with the page (not sticky, so they never cover content) and scroll sideways instead of stacking. */
+  .settings-tabs { position: static; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .settings-tabs::-webkit-scrollbar { display: none; }
   .settings-tabs .tab-btn { white-space: nowrap; flex-shrink: 0; }
-  .account-modal .settings-tabs { top: auto; }
   /* Wide tables scroll inside their card instead of widening the page. */
   .table-wrap { -webkit-overflow-scrolling: touch; }
   .card { max-width: 100%; overflow-wrap: anywhere; }

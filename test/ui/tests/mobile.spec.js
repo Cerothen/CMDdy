@@ -48,12 +48,13 @@ test('phone: host editor upstream rows fit the screen', async ({ page }) => {
   await expect(row.locator('.ep-del')).toBeInViewport();
 });
 
-test('phone: settings tabs stay below the sticky title bar', async ({ page }) => {
+test('phone: tab bars scroll away with the page instead of covering content', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await signIn(page);
-  await page.goto('/#/settings/caddy');
-  await page.evaluate(() => window.scrollTo(0, 800));
-  const tabs = await page.locator('#settings-tabs').boundingBox();
-  const bar = await page.locator('.topbar').boundingBox();
-  expect(tabs.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+  for (const r of ['settings/caddy', 'certs', 'access']) {
+    await page.goto(`/#/${r}`);
+    const tabs = page.locator('.settings-tabs').first();
+    await expect(tabs).toBeVisible();
+    expect(await tabs.evaluate((el) => getComputedStyle(el).position)).toBe('static');
+  }
 });
