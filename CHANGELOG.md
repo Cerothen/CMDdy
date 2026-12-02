@@ -7,6 +7,12 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.0439] - 2026-12-02
+
+### Fixed
+- Live traffic WebSocket no longer sends a second close frame.
+- Release build for 2026.12.02.0422 failed; this release ships its changes.
+
 ## [2026.12.02.0422] - 2026-12-02
 
 ### Fixed
