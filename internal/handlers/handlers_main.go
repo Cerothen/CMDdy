@@ -348,6 +348,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("DELETE /api/hosts/{id}/stats", h.anyEditMw(h.handleClearHostStats))
 	mux.Handle("POST /api/hosts/{id}/errors/clear", h.anyEditMw(h.handleClearHostErrors))
 	mux.Handle("POST /api/hosts/{id}/test-request", authed(h.handleTestRequest))
+	mux.Handle("POST /api/test-request", authed(h.handleTestRequest))
 	mux.Handle("POST /api/test-upstream", h.anyEditMw(h.handleTestUpstream))
 	mux.Handle("POST /api/hosts/bulk", h.anyEditMw(h.handleBulkHosts))
 	mux.Handle("GET /api/health/providers", authed(h.handleHealthProviders))
