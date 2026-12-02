@@ -142,6 +142,7 @@
     lastStatus: null,
     dragging: false,
     selectedHosts: new Set(),
+    siteFeatFilter: new Set(),
     siteHosts: [],
     subRoute: '',
   };
@@ -551,6 +552,7 @@
     root.querySelectorAll('.table-wrap table').forEach((tb) => pendingTables.add(tb));
     if (first && pendingTables.size) setTimeout(flushTables, 0);
   }
+  const tableFilters = new Map();
   function flushTables() {
     const tables = [...pendingTables].filter((tb) => tb.isConnected);
     pendingTables.clear();
@@ -577,7 +579,19 @@
       if (!bar) {
         wrap.insertAdjacentHTML('beforebegin', `<div class="table-toolbar"><input type="search" class="tt-search input-sm" placeholder="${esc(t('Filter rows...'))}" aria-label="${esc(t('Filter rows'))}"></div>`);
         bar = wrap.previousElementSibling;
-        bar.querySelector('input').addEventListener('input', () => filterRows(table, bar));
+        const inp = bar.querySelector('input');
+        // Tables redrawn by a refresh keep the filter (and focus) of the one they replace.
+        const holder = wrap.parentElement && wrap.parentElement.closest('[id]');
+        const key = holder ? `${state.currentRoute}#${holder.id}#${table.className}` : '';
+        const kept = key && tableFilters.get(key);
+        if (kept) {
+          inp.value = kept.value;
+          if (kept.focused && !(document.activeElement && document.activeElement.isConnected && document.activeElement !== document.body)) inp.focus();
+        }
+        const remember = () => { if (key) tableFilters.set(key, { value: inp.value, focused: document.activeElement === inp }); };
+        inp.addEventListener('input', () => { remember(); filterRows(table, bar); });
+        inp.addEventListener('focus', remember);
+        inp.addEventListener('blur', () => setTimeout(() => { if (inp.isConnected) remember(); }, 0));
       }
       filterRows(table, bar);
     });
@@ -3627,7 +3641,7 @@
         <span class="health-sum-item"><span class="health-sum-num">${rows.reduce((n, r) => n + r.outages, 0)}</span> outages in 24h</span>
       </div>
       <div class="table-wrap"><table class="health-table">
-        <thead><tr><th>Name</th><th>State</th><th>Response</th><th>Outages (24h)</th><th>Down time (24h)</th><th>Last outage</th></tr></thead>
+        <thead><tr><th>Name</th><th>State</th><th>Response</th><th>Outages (24h)</th><th>Down time (24h)</th><th>Last outage</th><th></th></tr></thead>
         <tbody>${rows.map((r) => `<tr class="${r.status.state === 'down' ? 'row-down' : ''}">
           <td>${r.kind === 'auth' ? '<span class="badge badge-muted" title="Forward auth server">Sign-in</span> ' : ''}${r.kind === 'host' ? `<a href="#/sites" class="dh-host" data-id="${r.id}">${esc(r.name)}</a>` : esc(r.name)}${r.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
           <td class="nowrap">${healthBadge(r.status, true, r.kind === 'auth' ? 'Server' : 'Backend')}</td>
@@ -3635,6 +3649,7 @@
           <td>${r.outages ? `<strong>${formatNum(r.outages)}</strong>` : '<span class="muted">0</span>'}</td>
           <td class="nowrap">${r.down_seconds ? esc(durText(r.down_seconds)) : '<span class="muted">–</span>'}</td>
           <td class="nowrap small">${r.last_outage ? `<span title="${esc(formatTime(r.last_outage))}">${esc(relTime(r.last_outage))}</span>` : '<span class="muted">none</span>'}</td>
+          <td>${r.kind === 'host' && siteUrl(r) ? `<a class="btn btn-secondary btn-sm dh-open" href="${esc(siteUrl(r))}" target="_blank" rel="noopener noreferrer" title="Open the site in a new tab">Open</a>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>`;
     el.querySelectorAll('.dh-host').forEach((a) => {
       a.onclick = async (e) => {
@@ -3731,6 +3746,19 @@
     </div>`;
   }
 
+  // The address that opens a host's site in a browser, or '' (Layer 4, wildcard-only).
+  function siteUrl(h) {
+    if (!h || h.type === 'l4') return '';
+    const name = String(h.hostnames || '').split(/[\s,]+/).find((x) => x && !x.includes('*'));
+    if (!name) return '';
+    if (/^https?:\/\//i.test(name)) return name;
+    return `${h.tls_mode === 'off' ? 'http' : 'https'}://${name}`;
+  }
+  function siteLinkHtml(h, text) {
+    const u = siteUrl(h);
+    return u ? `<a class="site-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(t('Open the site in a new tab'))}">${text}</a>` : text;
+  }
+
   function hostSummary(h) {
     if (h.type === 'reverse_proxy') {
       const on = (h.upstreams || []).filter((u) => u.enabled && u.host);
@@ -3794,6 +3822,33 @@
   }
 
   // opts.badges / opts.type (default true) come from Settings > Web UI > Sites & Routes list.
+  // Feature badges shared by hosts and routes: {k (filter key), label, cls, title}.
+  const HOST_FEATURES = { forward_auth: 'Forward auth', basic_auth: 'Basic auth', security_policy: 'caddy-security', access_list: 'IP access list', rate_limit: 'Rate limited', lan_only: 'LAN only', ip_list: 'IP list', geoip: 'GeoIP filter', waf: 'WAF' };
+  function accessFeatures(x) {
+    const f = [];
+    const add = (k, label, cls = 'badge-warning', title = '') => f.push({ k, label, cls, title });
+    if (x.type !== 'l4') {
+      if (x.forward_auth_id) add('forward_auth', 'Forward auth');
+      if (x.basic_auth_group_id) add('basic_auth', 'Basic auth');
+      if (x.security_policy_id) add('security_policy', 'caddy-security');
+      if (x.access_list_id) add('access_list', 'IP access list');
+      if (x.rate_limit && ['custom', 'both', 'global'].includes(x.rate_limit.mode)) add('rate_limit', 'Rate limited', 'badge-muted');
+    }
+    if (x.lan_only) add('lan_only', 'LAN only');
+    if (x.ip_match_type && x.ip_match_values) add('ip_list', `IP ${x.ip_match_not ? 'block' : 'allow'} list`);
+    if (x.geoip_mode === 'none') add('geoip_off', 'GeoIP off', 'badge-muted', 'Ignores the global GeoIP filter');
+    else if (x.geoip_mode) add('geoip', `GeoIP ${x.geoip_mode}`);
+    if (x.waf && ['detect', 'block'].includes(x.waf.mode)) add('waf', x.waf.mode === 'detect' ? 'WAF (log only)' : 'WAF', x.waf.mode === 'detect' ? 'badge-muted' : 'badge-warning');
+    return f;
+  }
+
+  // Feature keys of a host for the Features filter: its own, its routes', and 'routes'.
+  function hostFeatureKeys(h) {
+    const k = new Set(accessFeatures(h).map((f) => f.k).concat(h.route_features || []));
+    if (h.route_count) k.add('routes');
+    return [...k];
+  }
+
   function hostBadges(h, opts = {}) {
     if (opts.badges === false) return opts.type === false ? '' : `<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`;
     const b = [];
@@ -3809,16 +3864,12 @@
       if (h.tls_mode === 'off') b.push('<span class="badge badge-muted">HTTP only</span>');
       if (h.force_https) b.push('<span class="badge badge-muted">Force HTTPS</span>');
       if (h.hsts_enabled) b.push('<span class="badge badge-muted">HSTS</span>');
-      if (h.forward_auth_id) b.push('<span class="badge badge-warning">Forward auth</span>');
-      if (h.basic_auth_group_id) b.push('<span class="badge badge-warning">Basic auth</span>');
-      if (h.security_policy_id) b.push('<span class="badge badge-warning">caddy-security</span>');
-      if (h.access_list_id) b.push('<span class="badge badge-warning">IP access list</span>');
-      if (h.rate_limit && ['custom', 'both', 'global'].includes(h.rate_limit.mode)) b.push('<span class="badge badge-muted">Rate limited</span>');
     }
-    if (h.lan_only) b.push('<span class="badge badge-warning">LAN only</span>');
-    if (h.ip_match_type && h.ip_match_values) b.push(`<span class="badge badge-warning">IP ${h.ip_match_not ? 'block' : 'allow'} list</span>`);
-    if (h.geoip_mode === 'none') b.push('<span class="badge badge-muted" title="Ignores the global GeoIP filter">GeoIP off</span>');
-    else if (h.geoip_mode) b.push(`<span class="badge badge-warning">GeoIP ${esc(h.geoip_mode)}</span>`);
+    // Access features: once each, in the host's colour when the host has it, otherwise in
+    // the route colour when only an enabled route has it.
+    const own = accessFeatures(h);
+    own.forEach((f) => b.push(`<span class="badge ${f.cls}" data-feat="${f.k}"${f.title ? ` title="${esc(f.title)}"` : ''}>${esc(f.label)}</span>`));
+    (h.route_features || []).filter((k) => !own.some((o) => o.k === k)).forEach((k) => b.push(`<span class="badge badge-route" data-feat="${k}" title="${esc(t('Set on a route of this host'))}">${esc(HOST_FEATURES[k] || k)}</span>`));
     if (h.route_count) b.push(`<span class="badge badge-info" title="This host has nested routes">${h.route_count} route${h.route_count === 1 ? '' : 's'}</span>`);
     return b.join('');
   }
@@ -3927,6 +3978,8 @@
           </div>
           <div class="btn-row">
             <input type="search" id="sites-filter" class="input-sm" placeholder="Filter hosts...">
+            <div class="menu-wrap feat-filter"><button type="button" class="btn btn-secondary btn-sm menu-btn" id="sites-feat-btn" aria-haspopup="true" aria-expanded="false" aria-controls="sites-feat" title="Show only hosts with all the checked features (on the host or one of its routes)">Features &#9662;</button>
+              <div class="menu-pop hidden" id="sites-feat">${[['routes', 'Has routes']].concat(Object.entries(HOST_FEATURES)).map(([k, l]) => `<label class="menu-check"><input type="checkbox" value="${k}" ${checked(state.siteFeatFilter.has(k))}> ${esc(l)}</label>`).join('')}</div></div>
             ${editable ? '<button id="btn-add-site" class="btn btn-primary btn-sm">+ Add Host</button>' : ''}
             ${menuHtml('sites-menu', [
               editable && { id: 'btn-add-from-tpl', label: 'New host from a template...' },
@@ -3975,6 +4028,12 @@
       try { await API.download('/api/caddyfile/export', 'Caddyfile'); } catch (e) { Toast.show(e.message, 'error'); }
     };
     document.getElementById('sites-filter').oninput = applySiteFilter;
+    const featBtn = document.getElementById('sites-feat-btn');
+    const syncFeatBtn = () => { const n = state.siteFeatFilter.size; featBtn.innerHTML = `${n ? `Features (${n})` : 'Features'} &#9662;`; featBtn.classList.toggle('is-active', n > 0); };
+    document.querySelectorAll('#sites-feat input').forEach((cb) => {
+      cb.onchange = () => { if (cb.checked) state.siteFeatFilter.add(cb.value); else state.siteFeatFilter.delete(cb.value); syncFeatBtn(); applySiteFilter(); };
+    });
+    syncFeatBtn();
     if (editable) {
       document.getElementById('btn-add-site').onclick = () => openSiteModal(null);
       document.getElementById('btn-add-from-tpl').onclick = pickHostTemplate;
@@ -3992,12 +4051,22 @@
 
   // A selected host that the filter would hide stays listed, shrunk to its name, so the
   // selection (and where "Insert before" moves it) stays visible. Unselected, it hides.
+  function siteGroupFolded(g) {
+    try { return localStorage.getItem(`cmddy_fold_sites_${g}`) === '0'; } catch { return false; }
+  }
   function applySiteFilter() {
+    document.querySelectorAll('#sites-list .site-group-head').forEach((head) => {
+      const folded = siteGroupFolded(head.dataset.group);
+      head.classList.toggle('is-folded', folded);
+      head.querySelector('.group-fold').setAttribute('aria-expanded', String(!folded));
+    });
     const q = (document.getElementById('sites-filter')?.value || '').trim().toLowerCase();
     document.querySelectorAll('#sites-list .site-card').forEach((c) => {
-      const miss = q !== '' && !c.dataset.search.includes(q);
+      const feats = (c.dataset.feats || '').split(' ');
+      const miss = (q !== '' && !c.dataset.search.includes(q)) || [...state.siteFeatFilter].some((k) => !feats.includes(k));
       const keep = miss && state.selectedHosts.has(Number(c.dataset.id));
-      c.classList.toggle('hidden', miss && !keep);
+      const folded = document.querySelector(`#sites-list .site-group-head[data-group="${c.dataset.group}"]`) && siteGroupFolded(c.dataset.group);
+      c.classList.toggle('hidden', (miss && !keep) || Boolean(folded));
       c.classList.toggle('filtered-selected', keep);
     });
     if (document.getElementById('bulk-all')) syncBulkBar();
@@ -4058,19 +4127,21 @@
               <span title="Last request">${esc(relTime(s.last_access))}</span>
             </div>` : (h.type === 'l4' ? '' : '<div class="site-stats muted">No traffic recorded yet</div>');
     };
+    // Group heads fold their hosts away (remembered per group, like fold cards).
+    const groupHead = (g, title, sub) => `<div class="site-group-head" data-group="${g}"><button type="button" class="group-fold" aria-expanded="true"><span class="fold-chev" aria-hidden="true">&#9662;</span> <strong>${title}</strong> <span class="badge badge-muted group-count"></span></button> ${sub}</div>`;
     const cardHtml = (h, idx, live) => {
       const head = !grouped || (idx > 0 && isL4Host(hosts[idx - 1]) === isL4Host(h)) ? '' : (isL4Host(h)
-        ? '<div class="site-group-head" data-group="l4"><strong>Layer 4 (TCP/UDP)</strong> <span class="muted small">Matched first on every port they share with HTTP sites; unmatched connections continue to the HTTP(S) hosts below.</span></div>'
-        : '<div class="site-group-head" data-group="http"><strong>HTTP(S)</strong></div>');
+        ? groupHead('l4', 'Layer 4 (TCP/UDP)', '<span class="muted small">Matched first on every port they share with HTTP sites; unmatched connections continue to the HTTP(S) hosts below.</span>')
+        : groupHead('http', 'HTTP(S)', ''));
       const search = [h.name, h.hostnames, h.notes, h.security_tag, h.dest_host, h.type].join(' ').toLowerCase();
       return `${head}
-        <div class="site-card ${h.pending ? 'pending' : ''} ${h.enabled ? '' : 'disabled'} ${h.color ? 'has-color' : ''}" data-id="${h.id}"
-             data-search="${esc(search)}" style="${h.color ? `--host-color:${esc(h.color)}` : ''}" ${h.can_edit ? 'draggable="true"' : ''}>
+        <div data-group="${isL4Host(h) ? 'l4' : 'http'}" class="site-card ${h.pending ? 'pending' : ''} ${h.enabled ? '' : 'disabled'} ${h.color ? 'has-color' : ''}" data-id="${h.id}"
+             data-search="${esc(search)}" data-feats="${esc(hostFeatureKeys(h).join(' '))}" style="${h.color ? `--host-color:${esc(h.color)}` : ''}" ${h.can_edit ? 'draggable="true"' : ''}>
           ${h.can_edit ? `<input type="checkbox" class="bulk-sel" data-id="${h.id}" title="Select for bulk actions" ${live ? checked(state.selectedHosts.has(h.id)) : ''}><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>` : '<span class="drag-spacer"></span>'}
           <div class="site-info">
             <div class="site-title"><span class="order-num">${idx + 1}</span><span class="site-name">${esc(h.name)}</span>${hostBadges(h, show)}<span class="site-live-health">${live ? liveHealth(h) : ''}</span></div>
             <div class="site-meta">
-              <span class="mono">${esc(h.hostnames || (h.type === 'l4' ? '(any)' : ':80'))}</span>
+              <span class="mono site-hosts">${h.type !== 'l4' && h.hostnames ? String(h.hostnames).split(/[\s,]+/).filter(Boolean).map((n) => (n.includes('*') ? esc(n) : siteLinkHtml({ ...h, hostnames: n }, esc(n)))).join(', ') : esc(h.hostnames || (h.type === 'l4' ? '(any)' : ':80'))}</span>
               ${show.ports ? `<span class="site-ports">Ports: ${esc(hostPorts(h).join(', ') || 'default')}</span>` : ''}
               ${show.destination ? `<span class="mono site-dest">${esc(hostSummary(h))}</span>` : ''}
             </div>
@@ -4176,6 +4247,15 @@
       }
     }
     bindHostDrag(listEl, hosts);
+    listEl.querySelectorAll('.site-group-head').forEach((head) => {
+      const g = head.dataset.group;
+      head.querySelector('.group-count').textContent = String(hosts.filter((x) => (isL4Host(x) ? 'l4' : 'http') === g).length);
+      head.querySelector('.group-fold').onclick = () => {
+        const folded = !siteGroupFolded(g);
+        try { localStorage.setItem(`cmddy_fold_sites_${g}`, folded ? '0' : '1'); } catch { /* ignore */ }
+        applySiteFilter();
+      };
+    });
     // Drop selections of hosts that no longer exist.
     const ids = new Set(hosts.map((h) => h.id));
     [...state.selectedHosts].forEach((id) => { if (!ids.has(id)) state.selectedHosts.delete(id); });
