@@ -2821,64 +2821,64 @@
   const statCard = (label, id, sub, subId) => `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value" id="${id}">${id.startsWith('metric') ? '0' : '–'}</div><div class="stat-sub"${subId ? ` id="${subId}"` : ''}>${sub}</div></div>`;
   const DASH_WIDGETS = [
     { id: 'supervisor', title: 'Caddy Supervisor', w: 12, html: () => supervisorCardHtml({ refresh: true, setup: true }) },
-    { id: 'live', title: 'Live traffic', w: 12, html: () => `<div class="card" id="dash-live-card"><div class="card-header"><div><h3>Live Traffic</h3><p class="muted small" id="live-status">Connecting...</p></div></div><div class="stat-tiles st-tiles" id="live-tiles"></div></div>` },
-    { id: 'live-rps', title: 'Requests per second (live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Requests per Second</h3></div><div id="live-rps-box"></div></div>' },
-    { id: 'live-bw', title: 'Bandwidth (live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Bandwidth</h3></div><div id="live-bw-box"></div></div>' },
-    { id: 'health', title: 'Backend health', w: 12, html: () => `<div class="card" id="dash-health-card"><div class="card-header"><div><h3>Backend Health</h3>
+    { id: 'live', title: 'Live Traffic', w: 12, html: () => `<div class="card" id="dash-live-card"><div class="card-header"><div><h3>Live Traffic</h3><p class="muted small" id="live-status">Connecting...</p></div></div><div class="stat-tiles st-tiles" id="live-tiles"></div></div>` },
+    { id: 'live-rps', title: 'Requests per Second (Live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Requests per Second</h3></div><div id="live-rps-box"></div></div>' },
+    { id: 'live-bw', title: 'Bandwidth (Live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Bandwidth</h3></div><div id="live-bw-box"></div></div>' },
+    { id: 'health', title: 'Backend Health', w: 12, html: () => `<div class="card" id="dash-health-card"><div class="card-header"><div><h3>Backend Health</h3>
         <p class="muted">Every health-checked backend and sign-in server, with outages in the last 24 hours.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/monitoring/health">Health settings</a></div><div id="dash-health"><p class="muted">Loading...</p></div></div>` },
-    { id: 'm-requests', title: 'Total requests', w: 3, html: () => statCard('Total requests', 'metric-requests', '– req/s', 'metric-rps') },
-    { id: 'm-conns', title: 'Active connections', w: 3, html: () => statCard('Active connections', 'metric-conns', 'Open upstream connections') },
-    { id: 'm-inflight', title: 'In-flight requests', w: 3, html: () => statCard('In-flight requests', 'metric-inflight', 'Currently processing') },
-    { id: 'm-bandwidth', title: 'Bandwidth served', w: 3, html: () => statCard('Bandwidth served', 'metric-bandwidth', 'In: 0 B / Out: 0 B', 'metric-bw-detail') },
+    { id: 'm-requests', title: 'Total Requests', w: 3, html: () => statCard('Total Requests', 'metric-requests', '– req/s', 'metric-rps') },
+    { id: 'm-conns', title: 'Active Connections', w: 3, html: () => statCard('Active Connections', 'metric-conns', 'Open upstream connections') },
+    { id: 'm-inflight', title: 'In-Flight Requests', w: 3, html: () => statCard('In-Flight Requests', 'metric-inflight', 'Currently processing') },
+    { id: 'm-bandwidth', title: 'Bandwidth Served', w: 3, html: () => statCard('Bandwidth Served', 'metric-bandwidth', 'In: 0 B / Out: 0 B', 'metric-bw-detail') },
     { id: 'x-hosts', title: 'Hosts', w: 3, html: () => statCard('Hosts', 'dx-hosts', '&nbsp;', 'dx-hosts-sub') },
-    { id: 'x-req', title: 'Requests (24 h)', w: 3, html: () => statCard('Requests (24 h, history)', 'dx-req', '&nbsp;', 'dx-req-sub') },
-    { id: 'x-lat', title: 'Response time (24 h)', w: 3, html: () => statCard('Response time (24 h)', 'dx-lat', '&nbsp;', 'dx-lat-sub') },
+    { id: 'x-req', title: 'Requests (24 H)', w: 3, html: () => statCard('Requests (24 H, History)', 'dx-req', '&nbsp;', 'dx-req-sub') },
+    { id: 'x-lat', title: 'Response Time (24 H)', w: 3, html: () => statCard('Response Time (24 H)', 'dx-lat', '&nbsp;', 'dx-lat-sub') },
     { id: 'x-cert', title: 'Certificates', w: 3, html: () => statCard('Certificates', 'dx-cert', '&nbsp;', 'dx-cert-sub') },
-    { id: 'tunnel', title: 'SSH tunnel', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-card"><div class="card-header">
+    { id: 'tunnel', title: 'SSH Tunnel', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-card"><div class="card-header">
         <div><h3>SSH Tunnel</h3><p class="muted" id="dash-tunnel-sub">Reverse tunnel to the public server.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a></div><div id="dash-tunnel"></div></div>` },
-    { id: 'threats', title: 'Threat blocking', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Threat Blocking</h3>
+    { id: 'threats', title: 'Threat Blocking', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Threat Blocking</h3>
         <p class="muted">fail2ban bans made by CMDdy and CrowdSec decisions.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/threats">Manage bans</a></div><div id="dash-threats"><p class="muted">Loading...</p></div></div>` },
-    { id: 'why-blocked', title: 'Why was this blocked?', w: 12, html: () => `<div class="card" id="dash-why-card"><div class="card-header"><div><h3>Why Was This Blocked?</h3>
+    { id: 'why-blocked', title: 'Why Was This Blocked?', w: 12, html: () => `<div class="card" id="dash-why-card"><div class="card-header"><div><h3>Why Was This Blocked?</h3>
         <p class="muted small">Simulate a request against the current rules: enter a hostname, client IP and optionally a path and method.</p></div></div>
         ${requestTesterHtml('dw-why', true)}</div>` },
-    { id: 'perf', title: 'Caddy performance', w: 12, html: () => perfCardHtml() },
-    { id: 'top-sites', title: 'Top sites', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Top Sites</h3>
+    { id: 'perf', title: 'Caddy Performance', w: 12, html: () => perfCardHtml() },
+    { id: 'top-sites', title: 'Top Sites', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Top Sites</h3>
         <p class="muted">Counted from Caddy's access logs since CMDdy started.</p></div>
         ${canEditGlobal() ? '<button type="button" id="btn-reset-stats" class="btn btn-secondary btn-sm">Reset counters</button>' : ''}</div>
         <div id="dash-top-sites" class="top-grid"><p class="muted">Loading...</p></div></div>` },
-    { id: 'servers', title: 'Per-server telemetry', w: 12, html: () => `<div class="card"><div class="card-header"><h3>Per-Server Telemetry</h3></div>
+    { id: 'servers', title: 'Per-Server Telemetry', w: 12, html: () => `<div class="card"><div class="card-header"><h3>Per-Server Telemetry</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Server</th><th>Requests</th><th>Connections</th><th>In-flight</th><th>Bytes read</th><th>Bytes written</th></tr></thead>
         <tbody id="per-service-body"><tr><td colspan="6" class="muted">Loading metrics...</td></tr></tbody></table></div></div>` },
-    { id: 'binary', title: 'Caddy binary', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Caddy Binary</h3>
+    { id: 'binary', title: 'Caddy Binary', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Caddy Binary</h3>
         <p class="muted">Read once each time the Caddy process starts.</p></div></div><div id="dash-binary"><p class="muted">Loading...</p></div></div>` },
-    { id: 'logs', title: 'Live Caddy logs', w: 12, html: () => logsCardHtml() },
-    { id: 'tunnel-log', title: 'SSH tunnel log', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-log-card"><div class="card-header">
+    { id: 'logs', title: 'Live Caddy Logs', w: 12, html: () => logsCardHtml() },
+    { id: 'tunnel-log', title: 'SSH Tunnel Log', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-log-card"><div class="card-header">
         <div><h3>SSH Tunnel Log</h3><p class="muted">Output of the SSH client (passwords are hidden).</p></div>
         <div class="checkbox-row"><label class="toggle-label"><input type="checkbox" id="chk-tn-log-scroll" checked> Auto-Scroll</label>
           <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a></div></div>
         <pre class="log-viewer" id="dash-tunnel-log"></pre></div>` },
     // Host system and glance widgets (see renderGlanceWidgets). off: hidden until added.
-    { id: 'sys-glance', title: 'System at a glance', w: 12, html: () => gw('sys-glance', 'System at a glance', '<div class="gl-tiles" data-g="sys-glance"></div>') },
-    { id: 'sys-cpu', title: 'CPU usage (gauge)', w: 4, off: true, html: () => gw('sys-cpu', 'CPU usage', '<div data-g="sys-cpu" class="gl-center"></div>') },
-    { id: 'sys-mem', title: 'Memory (ring)', w: 4, off: true, html: () => gw('sys-mem', 'Memory', '<div data-g="sys-mem" class="gl-center"></div>') },
-    { id: 'sys-disk', title: 'Storage space', w: 4, off: true, html: () => gw('sys-disk', 'Storage', '<div data-g="sys-disk"></div>') },
-    { id: 'sys-cpu-chart', title: 'CPU history (area chart)', w: 6, off: true, html: () => gw('sys-cpu-chart', 'CPU history', '<div data-g="sys-cpu-chart"></div>') },
-    { id: 'sys-mem-chart', title: 'Memory history (area chart)', w: 6, off: true, html: () => gw('sys-mem-chart', 'Memory history', '<div data-g="sys-mem-chart"></div>') },
-    { id: 'sys-net', title: 'Network throughput (line chart)', w: 6, off: true, html: () => gw('sys-net', 'Network throughput', '<div data-g="sys-net"></div>') },
-    { id: 'sys-load', title: 'Load average (bars)', w: 4, off: true, html: () => gw('sys-load', 'Load average', '<div data-g="sys-load"></div>') },
-    { id: 'sys-info', title: 'Host information', w: 4, off: true, html: () => gw('sys-info', 'Host', '<div data-g="sys-info"></div>') },
-    { id: 'sys-proc', title: 'CMDdy process', w: 4, off: true, html: () => gw('sys-proc', 'CMDdy process', '<div data-g="sys-proc"></div>') },
-    { id: 'g-req-donut', title: 'Request outcomes (donut, 24 h)', w: 4, off: true, html: () => gw('g-req-donut', 'Request outcomes (24 h)', '<div data-g="g-req-donut" class="gl-center"></div>') },
-    { id: 'g-top-bars', title: 'Top sites (bar chart)', w: 6, off: true, html: () => gw('g-top-bars', 'Top sites by requests', '<div data-g="g-top-bars"></div>') },
-    { id: 'g-health-donut', title: 'Backend health (donut)', w: 4, off: true, html: () => gw('g-health-donut', 'Backend health', '<div data-g="g-health-donut" class="gl-center"></div>') },
-    { id: 'g-certs', title: 'Certificate status (meter)', w: 4, off: true, html: () => gw('g-certs', 'Certificates', '<div data-g="g-certs"></div>') },
-    { id: 'g-rps', title: 'Requests per second (big number)', w: 4, off: true, html: () => gw('g-rps', 'Requests per second', '<div data-g="g-rps"></div>') },
-    { id: 'g-latency', title: 'Average latency (big number)', w: 4, off: true, html: () => gw('g-latency', 'Average latency', '<div data-g="g-latency"></div>') },
-    { id: 'g-clock', title: 'Server clock', w: 3, off: true, html: () => gw('g-clock', 'Server time', '<div data-g="g-clock" class="gl-center"></div>') },
-    { id: 'g-caddy-up', title: 'Caddy uptime', w: 3, off: true, html: () => gw('g-caddy-up', 'Caddy', '<div data-g="g-caddy-up" class="gl-center"></div>') },
+    { id: 'sys-glance', title: 'System at a Glance', w: 12, html: () => gw('sys-glance', 'System at a Glance', '<div class="gl-tiles" data-g="sys-glance"></div>') },
+    { id: 'sys-cpu', title: 'CPU Usage (Gauge)', w: 4, off: true, html: () => gw('sys-cpu', 'CPU Usage', '<div data-g="sys-cpu" class="gl-center"></div>') },
+    { id: 'sys-mem', title: 'Memory (Ring)', w: 4, off: true, html: () => gw('sys-mem', 'Memory', '<div data-g="sys-mem" class="gl-center"></div>') },
+    { id: 'sys-disk', title: 'Storage Space', w: 4, off: true, html: () => gw('sys-disk', 'Storage', '<div data-g="sys-disk"></div>') },
+    { id: 'sys-cpu-chart', title: 'CPU History (Area Chart)', w: 6, off: true, html: () => gw('sys-cpu-chart', 'CPU History', '<div data-g="sys-cpu-chart"></div>') },
+    { id: 'sys-mem-chart', title: 'Memory History (Area Chart)', w: 6, off: true, html: () => gw('sys-mem-chart', 'Memory History', '<div data-g="sys-mem-chart"></div>') },
+    { id: 'sys-net', title: 'Network Throughput (Line Chart)', w: 6, off: true, html: () => gw('sys-net', 'Network Throughput', '<div data-g="sys-net"></div>') },
+    { id: 'sys-load', title: 'Load Average (Bars)', w: 4, off: true, html: () => gw('sys-load', 'Load Average', '<div data-g="sys-load"></div>') },
+    { id: 'sys-info', title: 'Host Information', w: 4, off: true, html: () => gw('sys-info', 'Host', '<div data-g="sys-info"></div>') },
+    { id: 'sys-proc', title: 'CMDdy Process', w: 4, off: true, html: () => gw('sys-proc', 'CMDdy Process', '<div data-g="sys-proc"></div>') },
+    { id: 'g-req-donut', title: 'Request Outcomes (Donut, 24 H)', w: 4, off: true, html: () => gw('g-req-donut', 'Request Outcomes (24 H)', '<div data-g="g-req-donut" class="gl-center"></div>') },
+    { id: 'g-top-bars', title: 'Top Sites (Bar Chart)', w: 6, off: true, html: () => gw('g-top-bars', 'Top Sites by Requests', '<div data-g="g-top-bars"></div>') },
+    { id: 'g-health-donut', title: 'Backend Health (Donut)', w: 4, off: true, html: () => gw('g-health-donut', 'Backend Health', '<div data-g="g-health-donut" class="gl-center"></div>') },
+    { id: 'g-certs', title: 'Certificate Status (Meter)', w: 4, off: true, html: () => gw('g-certs', 'Certificates', '<div data-g="g-certs"></div>') },
+    { id: 'g-rps', title: 'Requests per Second (Big Number)', w: 4, off: true, html: () => gw('g-rps', 'Requests per Second', '<div data-g="g-rps"></div>') },
+    { id: 'g-latency', title: 'Average Latency (Big Number)', w: 4, off: true, html: () => gw('g-latency', 'Average Latency', '<div data-g="g-latency"></div>') },
+    { id: 'g-clock', title: 'Server Clock', w: 3, off: true, html: () => gw('g-clock', 'Server Time', '<div data-g="g-clock" class="gl-center"></div>') },
+    { id: 'g-caddy-up', title: 'Caddy Uptime', w: 3, off: true, html: () => gw('g-caddy-up', 'Caddy', '<div data-g="g-caddy-up" class="gl-center"></div>') },
   ];
   // A glance widget's card: its body is filled by renderGlanceWidgets.
   function gw(id, title, body) { return `<div class="card gl-card" id="gw-${id}"><div class="card-header"><h3>${esc(title)}</h3></div>${body}</div>`; }
@@ -7152,9 +7152,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <p class="muted">The statistics are part of the CMDdy API at <span class="mono">${esc(d.path)}</span> (see Account &gt; API reference). Any personal API token with the Dashboard scope can read them. For tools such as Home Assistant, Grafana or Homepage you can also turn on a <b>global read-only key</b> below: it reads only the statistics groups chosen here, never any other part of the API, and can't change anything.</p></div></div>
       <label class="toggle-label block"><input type="checkbox" id="sa-enabled" ${checked(d.enabled)}> Global Read-Only Statistics Key</label>
       <div class="form-row">
-        <div class="form-group"><h4 class="sub-head">Global Statistics</h4>${typeBoxes(d.all_types, d.types || {}, 'sa-type', (t) => (STATS_TYPE_LABELS[t] || ['', ''])[1])}</div>
-        <div class="form-group"><h4 class="sub-head">Per-Host Statistics</h4>${typeBoxes(d.all_host_types, d.host_types || {}, 'sa-htype', (t) => HOST_STATS_DESC[t] || '')}
-          <p class="muted small">Each host can follow these, share only some, or be left out: host editor → Notes &amp; Security → Statistics API.</p></div>
+        <fieldset class="fieldset"><legend>Global Statistics</legend>${typeBoxes(d.all_types, d.types || {}, 'sa-type', (t) => (STATS_TYPE_LABELS[t] || ['', ''])[1])}</fieldset>
+        <fieldset class="fieldset"><legend>Per-Host Statistics</legend>${typeBoxes(d.all_host_types, d.host_types || {}, 'sa-htype', (t) => HOST_STATS_DESC[t] || '')}
+          <p class="muted small">Each host can follow these, share only some, or be left out: host editor → Notes &amp; Security → Statistics API.</p></fieldset>
       </div>
       <div class="form-group"><label>Only Allow These Addresses <button type="button" class="info-btn" data-info="Optional, one IP or CIDR per line" aria-label="More information" aria-expanded="false">&#9432;</button></label>
         <textarea id="sa-ips" rows="2" class="code-input" placeholder="192.168.1.20&#10;10.0.0.0/8">${esc(d.allowed_ips || '')}</textarea></div>
@@ -7404,7 +7404,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     wrap.innerHTML = `<div class="card" id="tn-top-card">
       <div class="card-header"><div><h3>Tunnel Statistics</h3><p class="muted" id="tn-top-state">${topBadge(d.status || {})}</p></div>
         <button type="button" class="btn btn-secondary btn-sm" id="tn-stats-btn">Tunnel stats</button></div></div>
-      <details class="card log-fold" id="tn-log-card"><summary><h3>Tunnel Log</h3><span class="muted small">Output of the SSH client (passwords are hidden)</span></summary>
+      <details class="card card-fold log-fold" id="tn-log-card"><summary><h3>Tunnel Log</h3><span class="muted small">Output of the SSH client (passwords are hidden)</span></summary>
         <div class="log-fold-body"><pre class="log-viewer" id="tn-log"></pre></div></details>
       <div class="card">
       <div class="card-header"><div><h3>SSH Tunnel</h3>
@@ -7415,6 +7415,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div><strong id="tn-switch-label">${s.enabled ? 'SSH tunnel on' : 'SSH tunnel off'}</strong>
             <div class="muted small">${s.enabled ? 'Connects once Caddy is listening on the forwarded ports, and reconnects when it drops.' : 'Nothing is connected. Switching on uses the settings below.'}</div></div>
         </div>
+        <fieldset class="fieldset"><legend>Connection</legend>
         <div class="form-row">
           <div class="form-group"><label>Remote Host</label><input type="text" id="tn-host" value="${esc(s.host || '')}" placeholder="vps.example.com" autocomplete="off"></div>
           <div class="form-group"><label>SSH Port</label><input type="number" id="tn-port" min="1" max="65535" value="${esc(s.port || 22)}"></div>
@@ -7425,7 +7426,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <label class="toggle-label block"><input type="radio" name="tn-client" value="system" ${s.client === 'system' ? 'checked' : ''}> System SSH <button type="button" class="info-btn" data-info="OpenSSH, or plink.exe on Windows. Visitors appear as 127.0.0.1." aria-label="More information" aria-expanded="false">&#9432;</button></label></div>
         <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass Visitor IPs to Caddy</label>
         <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>
-        <div class="form-group"><label>Sign in With</label>
+        </fieldset>
+        <fieldset class="fieldset"><legend>Authentication</legend>
+        <div class="form-group"><label>Sign In With</label>
           <label class="toggle-label"><input type="radio" name="tn-auth" value="key" ${s.auth !== 'password' ? 'checked' : ''}> SSH Key (Recommended)</label>
           <label class="toggle-label"><input type="radio" name="tn-auth" value="password" ${s.auth === 'password' ? 'checked' : ''}> Password</label></div>
         <div class="tn-key-fields">
@@ -7437,19 +7440,22 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Password</label><input type="password" id="tn-password" value="${esc(s.password || '')}" autocomplete="new-password">
             <p class="muted small">Passwords are discouraged: they are stored in the database, and plink.exe passes them on its command line where other programs on this machine can see them. Use a key where you can.</p></div>
         </div>
-        <h4 class="sub-head">Ports to Forward</h4>
+        </fieldset>
+        <fieldset class="fieldset"><legend>Ports to Forward</legend>
         <p class="muted small">The remote server listens on <b>bind address : remote port</b> and sends each connection to <b>local port</b> on this machine. Use 0.0.0.0 to listen on every interface of the remote server (needs <span class="mono">GatewayPorts clientspecified</span> in its sshd_config); 127.0.0.1 only accepts connections made on the remote server itself. Remote ports below 1024 need a root login.</p>
         <div class="table-wrap"><table class="data-table compact tn-fwds"><thead><tr><th>Remote bind address</th><th>Remote port</th><th>Local port (Caddy)</th><th>Note</th><th></th></tr></thead>
           <tbody id="tn-fwd-body">${(s.forwards || []).map(tunnelFwdRow).join('')}</tbody></table></div>
         <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="tn-add">Add port</button>
           <button type="button" class="btn btn-secondary btn-sm" id="tn-suggest" title="Add the ports your enabled hosts listen on">Add the ports my hosts use</button></div>
-        <h4 class="sub-head">Keeping It Alive</h4>
+        </fieldset>
+        <fieldset class="fieldset"><legend>Keeping It Alive</legend>
         <div class="form-row">
           <div class="form-group"><label>SSH Keep-Alive Every (Seconds)</label><input type="number" id="tn-ka" min="5" value="${esc(s.keepalive_sec || 15)}"><p class="muted small">The connection is dropped and made again after 3 missed replies.</p></div>
           <div class="form-group"><label>Wait Before Reconnecting (Seconds)</label><input type="number" id="tn-retry" min="1" value="${esc(s.retry_sec || 5)}"><p class="muted small">Doubles after each failure, up to 2 minutes.</p></div>
         </div>
         <p class="muted small">The built-in client also sets TCP keep-alives on its connection, and on Linux a timeout for unacknowledged data, so a dead link is noticed at the network level within about 3 keep-alive intervals.</p>
-        <h4 class="sub-head">Speed and Alerts</h4>
+        </fieldset>
+        <fieldset class="fieldset"><legend>Speed &amp; Alerts</legend>
         <div class="form-row">
           <div class="form-group"><label>Encryption Cipher</label><select id="tn-cipher">
             ${[['auto', 'Automatic (AES-GCM with AES hardware, otherwise ChaCha20)'], ['aes128-gcm@openssh.com', 'AES-128-GCM'], ['aes256-gcm@openssh.com', 'AES-256-GCM'], ['chacha20-poly1305@openssh.com', 'ChaCha20-Poly1305'], ['aes128-ctr', 'AES-128-CTR (older servers)']].map(([k, l]) => `<option value="${k}" ${(s.cipher || 'auto') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
@@ -7463,7 +7469,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Tunnel Check Port <button type="button" class="info-btn" data-info="A loopback port on the server." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="tn-check-port" min="1" max="65535" value="${esc(s.check_port || 37583)}"></div>
         </div>
         <p class="muted small">Checks never leave the tunnel. Each connection also opens a forward on the tunnel check port (37583 unless changed) on the server's own loopback (127.0.0.1, not reachable from the internet) that leads to a small echo service here. A check sends random bytes into the tunnel to that port; the server hands them back down the tunnel, they are echoed, and they return the same way. That measures the full round trip in both directions, and too many failures in a row reconnect the tunnel. A second check asks Caddy, also through the tunnel, whether it answers on the forwarded HTTPS (or HTTP) port. The server needs AllowTcpForwarding yes (the default); with "remote" only the SSH keep-alives watch the connection. When the tunnel connects, CMDdy first runs a short check on the server (ss, or netstat, /proc or lsof when ss is missing) to see that each forwarded port listens where it should; the health checks start once that passes, and a warning with fixes shows if it doesn't.</p>
-        <div class="form-group"><label>Server Host Key</label><div class="mono small">${s.host_key || d.known_host ? esc(s.host_key || d.known_host) : '<span class="muted">Not known yet: the key is remembered on the first connection, and a changed key stops the tunnel.</span>'}</div></div>
+        </fieldset>
+        <fieldset class="fieldset"><legend>Server Host Key</legend>
+        <div class="form-group"><div class="mono small copy-row">${s.host_key || d.known_host ? `<span>${esc(s.host_key || d.known_host)}</span>${copyHtml(s.host_key || d.known_host, 'Copy host key')}` : '<span class="muted">Not known yet: the key is remembered on the first connection, and a changed key stops the tunnel.</span>'}</div></div>
+        </fieldset>
         <div class="info-banner tn-ip-warn">Without passing the visitor's address, visitors that come through the tunnel reach Caddy from 127.0.0.1, so IP rules, country blocking, fail2ban and CrowdSec can't see their real address.</div>
         <p class="muted small">While the tunnel is on, "LAN only" rules don't treat 127.0.0.1 as the LAN. Only TCP is forwarded: HTTP/3 (UDP) and UDP hosts don't work through the tunnel.</p>
         <p class="muted small">SSH client: ${esc(d.client_hint || '')}.</p>
@@ -8401,13 +8410,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <button type="button" id="geo-dl-dbip" class="btn btn-primary btn-sm">Download free DB-IP Lite database</button>
             <span class="muted small">No account needed (CC BY 4.0, updated monthly).</span>
           </div>
-          <h4 class="sub-head">Or Use MaxMind GeoLite2</h4>
+          <fieldset class="fieldset"><legend>MaxMind GeoLite2</legend>
           <div class="form-row">
             <div class="form-group"><label>MaxMind Account ID</label><input type="text" id="ts-mm-id" value="${esc(ts.maxmind_account_id || '')}" autocomplete="off"></div>
             <div class="form-group"><label>License Key</label><input type="password" id="ts-mm-key" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password"></div>
             <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="geo-dl-mm" class="btn btn-secondary">Download GeoLite2</button></div>
           </div>
           <p class="muted small">Free account at maxmind.com → GeoIP / GeoLite → Manage license keys.</p>
+          </fieldset>
           <p class="muted small geo-attrib">Attribution: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Country data is approximate.</p>
           </fieldset>
         </div>
@@ -8839,10 +8849,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div id="nt-channels">${channels.length ? channels.map((c, i) => channelHtml(c, i, kinds)).join('') : '<p class="muted">No channels yet. Add one with the buttons above.</p>'}</div>
           ${editable ? '<div class="form-actions"><button type="button" id="nt-save" class="btn btn-primary">Save notifications</button></div>' : ''}
         </div>
-        ${(data.recent || []).length ? `<div class="card"><div class="card-header"><h3>Recently Sent</h3></div><div class="table-wrap"><table>
+        ${(data.recent || []).length ? `<details class="card card-fold log-fold" id="nt-recent-card"><summary><h3>Recently Sent</h3><span class="muted small">${data.recent.length} notifications</span></summary><div class="log-fold-body"><div class="table-wrap"><table>
           <thead><tr><th>Time</th><th>Event</th><th>Channel</th><th>Result</th></tr></thead>
-          <tbody>${data.recent.map((r) => `<tr><td class="nowrap small">${esc(formatTime(r.time))}</td><td>${esc(r.title)}</td><td>${esc(r.channel)}</td>
-            <td>${r.error ? `<span class="form-error small">${esc(r.error)}</span>` : '<span class="badge badge-accent">Sent</span>'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+          <tbody>${data.recent.map((r) => `<tr><td class="nowrap small">${timeHtml(r.time, formatTime(r.time))}</td><td>${esc(r.title)}</td><td>${esc(r.channel)}</td>
+            <td>${r.error ? `<span class="form-error small">${esc(r.error)}</span>` : '<span class="badge badge-accent">Sent</span>'}</td></tr>`).join('')}</tbody></table></div></div></details>` : ''}`;
       bindDurInputs(pane);
       const sync = () => { pane.querySelectorAll('.channel-card').forEach((card) => { const i = Number(card.dataset.i); channels[i] = readChannel(card, channels[i]); }); };
       pane.querySelectorAll('.nt-add').forEach((b) => {

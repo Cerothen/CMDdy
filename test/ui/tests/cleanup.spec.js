@@ -107,14 +107,14 @@ test('GeoIP tab: missing database is a top banner and the global country filter 
   await signIn(page);
   await page.goto('/#/threats/geoip');
   await expect(page.locator('#geo-db-banner #geo-missing')).toBeVisible();
-  await expect(page.locator('#gs-geo-filter-card h3')).toHaveText('Global country filter');
+  await expect(page.locator('#gs-geo-filter-card h3')).toHaveText('Global Country Filter');
   await expect(page.locator('#gs-geo-filter-card #gs-geoip-mode')).toBeVisible();
 });
 
 test('certificates tab offers importing certificates, and hosts pick a custom certificate from a list', async ({ page }) => {
   await signIn(page);
   await page.goto('/#/certs/certs');
-  await expect(page.locator('#certs-custom-card h3')).toHaveText('Imported certificates');
+  await expect(page.locator('#certs-custom-card h3')).toHaveText('Imported Certificates');
   await page.click('#btn-custom-import');
   await expect(page.locator('#custom-cert-file')).toBeAttached();
   await expect(page.locator('.modal-card', { hasText: 'Import a certificate' })).toContainText('PKCS#12');
