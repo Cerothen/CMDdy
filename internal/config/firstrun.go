@@ -71,10 +71,6 @@ listen_addr: "%s"
 # next to this file). Without them the web UI is plain HTTP: keep it on a trusted network.
 # tls_cert_file: ui.crt
 # tls_key_file: ui.key
-
-# Set to true by CMDdy once the first-run setup wizard is completed. While false, admins
-# get the setup wizard when they sign in.
-installed: false
 `
 
 // CreateFirstRun writes <dataDir>/config.yaml with user "admin" and a new random

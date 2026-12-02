@@ -49,7 +49,3 @@ listen_addr: ":8443"
 # The OPNsense package sets 10080 and 10443 because the firewall uses 80 and 443.
 # http_port: 80
 # https_port: 443
-
-# Set to true by CMDdy once the first-run setup wizard is completed. While false, admins
-# get the setup wizard when they sign in. Set it back to false to see the wizard again.
-installed: false

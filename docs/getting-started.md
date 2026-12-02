@@ -32,7 +32,7 @@ out with a **Needs …** badge, so you can always see what a plugin would add.
 ## 3. Follow the setup guide
 
 After the first sign-in a setup guide opens, and it opens again at every admin sign-in
-until it has been completed once (CMDdy then saves `installed: true` in `config.yaml`).
+until it has been completed once (CMDdy records that in its database).
 If no Caddy executable is found, its first step builds a standard Caddy; that step can't be
 skipped or closed. The remaining steps are optional: **Skip** or close the guide to finish.
 

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Cerothen/CMDdy/internal/audit"
@@ -21,7 +20,7 @@ import (
 
 // TestSetupComplete: /api/me reports installed: false until the wizard is completed;
 // completing it is refused while no Caddy is available (the first step can't be
-// skipped), then saves installed: true in config.yaml.
+// skipped), then records installed in the database.
 func TestSetupComplete(t *testing.T) {
 	tmp := t.TempDir()
 	db, err := database.New(filepath.Join(tmp, "test.db"))
@@ -34,12 +33,9 @@ func TestSetupComplete(t *testing.T) {
 	sup := caddy.NewSupervisor(caddyBin, "http://localhost:2019", tmp, db)
 	h := New(db, auth.New(db, "superadmin", string(hash)), sup, caddy.NewMetricsCollector("http://localhost:2019"),
 		caddyfile.New(db, tmp, "http://localhost:2019"), plugins.New(db, "go", "xcaddy", caddyBin, tmp), audit.New(db))
-	cfgPath := filepath.Join(tmp, "config.yaml")
-	if err := os.WriteFile(cfgPath, []byte("# keep me\nusername: superadmin\ninstalled: false\n"), 0o600); err != nil {
+	if err := db.SetInstalled(false); err != nil {
 		t.Fatal(err)
 	}
-	h.SetConfigFile(cfgPath)
-	h.SetInstalled(false)
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 
@@ -66,8 +62,8 @@ func TestSetupComplete(t *testing.T) {
 	if code, _ := call(http.MethodPost, "/api/setup/complete"); code != http.StatusConflict {
 		t.Fatalf("complete without Caddy: %d, want 409", code)
 	}
-	if b, _ := os.ReadFile(cfgPath); !strings.Contains(string(b), "installed: false") {
-		t.Fatalf("config changed before Caddy was built:\n%s", b)
+	if inst, _, _ := db.Installed(); inst {
+		t.Fatal("installed before Caddy was built")
 	}
 
 	if err := os.WriteFile(caddyBin, []byte("fake"), 0o700); err != nil {
@@ -79,8 +75,7 @@ func TestSetupComplete(t *testing.T) {
 	if _, m := call(http.MethodGet, "/api/me"); m["installed"] != true {
 		t.Fatalf("me after setup: installed = %v", m["installed"])
 	}
-	b, _ := os.ReadFile(cfgPath)
-	if !strings.Contains(string(b), "installed: true") || !strings.Contains(string(b), "# keep me") || strings.Contains(string(b), "installed: false") {
-		t.Fatalf("config after setup:\n%s", b)
+	if inst, _, _ := db.Installed(); !inst {
+		t.Fatal("installed not recorded")
 	}
 }

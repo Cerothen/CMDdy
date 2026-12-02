@@ -1,56 +1,56 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Cerothen/CMDdy/internal/config"
 	"github.com/Cerothen/CMDdy/internal/database"
 )
 
-// TestInstalledStateUpgrade: a config from before the installed flag counts as set up
-// when the database has users or hosts (and the answer is saved); an explicit flag wins.
+// TestInstalledStateUpgrade: the setup state is recorded in the database once. A
+// database from before the flag counts as set up when it has users or hosts or the old
+// config.yaml said installed: true; a new, empty one does not. A recorded value wins.
 func TestInstalledStateUpgrade(t *testing.T) {
-	dir := t.TempDir()
-	db, err := database.New(filepath.Join(dir, "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	write := func(name, body string) *config.Config {
+	open := func() *database.DB {
 		t.Helper()
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := config.Load(p, dir)
+		db, err := database.New(filepath.Join(t.TempDir(), "t.db"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return cfg
+		t.Cleanup(func() { db.Close() })
+		return db
 	}
-	saved := func(cfg *config.Config) string {
-		b, _ := os.ReadFile(cfg.LoadedFrom)
-		return string(b)
-	}
+	yes := true
 
-	// Old config, empty database: not set up, wizard shown, installed: false saved.
-	cfg := write("empty.yaml", "username: admin\n")
-	if installedState(cfg, db) || !strings.Contains(saved(cfg), "installed: false") {
-		t.Fatalf("empty database: %q", saved(cfg))
+	db := open()
+	if installedState(&config.Config{}, db) {
+		t.Fatal("new database must not count as installed")
 	}
-	// Explicit false is kept even once users exist (a fresh install mid-wizard).
+	if inst, set, _ := db.Installed(); inst || !set {
+		t.Fatal("installed: false should be recorded")
+	}
+	// Recorded false wins even once users exist (setup still in progress).
 	if _, err := db.CreateUser("val", "x", "viewer"); err != nil {
 		t.Fatal(err)
 	}
-	if installedState(write("fresh.yaml", "installed: false\n"), db) {
-		t.Fatal("explicit installed: false must win")
+	if installedState(&config.Config{}, db) {
+		t.Fatal("a recorded false must win")
 	}
-	// Old config with users: upgraded straight to installed: true.
-	cfg = write("old.yaml", "username: admin\n")
-	if !installedState(cfg, db) || !strings.Contains(saved(cfg), "installed: true") {
-		t.Fatalf("existing setup: %q", saved(cfg))
+
+	db = open()
+	if _, err := db.CreateUser("val", "x", "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	if !installedState(&config.Config{}, db) {
+		t.Fatal("an existing setup (users) should count as installed")
+	}
+
+	db = open()
+	if !installedState(&config.Config{Installed: &yes}, db) {
+		t.Fatal("old config.yaml installed: true should carry over")
+	}
+	if inst, _, _ := db.Installed(); !inst {
+		t.Fatal("carried-over state should be recorded")
 	}
 }

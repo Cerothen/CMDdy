@@ -5,7 +5,7 @@ const ROUTES = ['dashboard', 'sites', 'templates', 'access', 'threats', 'certs',
   'requests', 'build', 'users', 'audit', 'settings', 'help', 'account'];
 
 // Counts POST /api/setup/complete (the guide marking the installation as set up)
-// without changing the real config.yaml.
+// without changing the real installation state.
 async function watchSetupComplete(page) {
   const seen = { n: 0 };
   await page.route('**/api/setup/complete', (route) => { seen.n++; return route.fulfill({ json: { installed: true } }); });
