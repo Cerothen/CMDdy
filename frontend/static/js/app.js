@@ -3026,10 +3026,11 @@
     }, gridEl);
     state.dashGrid = grid;
     // Keep the page order (keyboard and screen readers) the same as the visual order.
-    const sortDom = () => {
-      const els = grid.getGridItems().sort((a, b) => (a.gridstackNode.y - b.gridstackNode.y) || (a.gridstackNode.x - b.gridstackNode.x));
-      els.forEach((el) => gridEl.appendChild(el));
-    };
+    // Items in grid order. removeWidget fires 'change' while the removed element is
+    // still in the DOM without a gridstackNode, so skip those.
+    const ordered = () => grid.getGridItems().filter((el) => el.gridstackNode)
+      .sort((a, b) => (a.gridstackNode.y - b.gridstackNode.y) || (a.gridstackNode.x - b.gridstackNode.x));
+    const sortDom = () => ordered().forEach((el) => gridEl.appendChild(el));
     const save = () => {
       if (grid.getColumn() === 12) {
         grid.getGridItems().forEach((el) => {
@@ -3103,7 +3104,7 @@
       if (!x) return;
       layout = layout.filter((o) => o !== x).concat(x); // added widgets go to the end
       show(x);
-      reflow(grid.getGridItems().filter((el) => el !== elOf(x.id)).sort((a, b) => (a.gridstackNode.y - b.gridstackNode.y) || (a.gridstackNode.x - b.gridstackNode.x)).concat(elOf(x.id)));
+      reflow(ordered().filter((el) => el !== elOf(x.id)).concat(elOf(x.id)));
       if (x.id.startsWith('sys-')) loadDashSystem(); else renderGlanceWidgets();
     };
     document.getElementById('dash-edit').onclick = () => {
@@ -3136,7 +3137,7 @@
       el.querySelector('.dw-autoh').onclick = () => { x.auto = true; grid.update(el, { sizeToContent: true }); grid.resizeToContent(el); apply(x); save(); };
       // Arrows move a widget past the next visible one (keyboard alternative to dragging).
       const step = (d) => {
-        const order = grid.getGridItems().sort((a, b) => (a.gridstackNode.y - b.gridstackNode.y) || (a.gridstackNode.x - b.gridstackNode.x));
+        const order = ordered();
         const i = order.indexOf(el);
         const j = i + d;
         if (i < 0 || j < 0 || j >= order.length) return;
