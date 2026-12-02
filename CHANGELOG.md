@@ -7,6 +7,21 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.02.1541] - 2026-12-02
+
+### Added
+- Health check types per host kind: HTTP Active, HTTP Passive and L4 Passive (native Caddy), TCP Connect, Ping.
+- Four reload modes for the backend down page (temp_caddyfile default, clean_only, apply_all, disabled).
+
+### Changed
+- Default health check is TCP Connect; layer 4 UDP hosts default to off.
+- Health settings split into per-type defaults and a down page card; global HTTP path removed (health_uri per host).
+- Database migration 5 fits saved health checks to the allowed types.
+
+### Fixed
+- Inherit Parent routes no longer run a duplicate health check.
+- Sites & Routes row menus stay open across background refreshes.
+
 ## [2026.12.02.1256] - 2026-12-02
 
 ### Fixed
