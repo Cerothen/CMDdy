@@ -2980,7 +2980,7 @@
         { label: 'OK', value: Math.max(0, total - bad), color: CH.good },
         { label: 'Blocked', value: rq.blocked || 0, color: CH.crit },
         { label: '4xx', value: rq.client_errors || 0, color: CH.warn },
-        { label: '5xx', value: rq.server_errors || 0, color: '#a463d8' },
+        { label: '5xx', value: rq.server_errors || 0, color: CH.alt },
       ], formatNum(total), 'requests');
     });
     fill('g-top-bars', () => {
@@ -9138,9 +9138,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function themeColor(name, fallback) {
     try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; } catch { return fallback; }
   }
-  // Chart colours: series blue; 4xx/5xx and uptime use the status palette.
+  // Chart colours come from the active theme's tokens (STYLEGUIDE.md: no literal colours).
   const CH = {
-    blue: '#338ced', aqua: '#00a888', warn: '#f18a59', crit: '#dc3c3d', good: '#0aac23',
+    get blue() { return themeColor('--info', '#338ced'); },
+    get aqua() { return themeColor('--accent', '#00a888'); },
+    get warn() { return themeColor('--warning', '#f18a59'); },
+    get crit() { return themeColor('--danger', '#dc3c3d'); },
+    get good() { return themeColor('--diff-add-ink', '#0aac23'); },
+    get alt() { return themeColor('--brand-coral', '#a463d8'); },
     // Grid, axis and label colours follow the light or dark theme (CSS variables).
     get grid() { return themeColor('--ch-grid', '#303030'); },
     get axis() { return themeColor('--ch-axis', '#474747'); },
