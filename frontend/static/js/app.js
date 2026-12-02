@@ -7499,8 +7499,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     let list = [];
     try { list = (await API.get('/api/plugins')) || []; } catch { /* none */ }
     const added = new Map(list.map((p) => [modBase(p.module_path), p]));
-    wrap.innerHTML = `<div class="table-wrap"><table>
-      <thead><tr><th>Include</th><th>Plugin</th><th>Enables</th><th>Current Caddy</th></tr></thead>
+    wrap.innerHTML = `<div class="table-wrap"><table class="table-compact sp-table">
+      <thead><tr><th class="center">Include</th><th>Plugin</th><th>Enables</th><th>Current Caddy</th></tr></thead>
       <tbody>${PLUGIN_CATEGORIES.map((c) => {
         const rows = supportedPlugins().filter((q) => q.cat === c.id);
         if (!rows.length) return '';
@@ -7508,8 +7508,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const inList = added.has(modBase(q.path));
         const inBin = pluginInBinary(q.key);
         return `<tr class="sp-row" data-cat="${c.id}"><td class="center"><input type="checkbox" class="sp-chk" data-path="${esc(q.path)}" ${checked(inList)} ${editable ? '' : 'disabled'}></td>
-          <td><strong>${esc(q.label)}</strong><div class="muted mono small">${esc(q.path.split('@')[0])}</div></td><td class="small">${esc(q.desc)}</td>
-          <td>${inBin ? '<span class="badge badge-accent">in this binary</span>' : '<span class="badge badge-muted">not installed</span>'}</td></tr>`;
+          <td class="sp-name"><strong>${esc(q.label)}</strong> <span class="muted mono small" title="${esc(q.path)}">${esc(q.path.split('@')[0].replace(/^github\.com\//, ''))}</span></td><td class="small sp-desc" title="${esc(q.desc)}">${esc(q.desc)}</td>
+          <td class="nowrap">${inBin ? '<span class="badge badge-sm badge-accent">installed</span>' : '<span class="badge badge-sm badge-muted">not installed</span>'}</td></tr>`;
       }).join('')}`;
       }).join('')}</tbody></table></div>
       <p class="muted hidden" id="sp-empty">No plugins match the search.</p>
@@ -10589,7 +10589,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       loadSupportedPlugins();
       if (list.length === 0) { wrap.innerHTML = '<p class="muted">No plugin modules added yet. Building now gives a standard Caddy.</p>'; return; }
       const editable = canEditGlobal();
-      wrap.innerHTML = `<div class="table-wrap"><table>
+      wrap.innerHTML = `<div class="table-wrap"><table class="table-compact">
         <thead><tr><th>Module path</th><th>Version</th><th>Added</th><th></th></tr></thead>
         <tbody>${list.map((p) => `<tr><td class="mono">${esc(p.module_path)}</td><td class="mono">${esc(p.version || 'latest')}</td>
           <td>${esc(formatTime(p.created_at))}</td><td>${editable ? `<button class="btn btn-danger btn-sm btn-del-plug" data-id="${p.id}">Remove</button>` : ''}</td></tr>`).join('')}
