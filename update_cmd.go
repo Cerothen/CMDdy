@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -75,6 +76,9 @@ func updateCommand(to string, pre bool) error {
 		if pkgFile, err = updater.DownloadPackage(ctx, c, rel, in.Manager, runtime.GOARCH, dir, ua); err != nil {
 			return err
 		}
+		if err = updater.VerifyPackageName(in.Manager, pkgFile); err != nil {
+			return err
+		}
 	} else if bin, err = updater.Download(ctx, c, rel, runtime.GOOS, runtime.GOARCH, ua); err != nil {
 		return err
 	}
@@ -109,5 +113,48 @@ func updateCommand(to string, pre bool) error {
 		return fmt.Errorf("installing %s: %v", rel.Tag, err)
 	}
 	fmt.Printf("Updated CMDdy to %s.\n", rel.Tag)
+	return nil
+}
+
+// applyUpdateRequest implements "cmddy --apply-update-request", the package's root
+// update helper: it takes the release tag CMDdy wrote to the spool folder and installs
+// that release with updateCommand, which fetches the release and its SHA256SUMS from
+// GitHub itself (nothing but the tag comes from CMDdy), checks the package name, installs
+// it and restarts the service. The outcome is written to the status folder for CMDdy.
+func applyUpdateRequest() error {
+	if os.Geteuid() != 0 {
+		return errors.New("--apply-update-request must run as root (the cmddy-update service or cron job runs it)")
+	}
+	unlock, err := updater.LockHelper(updater.StatusDir)
+	if errors.Is(err, updater.ErrHelperBusy) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	tag, err := updater.TakeRequest(updater.SpoolDir)
+	if errors.Is(err, updater.ErrNoRequest) {
+		return nil
+	}
+	report := func(state string, err error) {
+		st := updater.HelperStatus{Tag: tag, State: state, At: time.Now()}
+		if err != nil {
+			st.Error = err.Error()
+		}
+		if werr := updater.WriteStatus(updater.StatusDir, st); werr != nil {
+			fmt.Fprintln(os.Stderr, "Writing the update status:", werr)
+		}
+	}
+	if err != nil {
+		report(updater.HelperFailed, err)
+		return err
+	}
+	report(updater.HelperRunning, nil)
+	if err := updateCommand(tag, false); err != nil {
+		report(updater.HelperFailed, err)
+		return err
+	}
+	report(updater.HelperDone, nil)
 	return nil
 }

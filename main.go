@@ -67,10 +67,19 @@ func main() {
 	updateFlag := flag.Bool("update", false, "Download the newest release, stop the CMDdy service, install it the way CMDdy was installed (package manager or executable), start the service again, then exit")
 	updateToFlag := flag.String("update-to", "", "With --update: install this release tag instead of the newest")
 	prereleaseFlag := flag.Bool("prerelease", false, "With --update: include pre-releases")
+	applyRequestFlag := flag.Bool("apply-update-request", false, "Install the update the web UI requested through the update helper's spool folder, as root (run by the package's cmddy-update service or cron job), then exit")
 	flag.Parse()
 
 	if *versionFlag {
 		fmt.Printf("cmddy %s\n", version)
+		return
+	}
+
+	if *applyRequestFlag {
+		if err := applyUpdateRequest(); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
+		}
 		return
 	}
 
