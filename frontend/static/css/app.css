@@ -1429,7 +1429,8 @@ option:disabled { color: var(--text-muted); }
 .badge-more { border: 1px dashed var(--border-hover); background: transparent; color: var(--text-muted); cursor: pointer; font: inherit; font-size: 0.72rem; }
 .badge-more:hover { color: var(--accent); border-color: var(--accent); }
 /* Searchable select */
-.ss-wrap { position: relative; display: block; }
+.ss-wrap { position: relative; display: inline-block; min-width: 10rem; vertical-align: middle; }
+.form-group .ss-wrap { display: block; }
 .ss-native { position: absolute !important; inset: 0; opacity: 0; pointer-events: none; }
 .ss-input { width: 100%; padding-right: 28px !important; background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%); background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px; background-repeat: no-repeat; cursor: pointer; }
 .ss-input:focus { cursor: text; }
