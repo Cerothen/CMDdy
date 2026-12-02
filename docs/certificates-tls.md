@@ -62,6 +62,8 @@ use it. You can:
 
 - **Export** a certificate, or its private key (admins only, recorded in the audit log);
 - **Re-issue** or **Delete** a certificate (the old one is moved to `cert-backups/`);
+- select several certificates and use **Bulk Actions** to export them (a zip of `.crt` files), re-issue them
+  (Caddy restarts once) or delete them;
 - **Import** a certificate from another source: paste or upload a PEM certificate (with its chain) and its
   unencrypted PEM private key (RSA, ECDSA or Ed25519). Convert DER and PKCS#12 (`.pfx`) files to PEM first.
   Caddy can't renew imported certificates, so CMDdy notifies before one expires;

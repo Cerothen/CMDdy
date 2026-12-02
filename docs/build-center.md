@@ -12,11 +12,14 @@ Caddy. The **Build Center** does that for you with the standard Caddy tooling:
    running Caddy already has it.
 2. To add any other plugin, enter its **Go module path** (for example `github.com/caddy-dns/cloudflare`) and
    optionally a **version**, then **Add module**.
-3. Press **Build Caddy**. The build log streams live.
+3. Press **Build Caddy**. Progress shows in the build notification (on every page); **Show log** opens the
+   live build log, where **Cancel build** stops it.
 
 If Go or xcaddy are missing, they are downloaded into `data/build`. The Go download is checked against the Go
-checksum database before use. Builds are listed under **Built Caddy binaries** (stored in `data/bin`), and you can **switch** between
-them. If a new build fails to start, CMDdy rolls back to the previous one automatically.
+checksum database before use. Builds are stored in `data/bin` and listed in **Settings → Caddy** (the
+**Choose binary** button on **Current Caddy binary** jumps there), together with uploaded and downloaded
+binaries. There you can **switch** between them, list each one's **Modules**, and delete old ones (also in
+bulk). If a new build fails to start, CMDdy rolls back to the previous one automatically.
 
 The result is an ordinary Caddy executable. You can copy it and run it anywhere with the same operating system
 and CPU.

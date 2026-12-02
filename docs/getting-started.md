@@ -24,6 +24,9 @@ CMDdy needs a Caddy executable. If none is found, only the **Build Center** is s
 
 - **Build one** in the [Build Center](build-center.md). Go and xcaddy are downloaded into the data folder if
   they are missing, so nothing else needs to be installed.
+- **Download the official one**: a standard Caddy for this OS and CPU from caddyserver.com.
+- **Upload your own** Caddy executable. It is checked first: it must be an executable for this OS and CPU,
+  built from Caddy, and answer `caddy version`; anything else is refused.
 - **Point to an existing one** by setting `caddy_bin` in `config.yaml`.
 
 Pick the plugins you need while building. Options that need a plugin the running Caddy lacks are shown greyed
@@ -33,8 +36,8 @@ out with a **Needs …** badge, so you can always see what a plugin would add.
 
 After the first sign-in a setup guide opens, and it opens again at every admin sign-in
 until it has been completed once (CMDdy records that in its database).
-If no Caddy executable is found, its first step builds a standard Caddy; that step can't be
-skipped or closed. The remaining steps are optional: **Skip** or close the guide to finish.
+If no Caddy executable is found, its first step gets one: download the official Caddy, upload your own or
+build one here. That step can't be skipped or closed. The remaining steps are optional: **Skip** or close the guide to finish.
 
 It asks how your sites are reached:
 
