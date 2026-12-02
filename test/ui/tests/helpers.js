@@ -12,7 +12,7 @@ function watchErrors(page) {
   return errors;
 }
 
-// setInstalled makes the page see config.yaml's installed flag as value: while it is
+// setInstalled makes the page see the installed flag as value: while it is
 // false, admins get the first-run setup guide at every sign-in.
 async function setInstalled(page, value) {
   const patch = async (route, wrapped) => {
