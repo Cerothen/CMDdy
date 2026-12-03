@@ -109,6 +109,11 @@ test('GeoIP tab: missing database is a top banner and the global country filter 
   await expect(page.locator('#geo-db-banner #geo-missing')).toBeVisible();
   await expect(page.locator('#gs-geo-filter-card h3')).toHaveText('Global Country Filter');
   await expect(page.locator('#gs-geo-filter-card #gs-geoip-mode')).toBeVisible();
+  // Style guide: options sit in titled sections inside the cards.
+  const db = page.locator('.tab-pane[data-pane="geoip"] .card').filter({ has: page.locator('#geo-status') });
+  await expect(db.locator('fieldset.fieldset > legend')).toHaveText(['Database File', 'DB-IP Lite', 'MaxMind GeoLite2', 'Attribution']);
+  await expect(db.locator('fieldset.fieldset').filter({ hasText: 'MaxMind GeoLite2' }).locator('#ts-mm-key')).toHaveCount(1);
+  await expect(page.locator('#gs-geo-filter-card fieldset.fieldset > legend')).toHaveText(['Country Filter']);
 });
 
 test('certificates tab offers importing certificates, and hosts pick a custom certificate from a list', async ({ page }) => {

@@ -8569,34 +8569,29 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="card-header"><div><h3>GeoIP Database ${needsBadge('geoip', geoOk)}</h3>
             <p class="muted">Country database used by host GeoIP filters.</p></div></div>
           <fieldset class="plain-fieldset" ${geoOk ? '' : `disabled ${needsAttr('geoip', false)}`}>
-          <div id="geo-status">${geoStatusHtml(geo)}</div>
-          <div class="form-group"><label>Database Path</label>
-            <input type="text" id="gs-geoip" value="${esc(gs.geoip_db_path)}" placeholder="blank = geoip folder in the data directory">
-            <p class="muted small">Relative paths are inside the data directory. Leave blank to use the database downloaded below.</p></div>
-          <div class="btn-row">
-            <button type="button" id="geo-dl-dbip" class="btn btn-primary btn-sm">Download free DB-IP Lite database</button>
-            <span class="muted small">No account needed (CC BY 4.0, updated monthly).</span>
+          ${sectionHtml({ title: 'Database File', body: `<div id="geo-status">${geoStatusHtml(geo)}</div>
+          <div class="form-group"><label>Database Path <button type="button" class="info-btn" data-info="Relative paths are inside the data directory. Leave blank to use the database downloaded below." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+            <input type="text" id="gs-geoip" class="mono" value="${esc(gs.geoip_db_path)}" placeholder="blank = geoip folder in the data directory"></div>` })}
+          ${sectionHtml({ title: 'DB-IP Lite', info: 'Free, no account needed (CC BY 4.0, updated monthly).', body: `<div class="btn-row">
+            <button type="button" id="geo-dl-dbip" class="btn btn-primary btn-sm">Download DB-IP Lite</button>
+            <span class="muted small">No account needed.</span></div>` })}
+          ${sectionHtml({ title: 'MaxMind GeoLite2', info: 'Free account at maxmind.com → GeoIP / GeoLite → Manage license keys.', body: `<div class="form-row">
+            <div class="form-group"><label>MaxMind Account ID</label><input type="text" id="ts-mm-id" class="mono" value="${esc(ts.maxmind_account_id || '')}" autocomplete="off"></div>
+            <div class="form-group"><label>License Key</label><input type="password" id="ts-mm-key" class="mono" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password"></div>
           </div>
-          <fieldset class="fieldset"><legend>MaxMind GeoLite2</legend>
-          <div class="form-row">
-            <div class="form-group"><label>MaxMind Account ID</label><input type="text" id="ts-mm-id" value="${esc(ts.maxmind_account_id || '')}" autocomplete="off"></div>
-            <div class="form-group"><label>License Key</label><input type="password" id="ts-mm-key" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password"></div>
-            <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="geo-dl-mm" class="btn btn-secondary">Download GeoLite2</button></div>
-          </div>
-          <p class="muted small">Free account at maxmind.com → GeoIP / GeoLite → Manage license keys.</p>
-          </fieldset>
-          <p class="muted small geo-attrib">Attribution: <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Country data is approximate.</p>
+          <div class="btn-row"><button type="button" id="geo-dl-mm" class="btn btn-secondary btn-sm">Download GeoLite2</button></div>` })}
+          ${sectionHtml({ title: 'Attribution', body: `<p class="muted small geo-attrib"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Country data is approximate.</p>` })}
           </fieldset>
         </div>
         <div class="card" id="gs-geo-filter-card">
           <div class="card-header"><div><h3 id="gs-geo-filter">Global Country Filter</h3>
-          <p class="muted small">Applies to every host and route set to <em>Inherit global</em> (the default). A host can override it with its own list or turn it off.</p></div></div>
+          <p class="muted">Default filter for every host and route.</p></div></div>
           <fieldset class="plain-fieldset" ${geoOk ? '' : `disabled ${needsAttr('geoip', false)}`}>
-          <div class="form-row">
+          ${sectionHtml({ title: 'Country Filter', info: 'Applies to every host and route set to Inherit global (the default). A host can override it with its own list or turn it off.', body: `<div class="form-row">
             <div class="form-group"><label>Mode</label>
               <select id="gs-geoip-mode">${opt('', 'None (no global filter)', gs.geoip_mode || '')}${opt('whitelist', 'Only allow listed countries', gs.geoip_mode || '')}${opt('blacklist', 'Block listed countries', gs.geoip_mode || '')}</select></div>
             <div class="form-group"><label>Countries</label>${countryPickerHtml('gs-geoip-countries', gs.geoip_countries || '')}</div>
-          </div>
+          </div>` })}
           </fieldset>
         </div>
         </div>
