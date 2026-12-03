@@ -3980,6 +3980,7 @@
             <input type="search" id="sites-filter" class="input-sm" placeholder="Filter hosts...">
             <div class="menu-wrap feat-filter"><button type="button" class="btn btn-secondary btn-sm menu-btn" id="sites-feat-btn" aria-haspopup="true" aria-expanded="false" aria-controls="sites-feat" title="Show only hosts with all the checked features (on the host or one of its routes)">Features &#9662;</button>
               <div class="menu-pop hidden" id="sites-feat">${[['routes', 'Has routes']].concat(Object.entries(HOST_FEATURES)).map(([k, l]) => `<label class="menu-check"><input type="checkbox" value="${k}" ${checked(state.siteFeatFilter.has(k))}> ${esc(l)}</label>`).join('')}</div></div>
+            <button type="button" class="btn btn-ghost btn-sm btn-icon" id="sites-clear-filters" title="Clear all filters" aria-label="Clear all filters">&#10005;</button>
             ${editable ? '<button id="btn-add-site" class="btn btn-primary btn-sm">+ Add Host</button>' : ''}
             ${menuHtml('sites-menu', [
               editable && { id: 'btn-add-from-tpl', label: 'New host from a template...' },
@@ -4034,6 +4035,13 @@
       cb.onchange = () => { if (cb.checked) state.siteFeatFilter.add(cb.value); else state.siteFeatFilter.delete(cb.value); syncFeatBtn(); applySiteFilter(); };
     });
     syncFeatBtn();
+    document.getElementById('sites-clear-filters').onclick = () => {
+      document.getElementById('sites-filter').value = '';
+      state.siteFeatFilter.clear();
+      document.querySelectorAll('#sites-feat input').forEach((cb) => { cb.checked = false; });
+      syncFeatBtn();
+      applySiteFilter();
+    };
     if (editable) {
       document.getElementById('btn-add-site').onclick = () => openSiteModal(null);
       document.getElementById('btn-add-from-tpl').onclick = pickHostTemplate;
@@ -4061,6 +4069,8 @@
       head.querySelector('.group-fold').setAttribute('aria-expanded', String(!folded));
     });
     const q = (document.getElementById('sites-filter')?.value || '').trim().toLowerCase();
+    const clr = document.getElementById('sites-clear-filters');
+    if (clr) clr.disabled = q === '' && state.siteFeatFilter.size === 0;
     document.querySelectorAll('#sites-list .site-card').forEach((c) => {
       const feats = (c.dataset.feats || '').split(' ');
       const miss = (q !== '' && !c.dataset.search.includes(q)) || [...state.siteFeatFilter].some((k) => !feats.includes(k));
