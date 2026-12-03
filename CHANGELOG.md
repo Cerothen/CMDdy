@@ -7,6 +7,18 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.03.0031] - 2026-12-03
+
+### Added
+- Sites & Routes clear-all-filters button.
+
+### Changed
+- GeoIP tab options in titled sections inside cards.
+- MaxMind download errors include MaxMind's reason.
+
+### Fixed
+- "Why was this blocked?" removed from the host Statistics popup.
+
 ## [2026.12.02.2227] - 2026-12-02
 
 ### Added
