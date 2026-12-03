@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cerothen/CMDdy/internal/testcaddy"
+
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/models"
 )
@@ -126,7 +128,7 @@ func TestAccessScenarioStockCaddy(t *testing.T) {
 			t.Errorf("stock Caddy output contains plugin directive %q", bad)
 		}
 	}
-	if bin := os.Getenv("CADDY_STOCK_BIN"); bin != "" {
+	if bin := testcaddy.Path(testcaddy.Stock, "CADDY_STOCK_BIN"); bin != "" {
 		res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
 		if err != nil {
 			t.Fatalf("stock caddy validate failed: %v\n%s\n%s", err, res, out)
@@ -135,10 +137,7 @@ func TestAccessScenarioStockCaddy(t *testing.T) {
 }
 
 func TestAccessCaddyValidate(t *testing.T) {
-	bin := os.Getenv("CADDY_FULL_BIN")
-	if bin == "" {
-		t.Skip("CADDY_FULL_BIN not set")
-	}
+	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	gen, tmp := buildAccessScenario(t)
 	out, err := gen.Generate()
 	if err != nil {
@@ -153,10 +152,7 @@ func TestAccessCaddyValidate(t *testing.T) {
 // Every earlier scenario (fail2ban, CrowdSec, GeoIP, layer 4, DNS-01) must load on stock Caddy
 // once the generator knows the plugins are missing.
 func TestAllScenariosStockCaddy(t *testing.T) {
-	bin := os.Getenv("CADDY_STOCK_BIN")
-	if bin == "" {
-		t.Skip("CADDY_STOCK_BIN not set")
-	}
+	bin := testcaddy.Require(t, testcaddy.Stock, "CADDY_STOCK_BIN")
 	stock := func() (Features, bool) { return Features{DNS: map[string]bool{}}, true }
 	g1, tmp1 := buildSecurityScenario(t)
 	_, g2, tmp2 := buildScenario(t)

@@ -276,7 +276,7 @@ func convertNPMProxy(p npmProxy) Candidate {
 	if truthy(p.BlockExploits) {
 		c.Notes = append(c.Notes, "\"Block common exploits\" was on: turn on the web application firewall (Threat Blocking tab) for similar protection.")
 	}
-	npmAdvanced(p.AdvancedConfig, &h.ProxyHeaders, &h.Notes, &c.Notes, "")
+	npmAdvanced(p.AdvancedConfig, &h.ProxyHeaders, &h.ImportNotes, &c.Notes, "")
 	if p.AccessList != nil {
 		npmAccess(p.AccessList, &h, &c)
 	} else if hasCert(p.AccessListID) {

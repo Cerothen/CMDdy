@@ -23,7 +23,7 @@ import (
 )
 
 func TestCompare(t *testing.T) {
-	ordered := []string{"dev", "v0.0.0-dev.5", "v0.1.0-alpha", "v0.1.0-beta.2", "v0.1.0-beta.10", "v0.1.0-rc.1", "v0.1.0", "0.1.1", "v0.2.0", "v1.0.0", "v10.0.0"}
+	ordered := []string{"dev", "v0.0.0-dev.5", "v0.1.0-alpha", "v0.1.0-beta.2", "v0.1.0-beta.10", "v0.1.0-rc.1", "v0.1.0", "0.1.1", "v0.2.0", "v1.0.0", "v10.0.0", "v2026.11.30.2359", "2026.12.01.0005", "v2026.12.01.0512", "v2026.12.01.1300", "v2027.01.01.0000"}
 	for i := range ordered {
 		for j := range ordered {
 			want := cmpInt(i, j)
@@ -38,10 +38,29 @@ func TestCompare(t *testing.T) {
 	if Compare("v1.2.3+build.7", "1.2.3") != 0 {
 		t.Error("build metadata should be ignored")
 	}
-	for _, bad := range []string{"dev", "", "1.2", "v1.2.x", "1.2.3-"} {
+	for _, bad := range []string{"dev", "", "1.2", "v1.2.x", "1.2.3-", "2026.12.01.05.12", "2026.12..0512"} {
 		if Valid(bad) {
 			t.Errorf("Valid(%q) = true", bad)
 		}
+	}
+}
+
+func TestNewestDateVersions(t *testing.T) {
+	rels := []Release{
+		{Tag: "v0.1.0"}, {Tag: "v0.1.0-beta.5", Prerelease: true},
+		{Tag: "v2026.12.01.0512"}, {Tag: "v2026.12.02.0900", Prerelease: true},
+	}
+	if r := Newest(rels, false); r == nil || r.Tag != "v2026.12.01.0512" {
+		t.Errorf("stable newest = %+v, want v2026.12.01.0512", r)
+	}
+	if r := Newest(rels, true); r == nil || r.Tag != "v2026.12.02.0900" {
+		t.Errorf("pre-release newest = %+v, want v2026.12.02.0900", r)
+	}
+	if Compare("v2026.12.01.0512", "v0.1.0-beta.5") <= 0 {
+		t.Error("a date version must be newer than the old beta releases")
+	}
+	if got := ArchiveName("v2026.12.01.0512", "linux", "amd64"); got != "cmddy-2026.12.01.0512-linux-amd64.tar.gz" {
+		t.Errorf("ArchiveName = %s", got)
 	}
 }
 
@@ -275,5 +294,89 @@ func TestReplace(t *testing.T) {
 		if _, err := os.Stat(left); err == nil {
 			t.Errorf("%s left behind", left)
 		}
+	}
+}
+
+func TestPackageManagerAndAssets(t *testing.T) {
+	no := func(string) bool { return false }
+	noGlob := func(string) ([]string, error) { return nil, nil }
+	noRead := func(string) ([]byte, error) { return nil, os.ErrNotExist }
+	if pm := packageManager("freebsd", no, noGlob, noRead, no); pm != PMPkg {
+		t.Errorf("freebsd = %q", pm)
+	}
+	if pm := packageManager("linux", func(p string) bool { return p == "/var/lib/dpkg/info/cmddy.list" }, noGlob, noRead, no); pm != PMDpkg {
+		t.Errorf("dpkg = %q", pm)
+	}
+	if pm := packageManager("linux", no, func(string) ([]string, error) { return []string{"x"}, nil }, noRead, no); pm != PMPacman {
+		t.Errorf("pacman = %q", pm)
+	}
+	apk := func(string) ([]byte, error) { return []byte("C:x\nP:cmddy\nV:1\n"), nil }
+	if pm := packageManager("linux", no, noGlob, apk, no); pm != PMApk {
+		t.Errorf("apk = %q", pm)
+	}
+	if pm := packageManager("linux", no, noGlob, noRead, func(n string) bool { return n == "rpm" }); pm != PMRpm {
+		t.Errorf("rpm = %q", pm)
+	}
+	r := Release{Tag: "v2026.12.01.0512", Assets: []Asset{
+		{Name: "cmddy_2026.12.01.0512_amd64.deb"}, {Name: "cmddy-2026.12.01.0512-1.x86_64.rpm"},
+		{Name: "cmddy-2026.12.01.0512-1-x86_64.pkg.tar.zst"}, {Name: "cmddy_2026.12.01.0512-r1_x86_64.apk"},
+		{Name: "cmddy-2026.12.01.0512-opnsense-amd64.pkg"},
+	}}
+	for pm, want := range map[string]string{
+		PMDpkg: "cmddy_2026.12.01.0512_amd64.deb", PMRpm: "cmddy-2026.12.01.0512-1.x86_64.rpm",
+		PMPacman: "cmddy-2026.12.01.0512-1-x86_64.pkg.tar.zst", PMApk: "cmddy_2026.12.01.0512-r1_x86_64.apk",
+		PMPkg: "cmddy-2026.12.01.0512-opnsense-amd64.pkg",
+	} {
+		if a, ok := r.PackageAsset(pm, "amd64"); !ok || a.Name != want {
+			t.Errorf("%s asset = %q, want %q", pm, a.Name, want)
+		}
+		if InstallCommand(pm, "/x") == nil {
+			t.Errorf("%s has no install command", pm)
+		}
+	}
+	if _, ok := r.PackageAsset(PMDpkg, "arm64"); ok {
+		t.Error("no arm64 .deb in this release")
+	}
+}
+
+func TestPackageInfoPermission(t *testing.T) {
+	in := InstallInfo{Kind: KindPackage}
+	got := packageInfo(in, PMDpkg, false, false, "cmddy")
+	if got.SelfUpdate || !strings.Contains(got.Reason, "update helper") || got.Manager != PMDpkg {
+		t.Errorf("no permission: %+v", got)
+	}
+	if got := packageInfo(in, PMDpkg, true, false, "root"); !got.SelfUpdate || got.Reason != "" || got.Helper {
+		t.Errorf("root: %+v", got)
+	}
+	if got := packageInfo(in, PMDpkg, false, true, "cmddy"); !got.SelfUpdate || got.Reason != "" || !got.Helper {
+		t.Errorf("helper: %+v", got)
+	}
+	if got := packageInfo(in, PMDpkg, true, true, "root"); got.Helper {
+		t.Errorf("root updates directly, not through the helper: %+v", got)
+	}
+	if got := packageInfo(in, "", true, true, "root"); got.SelfUpdate {
+		t.Errorf("unknown manager must not self-update: %+v", got)
+	}
+}
+
+func TestPackageNameCommand(t *testing.T) {
+	for _, pm := range []string{PMDpkg, PMRpm, PMPacman, PMPkg} {
+		argv := PackageNameCommand(pm, "/x/f")
+		if len(argv) == 0 || !strings.Contains(strings.Join(argv, " "), "/x/f") {
+			t.Errorf("%s: %v", pm, argv)
+		}
+	}
+	if VerifyPackageName(PMApk, "/x/f") != nil {
+		t.Error("apk has no name check and must pass")
+	}
+}
+
+func TestPackageUpdateCommand(t *testing.T) {
+	argv := PackageUpdateCommand("/usr/bin/cmddy", "v2026.12.01.0512", false)
+	if argv[0] != "sudo" || argv[len(argv)-1] != "v2026.12.01.0512" || argv[len(argv)-3] != "--update" {
+		t.Errorf("argv = %v", argv)
+	}
+	if argv := PackageUpdateCommand("/usr/bin/cmddy", "v1", true); argv[0] == "sudo" {
+		t.Errorf("root must not use sudo: %v", argv)
 	}
 }

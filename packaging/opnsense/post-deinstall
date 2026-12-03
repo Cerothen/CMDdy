@@ -1,6 +1,7 @@
 # post-deinstall for cmddy. The config (/usr/local/etc/cmddy), the data (/var/db/cmddy)
 # and the cmddy account are kept so hosts and certificates are never lost.
 rm -f /etc/rc.conf.d/cmddy
+rm -rf /var/spool/cmddy-update /var/db/cmddy-update
 rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cache.json
 if [ -x /usr/local/etc/rc.d/configd ]; then
 	/usr/local/etc/rc.d/configd restart >/dev/null 2>&1 || true

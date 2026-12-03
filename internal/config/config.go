@@ -25,7 +25,7 @@ type Config struct {
 	ListenAddr     string `yaml:"listen_addr"`
 	// SSHBin / PlinkBin: the SSH client used for the reverse tunnel (empty = search).
 	SSHBin string `yaml:"ssh_bin"`
-	// StatsAPIPath is the URL path of the read-only statistics API (default /api/v1/stats).
+	// StatsAPIPath is no longer used: the statistics answer at /api/stats (kept so old files load).
 	// It is turned on, and its token made, in Monitoring & Alerts > Statistics API.
 	StatsAPIPath string `yaml:"stats_api_path"`
 	PlinkBin     string `yaml:"plink_bin"`
@@ -39,6 +39,10 @@ type Config struct {
 	TLSKeyFile  string `yaml:"tls_key_file"`
 	HTTPPort    int    `yaml:"http_port"`
 	HTTPSPort   int    `yaml:"https_port"`
+	// Installed is no longer written: first-run setup state is kept in the database
+	// (config.yaml is not always writable). An old "installed: true" is still read once
+	// to carry the state over.
+	Installed *bool `yaml:"installed"`
 }
 
 // GetExecutableDir returns the directory of the running executable.

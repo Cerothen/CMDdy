@@ -1,8 +1,8 @@
 name: Release (main)
 
-# Updating main (merging a pull request) publishes a full release: the version of the
-# newest docs/releases notes without its pre-release suffix (v0.1.0-beta.2 -> v0.1.0),
-# unless that tag exists already. The tag is created by the workflow.
+# Updating main (merging a pull request) publishes a full release tagged with the date
+# and time of the run (vYYYY.MM.DD.HHmm, UTC) and the newest docs/releases notes.
+# The tag is created by the workflow.
 
 on:
   push:

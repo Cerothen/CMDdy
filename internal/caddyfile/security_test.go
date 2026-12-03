@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cerothen/CMDdy/internal/testcaddy"
+
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/models"
 )
@@ -124,10 +126,7 @@ func TestWildcardHelpers(t *testing.T) {
 // TestSecurityCaddyValidate validates the scenario with a Caddy built with caddy-l4,
 // caddy-fail2ban and the CrowdSec bouncer (http + layer4). Set CADDY_SEC_BIN to run it.
 func TestSecurityCaddyValidate(t *testing.T) {
-	bin := os.Getenv("CADDY_SEC_BIN")
-	if bin == "" {
-		t.Skip("CADDY_SEC_BIN not set")
-	}
+	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_SEC_BIN")
 	gen, tmp := buildSecurityScenario(t)
 	out, err := gen.Generate()
 	if err != nil {

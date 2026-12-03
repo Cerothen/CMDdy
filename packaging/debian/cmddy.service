@@ -24,6 +24,8 @@ LimitNOFILE=1048576
 UMask=0077
 # Hardening: the service can write only its data directory and can't gain privileges.
 NoNewPrivileges=true
+# The update helper's spool: CMDdy only drops update requests there (cmddy-update.path).
+ReadWritePaths=-/var/spool/cmddy-update
 PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict

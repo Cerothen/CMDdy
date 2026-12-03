@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -36,6 +37,21 @@ func New(dbPath string) (*DB, error) {
 		return nil, fmt.Errorf("secret key: %w", err)
 	}
 	db := &DB{conn: conn, path: dbPath, key: key}
+	existed, version, err := db.schemaState()
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("read database schema: %w", err)
+	}
+	if existed && version < SchemaVersion {
+		bak, err := db.backupBeforeMigrate(SchemaVersion)
+		if err != nil {
+			conn.Close()
+			return nil, fmt.Errorf("back up database before upgrading it: %w", err)
+		}
+		if bak != "" {
+			log.Printf("database schema v%d will be upgraded to v%d; backup: %s", version, SchemaVersion, bak)
+		}
+	}
 	if err := db.migrate(); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
@@ -43,6 +59,10 @@ func New(dbPath string) (*DB, error) {
 	if err := db.MigrateRouteForwardAuth(); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("migrate route access: %w", err)
+	}
+	if err := db.upgradeSchema(version, !existed); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("upgrade database schema: %w", err)
 	}
 	return db, nil
 }
@@ -256,11 +276,36 @@ func (db *DB) migrate() error {
 			pending_reload INTEGER NOT NULL DEFAULT 0
 		)`,
 		`INSERT OR IGNORE INTO global_settings (id, global_force_https, unknown_host_action, unknown_host_redirect_url, unknown_host_html, pending_reload) VALUES (1, 0, 'none', '', '', 0)`,
+		// app_state: installation state that is not part of a config snapshot (so a
+		// restore never changes it), such as whether first-run setup is complete.
+		`CREATE TABLE IF NOT EXISTS app_state (
+			key TEXT PRIMARY KEY,
+			value TEXT NOT NULL DEFAULT ''
+		)`,
 		`CREATE TABLE IF NOT EXISTS caddy_plugins (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			module_path TEXT NOT NULL,
 			version TEXT NOT NULL DEFAULT '',
 			enabled INTEGER NOT NULL DEFAULT 1,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE IF NOT EXISTS custom_certs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			cert_file TEXT NOT NULL DEFAULT '',
+			key_file TEXT NOT NULL DEFAULT '',
+			subject TEXT NOT NULL DEFAULT '',
+			names TEXT NOT NULL DEFAULT '',
+			issuer TEXT NOT NULL DEFAULT '',
+			not_before DATETIME,
+			not_after DATETIME,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE TABLE IF NOT EXISTS dns_providers (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			provider TEXT NOT NULL,
+			credentials TEXT NOT NULL DEFAULT '',
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		)`,
 		`CREATE TABLE IF NOT EXISTS wildcard_certs (
@@ -419,6 +464,8 @@ func (db *DB) migrate() error {
 		{"access_override", "INTEGER NOT NULL DEFAULT 0"},
 		{"access", "TEXT NOT NULL DEFAULT '{}'"},
 		{"notes", "TEXT NOT NULL DEFAULT ''"},
+		{"endpoints_config", "TEXT NOT NULL DEFAULT ''"},
+		{"health_config", "TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, c := range routeCols {
 		if err := addColumnIfMissing(tx, "routes", c.name, c.def); err != nil {
@@ -450,6 +497,9 @@ func (db *DB) migrate() error {
 		{"sso_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"waf_settings", "TEXT NOT NULL DEFAULT ''"},
 		{"update_settings", "TEXT NOT NULL DEFAULT ''"},
+		{"site_list_settings", "TEXT NOT NULL DEFAULT ''"},
+		{"admin_theme", "TEXT NOT NULL DEFAULT ''"},    // theme of the config.yaml admin (user id 0)
+		{"admin_language", "TEXT NOT NULL DEFAULT ''"}, // language of the config.yaml admin (user id 0)
 	} {
 		if err := addColumnIfMissing(tx, "global_settings", c[0], c[1]); err != nil {
 			return err
@@ -458,13 +508,34 @@ func (db *DB) migrate() error {
 	if err := addColumnIfMissing(tx, "hosts", "waf_config", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(tx, "hosts", "import_notes", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(tx, "hosts", "status_page_config", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(tx, "hosts", "endpoints_config", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
 	if err := addColumnIfMissing(tx, "routes", "waf", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(tx, "tls_config", "renewal_window_ratio", "REAL NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(tx, "tls_config", "dns_provider_id", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(tx, "wildcard_certs", "dns_provider_id", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(tx, "tls_config", "acme_profile", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(tx, "users", "language", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	if err := addColumnIfMissing(tx, "users", "theme", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
 	if err := addColumnIfMissing(tx, "user_permissions", "sections", "TEXT NOT NULL DEFAULT ''"); err != nil {
@@ -479,6 +550,7 @@ func (db *DB) migrate() error {
 		{"preset", "TEXT NOT NULL DEFAULT ''"},
 		{"login_redirect", "TEXT NOT NULL DEFAULT ''"},
 		{"extra_config", "TEXT NOT NULL DEFAULT ''"},
+		{"health_path", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		if err := addColumnIfMissing(tx, "forward_auth_providers", c[0], c[1]); err != nil {
 			return err
@@ -489,7 +561,12 @@ func (db *DB) migrate() error {
 			return err
 		}
 	}
-	if err := addColumnIfMissing(tx, "global_settings", "geoip_db_path", "TEXT NOT NULL DEFAULT ''"); err != nil {
+	for _, c := range []string{"geoip_db_path", "geoip_mode", "geoip_countries"} {
+		if err := addColumnIfMissing(tx, "global_settings", c, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	if err := migrateDNSProviders(tx); err != nil {
 		return err
 	}
 
@@ -526,6 +603,48 @@ func addColumnIfMissing(tx *sql.Tx, table, col, def string) error {
 }
 
 // ========== Users & Permissions ==========
+
+// GetUserTheme returns the colour theme the user picked ("" = not chosen yet).
+func (db *DB) GetUserTheme(id int64) string {
+	var t string
+	if id == 0 { // the config.yaml admin has no users row
+		_ = db.conn.QueryRow(`SELECT admin_theme FROM global_settings WHERE id = 1`).Scan(&t)
+		return t
+	}
+	_ = db.conn.QueryRow(`SELECT theme FROM users WHERE id = ?`, id).Scan(&t)
+	return t
+}
+
+// GetUserLanguage returns the user's interface language ("" = not chosen yet).
+func (db *DB) GetUserLanguage(id int64) string {
+	var l string
+	if id == 0 {
+		_ = db.conn.QueryRow(`SELECT admin_language FROM global_settings WHERE id = 1`).Scan(&l)
+		return l
+	}
+	_ = db.conn.QueryRow(`SELECT language FROM users WHERE id = ?`, id).Scan(&l)
+	return l
+}
+
+// SetUserLanguage saves the user's interface language.
+func (db *DB) SetUserLanguage(id int64, lang string) error {
+	if id == 0 {
+		_, err := db.conn.Exec(`UPDATE global_settings SET admin_language = ? WHERE id = 1`, lang)
+		return err
+	}
+	_, err := db.conn.Exec(`UPDATE users SET language = ? WHERE id = ?`, lang, id)
+	return err
+}
+
+// SetUserTheme saves the user's colour theme.
+func (db *DB) SetUserTheme(id int64, theme string) error {
+	if id == 0 {
+		_, err := db.conn.Exec(`UPDATE global_settings SET admin_theme = ? WHERE id = 1`, theme)
+		return err
+	}
+	_, err := db.conn.Exec(`UPDATE users SET theme = ? WHERE id = ?`, theme, id)
+	return err
+}
 
 func (db *DB) CreateUser(username, passwordHash, role string) (int64, error) {
 	res, err := db.conn.Exec(
@@ -717,11 +836,11 @@ const hostSelectCols = `id, name, hostnames, type, enabled, pending, color, note
 	geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled, threat_config, health_config,
 	l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
 	access_list_id, security_policy_id, ratelimit_config, reqlog_config, stats_api_config, maintenance_config,
-	sort_order, created_at, updated_at, waf_config, endpoints_config`
+	sort_order, created_at, updated_at, waf_config, endpoints_config, import_notes, status_page_config`
 
 func scanHost(scan func(...interface{}) error) (models.Host, error) {
 	var h models.Host
-	var phJSON, threatJSON, healthJSON, rlJSON, logJSON, apiJSON, maintJSON, wafJSON, epJSON string
+	var phJSON, threatJSON, healthJSON, rlJSON, logJSON, apiJSON, maintJSON, wafJSON, epJSON, spJSON string
 	err := scan(
 		&h.ID, &h.Name, &h.Hostnames, &h.Type, &h.Enabled, &h.Pending, &h.Color, &h.Notes, &h.SecurityTag,
 		&h.Port80, &h.Port443, &h.CustomPorts, &h.ForceHTTPS,
@@ -731,8 +850,11 @@ func scanHost(scan func(...interface{}) error) (models.Host, error) {
 		&h.GeoIPMode, &h.GeoIPCountries, &h.Fail2BanEnabled, &h.Fail2BanFile, &h.CrowdSecEnabled, &threatJSON, &healthJSON,
 		&h.L4Protocol, &h.L4Matcher, &h.L4SNI, &h.L4ALPN, &h.L4RegexPattern, &h.L4RegexCount, &h.L4ProxyProtocol,
 		&h.AccessListID, &h.SecurityPolicyID, &rlJSON, &logJSON, &apiJSON, &maintJSON,
-		&h.SortOrder, &h.CreatedAt, &h.UpdatedAt, &wafJSON, &epJSON,
+		&h.SortOrder, &h.CreatedAt, &h.UpdatedAt, &wafJSON, &epJSON, &h.ImportNotes, &spJSON,
 	)
+	if err == nil && spJSON != "" {
+		_ = json.Unmarshal([]byte(spJSON), &h.StatusPage)
+	}
 	if err == nil && epJSON != "" {
 		var ep models.HostEndpoints
 		if json.Unmarshal([]byte(epJSON), &ep) == nil {
@@ -781,7 +903,24 @@ func marshalProxyHeaders(ph models.ProxyHeaders) string {
 	return string(b)
 }
 
+// linkID stores a missing or non-positive link as NULL (foreign keys reject 0).
+func linkID(p *int64) *int64 {
+	if p == nil || *p <= 0 {
+		return nil
+	}
+	return p
+}
+
+// linkError explains a host save that links to a deleted record.
+func linkError(err error) error {
+	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
+		return fmt.Errorf("the linked forward auth provider, basic auth group or access list no longer exists: %w", err)
+	}
+	return err
+}
+
 func (db *DB) CreateHost(h *models.Host) (int64, error) {
+	h.ForwardAuthID, h.BasicAuthGroupID, h.AccessListID = linkID(h.ForwardAuthID), linkID(h.BasicAuthGroupID), linkID(h.AccessListID)
 	phJSON := marshalProxyHeaders(h.ProxyHeaders)
 	res, err := db.conn.Exec(
 		`INSERT INTO hosts (name, hostnames, type, enabled, pending, color, notes, security_tag,
@@ -792,8 +931,8 @@ func (db *DB) CreateHost(h *models.Host) (int64, error) {
 			geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled, threat_config, health_config,
 			l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
 			access_list_id, security_policy_id, ratelimit_config, reqlog_config, stats_api_config, maintenance_config,
-			sort_order, waf_config, endpoints_config)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			sort_order, waf_config, endpoints_config, import_notes, status_page_config)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.Name, h.Hostnames, h.Type, h.Enabled, true, h.Color, h.Notes, h.SecurityTag,
 		h.Port80, h.Port443, h.CustomPorts, h.ForceHTTPS,
 		h.DestScheme, h.DestHost, h.DestPort, h.StripPrefix, h.PrependPrefix, h.WebSocket, phJSON,
@@ -802,10 +941,10 @@ func (db *DB) CreateHost(h *models.Host) (int64, error) {
 		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanEnabled, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
 		h.L4Protocol, h.L4Matcher, h.L4SNI, h.L4ALPN, h.L4RegexPattern, h.L4RegexCount, h.L4ProxyProtocol,
 		h.AccessListID, h.SecurityPolicyID, marshalJSON(h.RateLimit), marshalJSON(h.RequestLog), marshalJSON(h.StatsAPI), marshalJSON(h.Maintenance),
-		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h),
+		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ImportNotes, marshalJSON(h.StatusPage),
 	)
 	if err != nil {
-		return 0, err
+		return 0, linkError(err)
 	}
 	_ = db.SetPendingReload(true)
 	return res.LastInsertId()
@@ -846,6 +985,7 @@ func (db *DB) SetHostMaintenance(id int64, m models.HostMaintenance) error {
 }
 
 func (db *DB) UpdateHost(h *models.Host) error {
+	h.ForwardAuthID, h.BasicAuthGroupID, h.AccessListID = linkID(h.ForwardAuthID), linkID(h.BasicAuthGroupID), linkID(h.AccessListID)
 	phJSON := marshalProxyHeaders(h.ProxyHeaders)
 	_, err := db.conn.Exec(
 		`UPDATE hosts SET name=?, hostnames=?, type=?, enabled=?, pending=1, color=?, notes=?, security_tag=?,
@@ -856,7 +996,7 @@ func (db *DB) UpdateHost(h *models.Host) error {
 			geoip_mode=?, geoip_countries=?, fail2ban_enabled=?, fail2ban_file=?, crowdsec_enabled=?, threat_config=?, health_config=?,
 			l4_protocol=?, l4_matcher=?, l4_sni=?, l4_alpn=?, l4_regex_pattern=?, l4_regex_count=?, l4_proxy_protocol=?,
 			access_list_id=?, security_policy_id=?, ratelimit_config=?, reqlog_config=?, stats_api_config=?, maintenance_config=?,
-			sort_order=?, waf_config=?, endpoints_config=?, updated_at=CURRENT_TIMESTAMP
+			sort_order=?, waf_config=?, endpoints_config=?, import_notes=?, status_page_config=?, updated_at=CURRENT_TIMESTAMP
 		WHERE id=?`,
 		h.Name, h.Hostnames, h.Type, h.Enabled, h.Color, h.Notes, h.SecurityTag,
 		h.Port80, h.Port443, h.CustomPorts, h.ForceHTTPS,
@@ -866,12 +1006,12 @@ func (db *DB) UpdateHost(h *models.Host) error {
 		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanEnabled, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
 		h.L4Protocol, h.L4Matcher, h.L4SNI, h.L4ALPN, h.L4RegexPattern, h.L4RegexCount, h.L4ProxyProtocol,
 		h.AccessListID, h.SecurityPolicyID, marshalJSON(h.RateLimit), marshalJSON(h.RequestLog), marshalJSON(h.StatsAPI), marshalJSON(h.Maintenance),
-		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ID,
+		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ImportNotes, marshalJSON(h.StatusPage), h.ID,
 	)
 	if err == nil {
 		_ = db.SetPendingReload(true)
 	}
-	return err
+	return linkError(err)
 }
 
 func (db *DB) DeleteHost(id int64) error {
@@ -930,18 +1070,27 @@ const routeSelectCols = `id, host_id, path_matcher, type, dest_scheme, dest_host
 	strip_prefix, prepend_prefix, websocket, proxy_headers, root_dir, browse_enabled, custom_config,
 	forward_auth_id, auth_bypass_paths,
 	l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
-	disabled, sort_order, created_at, updated_at, access_override, access, notes, waf`
+	disabled, sort_order, created_at, updated_at, access_override, access, notes, waf, endpoints_config, health_config`
 
 func scanRoute(scan func(...interface{}) error) (models.Route, error) {
 	var r models.Route
-	var phJSON, accJSON, wafJSON string
+	var phJSON, accJSON, wafJSON, epJSON, hcJSON string
 	err := scan(
 		&r.ID, &r.HostID, &r.PathMatcher, &r.Type, &r.DestScheme, &r.DestHost, &r.DestPort,
 		&r.StripPrefix, &r.PrependPrefix, &r.WebSocket, &phJSON, &r.RootDir, &r.BrowseEnabled, &r.CustomConfig,
 		&r.ForwardAuthID, &r.AuthBypassPaths,
 		&r.L4Protocol, &r.L4Matcher, &r.L4SNI, &r.L4ALPN, &r.L4RegexPattern, &r.L4RegexCount, &r.L4ProxyProtocol,
-		&r.Disabled, &r.SortOrder, &r.CreatedAt, &r.UpdatedAt, &r.AccessOverride, &accJSON, &r.Notes, &wafJSON,
+		&r.Disabled, &r.SortOrder, &r.CreatedAt, &r.UpdatedAt, &r.AccessOverride, &accJSON, &r.Notes, &wafJSON, &epJSON, &hcJSON,
 	)
+	if err == nil && epJSON != "" {
+		var ep models.HostEndpoints
+		if json.Unmarshal([]byte(epJSON), &ep) == nil {
+			r.Upstreams, r.LoadBalance = ep.Upstreams, ep.LoadBalance
+		}
+	}
+	if err == nil && hcJSON != "" {
+		_ = json.Unmarshal([]byte(hcJSON), &r.Health)
+	}
 	if err == nil && wafJSON != "" {
 		_ = json.Unmarshal([]byte(wafJSON), &r.WAF)
 	}
@@ -952,6 +1101,11 @@ func scanRoute(scan func(...interface{}) error) (models.Route, error) {
 		_ = json.Unmarshal([]byte(accJSON), &r.Access)
 	}
 	return r, err
+}
+
+// routeEndpointsJSON stores a route's upstreams and load balancing like a host's.
+func routeEndpointsJSON(r *models.Route) string {
+	return marshalJSON(models.HostEndpoints{Upstreams: r.Upstreams, LoadBalance: r.LoadBalance})
 }
 
 func marshalRouteAccess(a models.RouteAccess) string {
@@ -1030,13 +1184,14 @@ func (db *DB) CreateRoute(r *models.Route) (int64, error) {
 			strip_prefix, prepend_prefix, websocket, proxy_headers, root_dir, browse_enabled, custom_config,
 			forward_auth_id, auth_bypass_paths,
 			l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
-			disabled, sort_order, access_override, access, notes, waf)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			disabled, sort_order, access_override, access, notes, waf, endpoints_config, health_config)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.HostID, r.PathMatcher, r.Type, r.DestScheme, r.DestHost, r.DestPort,
 		r.StripPrefix, r.PrependPrefix, r.WebSocket, phJSON, r.RootDir, r.BrowseEnabled, r.CustomConfig,
 		r.ForwardAuthID, r.AuthBypassPaths,
 		r.L4Protocol, r.L4Matcher, r.L4SNI, r.L4ALPN, r.L4RegexPattern, r.L4RegexCount, r.L4ProxyProtocol,
 		r.Disabled, r.SortOrder, r.AccessOverride, marshalRouteAccess(r.Access), r.Notes, marshalJSON(r.WAF),
+		routeEndpointsJSON(r), marshalJSON(r.Health),
 	)
 	if err != nil {
 		return 0, err
@@ -1094,13 +1249,14 @@ func (db *DB) UpdateRoute(r *models.Route) error {
 			strip_prefix=?, prepend_prefix=?, websocket=?, proxy_headers=?, root_dir=?, browse_enabled=?, custom_config=?,
 			forward_auth_id=?, auth_bypass_paths=?,
 			l4_protocol=?, l4_matcher=?, l4_sni=?, l4_alpn=?, l4_regex_pattern=?, l4_regex_count=?, l4_proxy_protocol=?,
-			disabled=?, sort_order=?, access_override=?, access=?, notes=?, waf=?, updated_at=CURRENT_TIMESTAMP
+			disabled=?, sort_order=?, access_override=?, access=?, notes=?, waf=?, endpoints_config=?, health_config=?, updated_at=CURRENT_TIMESTAMP
 		WHERE id=?`,
 		r.PathMatcher, r.Type, r.DestScheme, r.DestHost, r.DestPort,
 		r.StripPrefix, r.PrependPrefix, r.WebSocket, phJSON, r.RootDir, r.BrowseEnabled, r.CustomConfig,
 		r.ForwardAuthID, r.AuthBypassPaths,
 		r.L4Protocol, r.L4Matcher, r.L4SNI, r.L4ALPN, r.L4RegexPattern, r.L4RegexCount, r.L4ProxyProtocol,
-		r.Disabled, r.SortOrder, r.AccessOverride, marshalRouteAccess(r.Access), r.Notes, marshalJSON(r.WAF), r.ID,
+		r.Disabled, r.SortOrder, r.AccessOverride, marshalRouteAccess(r.Access), r.Notes, marshalJSON(r.WAF),
+		routeEndpointsJSON(r), marshalJSON(r.Health), r.ID,
 	)
 	if err == nil {
 		_ = db.MarkHostPending(r.HostID)
@@ -1144,6 +1300,7 @@ func (db *DB) ReorderRoutes(hostID int64, ids []int64) error {
 // ========== Custom Blocks ==========
 
 func (db *DB) CreateCustomBlock(cb *models.CustomBlock) (int64, error) {
+	cb.RouteID = linkID(cb.RouteID)
 	res, err := db.conn.Exec(
 		`INSERT INTO custom_blocks (host_id, route_id, anchor_ref, line_index, content) VALUES (?, ?, ?, ?, ?)`,
 		cb.HostID, cb.RouteID, cb.AnchorRef, cb.LineIndex, cb.Content,
@@ -1233,8 +1390,8 @@ func (db *DB) DeleteCustomBlock(id int64) error {
 
 func (db *DB) CreateForwardAuth(fa *models.ForwardAuthProvider) (int64, error) {
 	res, err := db.conn.Exec(
-		`INSERT INTO forward_auth_providers (name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		fa.Name, fa.URL, fa.AuthPath, fa.TrustHeaders, fa.ProxyPaths, fa.HealthCheck, fa.Preset, fa.LoginRedirect, fa.ExtraConfig,
+		`INSERT INTO forward_auth_providers (name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, health_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		fa.Name, fa.URL, fa.AuthPath, fa.TrustHeaders, fa.ProxyPaths, fa.HealthCheck, fa.Preset, fa.LoginRedirect, fa.ExtraConfig, fa.HealthPath,
 	)
 	if err != nil {
 		return 0, err
@@ -1246,9 +1403,9 @@ func (db *DB) CreateForwardAuth(fa *models.ForwardAuthProvider) (int64, error) {
 func (db *DB) GetForwardAuth(id int64) (*models.ForwardAuthProvider, error) {
 	fa := &models.ForwardAuthProvider{}
 	err := db.conn.QueryRow(
-		`SELECT id, name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, created_at, updated_at
+		`SELECT id, name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, health_path, created_at, updated_at
 		FROM forward_auth_providers WHERE id = ?`, id,
-	).Scan(&fa.ID, &fa.Name, &fa.URL, &fa.AuthPath, &fa.TrustHeaders, &fa.ProxyPaths, &fa.HealthCheck, &fa.Preset, &fa.LoginRedirect, &fa.ExtraConfig, &fa.CreatedAt, &fa.UpdatedAt)
+	).Scan(&fa.ID, &fa.Name, &fa.URL, &fa.AuthPath, &fa.TrustHeaders, &fa.ProxyPaths, &fa.HealthCheck, &fa.Preset, &fa.LoginRedirect, &fa.ExtraConfig, &fa.HealthPath, &fa.CreatedAt, &fa.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -1257,7 +1414,7 @@ func (db *DB) GetForwardAuth(id int64) (*models.ForwardAuthProvider, error) {
 
 func (db *DB) ListForwardAuths() ([]models.ForwardAuthProvider, error) {
 	rows, err := db.conn.Query(
-		`SELECT id, name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, created_at, updated_at FROM forward_auth_providers ORDER BY id`,
+		`SELECT id, name, url, auth_path, trust_headers, proxy_paths, health_check, preset, login_redirect, extra_config, health_path, created_at, updated_at FROM forward_auth_providers ORDER BY id`,
 	)
 	if err != nil {
 		return nil, err
@@ -1267,7 +1424,7 @@ func (db *DB) ListForwardAuths() ([]models.ForwardAuthProvider, error) {
 	var providers []models.ForwardAuthProvider
 	for rows.Next() {
 		var fa models.ForwardAuthProvider
-		if err := rows.Scan(&fa.ID, &fa.Name, &fa.URL, &fa.AuthPath, &fa.TrustHeaders, &fa.ProxyPaths, &fa.HealthCheck, &fa.Preset, &fa.LoginRedirect, &fa.ExtraConfig, &fa.CreatedAt, &fa.UpdatedAt); err != nil {
+		if err := rows.Scan(&fa.ID, &fa.Name, &fa.URL, &fa.AuthPath, &fa.TrustHeaders, &fa.ProxyPaths, &fa.HealthCheck, &fa.Preset, &fa.LoginRedirect, &fa.ExtraConfig, &fa.HealthPath, &fa.CreatedAt, &fa.UpdatedAt); err != nil {
 			return nil, err
 		}
 		providers = append(providers, fa)
@@ -1277,8 +1434,8 @@ func (db *DB) ListForwardAuths() ([]models.ForwardAuthProvider, error) {
 
 func (db *DB) UpdateForwardAuth(fa *models.ForwardAuthProvider) error {
 	_, err := db.conn.Exec(
-		`UPDATE forward_auth_providers SET name=?, url=?, auth_path=?, trust_headers=?, proxy_paths=?, health_check=?, preset=?, login_redirect=?, extra_config=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-		fa.Name, fa.URL, fa.AuthPath, fa.TrustHeaders, fa.ProxyPaths, fa.HealthCheck, fa.Preset, fa.LoginRedirect, fa.ExtraConfig, fa.ID,
+		`UPDATE forward_auth_providers SET name=?, url=?, auth_path=?, trust_headers=?, proxy_paths=?, health_check=?, preset=?, login_redirect=?, extra_config=?, health_path=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+		fa.Name, fa.URL, fa.AuthPath, fa.TrustHeaders, fa.ProxyPaths, fa.HealthCheck, fa.Preset, fa.LoginRedirect, fa.ExtraConfig, fa.HealthPath, fa.ID,
 	)
 	if err == nil {
 		_, _ = db.conn.Exec(`UPDATE hosts SET pending = 1 WHERE forward_auth_id = ?`, fa.ID)
@@ -1448,8 +1605,8 @@ func (db *DB) DeleteBasicAuthGroup(id int64) error {
 func (db *DB) GetTLSConfig() (*models.TLSConfig, error) {
 	tc := &models.TLSConfig{}
 	err := db.conn.QueryRow(
-		`SELECT id, acme_email, cert_authority, dns_provider, dns_credentials, acme_profile FROM tls_config WHERE id = 1`,
-	).Scan(&tc.ID, &tc.AcmeEmail, &tc.CertAuthority, &tc.DNSProvider, &tc.DNSCredentials, &tc.ACMEProfile)
+		`SELECT id, acme_email, cert_authority, dns_provider, dns_credentials, acme_profile, renewal_window_ratio, dns_provider_id FROM tls_config WHERE id = 1`,
+	).Scan(&tc.ID, &tc.AcmeEmail, &tc.CertAuthority, &tc.DNSProvider, &tc.DNSCredentials, &tc.ACMEProfile, &tc.RenewalWindowRatio, &tc.DNSProviderID)
 	if err != nil {
 		return nil, err
 	}
@@ -1465,8 +1622,8 @@ func (db *DB) SaveTLSConfig(tc *models.TLSConfig) error {
 		return err
 	}
 	_, err = db.conn.Exec(
-		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=? WHERE id=1`,
-		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, creds, tc.ACMEProfile,
+		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=?, renewal_window_ratio=?, dns_provider_id=? WHERE id=1`,
+		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, creds, tc.ACMEProfile, tc.RenewalWindowRatio, tc.DNSProviderID,
 	)
 	if err == nil {
 		_ = db.SetPendingReload(true)
@@ -1480,10 +1637,10 @@ func (db *DB) GetGlobalSettings() (*models.GlobalSettings, error) {
 	gs := &models.GlobalSettings{}
 	var threatJSON string
 	err := db.conn.QueryRow(
-		`SELECT id, global_force_https, unknown_host_action, unknown_host_redirect_url, unknown_host_html, geoip_db_path,
+		`SELECT id, global_force_https, unknown_host_action, unknown_host_redirect_url, unknown_host_html, geoip_db_path, geoip_mode, geoip_countries,
 			fail2ban_file, crowdsec_api_url, crowdsec_api_key, crowdsec_ticker_interval, storage_dir, threat_settings,
 			auto_start_caddy, auto_restart_caddy, restart_max_attempts, restart_delay_seconds, caddy_binary, pending_reload, http_port, https_port FROM global_settings WHERE id = 1`,
-	).Scan(&gs.ID, &gs.GlobalForceHTTPS, &gs.UnknownHostAction, &gs.UnknownHostRedirectURL, &gs.UnknownHostHTML, &gs.GeoIPDBPath,
+	).Scan(&gs.ID, &gs.GlobalForceHTTPS, &gs.UnknownHostAction, &gs.UnknownHostRedirectURL, &gs.UnknownHostHTML, &gs.GeoIPDBPath, &gs.GeoIPMode, &gs.GeoIPCountries,
 		&gs.Fail2BanFile, &gs.CrowdSecAPIURL, &gs.CrowdSecAPIKey, &gs.CrowdSecTickerInterval, &gs.StorageDir, &threatJSON,
 		&gs.AutoStartCaddy, &gs.AutoRestartCaddy, &gs.RestartMaxAttempts, &gs.RestartDelaySeconds, &gs.CaddyBinary, &gs.PendingReload, &gs.HTTPPort, &gs.HTTPSPort)
 	if err != nil {
@@ -1517,9 +1674,9 @@ func marshalJSON(v interface{}) string {
 
 func (db *DB) SaveGlobalSettings(gs *models.GlobalSettings) error {
 	_, err := db.conn.Exec(
-		`UPDATE global_settings SET global_force_https=?, unknown_host_action=?, unknown_host_redirect_url=?, unknown_host_html=?, geoip_db_path=?,
+		`UPDATE global_settings SET global_force_https=?, unknown_host_action=?, unknown_host_redirect_url=?, unknown_host_html=?, geoip_db_path=?, geoip_mode=?, geoip_countries=?,
 			fail2ban_file=?, crowdsec_api_url=?, crowdsec_api_key=?, crowdsec_ticker_interval=?, storage_dir=?, http_port=?, https_port=?, pending_reload=1 WHERE id=1`,
-		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.UnknownHostRedirectURL, gs.UnknownHostHTML, gs.GeoIPDBPath,
+		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.UnknownHostRedirectURL, gs.UnknownHostHTML, gs.GeoIPDBPath, gs.GeoIPMode, gs.GeoIPCountries,
 		gs.Fail2BanFile, gs.CrowdSecAPIURL, gs.CrowdSecAPIKey, gs.CrowdSecTickerInterval, gs.StorageDir, gs.HTTPPort, gs.HTTPSPort,
 	)
 	if err == nil {
@@ -1635,7 +1792,7 @@ func (db *DB) ListAuditLogs(offset, limit int) ([]models.AuditLog, int, error) {
 // ========== Wildcard certificates ==========
 
 func (db *DB) ListWildcardCerts() ([]models.WildcardCert, error) {
-	rows, err := db.conn.Query(`SELECT id, domain, enabled, notes, created_at FROM wildcard_certs ORDER BY domain`)
+	rows, err := db.conn.Query(`SELECT id, domain, enabled, notes, created_at, dns_provider_id FROM wildcard_certs ORDER BY domain`)
 	if err != nil {
 		return nil, err
 	}
@@ -1643,7 +1800,7 @@ func (db *DB) ListWildcardCerts() ([]models.WildcardCert, error) {
 	var out []models.WildcardCert
 	for rows.Next() {
 		var w models.WildcardCert
-		if err := rows.Scan(&w.ID, &w.Domain, &w.Enabled, &w.Notes, &w.CreatedAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.Domain, &w.Enabled, &w.Notes, &w.CreatedAt, &w.DNSProviderID); err != nil {
 			return nil, err
 		}
 		out = append(out, w)
@@ -1652,7 +1809,7 @@ func (db *DB) ListWildcardCerts() ([]models.WildcardCert, error) {
 }
 
 func (db *DB) CreateWildcardCert(w *models.WildcardCert) (int64, error) {
-	res, err := db.conn.Exec(`INSERT INTO wildcard_certs (domain, enabled, notes) VALUES (?, ?, ?)`, w.Domain, w.Enabled, w.Notes)
+	res, err := db.conn.Exec(`INSERT INTO wildcard_certs (domain, enabled, notes, dns_provider_id) VALUES (?, ?, ?, ?)`, w.Domain, w.Enabled, w.Notes, w.DNSProviderID)
 	if err != nil {
 		return 0, err
 	}
@@ -1661,7 +1818,7 @@ func (db *DB) CreateWildcardCert(w *models.WildcardCert) (int64, error) {
 }
 
 func (db *DB) UpdateWildcardCert(w *models.WildcardCert) error {
-	_, err := db.conn.Exec(`UPDATE wildcard_certs SET enabled = ?, notes = ? WHERE id = ?`, w.Enabled, w.Notes, w.ID)
+	_, err := db.conn.Exec(`UPDATE wildcard_certs SET enabled = ?, notes = ?, dns_provider_id = ? WHERE id = ?`, w.Enabled, w.Notes, w.DNSProviderID, w.ID)
 	if err == nil {
 		db.markWildcardChange()
 	}
@@ -1753,6 +1910,16 @@ func (db *DB) CreateBan(b *models.Ban) (int64, error) {
 	return res.LastInsertId()
 }
 
+// SetBanExpiry changes when an active ban ends (nil = never).
+func (db *DB) SetBanExpiry(id int64, exp *time.Time) error {
+	var v interface{}
+	if exp != nil {
+		v = exp.UTC()
+	}
+	_, err := db.conn.Exec(`UPDATE bans SET expires_at = ? WHERE id = ? AND unbanned_at IS NULL`, v, id)
+	return err
+}
+
 // Unban lifts every active ban of ip (hostID < 0 = any host) and returns how many were lifted.
 func (db *DB) Unban(ip string, hostID int64, by string) (int64, error) {
 	q := `UPDATE bans SET unbanned_at = ?, unbanned_by = ? WHERE ip = ? AND unbanned_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`
@@ -1783,4 +1950,12 @@ func (db *DB) PruneBans(t time.Time) {
 func (db *DB) SetUserRole(id int64, role string) error {
 	_, err := db.conn.Exec(`UPDATE users SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, role, id)
 	return err
+}
+
+// HasUsersOrHosts reports whether any database user or host exists. It decides whether
+// an installation from before config.yaml's installed flag was already set up.
+func (db *DB) HasUsersOrHosts() (bool, error) {
+	var n int
+	err := db.conn.QueryRow(`SELECT (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM hosts)`).Scan(&n)
+	return n > 0, err
 }

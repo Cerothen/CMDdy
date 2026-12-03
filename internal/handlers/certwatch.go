@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -42,6 +43,7 @@ type certInUse struct {
 	Source     string // "served", "storage" or "file"
 	File       string // custom certificate file
 	AutoRenews bool   // Caddy renews it (ACME or local CA)
+	Imported   string // name of an imported certificate (custom-certs)
 }
 
 type certWatch struct {
@@ -67,11 +69,15 @@ func (h *Handler) runCertExpiryChecks(stop <-chan struct{}) {
 }
 
 // expiryThreshold is how close to expiry a certificate may get before something is
-// wrong: Caddy renews ACME certificates when a third of their lifetime is left, so
-// warn at a fifth (and never later than the configured number of days for long ones).
-func expiryThreshold(c *x509.Certificate, certDays int) time.Duration {
+// wrong: Caddy renews when its renewal window is left (a third of the lifetime by
+// default, see TLSConfig.RenewalWindowRatio), so warn at 60% of that window: a fifth
+// by default (and never later than the configured number of days for long ones).
+func expiryThreshold(c *x509.Certificate, certDays int, ratio ...float64) time.Duration {
 	life := c.NotAfter.Sub(c.NotBefore)
 	t := life / 5
+	if len(ratio) > 0 && ratio[0] > 0 && ratio[0] < 1 && math.Abs(ratio[0]-1.0/3) > 1e-9 {
+		t = time.Duration(float64(life) * ratio[0] * 0.6)
+	}
 	if d := time.Duration(certDays) * 24 * time.Hour; d > 0 && d < t {
 		t = d
 	}
@@ -262,7 +268,18 @@ func (h *Handler) checkCertificates() {
 			_ = h.audit.LogSystem("cert_reload", "Reloaded Caddy so it serves the current certificate: "+reload)
 		}
 	}
-	h.notifyCertExpiry(seen)
+	// Imported certificates warn too, whether a host uses them yet or not.
+	all := append([]certInUse{}, seen...)
+	inSeen := map[string]bool{}
+	for _, e := range seen {
+		inSeen[fingerprint(e.Cert)] = true
+	}
+	for _, e := range h.importedCerts() {
+		if !inSeen[fingerprint(e.Cert)] {
+			all = append(all, e)
+		}
+	}
+	h.notifyCertExpiry(all)
 }
 
 func storageCertPath(storage, id string) string {
@@ -279,17 +296,22 @@ func (h *Handler) notifyCertExpiry(seen []certInUse) {
 	if !s.Events[models.NotifyCertExpiry] {
 		return
 	}
+	tc, _ := h.db.GetTLSConfig()
+	ratio := tc.RenewRatio()
 	now := time.Now()
 	for _, e := range seen {
 		c := e.Cert
 		left := c.NotAfter.Sub(now)
-		if left > expiryThreshold(c, s.CertDays) {
+		if left > expiryThreshold(c, s.CertDays, ratio) {
 			continue
 		}
 		if e.AutoRenews && isLocalCA(c) {
 			continue // the local CA renews its own short certificates
 		}
 		name := strings.Join(e.Hostnames, ", ")
+		if name == "" {
+			name = e.Imported
+		}
 		hosts := strings.Join(uniq(e.Hosts), ", ")
 		when := c.NotAfter.Local().Format("2006-01-02 15:04")
 		bucket := int(left.Hours() / 24)
@@ -305,6 +327,13 @@ func (h *Handler) notifyCertExpiry(seen []certInUse) {
 		if !e.AutoRenews {
 			why = "It is a certificate file set on the host (" + e.File + "), which Caddy cannot renew. Replace the file " +
 				"with a renewed certificate: CMDdy reloads Caddy automatically when the file changes."
+		}
+		if e.Imported != "" {
+			why = "It is the imported certificate \"" + e.Imported + "\", which Caddy cannot renew. Import a renewed one " +
+				"(Certificates & TLS > Certificates) and pick it in the hosts that use this one."
+		}
+		if hosts == "" {
+			hosts = "none yet"
 		}
 		if left <= 0 {
 			ev.Title = "Certificate expired: " + name
@@ -386,20 +415,28 @@ func (h *Handler) issuanceFor(names []string) (certs.IssuanceState, bool) {
 	return best, found
 }
 
-// dnsSecretValues are the stored DNS provider credentials, removed from errors shown.
+// dnsSecretValues are the stored DNS provider credentials (of every configured
+// provider), removed from errors shown.
 func (h *Handler) dnsSecretValues() []string {
-	tc, err := h.db.GetTLSConfig()
-	if err != nil || tc == nil || strings.TrimSpace(tc.DNSCredentials) == "" {
-		return nil
+	blobs := []string{}
+	if tc, err := h.db.GetTLSConfig(); err == nil && tc != nil {
+		blobs = append(blobs, tc.DNSCredentials)
 	}
-	creds := map[string]string{}
-	if json.Unmarshal([]byte(tc.DNSCredentials), &creds) != nil {
-		return nil
+	if list, err := h.db.ListDNSProviderConfigs(); err == nil {
+		for _, p := range list {
+			blobs = append(blobs, p.Credentials)
+		}
 	}
-	out := make([]string, 0, len(creds))
-	for _, v := range creds {
-		if v = strings.TrimSpace(v); v != "" {
-			out = append(out, v)
+	out := []string{}
+	for _, b := range blobs {
+		creds := map[string]string{}
+		if strings.TrimSpace(b) == "" || json.Unmarshal([]byte(b), &creds) != nil {
+			continue
+		}
+		for _, v := range creds {
+			if v = strings.TrimSpace(v); v != "" {
+				out = append(out, v)
+			}
 		}
 	}
 	return out
@@ -423,6 +460,8 @@ func (h *Handler) certsInUseView() map[string]any {
 	status := h.supervisor.Status()
 	days := h.db.GetNotifySettings().CertDays
 	out := []certInUseView{}
+	tc, _ := h.db.GetTLSConfig()
+	ratio := tc.RenewRatio()
 	now := time.Now()
 	for _, e := range seen {
 		c := e.Cert
@@ -432,9 +471,9 @@ func (h *Handler) certsInUseView() map[string]any {
 		switch {
 		case left <= 0:
 			v.Status = "expired"
-		case left <= expiryThreshold(c, days) && !(e.AutoRenews && isLocalCA(c)):
+		case left <= expiryThreshold(c, days, ratio) && !(e.AutoRenews && isLocalCA(c)):
 			v.Status = "failing"
-		case e.AutoRenews && left <= c.NotAfter.Sub(c.NotBefore)/3:
+		case e.AutoRenews && left <= time.Duration(float64(c.NotAfter.Sub(c.NotBefore))*ratio):
 			v.Status = "renew_due"
 		}
 		if v.Status != "ok" && e.AutoRenews {

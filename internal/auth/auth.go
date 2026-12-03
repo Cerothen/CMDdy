@@ -66,6 +66,20 @@ func (s *AuthService) Authenticate(username, password string) (*models.Session, 
 	return s.NewSession(userID, username, role)
 }
 
+// CheckPassword reports whether password is username's password (superuser or database
+// user), without signing in.
+func (s *AuthService) CheckPassword(username, password string) bool {
+	if s.superUser != "" && username == s.superUser {
+		return bcrypt.CompareHashAndPassword([]byte(s.superPassHash), []byte(password)) == nil
+	}
+	user, err := s.db.GetUserByUsername(username)
+	if err != nil {
+		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
+		return false
+	}
+	return bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) == nil
+}
+
 // NewSession signs a user in (password, single sign-on or passkey) and returns the session.
 func (s *AuthService) NewSession(userID int64, username, role string) (*models.Session, error) {
 	tokenBytes := make([]byte, 32)
@@ -181,8 +195,7 @@ func (s *AuthService) UpdateUser(id int64, username, password, role string, perm
 		}
 		passwordHash = string(hash)
 	}
-	old, err := s.db.GetUserByID(id)
-	if err != nil {
+	if _, err := s.db.GetUserByID(id); err != nil {
 		return err
 	}
 	if s.superUser != "" && username == s.superUser {
@@ -195,9 +208,8 @@ func (s *AuthService) UpdateUser(id int64, username, password, role string, perm
 	if passwordHash != "" {
 		_ = s.db.DeleteUserSessions(id)
 	}
-	if username != "" && username != old.Username {
-		_ = s.db.RenameUserTOTP(old.Username, username)
-	}
+	// The user's two-factor secret, passkeys, API tokens and sign-ins follow the
+	// rename in the database (see database/schema.go).
 	if len(perms) > 0 && perms[0] != nil {
 		return s.db.SetUserPermissions(id, perms[0])
 	}

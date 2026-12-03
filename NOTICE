@@ -6,3 +6,6 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 This product includes third-party software compiled into its executables. Their copyright
 notices and license terms are reproduced in THIRD_PARTY_LICENSES.md, which must accompany
 any redistribution of the executables.
+
+The web UI embeds validator.js (MIT, Chris O'Hara and contributors) and GridStack.js
+(MIT, Alain Dumesny and contributors); see frontend/static/vendor/README.md.

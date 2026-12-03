@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,8 +19,8 @@ import (
 	"github.com/Cerothen/CMDdy/internal/middleware"
 )
 
-// snapshotKeep is how many config snapshots are kept (oldest are removed first).
-const snapshotKeep = 30
+// snapshotKeepMax caps the configurable number of kept snapshots.
+const snapshotKeepMax = 1000
 
 var snapNameRe = regexp.MustCompile(`^\d{8}-\d{6}(-\d+)?$`)
 
@@ -33,6 +34,8 @@ type snapshotMeta struct {
 	HasDB    bool      `json:"has_db"`
 	Current  bool      `json:"current"` // its Caddyfile matches the applied one
 	Restored string    `json:"restored,omitempty"`
+	// Pinned snapshots don't count toward the limit and are never removed automatically.
+	Pinned bool `json:"pinned"`
 }
 
 func (h *Handler) snapshotDir() string { return filepath.Join(h.dataDir, "history") }
@@ -52,15 +55,14 @@ func (h *Handler) takeSnapshot(caddyfile, by, note string, onlyIfChanged bool) (
 		}
 	}
 	now := time.Now()
-	name := now.Format("20060102-150405")
-	dir := filepath.Join(root, name)
-	for i := 2; ; i++ {
-		if _, err := os.Stat(dir); os.IsNotExist(err) {
-			break
-		}
-		name = fmt.Sprintf("%s-%d", now.Format("20060102-150405"), i)
-		dir = filepath.Join(root, name)
+	base := now.Format("20060102-150405")
+	name := base
+	// Several snapshots in one second get -2, -3...: always after the highest one taken
+	// in that second, so a pruned name is never reused out of order.
+	if next := nextSnapshotSuffix(root, base); next > 1 {
+		name = fmt.Sprintf("%s-%d", base, next)
 	}
+	dir := filepath.Join(root, name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -76,17 +78,55 @@ func (h *Handler) takeSnapshot(caddyfile, by, note string, onlyIfChanged bool) (
 	if hosts, err := h.db.ListHosts(); err == nil {
 		meta.Hosts = len(hosts)
 	}
-	b, _ := json.MarshalIndent(meta, "", "  ")
-	_ = os.WriteFile(filepath.Join(dir, "meta.json"), b, 0o600)
+	_ = writeSnapshotMeta(dir, meta)
 	h.pruneSnapshots()
 	return &meta, nil
 }
 
-func (h *Handler) pruneSnapshots() {
-	list := h.listSnapshots()
-	for i := snapshotKeep; i < len(list); i++ {
-		_ = os.RemoveAll(filepath.Join(h.snapshotDir(), list[i].Name))
+// snapNameKey splits a snapshot name into its time part and its same-second number.
+func snapNameKey(name string) (string, int) {
+	base, n := name, 1
+	if len(name) > 15 && name[15] == '-' {
+		base = name[:15]
+		if v, err := strconv.Atoi(name[16:]); err == nil {
+			n = v
+		}
 	}
+	return base, n
+}
+
+// nextSnapshotSuffix returns the number for a new snapshot taken in the second base
+// (1 = no suffix).
+func nextSnapshotSuffix(root, base string) int {
+	entries, _ := os.ReadDir(root)
+	next := 1
+	for _, e := range entries {
+		if b, n := snapNameKey(e.Name()); b == base && n+1 > next {
+			next = n + 1
+		}
+	}
+	return next
+}
+
+// pruneSnapshots removes the oldest unpinned snapshots beyond the configured limit.
+func (h *Handler) pruneSnapshots() {
+	keep := h.db.SnapshotKeep()
+	n := 0
+	for _, s := range h.listSnapshots() {
+		if s.Pinned {
+			continue
+		}
+		if n++; n > keep {
+			_ = os.RemoveAll(filepath.Join(h.snapshotDir(), s.Name))
+		}
+	}
+}
+
+// writeSnapshotMeta saves m as dir/meta.json.
+func writeSnapshotMeta(dir string, m snapshotMeta) error {
+	m.Current = false
+	b, _ := json.MarshalIndent(m, "", "  ")
+	return os.WriteFile(filepath.Join(dir, "meta.json"), b, 0o600)
 }
 
 // listSnapshots returns snapshots newest first.
@@ -120,7 +160,14 @@ func (h *Handler) listSnapshots() []snapshotMeta {
 		m.HasDB = err == nil
 		out = append(out, m)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
+	sort.Slice(out, func(i, j int) bool {
+		bi, ni := snapNameKey(out[i].Name)
+		bj, nj := snapNameKey(out[j].Name)
+		if bi != bj {
+			return bi > bj
+		}
+		return ni > nj
+	})
 	return out
 }
 
@@ -138,8 +185,95 @@ func (h *Handler) snapshotPath(w http.ResponseWriter, r *http.Request) (string, 
 	return dir, true
 }
 
+// GET /api/snapshots?page=1&per_page=20: snapshots newest first, one page at a time.
 func (h *Handler) handleListSnapshots(w http.ResponseWriter, r *http.Request) {
-	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{"snapshots": h.listSnapshots(), "keep": snapshotKeep})
+	list := h.listSnapshots()
+	pinned := 0
+	for _, s := range list {
+		if s.Pinned {
+			pinned++
+		}
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	per, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
+	if per <= 0 || per > 200 {
+		per = 20
+	}
+	pages := (len(list) + per - 1) / per
+	if pages < 1 {
+		pages = 1
+	}
+	if page < 1 {
+		page = 1
+	}
+	if page > pages {
+		page = pages
+	}
+	start := (page - 1) * per
+	end := min(start+per, len(list))
+	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{
+		"snapshots": list[start:end], "total": len(list), "page": page, "per_page": per, "pages": pages,
+		"keep": h.db.SnapshotKeep(), "pinned": pinned,
+	})
+}
+
+// PUT /api/snapshots/settings {"keep": n} (admin): how many unpinned snapshots are kept.
+func (h *Handler) handleSnapshotSettings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Keep int `json:"keep"`
+	}
+	if err := decodeJSON(r, &in); err != nil || in.Keep < 1 || in.Keep > snapshotKeepMax {
+		middleware.ErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("keep must be between 1 and %d", snapshotKeepMax))
+		return
+	}
+	if err := h.db.SetSnapshotKeep(in.Keep); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.pruneSnapshots()
+	h.auditLog(r, "snapshot_settings", fmt.Sprintf("Config history keeps %d snapshots", in.Keep))
+	middleware.JSONResponse(w, http.StatusOK, map[string]int{"keep": in.Keep})
+}
+
+// POST /api/snapshots/{name}/pin {"pinned": bool}: a pinned snapshot is kept for good
+// and doesn't count toward the limit.
+func (h *Handler) handlePinSnapshot(w http.ResponseWriter, r *http.Request) {
+	dir, ok := h.snapshotPath(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Pinned bool `json:"pinned"`
+	}
+	if err := decodeJSON(r, &in); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	var m snapshotMeta
+	if b, err := os.ReadFile(filepath.Join(dir, "meta.json")); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	name := filepath.Base(dir)
+	m.Name = name
+	if m.Time.IsZero() {
+		if t, err := time.ParseInLocation("20060102-150405", name[:15], time.Local); err == nil {
+			m.Time = t
+		}
+	}
+	m.Pinned = in.Pinned
+	if err := writeSnapshotMeta(dir, m); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !in.Pinned {
+		h.pruneSnapshots()
+	}
+	verb := "unpinned"
+	if in.Pinned {
+		verb = "pinned"
+	}
+	h.auditLog(r, "snapshot_pin", "Config snapshot "+name+" "+verb)
+	middleware.JSONResponse(w, http.StatusOK, map[string]bool{"pinned": in.Pinned})
 }
 
 func (h *Handler) handleCreateSnapshot(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,8 +18,9 @@ import (
 
 type bulkRequest struct {
 	IDs    []int64            `json:"ids"`
-	Action string             `json:"action"` // enable, disable, add_tag, remove_tag, health, delete, export
+	Action string             `json:"action"` // enable, disable, maint_on/off, add_tag, remove_tag, health, color, delete, export, export_zip
 	Tag    string             `json:"tag"`
+	Color  string             `json:"color"`
 	Health *models.HostHealth `json:"health"`
 	// HealthFields limits a health action to these fields (empty = replace the whole check).
 	HealthFields []string `json:"health_fields"`
@@ -67,10 +70,19 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Tag = strings.TrimSpace(in.Tag)
 	switch in.Action {
-	case "enable", "disable", "delete", "export", "maint_on", "maint_off":
+	case "enable", "disable", "delete", "export", "export_zip", "maint_on", "maint_off":
 	case "add_tag", "remove_tag":
 		if in.Tag == "" {
 			middleware.ErrorResponse(w, http.StatusBadRequest, "enter a tag")
+			return
+		}
+	case "color":
+		in.Color = strings.TrimSpace(in.Color)
+		if in.Color != "" && !strings.HasPrefix(in.Color, "#") {
+			in.Color = "#" + in.Color
+		}
+		if err := colourValue(in.Color); err != nil {
+			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	case "health":
@@ -86,6 +98,7 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 	results := []bulkResult{}
 	needsApply, maint := 0, false
 	var bundles []interface{}
+	var names []string
 	changed := 0
 	for _, id := range in.IDs {
 		host, err := h.db.GetHost(id)
@@ -117,12 +130,13 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 			}
 			results = append(results, res)
 			continue
-		case "export":
+		case "export", "export_zip":
 			b, err := h.buildHostBundle(host)
 			if err != nil {
 				res.Error = err.Error()
 			} else {
 				bundles = append(bundles, b)
+				names = append(names, host.Name)
 			}
 			results = append(results, res)
 			continue
@@ -158,6 +172,8 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			upd.SecurityTag = strings.Join(keep, "\n")
+		case "color":
+			upd.Color = in.Color
 		case "health":
 			applyHealthFields(&upd.Health, *in.Health, in.HealthFields)
 		}
@@ -184,6 +200,16 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 		sendDownload(w, "hosts-"+time.Now().Format("20060102")+".hosts.json", "application/json", data)
 		return
 	}
+	if in.Action == "export_zip" {
+		data, err := zipHostBundles(names, bundles)
+		if err != nil {
+			middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		h.auditLog(r, "host_export", fmt.Sprintf("Exported %d hosts (zip)", len(bundles)))
+		sendDownload(w, "hosts-"+time.Now().Format("20060102")+".zip", "application/zip", data)
+		return
+	}
 	if maint {
 		h.syncMaintenance()
 	}
@@ -200,8 +226,37 @@ func (h *Handler) handleHealthProviders(w http.ResponseWriter, r *http.Request) 
 	prov := h.health.Providers()
 	data, _ := os.ReadFile(h.generator.CaddyfilePath())
 	for id, st := range prov {
-		st.PageApplied = strings.Contains(string(data), health.AuthPageFile(id))
+		st.PageApplied = strings.Contains(string(data), health.AuthCaddyPageFile(id))
 		prov[id] = st
 	}
 	middleware.JSONResponse(w, http.StatusOK, prov)
+}
+
+// zipHostBundles packs one <name>.host.json per host (the single-host export format).
+func zipHostBundles(names []string, bundles []interface{}) ([]byte, error) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	used := map[string]int{}
+	for i, b := range bundles {
+		base := slugify(names[i])
+		if base == "" {
+			base = "host"
+		}
+		used[base]++
+		if n := used[base]; n > 1 {
+			base = fmt.Sprintf("%s-%d", base, n)
+		}
+		f, err := zw.Create(base + ".host.json")
+		if err != nil {
+			return nil, err
+		}
+		data, _ := json.MarshalIndent(b, "", "  ")
+		if _, err := f.Write(data); err != nil {
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

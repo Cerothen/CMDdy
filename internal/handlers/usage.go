@@ -54,27 +54,37 @@ func (h *Handler) handleAccessUsage(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = ho.Hostnames
 		}
-		faSeen := map[int64]bool{}
-		if ho.ForwardAuthID != nil {
-			faSeen[*ho.ForwardAuthID] = true
-			add("forward_auth", *ho.ForwardAuthID, "", ho.ID, name)
+		// Items linked by the host itself, then by its enabled routes (marked "(route)");
+		// each host is counted once per item.
+		seen := map[string]bool{}
+		link := func(kind string, id *int64, label string) {
+			if id == nil {
+				return
+			}
+			k := kind + ":" + strconv.FormatInt(*id, 10)
+			if seen[k] {
+				return
+			}
+			seen[k] = true
+			add(kind, *id, "", ho.ID, label)
 		}
+		link("forward_auth", ho.ForwardAuthID, name)
+		link("basic_auth", ho.BasicAuthGroupID, name)
+		link("access_list", ho.AccessListID, name)
+		link("security_policy", ho.SecurityPolicyID, name)
 		if routes, err := h.db.ListRoutesByHost(ho.ID); err == nil {
 			for _, rt := range routes {
-				if rt.ForwardAuthID != nil && !rt.Disabled && !faSeen[*rt.ForwardAuthID] {
-					faSeen[*rt.ForwardAuthID] = true
-					add("forward_auth", *rt.ForwardAuthID, "", ho.ID, name+" (route)")
+				if rt.Disabled {
+					continue
+				}
+				link("forward_auth", rt.ForwardAuthID, name+" (route)")
+				if rt.AccessOverride {
+					link("forward_auth", rt.Access.ForwardAuthID, name+" (route)")
+					link("basic_auth", rt.Access.BasicAuthGroupID, name+" (route)")
+					link("access_list", rt.Access.AccessListID, name+" (route)")
+					link("security_policy", rt.Access.SecurityPolicyID, name+" (route)")
 				}
 			}
-		}
-		if ho.BasicAuthGroupID != nil {
-			add("basic_auth", *ho.BasicAuthGroupID, "", ho.ID, name)
-		}
-		if ho.AccessListID != nil {
-			add("access_list", *ho.AccessListID, "", ho.ID, name)
-		}
-		if ho.SecurityPolicyID != nil {
-			add("security_policy", *ho.SecurityPolicyID, "", ho.ID, name)
 		}
 		if ho.Type == "l4" {
 			continue

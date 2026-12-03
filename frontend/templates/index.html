@@ -7,6 +7,7 @@
   <link rel="icon" href="/static/brand/favicon.ico" sizes="any">
   <link rel="icon" href="/static/brand/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/brand/icon-256.png">
+  <link rel="stylesheet" href="/static/vendor/gridstack/gridstack.min.css">
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/theme.js"></script>
 </head>
@@ -32,7 +33,7 @@
           <input type="password" id="login-password" autocomplete="current-password" required placeholder="••••••••">
         </div>
         <div class="form-group hidden" id="login-code-group">
-          <label for="login-code">Authenticator code</label>
+          <label for="login-code">Authenticator Code</label>
           <input type="text" id="login-code" autocomplete="one-time-code" inputmode="numeric" maxlength="11" placeholder="123456">
           <p class="muted small">Open your authenticator app and enter the 6-digit code for CMDdy, or one of your recovery codes.</p>
         </div>
@@ -69,6 +70,15 @@
           <button id="sc-apply" class="btn btn-warning btn-xs hidden">Apply changes</button>
         </div>
       </div>
+      <a class="sidebar-caddy sidebar-tunnel hidden" id="sidebar-tunnel" href="#/settings/tunnel" title="SSH tunnel status">
+        <div class="sc-row">
+          <span class="status-dot stopped" id="st-dot"></span>
+          <div class="sc-text">
+            <div class="sc-title" id="st-title">Tunnel</div>
+            <div class="sc-sub" id="st-sub">Checking...</div>
+          </div>
+        </div>
+      </a>
 
       <nav class="sidebar-nav">
         <div class="nav-section">Overview</div>
@@ -80,7 +90,7 @@
           <span class="nav-icon">&#9741;</span><span class="nav-label">Sites &amp; Routes</span>
           <span class="nav-badge hidden" id="nav-badge-sites" title="Hosts with unapplied changes"></span>
         </a>
-        <a href="#/templates" class="nav-link" data-route="templates" title="Template library">
+        <a href="#/templates" class="nav-link" data-route="templates" title="Template Library">
           <span class="nav-icon">&#128209;</span><span class="nav-label">Templates</span>
         </a>
         <a href="#/access" class="nav-link" data-route="access" title="Access Control">
@@ -121,12 +131,11 @@
 
       <div class="sidebar-footer">
         <div class="user-pill">
-          <span class="avatar" id="current-user-avatar">?</span>
-          <div class="user-meta">
-            <span id="current-user-name">user</span>
-            <span id="current-user-role" class="badge badge-muted">role</span>
-          </div>
-          <button id="btn-account" class="btn btn-ghost btn-icon" title="My account: sign-in security and API tokens" aria-label="My account">&#128274;</button>
+          <button id="btn-account" type="button" class="user-badge" title="My account: sign-in security, theme, language and API tokens" aria-label="My account">
+            <span class="avatar" id="current-user-avatar">?</span>
+            <span class="user-meta"><span id="current-user-name">user</span></span>
+            <span class="user-badge-caret" aria-hidden="true">&#9662;</span>
+          </button>
           <button id="btn-logout-side" class="btn btn-ghost btn-icon" title="Sign out" aria-label="Sign out">&#9211;</button>
         </div>
       </div>
@@ -145,8 +154,6 @@
             <span class="status-dot stopped"></span>
             <span class="status-text">Checking...</span>
           </div>
-          <button id="btn-theme" class="btn btn-ghost btn-icon theme-toggle" type="button" title="Theme: follow the system" aria-label="Colour theme">&#9680;</button>
-          <button id="btn-logout" class="btn btn-secondary btn-sm">Sign out</button>
         </div>
       </header>
 
@@ -157,6 +164,8 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container"></div>
 
+  <script src="/static/vendor/validator/validator.min.js"></script>
+  <script src="/static/vendor/gridstack/gridstack-all.js"></script>
   <script src="/static/js/app.js"></script>
 </body>
 </html>

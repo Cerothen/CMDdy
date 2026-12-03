@@ -123,7 +123,7 @@ func CertPath(storage, id string) (string, error) {
 
 func paths(storage, id string) (dir, crt, key, meta string, err error) {
 	parts := strings.Split(id, "/")
-	if len(parts) != 2 || !safeSeg.MatchString(parts[0]) || !safeSeg.MatchString(parts[1]) ||
+	if strings.Contains(id, "..") || len(parts) != 2 || !safeSeg.MatchString(parts[0]) || !safeSeg.MatchString(parts[1]) ||
 		parts[0] == "." || parts[0] == ".." || parts[1] == "." || parts[1] == ".." {
 		return "", "", "", "", fmt.Errorf("invalid certificate id")
 	}
@@ -172,6 +172,9 @@ func List(storage string) ([]Certificate, error) {
 
 // Load parses one certificate.
 func Load(storage, id string) (Certificate, error) {
+	if strings.Contains(id, "..") {
+		return Certificate{}, fmt.Errorf("invalid certificate id")
+	}
 	_, crt, key, _, err := paths(storage, id)
 	if err != nil {
 		return Certificate{}, err

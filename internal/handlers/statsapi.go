@@ -359,11 +359,8 @@ func (h *Handler) handleDashboardStats(w http.ResponseWriter, r *http.Request) {
 
 // ---------- statistics API ----------
 
-// StatsAPIPath is where the API answers (config.yaml stats_api_path).
-func (h *Handler) SetStatsAPIPath(p string) { h.statsPath = p }
-
-// StatsAPIPath returns the path the statistics API answers on.
-func (h *Handler) StatsAPIPath() string { return h.statsPath }
+// StatsAPIPath is where the statistics answer: part of the automation API.
+const StatsAPIPath = "/api/stats"
 
 var statsThrottle = &failThrottle{fails: map[string][]time.Time{}}
 
@@ -406,7 +403,28 @@ func clientIPAllowed(r *http.Request, list string) bool {
 	return false
 }
 
-// ServeStatsAPI answers GET <stats_api_path>?token=...&scope=global|hosts|all&host=<id or name>&types=a,b
+// isStatsKeyRequest reports whether the request carries the static statistics key rather
+// than a session or a personal API token (those start with cmddy_pat_).
+func isStatsKeyRequest(r *http.Request) bool {
+	tok := requestToken(r)
+	return tok != "" && !strings.HasPrefix(tok, "cmddy_pat_")
+}
+
+// statsKeyOr answers requests that carry the static read-only statistics key itself and
+// passes everything else (sessions, personal API tokens) on to next.
+func (h *Handler) statsKeyOr(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isStatsKeyRequest(r) {
+			h.ServeStatsAPI(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ServeStatsAPI answers GET /api/stats?token=...&scope=global|hosts|all&host=<id or name>&types=a,b
+// for the static read-only statistics key (Settings > Monitoring > Statistics API). The key
+// only reads the statistics groups chosen there and never any other API.
 func (h *Handler) ServeStatsAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -415,11 +433,11 @@ func (h *Handler) ServeStatsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	s := h.db.GetStatsAPISettings()
 	if !s.Enabled || s.Token == "" {
-		middleware.ErrorResponse(w, http.StatusNotFound, "the statistics API is turned off")
+		middleware.ErrorResponse(w, http.StatusUnauthorized, "the global statistics key is turned off; use a personal API token")
 		return
 	}
 	if !clientIPAllowed(r, s.AllowedIPs) {
-		middleware.ErrorResponse(w, http.StatusForbidden, "this address may not use the statistics API")
+		middleware.ErrorResponse(w, http.StatusForbidden, "this address may not use the statistics key")
 		return
 	}
 	if wait := statsThrottle.blocked(r, "statsapi"); wait > 0 {
@@ -433,6 +451,31 @@ func (h *Handler) ServeStatsAPI(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusUnauthorized, "missing or wrong API token")
 		return
 	}
+	// Hosts that opted out never appear, also not in the global totals' host counts.
+	h.serveStats(w, r, s.Types, s.HostTypes, func(x *models.Host) bool { return x.StatsAPI.Mode != "off" })
+}
+
+// handleStatsAPI answers GET /api/stats for signed-in users and personal API tokens: every
+// statistics group, limited to the hosts the account may see.
+func (h *Handler) handleStatsAPI(w http.ResponseWriter, r *http.Request) {
+	all, allHost := map[string]bool{}, map[string]bool{}
+	for _, t := range models.StatsTypes {
+		all[t] = true
+	}
+	for _, t := range models.HostStatsTypes {
+		allHost[t] = true
+	}
+	var allowed func(*models.Host) bool
+	if !isAdminReq(r) {
+		vis := h.visibleHostIDs(r)
+		allowed = func(x *models.Host) bool { return vis[x.ID] }
+	}
+	h.serveStats(w, r, all, allHost, allowed)
+}
+
+// serveStats parses the query and writes the statistics as JSON or Prometheus text.
+func (h *Handler) serveStats(w http.ResponseWriter, r *http.Request, types, hostTypes map[string]bool, allowed func(*models.Host) bool) {
+	w.Header().Set("Cache-Control", "no-store")
 	q := r.URL.Query()
 	scope := strings.ToLower(q.Get("scope"))
 	if scope == "" {
@@ -469,15 +512,19 @@ func (h *Handler) ServeStatsAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	o := statsOpts{types: pick(s.Types, models.StatsTypes), hostTypes: pick(s.HostTypes, models.HostStatsTypes),
+	o := statsOpts{types: pick(types, models.StatsTypes), hostTypes: pick(hostTypes, models.HostStatsTypes),
 		global: scope != "hosts", hosts: scope != "global", hostAPI: true, settings: true}
+	visible := func(x *models.Host) bool {
+		return x.StatsAPI.Mode != "off" && (allowed == nil || allowed(x))
+	}
 	if hv := strings.TrimSpace(q.Get("host")); hv != "" {
 		hosts, _ := h.db.ListHosts()
 		o.hostIDs = map[int64]bool{}
 		for _, v := range strings.Split(hv, ",") {
 			v = strings.ToLower(strings.TrimSpace(v))
-			for _, x := range hosts {
-				if x.StatsAPI.Mode == "off" {
+			for i := range hosts {
+				x := &hosts[i]
+				if !visible(x) {
 					continue // left out of the API: answers like an unknown host
 				}
 				if strconv.FormatInt(x.ID, 10) == v || strings.ToLower(x.Name) == v {
@@ -498,9 +545,8 @@ func (h *Handler) ServeStatsAPI(w http.ResponseWriter, r *http.Request) {
 			o.global = false // asking for a host means that host only, unless scope says otherwise
 		}
 	}
-	// Hosts that opted out never appear, also not in the global totals' host counts.
-	o.allowed = func(x *models.Host) bool { return x.StatsAPI.Mode != "off" }
-	out := h.buildStats(o, s.HostTypes)
+	o.allowed = visible
+	out := h.buildStats(o, hostTypes)
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -528,7 +574,7 @@ type statsAPIView struct {
 
 func (h *Handler) statsAPIView() statsAPIView {
 	s := h.db.GetStatsAPISettings()
-	v := statsAPIView{StatsAPISettings: s, Path: h.statsPath, AllTypes: models.StatsTypes, AllHostTypes: models.HostStatsTypes, TokenSet: s.Token != ""}
+	v := statsAPIView{StatsAPISettings: s, Path: StatsAPIPath, AllTypes: models.StatsTypes, AllHostTypes: models.HostStatsTypes, TokenSet: s.Token != ""}
 	v.TokenShown = s.Token
 	v.StatsAPISettings.Token = ""
 	return v

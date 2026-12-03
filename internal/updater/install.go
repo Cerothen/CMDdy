@@ -45,6 +45,8 @@ type InstallInfo struct {
 	OS         string `json:"os"`
 	Arch       string `json:"arch"`
 	Exe        string `json:"exe"`
+	Manager    string `json:"manager,omitempty"` // package manager of a KindPackage install
+	Helper     bool   `json:"helper,omitempty"`  // a KindPackage install updates through the root update helper
 }
 
 // built lists the OS / architecture pairs the release workflow builds archives for.
@@ -56,6 +58,10 @@ var built = map[string]bool{
 // Detect works out how the executable at exe was installed.
 func Detect(exe string) InstallInfo {
 	in := detect(exe, runtime.GOOS, runtime.GOARCH, os.Getenv, fileExists)
+	if in.Kind == KindPackage {
+		pm := packageManager(runtime.GOOS, fileExists, filepath.Glob, os.ReadFile, func(n string) bool { _, err := exec.LookPath(n); return err == nil })
+		return packageInfo(in, pm, pm != "" && CanAdminister(), HelperReady(SpoolDir), currentUser())
+	}
 	if in.SelfUpdate {
 		if err := writable(filepath.Dir(exe)); err != nil {
 			in.SelfUpdate = false
@@ -200,14 +206,8 @@ func readMax(r io.Reader, max int64) ([]byte, error) {
 	return b, nil
 }
 
-// Download fetches the release archive for goos/goarch, checks it against the
-// release's SHA256SUMS and returns the executable inside it.
-func Download(ctx context.Context, c *http.Client, r *Release, goos, goarch, userAgent string) ([]byte, error) {
-	name := ArchiveName(r.Tag, goos, goarch)
-	arch, ok := r.Asset(name)
-	if !ok {
-		return nil, fmt.Errorf("release %s has no %s", r.Tag, name)
-	}
+// downloadVerified fetches asset a of release r and checks it against the release's SHA256SUMS.
+func downloadVerified(ctx context.Context, c *http.Client, r *Release, a Asset, max int64, userAgent string) ([]byte, error) {
 	sa, ok := r.Asset(sumsName)
 	if !ok {
 		return nil, fmt.Errorf("release %s has no %s to check the download against", r.Tag, sumsName)
@@ -216,19 +216,34 @@ func Download(ctx context.Context, c *http.Client, r *Release, goos, goarch, use
 	if _, err := fetch(ctx, c, sa.URL, userAgent, 1<<20, &sums); err != nil {
 		return nil, err
 	}
-	want := ParseSums(&sums)[name]
+	want := ParseSums(&sums)[a.Name]
 	if want == "" {
-		return nil, fmt.Errorf("%s lists no checksum for %s", sumsName, name)
+		return nil, fmt.Errorf("%s lists no checksum for %s", sumsName, a.Name)
 	}
 	var buf bytes.Buffer
-	got, err := fetch(ctx, c, arch.URL, userAgent, maxArchive, &buf)
+	got, err := fetch(ctx, c, a.URL, userAgent, max, &buf)
 	if err != nil {
 		return nil, err
 	}
 	if got != want {
-		return nil, fmt.Errorf("checksum mismatch for %s (got %s, want %s): not installed", name, got, want)
+		return nil, fmt.Errorf("checksum mismatch for %s (got %s, want %s): not installed", a.Name, got, want)
 	}
-	return extract(buf.Bytes(), goos == "windows")
+	return buf.Bytes(), nil
+}
+
+// Download fetches the release archive for goos/goarch, checks it against the
+// release's SHA256SUMS and returns the executable inside it.
+func Download(ctx context.Context, c *http.Client, r *Release, goos, goarch, userAgent string) ([]byte, error) {
+	name := ArchiveName(r.Tag, goos, goarch)
+	arch, ok := r.Asset(name)
+	if !ok {
+		return nil, fmt.Errorf("release %s has no %s", r.Tag, name)
+	}
+	b, err := downloadVerified(ctx, c, r, arch, maxArchive, userAgent)
+	if err != nil {
+		return nil, err
+	}
+	return extract(b, goos == "windows")
 }
 
 // Replace puts bin in place of the executable at exe. The previous executable is kept

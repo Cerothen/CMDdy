@@ -2,11 +2,14 @@ package plugins
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/database"
@@ -43,6 +46,10 @@ type Manager struct {
 	xcaddyBin string
 	caddyBin  string
 	dataDir   string
+	// busy is set while a build or a build-file cleanup runs; only one may run at a time.
+	busy atomic.Bool
+	// cancelBuild stops the running build (nil when none runs); guarded by mu.
+	cancelBuild context.CancelFunc
 }
 
 // New creates a new plugins Manager.
@@ -184,18 +191,21 @@ func (m *Manager) HasL4Support() (bool, error) {
 	return caps.L4, nil
 }
 
+// ErrInvalid marks a plugin request that is wrong (not a server fault).
+var ErrInvalid = errors.New("invalid plugin")
+
 // AddPlugin saves a new plugin dependency in the database.
 func (m *Manager) AddPlugin(modulePath, version string) error {
 	modulePath = strings.TrimSpace(modulePath)
 	version = strings.TrimSpace(version)
 	if modulePath == "" {
-		return fmt.Errorf("module_path is required")
+		return fmt.Errorf("%w: module_path is required", ErrInvalid)
 	}
 	if at := strings.LastIndex(modulePath, "@"); at > 0 && version == "" {
 		modulePath, version = modulePath[:at], modulePath[at+1:]
 	}
 	if err := ValidateModule(modulePath, version); err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	p := &models.CaddyPlugin{
 		ModulePath: modulePath,

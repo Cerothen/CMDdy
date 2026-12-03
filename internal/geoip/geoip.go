@@ -101,13 +101,30 @@ func get(ctx context.Context, url, user, pass string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		msg := serverMessage(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode == http.StatusUnauthorized {
-			return nil, fmt.Errorf("download refused (HTTP 401): check the account ID and license key")
+		switch resp.StatusCode {
+		case http.StatusUnauthorized:
+			return nil, fmt.Errorf("download refused (HTTP 401%s): check the numeric account ID and the license key; a new key can take a few minutes to activate", msg)
+		case http.StatusForbidden:
+			return nil, fmt.Errorf("download refused (HTTP 403%s): the account may not have GeoLite2 access or has hit its daily download limit", msg)
 		}
-		return nil, fmt.Errorf("download %s: HTTP %d", url, resp.StatusCode)
+		return nil, fmt.Errorf("download %s: HTTP %d%s", url, resp.StatusCode, msg)
 	}
 	return resp.Body, nil
+}
+
+// serverMessage returns the first line of a short plain-text error body as ": text".
+func serverMessage(r io.Reader) string {
+	b, _ := io.ReadAll(io.LimitReader(r, 512))
+	line := strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
+	if line == "" || strings.HasPrefix(line, "<") || strings.HasPrefix(line, "{") {
+		return ""
+	}
+	if len(line) > 160 {
+		line = line[:160]
+	}
+	return ": " + line
 }
 
 // writeAtomic writes r to dest via a temp file so a failed download never replaces a good database.

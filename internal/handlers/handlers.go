@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/plugins"
 )
 
 // ========== Forward Auth Handlers ==========
@@ -187,6 +189,15 @@ func (h *Handler) handleSaveTLS(w http.ResponseWriter, r *http.Request) {
 			tc.ACMEProfile = old.ACMEProfile // clients that don't send it keep the saved profile
 		}
 	}
+	if !jsonHasKey(raw, "renewal_window_ratio") {
+		if old, err := h.db.GetTLSConfig(); err == nil {
+			tc.RenewalWindowRatio = old.RenewalWindowRatio
+		}
+	}
+	if r := tc.RenewalWindowRatio; r != 0 && (r < 0.05 || r > 0.9) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "renewal window must be between 0.05 and 0.9 of a certificate's lifetime (0 = Caddy's default)")
+		return
+	}
 	profileOK := false
 	for _, p := range models.ACMEProfiles {
 		profileOK = profileOK || tc.ACMEProfile == p
@@ -202,35 +213,39 @@ func (h *Handler) handleSaveTLS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if tc.DNSProvider != "" && !dnsNameRe.MatchString(tc.DNSProvider) {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid DNS provider name")
-		return
-	}
-	creds := map[string]string{}
-	if strings.TrimSpace(tc.DNSCredentials) != "" {
-		if err := json.Unmarshal([]byte(tc.DNSCredentials), &creds); err != nil {
-			middleware.ErrorResponse(w, http.StatusBadRequest, "DNS credentials must be a JSON object of text values")
+	if !jsonHasKey(raw, "dns_provider_id") && !jsonHasKey(raw, "dns_provider") {
+		if prev, err := h.db.GetTLSConfig(); err == nil && prev != nil {
+			tc.DNSProvider, tc.DNSCredentials, tc.DNSProviderID = prev.DNSProvider, prev.DNSCredentials, prev.DNSProviderID
+		}
+	} else if jsonHasKey(raw, "dns_provider_id") {
+		// The default DNS-01 provider is picked from the configured list.
+		tc.DNSProvider, tc.DNSCredentials = "", ""
+		if tc.DNSProviderID > 0 {
+			p, err := h.db.GetDNSProviderConfig(tc.DNSProviderID)
+			if err != nil || p == nil {
+				middleware.ErrorResponse(w, http.StatusBadRequest, "unknown DNS provider")
+				return
+			}
+			tc.DNSProvider, tc.DNSCredentials = p.Provider, p.Credentials
+		}
+	} else {
+		// Older clients send the provider and its credentials directly.
+		if tc.DNSProvider != "" && !dnsNameRe.MatchString(tc.DNSProvider) {
+			middleware.ErrorResponse(w, http.StatusBadRequest, "invalid DNS provider name")
 			return
 		}
-	}
-	old := map[string]string{}
-	if prev, err := h.db.GetTLSConfig(); err == nil && prev != nil {
-		_ = json.Unmarshal([]byte(prev.DNSCredentials), &old)
-	}
-	for k, v := range creds {
-		if !dnsNameRe.MatchString(k) {
-			middleware.ErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("invalid DNS credential name %q", k))
-			return
+		old := ""
+		if prev, err := h.db.GetTLSConfig(); err == nil && prev != nil {
+			old = prev.DNSCredentials
 		}
-		if v == secretMask {
-			creds[k] = old[k]
-		} else if err := singleLine("DNS credential "+k, v); err != nil {
+		creds, err := cleanDNSCredentials(tc.DNSCredentials, old)
+		if err != nil {
 			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		tc.DNSCredentials = creds
+		tc.DNSProviderID = 0
 	}
-	b, _ := json.Marshal(creds)
-	tc.DNSCredentials = string(b)
 
 	if err := h.db.SaveTLSConfig(&tc); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
@@ -239,6 +254,31 @@ func (h *Handler) handleSaveTLS(w http.ResponseWriter, r *http.Request) {
 
 	h.auditLog(r, "tls_config_update", fmt.Sprintf("Updated TLS config: email=%s, ca=%s", tc.AcmeEmail, tc.CertAuthority))
 	middleware.JSONResponse(w, http.StatusOK, maskTLS(tc))
+}
+
+// cleanDNSCredentials validates a JSON object of DNS credentials. A masked value keeps
+// the one saved in oldJSON.
+func cleanDNSCredentials(credsJSON, oldJSON string) (string, error) {
+	creds := map[string]string{}
+	if strings.TrimSpace(credsJSON) != "" {
+		if err := json.Unmarshal([]byte(credsJSON), &creds); err != nil {
+			return "", fmt.Errorf("DNS credentials must be a JSON object of text values")
+		}
+	}
+	old := map[string]string{}
+	_ = json.Unmarshal([]byte(oldJSON), &old)
+	for k, v := range creds {
+		if !dnsNameRe.MatchString(k) {
+			return "", fmt.Errorf("invalid DNS credential name %q", k)
+		}
+		if v == secretMask {
+			creds[k] = old[k]
+		} else if err := singleLine("DNS credential "+k, v); err != nil {
+			return "", err
+		}
+	}
+	b, _ := json.Marshal(creds)
+	return string(b), nil
 }
 
 // ========== Plugin Handlers ==========
@@ -266,7 +306,11 @@ func (h *Handler) handleAddPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.plugins.AddPlugin(req.ModulePath, req.Version); err != nil {
-		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		code := http.StatusInternalServerError
+		if errors.Is(err, plugins.ErrInvalid) {
+			code = http.StatusBadRequest
+		}
+		middleware.ErrorResponse(w, code, err.Error())
 		return
 	}
 

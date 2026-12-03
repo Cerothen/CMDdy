@@ -11,9 +11,11 @@ import (
 // first one that matches the client decides.
 type AccessRule struct {
 	Action  string `json:"action"` // allow or deny
-	Type    string `json:"type"`   // ip, file, lan, host, any
-	Value   string `json:"value"`  // IPs/CIDRs (ip), list file paths (file), hostnames (host)
+	Type    string `json:"type"`   // ip, file, url, lan, host, any
+	Value   string `json:"value"`  // IPs/CIDRs (ip), list file paths (file), list URLs (url), hostnames (host)
 	Comment string `json:"comment"`
+	// RefreshHours is how often url lists are downloaded again (0 = every 24 hours).
+	RefreshHours int `json:"refresh_hours,omitempty"`
 }
 
 // AccessList is a reusable, ordered set of allow/deny rules linked to hosts.
@@ -53,7 +55,7 @@ func (a *AccessList) Normalize() {
 		}
 		r.Type = strings.ToLower(strings.TrimSpace(r.Type))
 		switch r.Type {
-		case "ip", "file", "lan", "host", "any":
+		case "ip", "file", "url", "lan", "host", "any":
 		default:
 			r.Type = "ip"
 		}
@@ -65,7 +67,14 @@ func (a *AccessList) Normalize() {
 		}
 		r.Value = strings.Join(vals, "\n")
 		r.Comment = strings.TrimSpace(r.Comment)
-		if r.Value == "" && (r.Type == "ip" || r.Type == "file" || r.Type == "host") {
+		if r.Type != "url" {
+			r.RefreshHours = 0
+		} else if r.RefreshHours < 0 {
+			r.RefreshHours = 0
+		} else if r.RefreshHours > 24*30 {
+			r.RefreshHours = 24 * 30
+		}
+		if r.Value == "" && (r.Type == "ip" || r.Type == "file" || r.Type == "url" || r.Type == "host") {
 			continue
 		}
 		rules = append(rules, r)

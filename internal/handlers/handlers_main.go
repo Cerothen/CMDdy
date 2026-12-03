@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Cerothen/CMDdy/internal/blocklist"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/audit"
@@ -28,6 +31,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/notify"
 	"github.com/Cerothen/CMDdy/internal/plugins"
 	"github.com/Cerothen/CMDdy/internal/reqlog"
+	"github.com/Cerothen/CMDdy/internal/sysinfo"
 	"github.com/Cerothen/CMDdy/internal/threat"
 	"github.com/Cerothen/CMDdy/internal/tunnel"
 	"github.com/Cerothen/CMDdy/internal/updater"
@@ -38,6 +42,7 @@ import (
 // Handler holds all application dependencies.
 type Handler struct {
 	certw      certWatch          // certificate reload and expiry watcher
+	blocklists *blocklist.Cache   // downloaded IP lists used by access lists
 	issuance   *certs.IssuanceLog // Caddy's certificate errors per name (from its log)
 	waf        *waflog.Log        // recent firewall events (from Coraza's log lines)
 	uiTLS      *webtls.Manager    // web UI certificate (nil = plain HTTP)
@@ -60,17 +65,22 @@ type Handler struct {
 	bans       banDigest
 	maint      maintState
 	configFile string // config.yaml in use, for backups
+	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
+	// wipes the data directory after shutting down, then starts again.
+	resetPending atomic.Bool
+	// sys samples host OS statistics for the dashboard's system widgets.
+	sys sysinfo.Sampler
 
 	applyMu sync.Mutex // serialises generate + reload/start
-	autoMu  sync.Mutex // one automatic apply at a time
-	reqlog  *reqlog.Store
-	stopBg  chan struct{}
-	tunnel  *tunnel.Manager
-	tunStop chan struct{}
-	// statsPath is where the statistics API answers (config.yaml stats_api_path).
-	statsPath string
-	updates   *updater.Manager // CMDdy's own update check
-	restart   func()           // shuts CMDdy down and starts it again (set by main)
+	// buildJob is the background Caddy build (setup guide or Build Center).
+	buildJob buildJob
+	autoMu   sync.Mutex // one automatic apply at a time
+	reqlog   *reqlog.Store
+	stopBg   chan struct{}
+	tunnel   *tunnel.Manager
+	tunStop  chan struct{}
+	updates  *updater.Manager // CMDdy's own update check
+	restart  func()           // shuts CMDdy down and starts it again (set by main)
 }
 
 // New creates a new Handler with all dependencies.
@@ -87,6 +97,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		plugins:    plug,
 		audit:      aud,
 		dataDir:    gen.DataDir(),
+		blocklists: blocklist.New(gen.DataDir()),
 		yamlBin:    sup.CaddyBin(),
 		threat:     threat.NewEngine(db, gen.DataDir()),
 	}
@@ -97,9 +108,13 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	sup.AddLineHook(h.waf.HandleLogLine)
 	h.history = hoststats.New(db)
 	h.health = health.NewMonitor(db, gen.DataDir(), h.history)
+	h.health.SetUpstreamSource(met.UpstreamHealth)
 	sup.AddLineHook(h.history.HandleLogLine)
 	h.wireNotifications(sup)
 	h.health.OnPageShown = h.autoApplyForPage
+	if err := db.MigrateStatusPageHosts(); err != nil {
+		log.Printf("moving status page hosts onto the hosts: %v", err)
+	}
 	h.setupTunnel()
 	h.setupUpdater()
 	gen.SetFeatures(func() (caddyfile.Features, bool) {
@@ -130,6 +145,7 @@ func (h *Handler) StartThreatEngine() {
 	go h.runMaintenance(h.stopBg)
 	go h.runStatusPage(h.stopBg)
 	go h.runAutoApplyWatch(h.stopBg)
+	go h.runBlocklistRefresh(h.stopBg)
 	go h.updates.Run(h.stopBg)
 	h.tunStop = make(chan struct{})
 	go h.tunnel.Run(h.tunStop)
@@ -179,12 +195,15 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	}
 
 	mux.Handle("GET /api/me", authed(h.handleMe))
+	mux.Handle("PUT /api/me/theme", authMw(http.HandlerFunc(h.handleSetTheme)))
+	mux.Handle("PUT /api/me/language", authMw(http.HandlerFunc(h.handleSetLanguage)))
 	mux.Handle("GET /api/settings/sso", adminMw(h.handleGetSSOSettings))
 	mux.Handle("PUT /api/settings/sso", adminMw(h.handleSaveSSOSettings))
 	mux.Handle("GET /api/updates", adminMw(h.handleGetUpdates))
 	mux.Handle("PUT /api/updates/settings", adminMw(h.handleSaveUpdateSettings))
 	mux.Handle("POST /api/updates/check", adminMw(h.handleCheckUpdates))
 	mux.Handle("POST /api/updates/install", adminMw(h.handleInstallUpdate))
+	mux.Handle("GET /api/updates/releases", adminMw(h.handleListReleases))
 	mux.Handle("POST /api/settings/sso/{id}/check", adminMw(h.handleCheckSSO))
 	mux.Handle("GET /api/me/passkeys", authMw(http.HandlerFunc(h.handleListPasskeys)))
 	mux.Handle("POST /api/me/passkeys/begin", authMw(http.HandlerFunc(h.handlePasskeyRegisterBegin)))
@@ -203,6 +222,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/metrics", authed(h.handleMetrics))
 	mux.Handle("GET /api/profiling", authed(h.handleProfiling))
 	mux.Handle("GET /api/profiling/download", editorMw(h.handleProfilingDownload))
+	// Statistics for other tools: a personal API token, or the static read-only statistics key.
+	mux.Handle("GET /api/stats", h.statsKeyOr(authed(h.handleStatsAPI)))
+	mux.Handle("GET /api/stats/metrics", h.statsKeyOr(authed(h.handleStatsAPI)))
 	mux.Handle("GET /api/stats/sites", authed(h.handleSiteStats))
 	mux.Handle("GET /api/stats/live", authed(h.handleLiveStats))
 	mux.Handle("POST /api/stats/sites/reset", editorMw(h.handleResetSiteStats))
@@ -219,7 +241,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/caddyfile/diff", authed(h.handleConfigDiff))
 	mux.Handle("GET /api/snapshots", authed(h.handleListSnapshots))
 	mux.Handle("POST /api/snapshots", editorMw(h.handleCreateSnapshot))
+	mux.Handle("PUT /api/snapshots/settings", adminMw(h.handleSnapshotSettings))
 	mux.Handle("GET /api/snapshots/{name}", authed(h.handleSnapshotCaddyfile))
+	mux.Handle("POST /api/snapshots/{name}/pin", editorMw(h.handlePinSnapshot))
 	mux.Handle("POST /api/snapshots/{name}/restore", adminMw(h.handleRestoreSnapshot))
 	mux.Handle("DELETE /api/snapshots/{name}", editorMw(h.handleDeleteSnapshot))
 	mux.Handle("GET /api/backup", adminMw(h.handleFullBackup))
@@ -283,6 +307,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/access-lists", editorMw(h.handleCreateAccessList))
 	mux.Handle("PUT /api/access-lists/{id}", editorMw(h.handleUpdateAccessList))
 	mux.Handle("DELETE /api/access-lists/{id}", editorMw(h.handleDeleteAccessList))
+	mux.Handle("POST /api/access-lists/{id}/refresh", editorMw(h.handleRefreshAccessList))
 	mux.Handle("POST /api/hosts/{id}/access-list", h.anyEditMw(h.handleAccessListFromHost))
 	mux.Handle("GET /api/ratelimit", authed(h.handleGetRateLimit))
 	mux.Handle("PUT /api/ratelimit", editorMw(h.handleSaveRateLimit))
@@ -305,6 +330,8 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("PUT /api/tls", editorMw(h.handleSaveTLS))
 	mux.Handle("GET /api/settings", authed(h.handleGetSettings))
 	mux.Handle("PUT /api/settings", editorMw(h.handleSaveSettings))
+	mux.Handle("GET /api/site-list", authMw(http.HandlerFunc(h.handleGetSiteList)))
+	mux.Handle("PUT /api/settings/site-list", editorMw(h.handleSaveSiteList))
 
 	// Certificate Center
 	mux.Handle("GET /api/ui-tls", authed(func(w http.ResponseWriter, r *http.Request) {
@@ -321,6 +348,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("DELETE /api/hosts/{id}/stats", h.anyEditMw(h.handleClearHostStats))
 	mux.Handle("POST /api/hosts/{id}/errors/clear", h.anyEditMw(h.handleClearHostErrors))
 	mux.Handle("POST /api/hosts/{id}/test-request", authed(h.handleTestRequest))
+	mux.Handle("POST /api/test-request", authed(h.handleTestRequest))
 	mux.Handle("POST /api/test-upstream", h.anyEditMw(h.handleTestUpstream))
 	mux.Handle("POST /api/hosts/bulk", h.anyEditMw(h.handleBulkHosts))
 	mux.Handle("GET /api/health/providers", authed(h.handleHealthProviders))
@@ -353,6 +381,11 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/settings/stats-api/token", adminMw(h.handleNewStatsToken))
 	mux.Handle("GET /api/settings/status-page", adminMw(h.handleGetStatusPage))
 	mux.Handle("GET /api/setup/dns", adminMw(h.handleSetupDNS))
+	mux.Handle("GET /api/setup/caddy-build", adminMw(h.handleBuildStatus))
+	mux.Handle("POST /api/setup/caddy-build", adminMw(h.handleSetupBuildStart))
+	mux.Handle("POST /api/setup/complete", adminMw(h.handleSetupComplete))
+	mux.Handle("POST /api/system/reset", adminMw(h.handleFactoryReset))
+	mux.Handle("GET /api/dashboard/system", authed(h.handleSystemInfo))
 	mux.Handle("PUT /api/settings/status-page", adminMw(h.handleSaveStatusPage))
 	mux.Handle("GET /api/dashboard/stats", authed(h.handleDashboardStats))
 	mux.Handle("GET /api/settings/tunnel", authed(h.handleGetTunnel))
@@ -375,7 +408,16 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/certs", authed(h.handleListCerts))
 	mux.Handle("GET /api/certs/download", authed(h.handleDownloadCert))
 	mux.Handle("POST /api/certs/renew", adminMw(h.handleRenewCert))
+	mux.Handle("DELETE /api/certs", adminMw(h.handleDeleteCert))
+	mux.Handle("POST /api/certs/bulk", editorMw(h.handleBulkCerts))
 	mux.Handle("GET /api/certs/ca-root", authed(h.handleDownloadCARoot))
+	mux.Handle("GET /api/dns-providers", authed(h.handleListDNSProviders))
+	mux.Handle("POST /api/dns-providers", editorMw(h.handleCreateDNSProvider))
+	mux.Handle("PUT /api/dns-providers/{id}", editorMw(h.handleUpdateDNSProvider))
+	mux.Handle("DELETE /api/dns-providers/{id}", editorMw(h.handleDeleteDNSProvider))
+	mux.Handle("GET /api/custom-certs", authed(h.handleListCustomCerts))
+	mux.Handle("POST /api/custom-certs", editorMw(h.handleImportCustomCert))
+	mux.Handle("DELETE /api/custom-certs/{id}", editorMw(h.handleDeleteCustomCert))
 	mux.Handle("GET /api/wildcards", authed(h.handleListWildcards))
 	mux.Handle("POST /api/wildcards", editorMw(h.handleCreateWildcard))
 	mux.Handle("PUT /api/wildcards/{id}", editorMw(h.handleUpdateWildcard))
@@ -389,12 +431,17 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/plugins/geoip-support", authed(h.handleGeoIPSupport))
 	mux.Handle("GET /api/plugins/capabilities", authed(h.handleCapabilities))
 	mux.Handle("POST /api/plugins/build", adminMw(h.handleBuildCaddy))
+	mux.Handle("GET /api/plugins/build", adminMw(h.handleBuildStatus))
+	mux.Handle("POST /api/plugins/build/cancel", adminMw(h.handleCancelBuild))
 	mux.Handle("POST /api/plugins/ensure", adminMw(h.handleEnsurePlugins))
 	mux.Handle("GET /api/plugins/toolchain", editorMw(h.handleToolchain))
 	mux.Handle("POST /api/plugins/clean", adminMw(h.handleCleanBuild))
 	mux.Handle("GET /api/caddy/binaries", authed(h.handleListBinaries))
 	mux.Handle("PUT /api/caddy/binary", adminMw(h.handleSelectBinary))
 	mux.Handle("DELETE /api/caddy/binaries/{name}", adminMw(h.handleDeleteBinary))
+	mux.Handle("POST /api/caddy/binaries/upload", adminMw(h.handleUploadBinary))
+	mux.Handle("POST /api/caddy/binaries/download", adminMw(h.handleDownloadOfficialBinary))
+	mux.Handle("GET /api/caddy/binaries/modules", authed(h.handleBinaryModules))
 	mux.Handle("GET /api/caddy/process", authed(h.handleProcessInfo))
 
 	// Users (admin only)
@@ -408,6 +455,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/users", adminMw(h.handleCreateUser))
 	mux.Handle("PUT /api/users/{id}", adminMw(h.handleUpdateUser))
 	mux.Handle("DELETE /api/users/{id}", adminMw(h.handleDeleteUser))
+	mux.Handle("GET /api/users/{id}/account", adminMw(h.handleUserAccount))
+	mux.Handle("PUT /api/users/{id}/prefs", adminMw(h.handleSetUserPrefs))
+	mux.Handle("DELETE /api/users/{id}/2fa", adminMw(h.handleResetUser2FA))
 	mux.Handle("GET /api/security-tags", authed(h.handleListSecurityTags))
 
 	// Audit log
@@ -537,7 +587,34 @@ func (h *Handler) meInfo(sess *models.Session) map[string]interface{} {
 		"permissions":  perms,
 		"can_edit_any": canEditAny,
 		"effective":    h.auth.Effective(sess),
+		"theme":        h.db.GetUserTheme(sess.UserID),
+		"language":     h.db.GetUserLanguage(sess.UserID),
+		"installed":    h.isInstalled(),
 	}
+}
+
+// themeName limits a saved theme to a short key; the browser ignores unknown ones.
+var themeName = regexp.MustCompile(`^[a-z0-9-]{0,32}$`)
+
+// handleSetTheme saves the signed-in user's colour theme (PUT /api/me/theme).
+func (h *Handler) handleSetTheme(w http.ResponseWriter, r *http.Request) {
+	sess := h.session(r)
+	if sess == nil {
+		middleware.ErrorResponse(w, http.StatusUnauthorized, "not authenticated")
+		return
+	}
+	var in struct {
+		Theme string `json:"theme"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil || !themeName.MatchString(in.Theme) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid theme")
+		return
+	}
+	if err := h.db.SetUserTheme(sess.UserID, in.Theme); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	middleware.JSONResponse(w, http.StatusOK, map[string]string{"theme": in.Theme})
 }
 
 func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -588,7 +665,23 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"caddy_available":    h.CaddyAvailable(),
 		"supervisor":         h.supervisor.Info(),
 		"server_time":        time.Now(),
+		"tunnel":             h.tunnelBrief(),
+		// The host editor greys out its own Force HTTPS when this is on.
+		"global_force_https": gs != nil && gs.GlobalForceHTTPS,
 	})
+}
+
+// tunnelBrief is the sidebar's tunnel summary: nil while the tunnel is turned off.
+func (h *Handler) tunnelBrief() map[string]any {
+	if h.tunnel == nil || !h.db.GetTunnelSettings().Enabled {
+		return nil
+	}
+	st := h.tunnel.Status()
+	m := map[string]any{"state": st.State, "reconnects": st.Restarts}
+	if st.State == "connected" && !st.Since.IsZero() {
+		m["uptime_sec"] = int64(time.Since(st.Since).Seconds())
+	}
+	return m
 }
 
 func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
@@ -614,6 +707,10 @@ func (h *Handler) handleProfiling(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleProfilingDownload(w http.ResponseWriter, r *http.Request) {
 	typ := r.URL.Query().Get("type")
+	if !caddy.ValidProfileType(typ) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("unsupported profile type %q", typ))
+		return
+	}
 	secs, _ := strconv.Atoi(r.URL.Query().Get("seconds"))
 	data, err := h.profiler.FetchRawProfile(typ, secs)
 	if err != nil {
@@ -665,6 +762,8 @@ func (h *Handler) applyConfig(start bool) (string, error) {
 	}
 	// Make sure every ban file referenced by the config exists before Caddy loads it.
 	h.threat.Refresh()
+	// Hostnames may have changed: attribute traffic to hosts with the new list.
+	h.history.InvalidateHosts()
 	content, err := h.generator.Render()
 	if err != nil {
 		return "", fmt.Errorf("failed to generate Caddyfile: %w", err)
@@ -910,8 +1009,10 @@ func (h *Handler) handleCaddyValidate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleCaddyLogs(w http.ResponseWriter, r *http.Request) {
 	last := 200
 	if v := r.URL.Query().Get("last"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 10000 {
 			last = n
+		} else if err == nil && n > 10000 {
+			last = 10000
 		}
 	}
 	middleware.JSONResponse(w, http.StatusOK, h.supervisor.GetLogs(last))
@@ -981,6 +1082,62 @@ type hostView struct {
 	EditSections []string          `json:"edit_sections,omitempty"`
 	RouteCount   int               `json:"route_count"`
 	Stats        *models.SiteStats `json:"stats,omitempty"`
+	// Routes is a summary of the nested routes, only with ?routes=1 (Sites & Routes list).
+	Routes []routeBrief `json:"routes,omitempty"`
+	// RouteFeatures are the access features set by the host's enabled routes (keys as in
+	// routeFeatures), for the host list's route badges and feature filter.
+	RouteFeatures []string `json:"route_features,omitempty"`
+}
+
+// routeFeatures lists the access features a set of routes turn on, each key once.
+func routeFeatures(routes []models.Route) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	add := func(k string, on bool) {
+		if on && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	for _, rt := range routes {
+		if rt.Disabled {
+			continue
+		}
+		add("forward_auth", rt.ForwardAuthID != nil)
+		if m := rt.WAF.Mode; m == "detect" || m == "block" {
+			add("waf", true)
+		}
+		if !rt.AccessOverride {
+			continue
+		}
+		a := rt.Access
+		add("forward_auth", a.ForwardAuthID != nil)
+		add("basic_auth", a.BasicAuthGroupID != nil)
+		add("security_policy", a.SecurityPolicyID != nil)
+		add("access_list", a.AccessListID != nil)
+		add("rate_limit", a.RateLimit.Mode == "custom" || a.RateLimit.Mode == "both")
+		add("lan_only", a.LANOnly)
+		add("ip_list", a.IPMatchType != "" && a.IPMatchValues != "")
+		add("geoip", a.GeoIPMode != "" && a.GeoIPMode != "none")
+	}
+	return out
+}
+
+// routeBrief is what the Sites & Routes list shows of a route (no access settings).
+type routeBrief struct {
+	ID            int64              `json:"id"`
+	PathMatcher   string             `json:"path_matcher"`
+	Type          string             `json:"type"`
+	DestScheme    string             `json:"dest_scheme"`
+	DestHost      string             `json:"dest_host"`
+	DestPort      string             `json:"dest_port"`
+	RootDir       string             `json:"root_dir"`
+	BrowseEnabled bool               `json:"browse_enabled"`
+	Upstreams     []models.Upstream  `json:"upstreams,omitempty"`
+	LoadBalance   models.LoadBalance `json:"load_balance"`
+	Notes         string             `json:"notes"`
+	Disabled      bool               `json:"disabled"`
+	AccessOwn     bool               `json:"access_override"`
 }
 
 func (h *Handler) handleListHosts(w http.ResponseWriter, r *http.Request) {
@@ -990,6 +1147,7 @@ func (h *Handler) handleListHosts(w http.ResponseWriter, r *http.Request) {
 		statsByID[s.HostID] = s
 	}
 	sess := h.session(r)
+	withRoutes := r.URL.Query().Get("routes") == "1"
 	out := make([]hostView, 0, len(hosts))
 	for i := range hosts {
 		v := hostView{Host: hosts[i], CanEdit: h.canEditHost(r, &hosts[i])}
@@ -998,6 +1156,14 @@ func (h *Handler) handleListHosts(w http.ResponseWriter, r *http.Request) {
 		}
 		if routes, err := h.db.ListRoutesByHost(hosts[i].ID); err == nil {
 			v.RouteCount = len(routes)
+			v.RouteFeatures = routeFeatures(routes)
+			if withRoutes {
+				for _, rt := range routes {
+					v.Routes = append(v.Routes, routeBrief{ID: rt.ID, PathMatcher: rt.PathMatcher, Type: rt.Type, DestScheme: rt.DestScheme,
+						DestHost: rt.DestHost, DestPort: rt.DestPort, RootDir: rt.RootDir, BrowseEnabled: rt.BrowseEnabled, Upstreams: rt.Upstreams,
+						LoadBalance: rt.LoadBalance, Notes: rt.Notes, Disabled: rt.Disabled, AccessOwn: rt.AccessOverride})
+				}
+			}
 		}
 		if s, ok := statsByID[hosts[i].ID]; ok {
 			sc := s
@@ -1020,6 +1186,7 @@ func normalizeHost(host *models.Host) error {
 	if err := normalizeMaintenance(&host.Maintenance); err != nil {
 		return err
 	}
+	host.StatusPage.Normalize()
 	if host.StatsAPI.Mode != "custom" && host.StatsAPI.Mode != "off" {
 		host.StatsAPI.Mode = ""
 	}
@@ -1039,6 +1206,18 @@ func normalizeHost(host *models.Host) error {
 	host.AuthBypassPaths = models.JoinLines(strings.Fields(strings.ReplaceAll(host.AuthBypassPaths, ",", " ")))
 	host.IPMatchValues = models.JoinLines(strings.Fields(strings.ReplaceAll(host.IPMatchValues, ",", " ")))
 	host.GeoIPCountries = strings.Join(models.SplitList(strings.ToUpper(host.GeoIPCountries)), ",")
+	switch m := strings.ToLower(strings.TrimSpace(host.GeoIPMode)); m {
+	case "", "inherit":
+		host.GeoIPMode = ""
+	case "none", "whitelist", "blacklist":
+		host.GeoIPMode = m
+	case "allow":
+		host.GeoIPMode = "whitelist"
+	case "deny":
+		host.GeoIPMode = "blacklist"
+	default:
+		return fmt.Errorf("unknown GeoIP mode %q: use inherit, none, whitelist or blacklist", host.GeoIPMode)
+	}
 	if host.Name == "" {
 		return fmt.Errorf("name is required")
 	}
@@ -1125,7 +1304,7 @@ func normalizeHost(host *models.Host) error {
 	if host.Threat.CrowdSecIgnoreIPs, err = validList("CrowdSec whitelist", host.Threat.CrowdSecIgnoreIPs); err != nil {
 		return err
 	}
-	if err := validateHostHealth(&host.Health); err != nil {
+	if err := validateHostHealth(&host.Health, models.HealthKind(host)); err != nil {
 		return err
 	}
 	if host.Threat.OverridePolicy {
@@ -1159,6 +1338,10 @@ func (h *Handler) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 	}
 	if !h.canEditHost(r, &host) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you cannot create hosts with this security tag")
+		return
+	}
+	if err := h.l4SharedPortError(&host, nil); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if host.SortOrder == 0 {
@@ -1242,6 +1425,12 @@ func (h *Handler) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 	if !h.canEditHost(r, &updated) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you cannot assign this security tag")
 		return
+	}
+	if rs, err := h.db.ListRoutesByHost(id); err == nil {
+		if err := h.l4SharedPortError(&updated, rs); err != nil {
+			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if err := h.db.UpdateHost(&updated); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
@@ -1510,6 +1699,10 @@ func (h *Handler) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you do not have permission to change the access control or custom code of this host's routes")
 		return
 	}
+	if err := h.l4SharedPortError(host, h.routesWith(hostID, &route)); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if existing, err := h.db.ListRoutesByHost(hostID); err == nil {
 		for _, x := range existing {
 			if x.SortOrder >= route.SortOrder {
@@ -1625,6 +1818,12 @@ func (h *Handler) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 		}{updated.AccessOverride, updated.Access, updated.CustomConfig, updated.WAF})
 		if string(ob) != string(nb) {
 			middleware.ErrorResponse(w, http.StatusForbidden, "you do not have permission to change the access control or custom code of this host's routes")
+			return
+		}
+	}
+	if host, err := h.db.GetHost(existing.HostID); err == nil {
+		if err := h.l4SharedPortError(host, h.routesWith(host.ID, &updated)); err != nil {
+			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}

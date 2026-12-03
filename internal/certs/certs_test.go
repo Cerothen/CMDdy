@@ -100,3 +100,14 @@ func TestResolveStorageConfigured(t *testing.T) {
 		t.Errorf("ResolveStorage = %+v", info)
 	}
 }
+
+func TestPathsRejectsTraversal(t *testing.T) {
+	for _, id := range []string{"../x", "a/..", "a/b..c", "a/b/c", "a", ".../x"} {
+		if _, _, _, _, err := paths(t.TempDir(), id); err == nil {
+			t.Errorf("paths(%q) accepted", id)
+		}
+	}
+	if _, _, _, _, err := paths(t.TempDir(), "acme/example.com"); err != nil {
+		t.Errorf("valid id rejected: %v", err)
+	}
+}

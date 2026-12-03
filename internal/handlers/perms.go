@@ -30,7 +30,7 @@ func featureFor(path string) string {
 		return "dashboard"
 	case strings.HasPrefix(p, "caddy/"):
 		return "caddy"
-	case strings.HasPrefix(p, "metrics"), strings.HasPrefix(p, "profiling"), strings.HasPrefix(p, "stats/sites"), strings.HasPrefix(p, "stats/live"), strings.HasPrefix(p, "dashboard"):
+	case strings.HasPrefix(p, "metrics"), strings.HasPrefix(p, "profiling"), strings.HasPrefix(p, "stats/sites"), strings.HasPrefix(p, "stats/live"), p == "stats", p == "stats/metrics", strings.HasPrefix(p, "dashboard"):
 		return "dashboard"
 	case strings.HasPrefix(p, "stats/history"), strings.HasPrefix(p, "health/settings"), strings.HasPrefix(p, "health/preview"),
 		strings.HasPrefix(p, "notify"), strings.HasPrefix(p, "geoip"), strings.HasPrefix(p, "settings"),
@@ -44,9 +44,9 @@ func featureFor(path string) string {
 		return "access"
 	case strings.HasPrefix(p, "requests"):
 		return "requests"
-	case strings.HasPrefix(p, "tls"), strings.HasPrefix(p, "wildcards"):
+	case strings.HasPrefix(p, "tls"), strings.HasPrefix(p, "wildcards"), strings.HasPrefix(p, "dns-providers"):
 		return "tls"
-	case strings.HasPrefix(p, "certs"):
+	case strings.HasPrefix(p, "certs"), strings.HasPrefix(p, "custom-certs"):
 		return "certs"
 	case strings.HasPrefix(p, "plugins"):
 		return "build"

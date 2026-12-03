@@ -2,7 +2,10 @@ package plugins
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +30,7 @@ type BuiltBinary struct {
 	Size    int64     `json:"size"`
 	BuiltAt time.Time `json:"built_at"`
 	Plugins []string  `json:"plugins"` // short plugin names taken from the file name
+	Source  string    `json:"source"`  // build, upload or official
 }
 
 var (
@@ -118,10 +122,13 @@ func (m *Manager) ListBuiltBinaries() []BuiltBinary {
 		if t, err := time.ParseInLocation("20060102-150405", mt[2], time.Local); err == nil {
 			b.BuiltAt = t
 		}
-		if mt[1] != "std" {
+		b.Source, b.Plugins = SourceBuild, []string{}
+		switch mt[1] {
+		case "std":
+		case SourceUpload, SourceOfficial:
+			b.Source = mt[1]
+		default:
 			b.Plugins = strings.Split(mt[1], "-")
-		} else {
-			b.Plugins = []string{}
 		}
 		out = append(out, b)
 	}
@@ -151,19 +158,43 @@ func (m *Manager) DeleteBuiltBinary(name string) error {
 // (Go toolchain if missing, module cache, build cache, temp files) lives in BuildDir;
 // with cleanup the caches and temp files are deleted afterwards.
 func (m *Manager) Build(modules []string, cleanup bool) (BuildResult, error) {
-	var out bytes.Buffer
+	return m.BuildLive(modules, cleanup, nil)
+}
+
+// BuildLive is Build that also copies the build log to live as it is written,
+// so callers can show progress while xcaddy runs.
+func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (BuildResult, error) {
+	if !m.busy.CompareAndSwap(false, true) {
+		return BuildResult{}, ErrBuildRunning
+	}
+	defer m.busy.Store(false)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.mu.Lock()
+	m.cancelBuild = cancel
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.cancelBuild = nil
+		m.mu.Unlock()
+		cancel()
+	}()
+	var buf bytes.Buffer
+	var out io.Writer = &buf
+	if live != nil {
+		out = io.MultiWriter(&buf, live)
+	}
 	res := BuildResult{}
 
 	for _, d := range []string{m.BuildDir(), filepath.Join(m.BuildDir(), "tmp"), m.BinDir()} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
-			res.Output = out.String()
+			res.Output = buf.String()
 			return res, fmt.Errorf("create %s: %w", d, err)
 		}
 	}
 
-	goBin, goRoot, err := m.ensureGo(&out)
+	goBin, goRoot, err := m.ensureGo(out)
 	if err != nil {
-		res.Output = out.String()
+		res.Output = buf.String()
 		return res, fmt.Errorf("prepare Go toolchain: %w", err)
 	}
 	env := m.goEnv(goRoot)
@@ -180,51 +211,65 @@ func (m *Manager) Build(modules []string, cleanup bool) (BuildResult, error) {
 				path, ver = mod[:at], mod[at+1:]
 			}
 			if err := ValidateModule(path, ver); err != nil {
-				res.Output = out.String()
+				res.Output = buf.String()
 				return res, err
 			}
 			args = append(args, "--with", mod)
 		}
 	}
 
-	xcBin, err := m.ensureXcaddy(&out, goBin, env)
+	if ctx.Err() != nil {
+		res.Output = buf.String()
+		return res, ErrBuildCancelled
+	}
+	xcBin, err := m.ensureXcaddy(out, goBin, env)
+	if ctx.Err() != nil {
+		res.Output = buf.String()
+		return res, ErrBuildCancelled
+	}
 	var cmd *exec.Cmd
 	xcaddyDesc := xcBin
 	if err != nil {
-		fmt.Fprintf(&out, "%v\nFalling back to go run %s\n", err, xcaddyModule)
+		fmt.Fprintf(out, "%v\nFalling back to go run %s\n", err, xcaddyModule)
 		xcaddyDesc = "go run " + xcaddyModule
-		cmd = exec.Command(goBin, append([]string{"run", xcaddyModule}, args...)...)
+		cmd = exec.CommandContext(ctx, goBin, append([]string{"run", xcaddyModule}, args...)...)
 	} else {
-		cmd = exec.Command(xcBin, args...)
+		cmd = exec.CommandContext(ctx, xcBin, args...)
 	}
+	cmd.WaitDelay = 10 * time.Second // don't hang on output pipes held by go's child processes
 	cmd.Dir = filepath.Join(m.BuildDir(), "tmp")
 	cmd.Env = env
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	cmd.Stdout = out
+	cmd.Stderr = out
 
-	fmt.Fprintf(&out, "Go:      %s\nGOROOT:  %s\nxcaddy:  %s\nTarget:  %s\nWorkdir: %s\nOutput:  %s\n\n", goBin, goRoot, xcaddyDesc, TargetPlatform(), m.BuildDir(), target)
+	fmt.Fprintf(out, "Go:      %s\nGOROOT:  %s\nxcaddy:  %s\nTarget:  %s\nWorkdir: %s\nOutput:  %s\n\n", goBin, goRoot, xcaddyDesc, TargetPlatform(), m.BuildDir(), target)
 	err = cmd.Run()
 
 	if cleanup {
-		m.cleanBuildFiles(&out, goBin, env)
+		m.cleanBuildFiles(out, goBin, env)
 	}
 	if err != nil {
 		_ = os.Remove(target)
-		res.Output = out.String()
+		if ctx.Err() != nil {
+			fmt.Fprintln(out, "\nBuild cancelled.")
+			res.Output = buf.String()
+			return res, ErrBuildCancelled
+		}
+		res.Output = buf.String()
 		return res, fmt.Errorf("xcaddy build failed: %w", err)
 	}
 	if !fileExists(target) {
-		res.Output = out.String()
+		res.Output = buf.String()
 		return res, fmt.Errorf("build finished but %s was not created", target)
 	}
-	fmt.Fprintf(&out, "\nBuilt %s\n", target)
+	fmt.Fprintf(out, "\nBuilt %s\n", target)
 	res.Name, res.Path = name, target
-	res.Output = out.String()
+	res.Output = buf.String()
 	return res, nil
 }
 
 // cleanBuildFiles removes caches and temp files from BuildDir, keeping the Go toolchain.
-func (m *Manager) cleanBuildFiles(out *bytes.Buffer, goBin string, env []string) {
+func (m *Manager) cleanBuildFiles(out io.Writer, goBin string, env []string) {
 	fmt.Fprintln(out, "\nCleaning up build files ...")
 	c := exec.Command(goBin, "clean", "-cache", "-modcache")
 	c.Env = env
@@ -246,8 +291,33 @@ func (m *Manager) cleanBuildFiles(out *bytes.Buffer, goBin string, env []string)
 	}
 }
 
+// ErrBuildRunning is returned when a build or cleanup is started while another runs.
+var ErrBuildRunning = errors.New("a Caddy build is already running")
+
+// ErrBuildCancelled is returned by a build stopped with CancelBuild.
+var ErrBuildCancelled = errors.New("the Caddy build was cancelled")
+
+// CancelBuild stops the running build. It reports false when no build runs.
+func (m *Manager) CancelBuild() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cancelBuild == nil {
+		return false
+	}
+	m.cancelBuild()
+	return true
+}
+
+// Building reports whether a build or a build-file cleanup is running.
+func (m *Manager) Building() bool { return m.busy.Load() }
+
 // CleanBuildFiles is the on-demand version of the post-build cleanup.
-func (m *Manager) CleanBuildFiles(includeToolchain bool) string {
+// It refuses to run while a build is running.
+func (m *Manager) CleanBuildFiles(includeToolchain bool) (string, error) {
+	if !m.busy.CompareAndSwap(false, true) {
+		return "", ErrBuildRunning
+	}
+	defer m.busy.Store(false)
 	var out bytes.Buffer
 	tc := m.ResolveToolchain()
 	if tc.GoBin != "" {
@@ -263,5 +333,5 @@ func (m *Manager) CleanBuildFiles(includeToolchain bool) string {
 			fmt.Fprintln(&out, "  removed build/tools (xcaddy is reinstalled on the next build if needed)")
 		}
 	}
-	return out.String()
+	return out.String(), nil
 }

@@ -135,3 +135,30 @@ func TestTwoFactorLogin(t *testing.T) {
 		t.Fatal("recovery code accepted twice")
 	}
 }
+
+func TestUserThemeIsPerUser(t *testing.T) {
+	_, mux := routeTestServer(t)
+	ck := login(t, mux, "viewer1", "pw1")
+	if rec := doJSON(mux, "PUT", "/api/me/theme", `{"theme":"amoled"}`, ck, nil); rec.Code != http.StatusOK {
+		t.Fatalf("save theme: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doJSON(mux, "PUT", "/api/me/theme", `{"theme":"<script>"}`, ck, nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("bad theme accepted: %d", rec.Code)
+	}
+	var me struct {
+		Theme string `json:"theme"`
+	}
+	rec := doJSON(mux, "GET", "/api/me", "", ck, nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil || me.Theme != "amoled" {
+		t.Errorf("viewer1 theme = %q (%v)", me.Theme, err)
+	}
+	admin := login(t, mux, "superadmin", "secret123")
+	rec = doJSON(mux, "GET", "/api/me", "", admin, nil)
+	me.Theme = "x"
+	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil || me.Theme != "" {
+		t.Errorf("another user's theme = %q (%v)", me.Theme, err)
+	}
+	if rec := doJSON(mux, "PUT", "/api/me/theme", `{"theme":"amoled"}`, nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous save: %d", rec.Code)
+	}
+}

@@ -62,9 +62,6 @@ xcaddy_bin: xcaddy
 # ssh_bin: /usr/bin/ssh
 # plink_bin: C:\Tools\PuTTY\plink.exe
 
-# Read-only statistics API path (turn it on in Monitoring & Alerts > Statistics API).
-# stats_api_path: /api/v1/stats
-
 # Default main ports Caddy serves hosts on (Settings > Caddy can change them).
 %s
 # Web UI listen address
@@ -123,8 +120,7 @@ func CreateConfig(path string, httpPort, httpsPort int, listenAddr string) (pass
 		return "", err
 	}
 	if _, err := fmt.Fprintf(f, firstRunTemplate, string(hash), ports, listenAddr); err != nil {
-		f.Close()
-		return "", err
+		return "", errors.Join(err, f.Close())
 	}
 	return password, f.Close()
 }

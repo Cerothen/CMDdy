@@ -1,0 +1,30 @@
+name: Go CI tools
+description: >
+  Puts golangci-lint, govulncheck and gosec in $HOME/.cache/cmddy-tools/bin (on PATH),
+  from the cache or by building them once. golangci-lint is pinned; the others follow
+  @latest and the cache is refreshed weekly. Needs actions/setup-go first.
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      run: |
+        echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+        echo "go=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+        echo "$HOME/.cache/cmddy-tools/bin" >> "$GITHUB_PATH"
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/cmddy-tools/bin
+        key: go-tools-${{ runner.os }}-${{ steps.key.outputs.go }}-golangci2.15.0-${{ steps.key.outputs.week }}
+    - name: Build tools
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GOBIN: ${{ runner.temp }}/cmddy-tools
+      run: |
+        go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+        go install golang.org/x/vuln/cmd/govulncheck@latest
+        go install github.com/securego/gosec/v2/cmd/gosec@latest
+        mkdir -p "$HOME/.cache/cmddy-tools/bin"
+        mv "$GOBIN"/* "$HOME/.cache/cmddy-tools/bin/"

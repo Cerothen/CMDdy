@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Cerothen/CMDdy/internal/blocklist"
 	"github.com/Cerothen/CMDdy/internal/models"
 )
 
@@ -97,6 +98,12 @@ func isIPOrCIDR(v string) bool {
 func (g *Generator) AccessListFiles(al *models.AccessList) []string {
 	var out []string
 	for _, r := range al.Rules {
+		if r.Type == "url" {
+			for _, u := range parseList(r.Value) {
+				out = append(out, filepath.ToSlash(blocklist.FileFor(g.dataDir, u)))
+			}
+			continue
+		}
 		if r.Type != "file" {
 			continue
 		}
@@ -162,6 +169,21 @@ func (g *Generator) writeAccessListRules(buf *strings.Builder, al *models.Access
 			}
 			if len(ips) == 0 {
 				fmt.Fprintf(buf, "%s# rule %d skipped: its list files have no addresses\n", indent, n)
+				continue
+			}
+			cond = ipm + " " + strings.Join(ips, " ")
+		case "url":
+			// Downloaded lists are read from their local copy (see internal/blocklist).
+			var files []string
+			for _, u := range parseList(r.Value) {
+				files = append(files, blocklist.FileFor(g.dataDir, u))
+			}
+			ips, missing := g.readIPFiles(strings.Join(files, "\n"))
+			if len(missing) > 0 {
+				fmt.Fprintf(buf, "%s# WARNING: rule %d: %d list URL(s) not downloaded yet\n", indent, n, len(missing))
+			}
+			if len(ips) == 0 {
+				fmt.Fprintf(buf, "%s# rule %d skipped: its downloaded lists have no addresses yet\n", indent, n)
 				continue
 			}
 			cond = ipm + " " + strings.Join(ips, " ")

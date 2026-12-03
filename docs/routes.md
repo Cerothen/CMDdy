@@ -13,6 +13,13 @@ A **route** is a path inside a host that is handled differently from the rest of
 | **Custom** | Your own Caddyfile lines for the matching paths. |
 | **Layer 4** | For L4 hosts: a matcher that sends some connections to another upstream ([Layer 4](layer4.md)). |
 
+## Upstreams, load balancing and health
+
+A reverse-proxy route has the same **Load balancer**, **Upstreams** and **Upstream request headers** sections
+as a host. Its **Health check** can follow the host's check (applied to the route's upstreams) or be its own.
+A route whose upstreams are the host's is covered by the host's check. A route backend that is down is a
+**partial outage** of the host; see [Monitoring](monitoring.md#host-route-and-sign-in-state).
+
 ## Path matchers
 
 The path uses Caddy's path matcher syntax:

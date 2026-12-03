@@ -12,9 +12,26 @@ function watchErrors(page) {
   return errors;
 }
 
+// setInstalled makes the page see the installed flag as value: while it is
+// false, admins get the first-run setup guide at every sign-in.
+async function setInstalled(page, value) {
+  const patch = async (route, wrapped) => {
+    const res = await route.fetch();
+    let body;
+    try { body = await res.json(); } catch (_) { return route.fulfill({ response: res }); }
+    if (res.ok()) {
+      if (wrapped && body && body.user) body.user.installed = value;
+      if (!wrapped && body) body.installed = value;
+    }
+    return route.fulfill({ response: res, json: body });
+  };
+  await page.route('**/api/me', (route) => (route.request().method() === 'GET' ? patch(route, false) : route.continue()));
+  await page.route('**/api/login', (route) => patch(route, true));
+}
+
 async function signIn(page, user = ADMIN.user, pass = ADMIN.pass) {
-  // Skip the first-run setup guide; it opens over the page for an admin with no hosts.
-  await page.addInitScript(() => localStorage.setItem('cmddy_setup_seen', '1'));
+  // Skip the first-run setup guide (shown to admins until setup is complete).
+  await setInstalled(page, true);
   await page.goto('/');
   await expect(page.locator('#login-form')).toBeVisible();
   await page.fill('#login-username', user);
@@ -33,4 +50,4 @@ async function api(page, method, path, body) {
   }, [method, path, body]);
 }
 
-module.exports = { ADMIN, watchErrors, signIn, api };
+module.exports = { ADMIN, watchErrors, signIn, setInstalled, api };
