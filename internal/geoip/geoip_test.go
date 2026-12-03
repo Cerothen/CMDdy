@@ -52,6 +52,7 @@ func TestDownloadMaxMindTarGzAndAuth(t *testing.T) {
 		u, p, ok := r.BasicAuth()
 		if !ok || u != "123" || p != "key" {
 			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte("Your account ID or license key could not be authenticated.\n"))
 			return
 		}
 		var tb bytes.Buffer
@@ -67,7 +68,7 @@ func TestDownloadMaxMindTarGzAndAuth(t *testing.T) {
 	defer srv.Close()
 	MaxMindURL = srv.URL
 	dir := t.TempDir()
-	if _, err := Download(context.Background(), SourceMaxMind, dir, "123", "bad"); err == nil || !strings.Contains(err.Error(), "401") {
+	if _, err := Download(context.Background(), SourceMaxMind, dir, "123", "bad"); err == nil || !strings.Contains(err.Error(), "401") || !strings.Contains(err.Error(), "could not be authenticated") {
 		t.Fatalf("expected 401 error, got %v", err)
 	}
 	res, err := Download(context.Background(), SourceMaxMind, dir, "123", "key")
