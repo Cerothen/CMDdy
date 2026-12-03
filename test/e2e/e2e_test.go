@@ -4,7 +4,8 @@
 // CMDdy supports), configures hosts through the API, and sends traffic through Caddy
 // to check that the generated configuration does what the UI promises.
 //
-// Run: CADDY_FULL_BIN=/path/to/caddy go test -tags e2e -v ./test/e2e
+// Run: test/caddy/build.sh once, then go test -tags e2e -v ./test/e2e
+// (or set CADDY_FULL_BIN to another Caddy with the same plugins).
 package e2e
 
 import (
@@ -25,6 +26,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/Cerothen/CMDdy/internal/testcaddy"
 )
 
 type env struct {
@@ -48,10 +51,7 @@ func freePort(t *testing.T) int {
 // start builds CMDdy, writes a config and runs it until the test ends.
 func start(t *testing.T) *env {
 	t.Helper()
-	caddyBin := os.Getenv("CADDY_FULL_BIN")
-	if caddyBin == "" {
-		t.Skip("CADDY_FULL_BIN not set")
-	}
+	caddyBin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	tmp := t.TempDir()
 	bin := filepath.Join(tmp, "cmddy")
 	build := exec.Command("go", "build", "-o", bin, ".")
@@ -126,7 +126,26 @@ https_port: %d
 		e.post("/api/caddy/start", nil)
 		time.Sleep(500 * time.Millisecond)
 	}
+	// "running" is reported once the process starts; wait for its admin API too.
+	for {
+		if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", adminPort), time.Second); err == nil {
+			c.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Caddy's admin API did not answer within 30s")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 	return e
+}
+
+// with returns a copy of e that reports failures on t (a subtest), so a failing
+// helper stops only that subtest.
+func (e *env) with(t *testing.T) *env {
+	c := *e
+	c.t = t
+	return &c
 }
 
 func (e *env) do(method, path string, body any) (int, []byte) {
@@ -188,6 +207,16 @@ func (e *env) createHost(name string, extra map[string]any) int64 {
 // visit sends a request through Caddy with the given Host header.
 func (e *env) visit(host, path string, hdr map[string]string) (int, string) {
 	e.t.Helper()
+	code, body, err := e.tryVisit(host, path, hdr)
+	if err != nil {
+		e.t.Fatalf("visit %s%s: %v", host, path, err)
+	}
+	return code, body
+}
+
+// tryVisit is visit that returns the error (e.g. when Caddy aborts the connection).
+func (e *env) tryVisit(host, path string, hdr map[string]string) (int, string, error) {
+	e.t.Helper()
 	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", e.httpPort, path), nil)
 	req.Host = host
 	for k, v := range hdr {
@@ -197,17 +226,53 @@ func (e *env) visit(host, path string, hdr map[string]string) (int, string) {
 		return http.ErrUseLastResponse
 	}}).Do(req)
 	if err != nil {
-		e.t.Fatalf("visit %s%s: %v", host, path, err)
+		return 0, "", err
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
+	return resp.StatusCode, string(b), nil
+}
+
+// create POSTs body to path, expects 200 or 201 and returns the new object's id.
+func (e *env) create(path string, body any) int64 {
+	e.t.Helper()
+	c, b := e.do(http.MethodPost, path, body)
+	if c != http.StatusCreated && c != http.StatusOK {
+		e.t.Fatalf("POST %s: %d %s", path, c, b)
+	}
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	_ = json.Unmarshal(b, &out)
+	if out.ID == 0 {
+		e.t.Fatalf("POST %s: no id in %s", path, b)
+	}
+	return out.ID
+}
+
+// put sends body to path and fails unless the answer is 200.
+func (e *env) put(path string, body any) {
+	e.t.Helper()
+	if c, b := e.do(http.MethodPut, path, body); c != http.StatusOK {
+		e.t.Fatalf("PUT %s: %d %s", path, c, b)
+	}
+}
+
+// server starts a test HTTP server answering with its name and the request path.
+func server(t *testing.T, name string) (*httptest.Server, string, string) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "%s path=%s", name, r.URL.Path)
+	}))
+	t.Cleanup(srv.Close)
+	host, port, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "http://"))
+	return srv, host, port
 }
 
 func TestEndToEnd(t *testing.T) {
 	e := start(t)
 
 	t.Run("reverse proxy", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("proxy.e2e.test", nil)
 		e.apply()
 		code, body := e.visit("proxy.e2e.test", "/hello", nil)
@@ -217,6 +282,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("IP block list", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("blocked.e2e.test", map[string]any{"ip_match_type": "remote_ip", "ip_match_not": true, "ip_match_values": "127.0.0.1"})
 		e.apply()
 		if code, _ := e.visit("blocked.e2e.test", "/", nil); code != http.StatusForbidden {
@@ -225,6 +291,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("IP allow list", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("allow.e2e.test", map[string]any{"ip_match_type": "remote_ip", "ip_match_values": "127.0.0.1"})
 		e.createHost("deny.e2e.test", map[string]any{"ip_match_type": "remote_ip", "ip_match_values": "192.0.2.10"})
 		e.apply()
@@ -241,6 +308,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("rate limit plugin", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("rate.e2e.test", map[string]any{"rate_limit": map[string]any{"mode": "custom",
 			"zones": []map[string]any{{"name": "e2e", "key": "ip", "events": 3, "window_sec": 60}}}})
 		e.apply()
@@ -255,6 +323,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("web application firewall plugin", func(t *testing.T) {
+		e := e.with(t)
 		e.createHost("waf.e2e.test", map[string]any{"waf": map[string]any{"mode": "block"}})
 		e.apply()
 		if code, _ := e.visit("waf.e2e.test", "/products?id=7", nil); code != http.StatusOK {
@@ -274,6 +343,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("basic auth", func(t *testing.T) {
+		e := e.with(t)
 		c, b := e.do(http.MethodPost, "/api/basic-auth", map[string]any{"name": "e2e", "source_type": "inline",
 			"users": []map[string]string{{"username": "alice", "password": "correct horse"}}})
 		if c != http.StatusCreated && c != http.StatusOK {
@@ -298,7 +368,163 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
+	t.Run("host without routes sends every path to its backend", func(t *testing.T) {
+		e := e.with(t)
+		e.createHost("plain.e2e.test", nil)
+		e.apply()
+		for _, p := range []string{"/", "/a/b", "/api/x"} {
+			if code, body := e.visit("plain.e2e.test", p, nil); code != http.StatusOK || !strings.Contains(body, "backend ok path="+p) {
+				t.Errorf("%s: got %d %q", p, code, body)
+			}
+		}
+	})
+
+	t.Run("host with routes", func(t *testing.T) {
+		e := e.with(t)
+		_, apiHost, apiPort := server(t, "api-backend")
+		id := e.createHost("routes.e2e.test", nil)
+		routes := fmt.Sprintf("/api/hosts/%d/routes", id)
+		route := func(path string, extra map[string]any) {
+			r := map[string]any{"path_matcher": path, "type": "reverse_proxy", "dest_scheme": "http", "dest_host": apiHost, "dest_port": apiPort}
+			for k, v := range extra {
+				r[k] = v
+			}
+			e.create(routes, r)
+		}
+		route("/api/*", nil)
+		route("/off/*", map[string]any{"disabled": true})
+		route("/private/*", map[string]any{"access_override": true,
+			"access": map[string]any{"ip_match_type": "remote_ip", "ip_match_values": "192.0.2.10"}})
+		e.apply()
+		for p, want := range map[string]string{
+			"/api/v1":   "api-backend path=/api/v1",
+			"/home":     "backend ok path=/home",
+			"/off/page": "backend ok path=/off/page", // a disabled route is left out
+		} {
+			if code, body := e.visit("routes.e2e.test", p, nil); code != http.StatusOK || !strings.Contains(body, want) {
+				t.Errorf("%s: got %d %q, want %q", p, code, body, want)
+			}
+		}
+		if code, _ := e.visit("routes.e2e.test", "/private/x", nil); code != http.StatusForbidden {
+			t.Errorf("route with its own IP allow list got %d, want 403", code)
+		}
+	})
+
+	t.Run("forward auth", func(t *testing.T) {
+		e := e.with(t)
+		auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-E2E-Token") == "letmein" {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+		}))
+		t.Cleanup(auth.Close)
+		fa := e.create("/api/forward-auth", map[string]any{"name": "e2e-auth", "url": auth.URL, "auth_path": "/verify", "health_check": false})
+		e.createHost("fa.e2e.test", map[string]any{"forward_auth_id": fa, "auth_bypass_paths": "/public/*"})
+		e.apply()
+		if code, _ := e.visit("fa.e2e.test", "/", nil); code != http.StatusUnauthorized {
+			t.Errorf("no token got %d, want 401", code)
+		}
+		if code, body := e.visit("fa.e2e.test", "/", map[string]string{"X-E2E-Token": "letmein"}); code != http.StatusOK || !strings.Contains(body, "backend ok") {
+			t.Errorf("accepted token got %d %q", code, body)
+		}
+		if code, _ := e.visit("fa.e2e.test", "/public/logo.png", nil); code != http.StatusOK {
+			t.Errorf("bypass path got %d, want 200", code)
+		}
+	})
+
+	t.Run("IP access lists", func(t *testing.T) {
+		e := e.with(t)
+		deny := e.create("/api/access-lists", map[string]any{"name": "e2e-deny", "default_action": "allow", "deny_action": "403",
+			"rules": []map[string]string{{"action": "deny", "type": "ip", "value": "127.0.0.1"}}})
+		allow := e.create("/api/access-lists", map[string]any{"name": "e2e-allow", "default_action": "deny", "deny_action": "403",
+			"rules": []map[string]string{{"action": "allow", "type": "ip", "value": "127.0.0.1"}}})
+		e.createHost("acl-deny.e2e.test", map[string]any{"access_list_id": deny})
+		e.createHost("acl-allow.e2e.test", map[string]any{"access_list_id": allow})
+		e.apply()
+		if code, _ := e.visit("acl-deny.e2e.test", "/", nil); code != http.StatusForbidden {
+			t.Errorf("denied by list got %d, want 403", code)
+		}
+		if code, _ := e.visit("acl-allow.e2e.test", "/", nil); code != http.StatusOK {
+			t.Errorf("allowed by list got %d, want 200", code)
+		}
+	})
+
+	t.Run("fail2ban ban file", func(t *testing.T) {
+		e := e.with(t)
+		// Loopback is whitelisted by default; the test client is 127.0.0.1.
+		e.put("/api/threat/settings", map[string]any{"ignore_lan": false})
+		t.Cleanup(func() { e.put("/api/threat/settings", map[string]any{"ignore_lan": true}) })
+		dir := t.TempDir()
+		banned, clean := filepath.Join(dir, "banned.txt"), filepath.Join(dir, "clean.txt")
+		if err := os.WriteFile(banned, []byte("127.0.0.1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(clean, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		e.createHost("f2b.e2e.test", map[string]any{"fail2ban_enabled": true, "fail2ban_file": banned})
+		e.createHost("f2b-ok.e2e.test", map[string]any{"fail2ban_enabled": true, "fail2ban_file": clean})
+		e.apply()
+		if code, _ := e.visit("f2b-ok.e2e.test", "/", nil); code != http.StatusOK {
+			t.Errorf("client not in the ban file got %d, want 200", code)
+		}
+		// A banned client's connection is aborted.
+		if code, body, err := e.tryVisit("f2b.e2e.test", "/", nil); err == nil && code == http.StatusOK {
+			t.Errorf("banned client was served: %d %q", code, body)
+		}
+	})
+
+	t.Run("web application firewall detect mode only logs", func(t *testing.T) {
+		e := e.with(t)
+		e.createHost("waf-detect.e2e.test", map[string]any{"waf": map[string]any{"mode": "detect"}})
+		e.apply()
+		if code, _ := e.visit("waf-detect.e2e.test", "/products?id=1%27%20OR%20%271%27=%271", nil); code != http.StatusOK {
+			t.Errorf("detect mode blocked a request: %d", code)
+		}
+	})
+
+	t.Run("global firewall is inherited by hosts", func(t *testing.T) {
+		e := e.with(t)
+		var prev map[string]any
+		e.getJSON("/api/threat/waf", &prev)
+		t.Cleanup(func() { e.put("/api/threat/waf", prev) })
+		e.put("/api/threat/waf", map[string]any{"mode": "block", "paranoia": 1, "anomaly_threshold": 5})
+		e.createHost("waf-inherit.e2e.test", nil)
+		e.apply()
+		if code, _ := e.visit("waf-inherit.e2e.test", "/", nil); code != http.StatusOK {
+			t.Errorf("normal request got %d", code)
+		}
+		if code, _ := e.visit("waf-inherit.e2e.test", "/search?q=%3Cscript%3Ealert(1)%3C/script%3E", nil); code != http.StatusForbidden {
+			t.Errorf("attack on a host inheriting the global firewall got %d, want 403", code)
+		}
+	})
+
+	t.Run("global settings: unknown hosts", func(t *testing.T) {
+		e := e.with(t)
+		t.Cleanup(func() {
+			e.put("/api/settings", map[string]any{"unknown_host_action": "none"})
+			e.apply()
+		})
+		e.createHost("known.e2e.test", nil)
+		e.put("/api/settings", map[string]any{"unknown_host_action": "404"})
+		e.apply()
+		if code, _ := e.visit("nobody.e2e.test", "/", nil); code != http.StatusNotFound {
+			t.Errorf("unknown host with action 404 got %d", code)
+		}
+		if code, _ := e.visit("known.e2e.test", "/", nil); code != http.StatusOK {
+			t.Errorf("known host got %d", code)
+		}
+		e.put("/api/settings", map[string]any{"unknown_host_action": "redirect", "unknown_host_redirect_url": "https://example.com/landing"})
+		e.apply()
+		if code, _ := e.visit("nobody.e2e.test", "/", nil); code < 300 || code > 308 {
+			t.Errorf("unknown host with action redirect got %d, want a redirect", code)
+		}
+	})
+
 	t.Run("configuration injection is refused", func(t *testing.T) {
+		e := e.with(t)
 		u := strings.TrimPrefix(e.backend.URL, "http://")
 		host, port, _ := net.SplitHostPort(u)
 		for name, h := range map[string]map[string]any{
@@ -323,6 +549,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("web UI security headers", func(t *testing.T) {
+		e := e.with(t)
 		resp, err := http.Get(e.ui + "/")
 		if err != nil {
 			t.Fatal(err)
@@ -339,6 +566,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("data folder permissions", func(t *testing.T) {
+		e := e.with(t)
 		for _, f := range []string{"secret.key", "cmddy.db", "Caddyfile"} {
 			st, err := os.Stat(filepath.Join(e.dataDir, f))
 			if err != nil {

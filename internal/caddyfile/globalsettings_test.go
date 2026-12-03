@@ -1,0 +1,100 @@
+package caddyfile
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/Cerothen/CMDdy/internal/database"
+	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/testcaddy"
+)
+
+// accessMatrixDB is a database with hosts with and without routes, each using a
+// different kind of access control, plus the global settings gs.
+func accessMatrixDB(t *testing.T, gs models.GlobalSettings) (*Generator, string) {
+	t.Helper()
+	tmp := t.TempDir()
+	db, err := database.New(filepath.Join(tmp, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	ban := filepath.Join(tmp, "banned.txt")
+	if err := os.WriteFile(ban, []byte("192.0.2.66\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if gs.Fail2BanFile == "" {
+		gs.Fail2BanFile = ban
+	}
+	if err := db.SaveGlobalSettings(&gs); err != nil {
+		t.Fatal(err)
+	}
+	fa, _ := db.CreateForwardAuth(&models.ForwardAuthProvider{Name: "Auth", URL: "http://127.0.0.1:9091", AuthPath: "/api/verify", TrustHeaders: "Remote-User"})
+	acl, err := db.CreateAccessList(&models.AccessList{Name: "Office", DefaultAction: "deny", DenyAction: "403",
+		Rules: []models.AccessRule{{Action: "allow", Type: "ip", Value: "10.0.0.0/8"}, {Action: "deny", Type: "lan"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(h models.Host) int64 {
+		h.Enabled, h.Type, h.Port80, h.Port443 = true, "reverse_proxy", true, true
+		h.DestScheme, h.DestHost, h.DestPort = "http", "127.0.0.1", "3000"
+		id, err := db.CreateHost(&h)
+		if err != nil {
+			t.Fatalf("%s: %v", h.Name, err)
+		}
+		return id
+	}
+	route := func(r models.Route) {
+		r.Type, r.DestScheme, r.DestHost, r.DestPort = "reverse_proxy", "http", "127.0.0.1", "4000"
+		if _, err := db.CreateRoute(&r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(models.Host{Name: "Plain", Hostnames: "plain.example.com"})
+	r := mk(models.Host{Name: "Routes", Hostnames: "routes.example.com"})
+	route(models.Route{HostID: r, PathMatcher: "/api/*", StripPrefix: "/api"})
+	route(models.Route{HostID: r, PathMatcher: "/off/*", Disabled: true, SortOrder: 1})
+	route(models.Route{HostID: r, PathMatcher: "/admin/*", SortOrder: 2, AccessOverride: true,
+		Access: models.RouteAccess{ForwardAuthID: &fa, IPMatchType: "remote_ip", IPMatchValues: "10.0.0.0/8", Fail2BanEnabled: true}})
+	route(models.Route{HostID: r, PathMatcher: "/waf/*", SortOrder: 3, WAF: models.WAFSettings{Mode: "block"}})
+	mk(models.Host{Name: "ForwardAuth", Hostnames: "fa.example.com", ForwardAuthID: &fa, AuthBypassPaths: "/public/*"})
+	mk(models.Host{Name: "IPAllow", Hostnames: "ip.example.com", IPMatchType: "remote_ip", IPMatchValues: "192.0.2.0/24"})
+	mk(models.Host{Name: "IPDeny", Hostnames: "ipdeny.example.com", IPMatchType: "remote_ip", IPMatchValues: "192.0.2.1", IPMatchNot: true})
+	mk(models.Host{Name: "List", Hostnames: "list.example.com", AccessListID: &acl})
+	mk(models.Host{Name: "Fail2ban", Hostnames: "f2b.example.com", Fail2BanEnabled: true})
+	mk(models.Host{Name: "WAF", Hostnames: "waf.example.com", WAF: models.WAFSettings{Mode: "block", Paranoia: 2}})
+	mk(models.Host{Name: "WAFDetect", Hostnames: "wafd.example.com", WAF: models.WAFSettings{Mode: "detect"}})
+	mk(models.Host{Name: "Everything", Hostnames: "all.example.com", ForwardAuthID: &fa, LANOnly: true, Fail2BanEnabled: true,
+		AccessListID: &acl, WAF: models.WAFSettings{Mode: "block"}})
+	return New(db, tmp, "http://localhost:2019"), tmp
+}
+
+// TestGlobalSettingsAndAccessMatrixCaddyValidate generates the access-control matrix under
+// each global setting and has the prebuilt Caddy (with every plugin) validate it.
+func TestGlobalSettingsAndAccessMatrixCaddyValidate(t *testing.T) {
+	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
+	for name, gs := range map[string]models.GlobalSettings{
+		"defaults":         {},
+		"force https":      {GlobalForceHTTPS: true},
+		"unknown 404":      {UnknownHostAction: "404"},
+		"unknown 444":      {UnknownHostAction: "444"},
+		"unknown redirect": {UnknownHostAction: "redirect", UnknownHostRedirectURL: "https://example.com/"},
+		"unknown html":     {UnknownHostAction: "html", UnknownHostHTML: "<h1>No such site</h1>"},
+		"custom ports":     {HTTPPort: 8080, HTTPSPort: 8443},
+		"ban engine":       {Threat: models.ThreatSettings{EngineEnabled: true, IgnoreLAN: true, IgnoreIPs: "203.0.113.9"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gen, tmp := accessMatrixDB(t, gs)
+			out, err := gen.Generate()
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+			if err != nil {
+				t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
+			}
+		})
+	}
+}

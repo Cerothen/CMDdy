@@ -1,0 +1,13 @@
+# Caddy plugins in the prebuilt test Caddy (test/caddy/caddy-full).
+# One module per line; build.sh passes each to xcaddy as --with.
+github.com/mholt/caddy-l4
+github.com/Javex/caddy-fail2ban
+github.com/hslatman/caddy-crowdsec-bouncer/http
+github.com/hslatman/caddy-crowdsec-bouncer/layer4
+github.com/hslatman/caddy-crowdsec-bouncer/appsec
+github.com/mholt/caddy-ratelimit
+github.com/greenpau/caddy-security
+github.com/muety/caddy-remote-host
+github.com/porech/caddy-maxmind-geolocation
+github.com/corazawaf/coraza-caddy/v2
+github.com/caddy-dns/cloudflare

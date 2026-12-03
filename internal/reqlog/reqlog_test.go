@@ -102,3 +102,22 @@ func TestRecordClassifySearch(t *testing.T) {
 		t.Errorf("clear removed %d", n)
 	}
 }
+
+func TestFlushFailureKeepsRows(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.HostID = func(string) int64 { return 1 }
+	st.HandleLogLine(line(200, "/a", "203.0.113.5", ``))
+	_ = st.db.Close()
+	if err := st.Flush(); err == nil {
+		t.Skip("closed database accepted the write")
+	}
+	st.mu.Lock()
+	n := len(st.buf)
+	st.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("buffered rows after failed flush = %d, want 1", n)
+	}
+}

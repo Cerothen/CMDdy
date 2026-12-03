@@ -104,23 +104,25 @@ func Newest(rels []Release, includePre bool) *Release {
 }
 
 type version struct {
-	core [3]int
+	core [4]int
 	pre  []string
 }
 
-// parseVersion reads v1.2.3 or 1.2.3-beta.4 (build metadata after "+" is ignored).
+// parseVersion reads date versions (v2026.12.01.0512, YYYY.MM.DD.HHmm) and the older
+// semantic versions (v0.1.0 or 0.1.0-beta.4). Build metadata after "+" is ignored. Both
+// compare numerically part by part, so every date version is newer than any v0.x release.
 func parseVersion(s string) (version, bool) {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
 	s, _, _ = strings.Cut(s, "+")
 	core, pre, hasPre := strings.Cut(s, "-")
 	parts := strings.Split(core, ".")
-	if len(parts) != 3 {
+	if len(parts) != 3 && len(parts) != 4 {
 		return version{}, false
 	}
 	var v version
 	for i, p := range parts {
 		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 {
+		if err != nil || n < 0 || p == "" || strings.ContainsAny(p, "+-") {
 			return version{}, false
 		}
 		v.core[i] = n
@@ -140,8 +142,9 @@ func Valid(s string) bool {
 	return ok
 }
 
-// Compare orders two versions by semantic versioning: -1, 0 or 1. A pre-release sorts
-// before its release (1.0.0-beta.2 < 1.0.0). Unparsable versions sort first.
+// Compare orders two versions: -1, 0 or 1. Numeric parts compare in order (a missing
+// fourth part counts as 0); a pre-release suffix sorts before the plain version
+// (1.0.0-beta.2 < 1.0.0). Unparsable versions sort first.
 func Compare(a, b string) int {
 	va, okA := parseVersion(a)
 	vb, okB := parseVersion(b)
@@ -153,7 +156,7 @@ func Compare(a, b string) int {
 	case !okB:
 		return 1
 	}
-	for i := 0; i < 3; i++ {
+	for i := range va.core {
 		if c := cmpInt(va.core[i], vb.core[i]); c != 0 {
 			return c
 		}

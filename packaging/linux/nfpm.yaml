@@ -52,6 +52,18 @@ contents:
   - src: packaging/linux/sysusers.conf
     dst: /usr/lib/sysusers.d/cmddy.conf
     packager: archlinux
+  - src: packaging/linux/cmddy-update.path
+    dst: /usr/lib/systemd/system/cmddy-update.path
+    packager: rpm
+  - src: packaging/linux/cmddy-update.service
+    dst: /usr/lib/systemd/system/cmddy-update.service
+    packager: rpm
+  - src: packaging/linux/cmddy-update.path
+    dst: /usr/lib/systemd/system/cmddy-update.path
+    packager: archlinux
+  - src: packaging/linux/cmddy-update.service
+    dst: /usr/lib/systemd/system/cmddy-update.service
+    packager: archlinux
   # OpenRC (Alpine)
   - src: packaging/linux/cmddy.initd
     dst: /etc/init.d/cmddy

@@ -266,3 +266,16 @@ func (h *Host) NormalizeEndpoints(httpPort, httpsPort string) error {
 	}
 	return nil
 }
+
+// NormalizeEndpoints checks a route's upstream table and load balancing and derives
+// DestScheme, DestHost and DestPort from the enabled upstreams, like a host's.
+func (r *Route) NormalizeEndpoints() error {
+	h := Host{Type: "reverse_proxy", Upstreams: r.Upstreams, LoadBalance: r.LoadBalance,
+		DestScheme: r.DestScheme, DestHost: r.DestHost, DestPort: r.DestPort}
+	if err := h.NormalizeEndpoints("80", "443"); err != nil {
+		return err
+	}
+	r.Upstreams, r.LoadBalance = h.Upstreams, h.LoadBalance
+	r.DestScheme, r.DestHost, r.DestPort = h.DestScheme, h.DestHost, h.DestPort
+	return nil
+}

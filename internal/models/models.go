@@ -77,14 +77,17 @@ type ProxyHeaders struct {
 
 // Host represents a Caddy site/server block (HTTP/HTTPS or L4 TCP/UDP).
 type Host struct {
-	ID               int64          `json:"id"`
-	Name             string         `json:"name"`
-	Hostnames        string         `json:"hostnames"`
-	Type             string         `json:"type"` // "reverse_proxy", "static", "custom", "l4"
-	Enabled          bool           `json:"enabled"`
-	Pending          bool           `json:"pending"`
-	Color            string         `json:"color"`
-	Notes            string         `json:"notes"`
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Hostnames string `json:"hostnames"`
+	Type      string `json:"type"` // "reverse_proxy", "static", "custom", "l4"
+	Enabled   bool   `json:"enabled"`
+	Pending   bool   `json:"pending"`
+	Color     string `json:"color"`
+	Notes     string `json:"notes"`
+	// ImportNotes holds what an import (Caddyfile / Nginx Proxy Manager) could not
+	// convert, kept apart from the user's own notes.
+	ImportNotes      string         `json:"import_notes"`
 	SecurityTag      string         `json:"security_tag"`
 	Port80           bool           `json:"port_80"`
 	Port443          bool           `json:"port_443"`
@@ -112,7 +115,7 @@ type Host struct {
 	IPMatchType      string         `json:"ip_match_type"` // "", "remote_ip", "remote_ip_list"
 	IPMatchNot       bool           `json:"ip_match_not"`
 	IPMatchValues    string         `json:"ip_match_values"` // IPs/CIDRs or list file path
-	GeoIPMode        string         `json:"geoip_mode"`
+	GeoIPMode        string         `json:"geoip_mode"`      // "" = inherit the global filter, "none", "whitelist", "blacklist"
 	GeoIPCountries   string         `json:"geoip_countries"`
 	Fail2BanEnabled  bool           `json:"fail2ban_enabled"`   // block IPs in the fail2ban ban file
 	Fail2BanFile     string         `json:"fail2ban_file"`      // "" = global default ban file
@@ -125,6 +128,8 @@ type Host struct {
 	RequestLog       HostRequestLog `json:"request_log"`
 	// StatsAPI: what the statistics API shares about this host.
 	StatsAPI HostStatsAPI `json:"stats_api"`
+	// StatusPage: whether and how this host appears on the public status page.
+	StatusPage HostStatusPage `json:"status_page"`
 	// Maintenance: maintenance page, schedule and bypass addresses.
 	Maintenance HostMaintenance `json:"maintenance"`
 	// WAF: web application firewall (inherits Global Settings unless set).
@@ -181,6 +186,13 @@ type Route struct {
 	Notes string `json:"notes"`
 	// WAF: the route's firewall (inherits the host's unless set).
 	WAF WAFSettings `json:"waf"`
+	// Upstreams and LoadBalance work like the host's (several backends, load balancing,
+	// passive health). DestScheme/DestHost/DestPort mirror the enabled upstreams.
+	Upstreams   []Upstream  `json:"upstreams,omitempty"`
+	LoadBalance LoadBalance `json:"load_balance"`
+	// Health is the route's backend health check. Mode "" follows the host's check; a route
+	// whose upstreams are the host's is covered by the host's check and isn't checked again.
+	Health HostHealth `json:"health"`
 	// Disabled routes stay saved but are left out of the Caddyfile.
 	Disabled  bool      `json:"disabled"`
 	SortOrder int       `json:"sort_order"`
@@ -209,7 +221,9 @@ type ForwardAuthProvider struct {
 	TrustHeaders string `json:"trust_headers"`
 	ProxyPaths   string `json:"proxy_paths"`  // paths sent straight to the auth server on every protected host (e.g. /outpost.goauthentik.io/*)
 	HealthCheck  bool   `json:"health_check"` // check the auth server and show a "sign-in unavailable" page when it is down
-	Preset       string `json:"preset"`
+	// HealthPath is the path Caddy checks on the auth server ("" = the preset's, or passive checks only).
+	HealthPath string `json:"health_path"`
+	Preset     string `json:"preset"`
 	// LoginRedirect sends visitors the auth server answers 401 for to this URL (oauth2-proxy style).
 	LoginRedirect string `json:"login_redirect"`
 	// ExtraConfig holds extra lines for the forward_auth block (e.g. header_up X-Forwarded-Uri {uri}).
@@ -247,6 +261,44 @@ type TLSConfig struct {
 	// ACMEProfile asks Let's Encrypt for a certificate profile: "" or "classic" (90 days),
 	// "tlsserver", or "shortlived" (about 6 days). Only used with Let's Encrypt.
 	ACMEProfile string `json:"acme_profile"`
+	// RenewalWindowRatio is Caddy's renewal_window_ratio: renew when this share of a
+	// certificate's lifetime is left (0 = Caddy's default, 1/3).
+	RenewalWindowRatio float64 `json:"renewal_window_ratio"`
+	// DNSProviderID is the default DNS-01 provider (DNSProviderConfig); DNSProvider and
+	// DNSCredentials hold a copy of its type and credentials.
+	DNSProviderID int64 `json:"dns_provider_id"`
+}
+
+// CustomCert is a certificate imported from an external source (pasted or uploaded PEM).
+// Caddy can't renew it; CMDdy warns before it expires.
+type CustomCert struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	CertFile  string    `json:"cert_file"`
+	KeyFile   string    `json:"key_file"`
+	Subject   string    `json:"subject"`
+	Names     []string  `json:"names"`
+	Issuer    string    `json:"issuer"`
+	NotBefore time.Time `json:"not_before"`
+	NotAfter  time.Time `json:"not_after"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// DNSProviderConfig is one configured DNS-01 challenge provider (several can exist).
+type DNSProviderConfig struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	Provider    string    `json:"provider"`    // caddy-dns module name, e.g. cloudflare
+	Credentials string    `json:"credentials"` // JSON object of the provider's fields
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// RenewRatio is the renewal window Caddy uses: the configured ratio or its default of 1/3.
+func (t *TLSConfig) RenewRatio() float64 {
+	if t == nil || t.RenewalWindowRatio <= 0 || t.RenewalWindowRatio >= 1 {
+		return 1.0 / 3
+	}
+	return t.RenewalWindowRatio
 }
 
 // ACMEProfiles lists the Let's Encrypt profiles CMDdy offers.
@@ -272,6 +324,10 @@ type GlobalSettings struct {
 	UnknownHostRedirectURL string `json:"unknown_host_redirect_url"`
 	UnknownHostHTML        string `json:"unknown_host_html"`
 	GeoIPDBPath            string `json:"geoip_db_path"`
+	// GeoIPMode / GeoIPCountries are the global country filter every host inherits
+	// unless it sets its own ("" = off, "whitelist" or "blacklist").
+	GeoIPMode      string `json:"geoip_mode"`
+	GeoIPCountries string `json:"geoip_countries"`
 	// fail2ban (github.com/Javex/caddy-fail2ban): default ban file for hosts that enable it
 	Fail2BanFile string `json:"fail2ban_file"`
 	// CrowdSec bouncer app (github.com/hslatman/caddy-crowdsec-bouncer)
@@ -303,6 +359,8 @@ type WildcardCert struct {
 	Enabled   bool      `json:"enabled"`
 	Notes     string    `json:"notes"`
 	CreatedAt time.Time `json:"created_at"`
+	// DNSProviderID picks the DNS-01 provider (0 = the default one from the TLS settings).
+	DNSProviderID int64 `json:"dns_provider_id"`
 }
 
 // CaddyPlugin represents a Go module dependency for custom Caddy builds.
@@ -374,3 +432,46 @@ func SplitTags(s string) []string {
 
 // JoinLines normalises a multi-value field to one value per line.
 func JoinLines(vals []string) string { return strings.Join(vals, "\n") }
+
+// EffectiveGeoIP resolves a host's (or route's) country filter: "" / "inherit" use the
+// global filter, "none" turns it off. Returns the normalised mode ("whitelist" or
+// "blacklist") and the countries, or "" when no filter applies.
+func EffectiveGeoIP(mode, countries string, gs *GlobalSettings) (string, string) {
+	m := strings.ToLower(strings.TrimSpace(mode))
+	if m == "" || m == "inherit" {
+		if gs == nil {
+			return "", ""
+		}
+		m, countries = strings.ToLower(strings.TrimSpace(gs.GeoIPMode)), gs.GeoIPCountries
+	}
+	switch m {
+	case "whitelist", "allow":
+		m = "whitelist"
+	case "blacklist", "deny":
+		m = "blacklist"
+	default:
+		return "", ""
+	}
+	if strings.TrimSpace(countries) == "" {
+		return "", ""
+	}
+	return m, countries
+}
+
+// SiteListSettings choose which parts of each host the Sites & Routes list shows. The
+// selection checkbox, name, health badge and buttons are always shown.
+type SiteListSettings struct {
+	Notes       bool `json:"notes"`
+	Badges      bool `json:"badges"`
+	Ports       bool `json:"ports"`
+	Type        bool `json:"type"`
+	Destination bool `json:"destination"`
+	Stats       bool `json:"stats"`
+	// Routes lists each host's nested routes under it, with the same parts.
+	Routes bool `json:"routes"`
+}
+
+// DefaultSiteListSettings shows everything except the nested routes.
+func DefaultSiteListSettings() SiteListSettings {
+	return SiteListSettings{Notes: true, Badges: true, Ports: true, Type: true, Destination: true, Stats: true}
+}

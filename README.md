@@ -191,8 +191,8 @@ workflow exercises it on every change; "limited tests" means some unit tests but
   closed if the plugin is missing.
 - **Rate limits** (caddy-ratelimit): global zones keyed by client IP, hostname, header or path, with per-host
   overrides.
-- **"Why was this blocked?"** (Threat Blocking page and the host's Threat Blocking tab) walks a host's rules for a given IP, path and country and tells you which rule
-  decides.
+- **"Why was this blocked?"** (Dashboard widget, Threat Blocking page and request history) walks a host's rules in Caddy's order for a given IP, path, method and country (or a recorded request) and tells you which rule
+  decides, down to the backend's own response.
 
 ### Threat blocking
 
@@ -241,8 +241,9 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 - **Audit log** of changes, sign-ins and key exports.
 - **Configuration history:** every Apply is saved (last 30). View diffs and restore.
 - **Full backup:** one zip with the database, config, Caddyfile, auth and ban files, and certificates.
-- **Statistics API:** read-only JSON for Home Assistant, Grafana, Homepage or scripts, with a token, IP allow
-  list and selectable groups. Also available in **Prometheus** text format at `/api/v1/stats/metrics`.
+- **Statistics API:** `/api/stats` in the automation API (personal tokens), plus an optional global read-only
+  key with an IP allow list and selectable groups for Home Assistant, Grafana or Homepage. Also available in
+  **Prometheus** text format at `/api/stats/metrics`.
 
 ### Notifications
 
@@ -309,8 +310,8 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 
 ### Usability
 
-- **Light and dark themes:** the switch in the top bar cycles System (follows the operating system), Light and
-  Dark.
+- **Colour themes:** sixteen named light and dark themes (or System, following the operating system), picked in
+  My account and saved per user.
 - Setup guide for new installs, responsive layout from phones to desktops, collapsible sidebar, and durations
   entered as text (`90s`, `1h30m`, `30d`).
 - **Strict inputs:** ports accept only 1–65535, hostname and IP fields refuse spaces and invalid characters as you
@@ -768,7 +769,6 @@ Lookup order: `--config`, then `<datadir>/config.yaml`, then `config.yaml` next 
 | `requests_db_path` | `<datadir>/requests.db` | Request history database. |
 | `go_bin`, `xcaddy_bin` | `go`, `xcaddy` | Build tools (searched, or downloaded if missing). |
 | `ssh_bin`, `plink_bin` | empty (search) | System SSH clients for the tunnel. |
-| `stats_api_path` | `/api/v1/stats` | Path of the statistics API. |
 
 Everything else is set in the web interface and stored in the database. `config.yaml.example` is an annotated
 copy.

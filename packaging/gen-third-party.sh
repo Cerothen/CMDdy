@@ -31,6 +31,12 @@ EOF
 for m in $mods; do
   echo "| ${m%@*} | ${m#*@} |"
 done
+# Browser libraries embedded with the web UI (frontend/static/vendor, see its README).
+VENDOR="../frontend/static/vendor"
+for d in "$VENDOR"/*/; do
+  [ -f "$d/VERSION" ] || continue
+  echo "| $(basename "$d") (web UI) | $(cat "$d/VERSION") |"
+done
 echo
 
 section() { # title, dir
@@ -61,4 +67,8 @@ for m in $mods; do
   # The module cache escapes upper-case letters as !lower.
   ep="$(printf '%s' "$p" | sed 's/\([A-Z]\)/!\L\1/g')"
   section "$p $v" "$MC/$ep@$v"
+done
+for d in "$VENDOR"/*/; do
+  [ -f "$d/VERSION" ] || continue
+  section "$(basename "$d") $(cat "$d/VERSION") (web UI)" "$d"
 done

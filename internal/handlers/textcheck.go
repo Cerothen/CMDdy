@@ -20,6 +20,9 @@ func singleLine(name, v string) error {
 			return fmt.Errorf("%s contains a line break or control character", name)
 		}
 	}
+	if !caddyfile.Representable(v) {
+		return fmt.Errorf("%s can't combine a backtick (`) with a backslash before a quote or at the end", name)
+	}
 	return nil
 }
 
@@ -35,7 +38,7 @@ func singleToken(name, v string) error {
 	if strings.ContainsAny(v, "\"`") {
 		return fmt.Errorf("%s %q may not contain quotes", name, v)
 	}
-	if strings.ContainsAny(v, " \t") {
+	if strings.IndexFunc(v, unicode.IsSpace) >= 0 {
 		return fmt.Errorf("%s %q may not contain spaces", name, v)
 	}
 	if v == "{" || v == "}" || strings.HasPrefix(v, "#") || strings.HasPrefix(v, "<<") {
@@ -129,7 +132,25 @@ func validateHostText(h *models.Host) error {
 }
 
 func validateRouteText(r *models.Route) error {
+	if r.Type != "l4" {
+		if err := r.NormalizeEndpoints(); err != nil {
+			return err
+		}
+	}
+	if !validHealthMode(r.Health.Mode, true) {
+		return fmt.Errorf("unknown health check type %q", r.Health.Mode)
+	}
+	if r.Type == "reverse_proxy" {
+		if err := validateHostHealth(&r.Health, models.HealthKindRoute); err != nil {
+			return err
+		}
+	} else if r.Health.Mode != "" && r.Health.Mode != models.HealthOff {
+		return fmt.Errorf("only reverse proxy routes have their own health check")
+	}
 	checks := []error{
+		singleToken("health check target", r.Health.Target),
+		singleLine("health check expected text", r.Health.ExpectBody),
+		singleToken("health check expected status", r.Health.ExpectStatus),
 		tokensOf("path", r.PathMatcher),
 		singleToken("target host", r.DestHost),
 		singleToken("target port", r.DestPort),

@@ -6,23 +6,83 @@ The **Monitoring & Alerts** page has the tabs **Health checks**, **Notifications
 
 ![Monitoring & Alerts](screenshots/monitoring.png)
 
+## Dashboard widgets
+
+**Customize** on the dashboard adds, removes, moves and resizes widgets (saved per user in the browser).
+Besides the Caddy cards there are glance widgets in several styles:
+
+| Widget | Shows |
+| --- | --- |
+| **System at a glance** (on by default) | CPU, memory, fullest disk and uptime as tiles with meters |
+| CPU usage, Memory, Storage | gauge, ring and per-filesystem meters |
+| CPU history, Memory history, Network throughput | area and line charts over this browser session |
+| Load average, Host, CMDdy process | load per core, host details, CMDdy's own memory and goroutines |
+| Request outcomes, Backend health | donuts of the last 24 hours' requests and of health-checked backends |
+| Top sites, Certificates | bar chart by requests, segmented valid / expiring / expired meter |
+| Requests per second, Average latency, Server time, Caddy uptime | big numbers with sparklines |
+
+Host statistics come from `/api/dashboard/system`. CPU, memory, load, disks, network and uptime are read
+on Linux; Windows has all but load and network; FreeBSD (OPNsense) has CPU, memory, load and disks; macOS has
+load, total memory and disks.
+
 ## Health checks
 
-CMDdy checks each backend on a schedule:
+| Check | Run by | Passes when |
+| --- | --- | --- |
+| **TCP Connect** (default) | CMDdy | the port accepts a connection |
+| **Ping** | CMDdy | the host answers ICMP echo |
+| **HTTP Active** | Caddy (`health_uri`, `health_interval`, `health_timeout`, `health_status`, `health_header Host`) | the host's path returns the expected status |
+| **HTTP Passive** | Caddy (`fail_duration`, `max_fails`, `unhealthy_status`) | live requests don't fail |
+| **L4 Passive** | caddy-l4 `proxy` (`fail_duration`, `max_fails`) | live connections don't fail |
 
-| Check | Passes when |
+Which types a host can use depends on its kind:
+
+| Kind | Types |
 | --- | --- |
-| **TCP** | the port accepts a connection |
-| **Ping** | the host answers ICMP echo |
-| **HTTP(S)** | the URL returns the expected status, and optionally contains expected text |
+| Global default | TCP Connect (default), HTTP Passive, Ping, Off |
+| HTTP hosts | Inherit global, HTTP Active, HTTP Passive, TCP Connect, Ping, Off |
+| Layer 4 TCP hosts | Inherit global, L4 Passive, TCP Connect, Ping, Off |
+| Layer 4 UDP hosts | Off (default), L4 Passive |
+| Routes of HTTP hosts | Inherit Parent (default), HTTP Active, HTTP Passive, TCP Connect, Ping, Off |
 
-Health checks are done by CMDdy, not Caddy, so they also work for hosts behind load balancing and for Layer 4
-hosts. Results feed the dashboard, per-host uptime and notifications.
+HTTP Active is set per host because it needs the host's path (`health_uri`, required); Caddy sends the host's first
+domain as `Host` header. CMDdy reads HTTP results from Caddy's metrics, so a backend going down or coming back never
+needs a reload, and Caddy stops sending traffic to unhealthy upstreams. L4 Passive acts inside Caddy only; CMDdy
+shows no state for it. **Monitoring → Health checks → Backend health checks** holds the default type and the
+default values of each type (HTTP Active: interval, timeout, expected status; HTTP Passive, also used by L4 Passive:
+fail duration, max fails, unhealthy status; TCP Connect and Ping: interval, timeout, failures before down).
+
+A host with another proxy to the same backend address gets the same check there, because Caddy keeps one health
+result per address. A route that inherits its parent runs no check of its own; a route with its own check on the
+host's upstreams is written with a `tcp/` dial so its result stays apart from the host's.
+
+### Host, route and sign-in state
+
+| State | Meaning |
+| --- | --- |
+| **Up** | the host's backend, its routes' backends and its sign-in server are up |
+| **Partial outage** | only a route's backend is down (the rest of the site works) |
+| **Sign-in down** | the host's forward-auth server is down, so nobody can sign in |
+| **Down** | the host's own backend is down (a full outage, recorded as downtime) |
+
+A route can have its own check or inherit its parent's (no second check). These states show on the
+dashboard, the site cards, the status page and in the API (`overall`, `routes`, `auth_state` in `/api/health`).
 
 ### Backend down page
 
-After a backend has been down for a configurable time, visitors get a clean **503** page instead of a proxy
-error. CMDdy switches it on and off by writing a file the Caddyfile checks, so no reload is needed.
+Visitors get a clean **503** page instead of a proxy error. For HTTP checks Caddy shows it from its own error
+handling as soon as no upstream is healthy (or the backend doesn't answer). For TCP and ping checks it is shown
+after a configurable time; CMDdy switches it by writing a file the Caddyfile checks, so no reload is needed.
+
+The page's settings are on the **Down page and reload** card. When a page must be shown but the running
+configuration doesn't contain its switch yet, **Reload Caddy automatically when a down page needs it** decides:
+
+| Mode | What happens |
+| --- | --- |
+| `temp_caddyfile` (default) | Caddy reloads the running Caddyfile with only the page switch added; other unapplied changes stay unapplied until you apply |
+| `clean_only` | a full apply, only when no other host has unapplied changes |
+| `apply_all` (danger) | a full apply, including every other unapplied change |
+| `disabled` | no automatic reload |
 
 ## Maintenance mode
 
@@ -51,14 +111,17 @@ database with a retention period you choose. Hosts can opt out.
 
 ## Statistics API
 
-A read-only JSON API for Home Assistant, Grafana, Homepage or scripts, protected by a token and an IP allow
-list, with the groups of data you choose. It is also available in **Prometheus** text format at
-`/api/v1/stats/metrics`.
+Statistics are part of the CMDdy API at `/api/stats` (and `/api/stats/metrics` in **Prometheus** text
+format). Personal API tokens with the Dashboard scope can read them. For Home Assistant, Grafana, Homepage or
+scripts you can also turn on a global read-only key with an IP allow list: it only reads the statistics groups
+you choose and is refused by every other API endpoint.
 
 ## Status page
 
 A public page with the services you choose, under public names, shown as operational, degraded, outage or
-maintenance, with uptime. Caddy serves it as static files, so nothing of CMDdy is exposed to the internet.
+maintenance, with uptime. In Monitoring > Status page choose whether hosts are included by default (all or
+none). Each host overrides that, and sets its public name and description, in the host editor's Monitoring
+tab under **Status page**. Caddy serves it as static files, so nothing of CMDdy is exposed to the internet.
 
 ## Related
 

@@ -1,0 +1,624 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Cerothen/CMDdy/internal/models"
+)
+
+// legacySchema is a database as CMDdy created it before schema versioning: no
+// user_version, fewer columns, no foreign keys on host links.
+var legacySchema = []string{
+	`CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+		role TEXT NOT NULL DEFAULT 'viewer', created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE TABLE sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, username TEXT NOT NULL, role TEXT NOT NULL,
+		expires_at DATETIME NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE TABLE user_permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, tag TEXT NOT NULL,
+		permission TEXT NOT NULL DEFAULT 'view', FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE)`,
+	`CREATE TABLE forward_auth_providers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, url TEXT NOT NULL,
+		auth_path TEXT NOT NULL DEFAULT '/api/verify', trust_headers TEXT NOT NULL DEFAULT '',
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE TABLE basic_auth_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,
+		source_type TEXT NOT NULL DEFAULT 'inline', file_name TEXT NOT NULL DEFAULT '',
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE TABLE hosts (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		hostnames TEXT NOT NULL DEFAULT '',
+		type TEXT NOT NULL DEFAULT 'reverse_proxy',
+		enabled INTEGER NOT NULL DEFAULT 1,
+		port_80 INTEGER NOT NULL DEFAULT 1,
+		port_443 INTEGER NOT NULL DEFAULT 1,
+		custom_ports TEXT NOT NULL DEFAULT '',
+		dest_scheme TEXT NOT NULL DEFAULT 'http',
+		dest_host TEXT NOT NULL DEFAULT '',
+		dest_port TEXT NOT NULL DEFAULT '',
+		strip_prefix TEXT NOT NULL DEFAULT '',
+		prepend_prefix TEXT NOT NULL DEFAULT '',
+		websocket INTEGER NOT NULL DEFAULT 0,
+		root_dir TEXT NOT NULL DEFAULT '',
+		browse_enabled INTEGER NOT NULL DEFAULT 0,
+		custom_config TEXT NOT NULL DEFAULT '',
+		tls_mode TEXT NOT NULL DEFAULT '',
+		forward_auth_id INTEGER,
+		auth_bypass_paths TEXT NOT NULL DEFAULT '',
+		geoip_mode TEXT NOT NULL DEFAULT '',
+		geoip_countries TEXT NOT NULL DEFAULT '',
+		sort_order INTEGER NOT NULL DEFAULT 0,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`,
+	`ALTER TABLE hosts ADD COLUMN basic_auth_group_id INTEGER`,
+	`CREATE TABLE routes (id INTEGER PRIMARY KEY AUTOINCREMENT, host_id INTEGER NOT NULL, path_matcher TEXT NOT NULL DEFAULT '',
+		type TEXT NOT NULL DEFAULT 'reverse_proxy', dest_scheme TEXT NOT NULL DEFAULT 'http', dest_host TEXT NOT NULL DEFAULT '',
+		dest_port TEXT NOT NULL DEFAULT '', strip_prefix TEXT NOT NULL DEFAULT '', prepend_prefix TEXT NOT NULL DEFAULT '',
+		websocket INTEGER NOT NULL DEFAULT 0, root_dir TEXT NOT NULL DEFAULT '', browse_enabled INTEGER NOT NULL DEFAULT 0,
+		custom_config TEXT NOT NULL DEFAULT '', forward_auth_id INTEGER, auth_bypass_paths TEXT NOT NULL DEFAULT '',
+		sort_order INTEGER NOT NULL DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE)`,
+	`CREATE TABLE custom_blocks (id INTEGER PRIMARY KEY AUTOINCREMENT, host_id INTEGER NOT NULL, route_id INTEGER,
+		anchor_ref TEXT NOT NULL, line_index INTEGER NOT NULL DEFAULT 0, content TEXT NOT NULL DEFAULT '',
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE)`,
+	`CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, username TEXT NOT NULL DEFAULT 'system',
+		action TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
+
+	// Data, including rows left behind by deletes that older versions did not clean up.
+	`INSERT INTO users (id, username, password_hash, role) VALUES (1, 'alice', 'x', 'admin'), (2, 'bob', 'x', 'viewer')`,
+	`INSERT INTO sessions (id, user_id, username, role, expires_at) VALUES
+		('s-alice', 1, 'alice', 'admin', '2099-01-01'), ('s-gone', 7, 'gone', 'admin', '2099-01-01'), ('s-config', 0, 'root', 'admin', '2099-01-01')`,
+	`INSERT INTO user_permissions (user_id, tag) VALUES (2, 'web'), (9, 'orphan')`,
+	`INSERT INTO forward_auth_providers (id, name, url) VALUES (1, 'authelia', 'http://auth:9091')`,
+	`INSERT INTO basic_auth_groups (id, name) VALUES (1, 'team')`,
+	`INSERT INTO hosts (id, name, hostnames, forward_auth_id, basic_auth_group_id, dest_host) VALUES
+		(1, 'linked', 'a.example.com', 1, 1, 'app'),
+		(2, 'dangling', 'b.example.com', 99, 42, 'app'),
+		(3, 'zero', 'c.example.com', 0, NULL, 'app')`,
+	`INSERT INTO routes (id, host_id, path_matcher, dest_host) VALUES (1, 1, '/api/*', 'api'), (2, 50, '/x', 'gone')`,
+	`INSERT INTO custom_blocks (id, host_id, route_id, anchor_ref, content) VALUES
+		(1, 1, NULL, 'host', 'header X-Host 1'), (2, 1, 1, 'route', 'header X-Route 1'),
+		(3, 1, 77, 'route', 'orphan route'), (4, 50, NULL, 'host', 'orphan host')`,
+	`INSERT INTO audit_logs (username, action, created_at) VALUES ('alice', 'old', '2020-01-01 00:00:00'), ('alice', 'new', CURRENT_TIMESTAMP)`,
+}
+
+func writeLegacyDB(t *testing.T, path string) {
+	t.Helper()
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	raw.SetMaxOpenConns(1)
+	if _, err := raw.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range legacySchema {
+		if _, err := raw.Exec(s); err != nil {
+			t.Fatalf("%v\n%s", err, s)
+		}
+	}
+}
+
+func count(t *testing.T, db *DB, q string, args ...interface{}) int {
+	t.Helper()
+	var n int
+	if err := db.conn.QueryRow(q, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", q, err)
+	}
+	return n
+}
+
+func fkViolations(t *testing.T, db *DB) int {
+	t.Helper()
+	rows, err := db.conn.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		n++
+	}
+	return n
+}
+
+func tableSQL(t *testing.T, db *DB, name string) string {
+	t.Helper()
+	var s string
+	if err := db.conn.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestSchemaFreshDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fresh.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if v := db.SchemaVersion(); v != SchemaVersion {
+		t.Errorf("version %d, want %d", v, SchemaVersion)
+	}
+	if b := SchemaBackups(path); len(b) != 0 {
+		t.Errorf("a new database needs no backup: %v", b)
+	}
+	if n := count(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('trg_users_rename','trg_users_delete')`); n != 2 {
+		t.Errorf("%d user triggers, want 2", n)
+	}
+	for _, idx := range []string{"idx_routes_host", "idx_sessions_user", "idx_audit_logs_created", "idx_hosts_access_list", "idx_custom_blocks_route"} {
+		if count(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?`, idx) != 1 {
+			t.Errorf("index %s missing", idx)
+		}
+	}
+	hosts := tableSQL(t, db, "hosts")
+	for _, ref := range []string{"REFERENCES forward_auth_providers(id) ON DELETE SET NULL", "REFERENCES basic_auth_groups(id) ON DELETE SET NULL", "REFERENCES access_lists(id) ON DELETE SET NULL"} {
+		if strings.Count(hosts, ref) != 1 {
+			t.Errorf("hosts schema lacks %q:\n%s", ref, hosts)
+		}
+	}
+	if !strings.Contains(tableSQL(t, db, "custom_blocks"), "REFERENCES routes(id) ON DELETE CASCADE") {
+		t.Error("custom_blocks.route_id has no foreign key")
+	}
+	if n := fkViolations(t, db); n != 0 {
+		t.Errorf("%d foreign key violations", n)
+	}
+}
+
+func TestSchemaUpgradeLegacyDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	writeLegacyDB(t, path)
+
+	db, err := New(path)
+	if err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if v := db.SchemaVersion(); v != SchemaVersion {
+		t.Errorf("version %d, want %d", v, SchemaVersion)
+	}
+
+	// The backup is the database exactly as it was before the upgrade.
+	baks := SchemaBackups(path)
+	if len(baks) != 1 || !strings.Contains(baks[0], fmt.Sprintf(".pre-v%d-", SchemaVersion)) {
+		t.Fatalf("backups %v", baks)
+	}
+	// Windows has no Unix file modes.
+	if st, err := os.Stat(baks[0]); err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o600) {
+		t.Errorf("backup mode: %v %v", st.Mode(), err)
+	}
+	bak, err := sql.Open("sqlite", baks[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bv, bh, bcb int
+	_ = bak.QueryRow(`PRAGMA user_version`).Scan(&bv)
+	_ = bak.QueryRow(`SELECT COUNT(*) FROM hosts`).Scan(&bh)
+	_ = bak.QueryRow(`SELECT COUNT(*) FROM custom_blocks`).Scan(&bcb)
+	var hasPending int
+	_ = bak.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('hosts') WHERE name='pending'`).Scan(&hasPending)
+	bak.Close()
+	if bv != 0 || bh != 3 || bcb != 4 || hasPending != 0 {
+		t.Errorf("backup is not the old database: version=%d hosts=%d blocks=%d pending-col=%d", bv, bh, bcb, hasPending)
+	}
+
+	// Data kept, valid links kept, orphans removed or unlinked.
+	h1, err := db.GetHost(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h1.Name != "linked" || h1.DestHost != "app" || h1.ForwardAuthID == nil || *h1.ForwardAuthID != 1 || h1.BasicAuthGroupID == nil || *h1.BasicAuthGroupID != 1 {
+		t.Errorf("linked host changed: %+v", h1)
+	}
+	h2, _ := db.GetHost(2)
+	if h2.ForwardAuthID != nil || h2.BasicAuthGroupID != nil || !h2.Pending {
+		t.Errorf("dangling links not cleared: fa=%v ba=%v pending=%v", h2.ForwardAuthID, h2.BasicAuthGroupID, h2.Pending)
+	}
+	h3, _ := db.GetHost(3)
+	if h3.ForwardAuthID != nil {
+		t.Errorf("link 0 not cleared: %v", *h3.ForwardAuthID)
+	}
+	for q, want := range map[string]int{
+		`SELECT COUNT(*) FROM hosts`:                              3,
+		`SELECT COUNT(*) FROM routes`:                             1,
+		`SELECT COUNT(*) FROM routes WHERE path_matcher='/api/*'`: 1,
+		`SELECT COUNT(*) FROM custom_blocks`:                      2,
+		`SELECT COUNT(*) FROM custom_blocks WHERE id IN (1,2)`:    2,
+		`SELECT COUNT(*) FROM sessions`:                           2,
+		`SELECT COUNT(*) FROM sessions WHERE id='s-gone'`:         0,
+		`SELECT COUNT(*) FROM sessions WHERE id='s-config'`:       1,
+		`SELECT COUNT(*) FROM user_permissions`:                   1,
+		`SELECT COUNT(*) FROM users`:                              2,
+		`SELECT COUNT(*) FROM audit_logs`:                         2,
+	} {
+		if n := count(t, db, q); n != want {
+			t.Errorf("%s = %d, want %d", q, n, want)
+		}
+	}
+	if n := fkViolations(t, db); n != 0 {
+		t.Errorf("%d foreign key violations", n)
+	}
+
+	// Foreign keys are enforced now.
+	if _, err := db.conn.Exec(`DELETE FROM basic_auth_groups WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := db.GetHost(1); h.BasicAuthGroupID != nil {
+		t.Error("deleting a basic auth group did not unlink it from the host")
+	}
+	if err := db.DeleteForwardAuth(1); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := db.GetHost(1); h.ForwardAuthID != nil {
+		t.Error("deleting a forward auth provider did not unlink it")
+	}
+	if err := db.DeleteRoute(1); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT COUNT(*) FROM custom_blocks WHERE id = 2`); n != 0 {
+		t.Error("deleting a route kept its custom blocks")
+	}
+	missing := int64(12345)
+	h1, _ = db.GetHost(1)
+	h1.AccessListID = &missing
+	if err := db.UpdateHost(h1); err == nil || !strings.Contains(err.Error(), "no longer exists") {
+		t.Errorf("link to a missing access list: %v", err)
+	}
+	zero := int64(0)
+	h1.AccessListID = &zero
+	if err := db.UpdateHost(h1); err != nil {
+		t.Errorf("link 0 means none: %v", err)
+	}
+	if h, _ := db.GetHost(1); h.AccessListID != nil {
+		t.Errorf("link 0 stored as %v", *h.AccessListID)
+	}
+	al, err := db.CreateAccessList(&models.AccessList{Name: "office", DefaultAction: "deny", DenyAction: "403"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h1.AccessListID = &al
+	if err := db.UpdateHost(h1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteHost(1); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, `SELECT COUNT(*) FROM custom_blocks WHERE host_id = 1`); n != 0 {
+		t.Error("deleting a host kept its custom blocks")
+	}
+	db.Close()
+
+	// Opening again changes nothing and makes no new backup.
+	db, err = New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if v := db.SchemaVersion(); v != SchemaVersion {
+		t.Errorf("version after reopen %d", v)
+	}
+	if b := SchemaBackups(path); len(b) != 1 {
+		t.Errorf("reopen made a backup: %v", b)
+	}
+	if n := strings.Count(tableSQL(t, db, "hosts"), "REFERENCES access_lists"); n != 1 {
+		t.Errorf("hosts has %d access list foreign keys", n)
+	}
+}
+
+// An upgrade that stopped part way resumes from the stored version.
+func TestSchemaResumesPartialUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "partial.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`DROP TRIGGER trg_users_rename`, `DROP TRIGGER trg_users_delete`, `PRAGMA user_version = 2`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	db, err = New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if v := db.SchemaVersion(); v != SchemaVersion {
+		t.Errorf("version %d", v)
+	}
+	if n := count(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE 'trg_users_%'`); n != 2 {
+		t.Errorf("%d triggers after resume", n)
+	}
+	if len(SchemaBackups(path)) != 1 {
+		t.Error("no backup before resuming the upgrade")
+	}
+	if n := strings.Count(tableSQL(t, db, "hosts"), "FOREIGN KEY"); n != 3 {
+		t.Errorf("hosts has %d foreign keys, want 3 (not added twice)", n)
+	}
+}
+
+// A database used by a newer CMDdy (after a downgrade) still opens.
+func TestSchemaNewerVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "newer.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec(`PRAGMA user_version = 99`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db, err = New(path)
+	if err != nil {
+		t.Fatalf("newer schema: %v", err)
+	}
+	defer db.Close()
+	if v := db.SchemaVersion(); v != 99 {
+		t.Errorf("version changed to %d", v)
+	}
+	if b := SchemaBackups(path); len(b) != 0 {
+		t.Errorf("unexpected backup %v", b)
+	}
+}
+
+func TestSchemaFailedMigrationRollsBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fail.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.conn.Exec(`PRAGMA user_version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	saved := migrations
+	defer func() { migrations = saved }()
+	migrations = append(append([]migration(nil), saved[:2]...), migration{3, "broken", func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `CREATE TABLE half_done (id INTEGER)`); err != nil {
+			return err
+		}
+		return fmt.Errorf("boom")
+	}, false})
+	if err := db.upgradeSchema(1, true); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("err = %v", err)
+	}
+	if v := db.SchemaVersion(); v != 2 {
+		t.Errorf("version %d, want 2 (the last migration that worked)", v)
+	}
+	if n := count(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE name='half_done'`); n != 0 {
+		t.Error("the failed migration was not rolled back")
+	}
+}
+
+func TestUserRenameAndDeleteCascade(t *testing.T) {
+	db, err := New(filepath.Join(t.TempDir(), "users.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id, err := db.CreateUser("Alice", "hash", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveUserTOTP(&UserTOTP{Username: "Alice", Secret: "S", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := db.PasskeyHandle("Alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AddPasskey(&Passkey{Username: "Alice", Name: "key", RPID: "example.com", CredID: []byte("cred"), Credential: "{}"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateAPIToken(&APIToken{Username: "Alice", Name: "ci", Prefix: "cmd_", Hash: "h1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateSession(&models.Session{ID: "sess", UserID: id, Username: "Alice", Role: "admin", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	// The config.yaml admin (no users row) keeps its own rows.
+	if err := db.CreateAPIToken(&APIToken{Username: "root", Name: "cfg", Prefix: "cmd_", Hash: "h2"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A change of case only keeps everything.
+	if err := db.UpdateUser(id, "alice", "", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if tt, _ := db.GetUserTOTP("alice"); tt == nil || tt.Secret != "S" {
+		t.Fatalf("case-only rename lost two-factor: %+v", tt)
+	}
+
+	if err := db.UpdateUser(id, "carol", "", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if tt, _ := db.GetUserTOTP("carol"); tt == nil || tt.Secret != "S" || !tt.Enabled {
+		t.Errorf("two-factor did not follow the rename: %+v", tt)
+	}
+	if pk, _ := db.ListPasskeys("carol"); len(pk) != 1 {
+		t.Errorf("passkeys after rename: %d", len(pk))
+	}
+	if h, _ := db.PasskeyHandle("carol"); string(h) != string(handle) {
+		t.Error("passkey user handle did not follow the rename")
+	}
+	if tk, _ := db.ListAPITokens("carol"); len(tk) != 1 {
+		t.Errorf("tokens after rename: %d", len(tk))
+	}
+	if s, _ := db.GetSession("sess"); s == nil || s.Username != "carol" {
+		t.Errorf("session after rename: %+v", s)
+	}
+
+	// A new user with the old name inherits nothing.
+	if _, err := db.CreateUser("alice", "hash", "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	if tt, _ := db.GetUserTOTP("alice"); tt != nil {
+		t.Error("new user inherited the two-factor secret")
+	}
+	if tk, _ := db.ListAPITokens("Alice"); len(tk) != 0 {
+		t.Error("new user inherited API tokens")
+	}
+	if pk, _ := db.ListPasskeys("Alice"); len(pk) != 0 {
+		t.Error("new user inherited passkeys")
+	}
+
+	if err := db.DeleteUser(id); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]int{
+		`SELECT COUNT(*) FROM user_totp`:                         0,
+		`SELECT COUNT(*) FROM passkeys`:                          0,
+		`SELECT COUNT(*) FROM passkey_users`:                     0,
+		`SELECT COUNT(*) FROM api_tokens WHERE username='carol'`: 0,
+		`SELECT COUNT(*) FROM api_tokens WHERE username='root'`:  1,
+		`SELECT COUNT(*) FROM sessions`:                          0,
+	} {
+		if n := count(t, db, q); n != want {
+			t.Errorf("after delete %s = %d, want %d", q, n, want)
+		}
+	}
+}
+
+func TestSchemaBackupPruning(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "p.db")
+	base := time.Now().Add(-time.Hour)
+	for i := 0; i < 7; i++ {
+		p := fmt.Sprintf("%s.pre-v%d-x%d.bak", path, i, i)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ts := base.Add(time.Duration(i) * time.Minute)
+		_ = os.Chtimes(p, ts, ts)
+	}
+	pruneBackups(path, BackupsKept)
+	left := SchemaBackups(path)
+	if len(left) != BackupsKept || !strings.HasSuffix(left[0], "x6.bak") || !strings.HasSuffix(left[4], "x2.bak") {
+		t.Errorf("kept %v", left)
+	}
+}
+
+func TestRestoreConfigUnlinksMissingRecords(t *testing.T) {
+	dir := t.TempDir()
+	db, err := New(filepath.Join(dir, "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	hid, err := db.CreateHost(&models.Host{Name: "h", Hostnames: "h.example.com", Type: "reverse_proxy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(dir, "snap.db")
+	if err := db.SnapshotConfig(snap); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := sql.Open("sqlite", snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`UPDATE hosts SET access_list_id = 777 WHERE id = ?`, hid); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	if err := db.RestoreConfig(snap); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := db.GetHost(hid); h == nil || h.AccessListID != nil {
+		t.Errorf("restored host keeps a missing access list: %+v", h)
+	}
+	if n := fkViolations(t, db); n != 0 {
+		t.Errorf("%d foreign key violations after restore", n)
+	}
+}
+
+func TestPruneAuditLogs(t *testing.T) {
+	db, err := New(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.conn.Exec(`INSERT INTO audit_logs (username, action, created_at) VALUES ('a', 'old', '2020-01-01 00:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateAuditLog(&models.AuditLog{Username: "a", Action: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := db.PruneAuditLogs(time.Now().Add(-AuditRetention))
+	if err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	if _, total, _ := db.ListAuditLogs(0, 10); total != 1 {
+		t.Errorf("%d entries left", total)
+	}
+}
+
+// Migration 5 fits saved health checks to the types each host kind allows.
+func TestSchemaHealthModes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "health.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(h models.Host) int64 {
+		h.Enabled = true
+		id, err := db.CreateHost(&h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	web := mk(models.Host{Name: "web", Hostnames: "a.example.com", Type: "reverse_proxy", DestHost: "10.0.0.1", Health: models.HostHealth{Mode: "http"}})
+	keep := mk(models.Host{Name: "keep", Hostnames: "b.example.com", Type: "reverse_proxy", DestHost: "10.0.0.2", Health: models.HostHealth{Mode: "http", Target: "/ok"}})
+	l4tcp := mk(models.Host{Name: "pg", Type: "l4", L4Protocol: "tcp", DestHost: "10.0.0.3", Health: models.HostHealth{Mode: "http"}})
+	l4udp := mk(models.Host{Name: "dns", Type: "l4", L4Protocol: "udp", DestHost: "10.0.0.4", Health: models.HostHealth{Mode: "ping"}})
+	rt, err := db.CreateRoute(&models.Route{HostID: web, PathMatcher: "/api/*", Type: "reverse_proxy", DestHost: "10.0.0.5", Health: models.HostHealth{Mode: "http"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec(`UPDATE global_settings SET health_settings = ? WHERE id = 1`, `{"mode":"http","http_path":"healthz"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec(`PRAGMA user_version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	get := func(id int64) models.HostHealth {
+		h, err := db.GetHost(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.Health
+	}
+	if hh := get(web); hh.Mode != "http" || hh.Target != "/healthz" {
+		t.Errorf("web: %+v", hh)
+	}
+	if hh := get(keep); hh.Target != "/ok" {
+		t.Errorf("keep: %+v", hh)
+	}
+	if hh := get(l4tcp); hh.Mode != "tcp" {
+		t.Errorf("l4 tcp: %+v", hh)
+	}
+	if hh := get(l4udp); hh.Mode != "" {
+		t.Errorf("l4 udp: %+v", hh)
+	}
+	r, err := db.GetRoute(rt)
+	if err != nil || r.Health.Target != "/healthz" {
+		t.Errorf("route: %+v %v", r, err)
+	}
+	if gs := db.GetHealthSettings(); gs.Mode != models.HealthTCP {
+		t.Errorf("global mode %q", gs.Mode)
+	}
+}

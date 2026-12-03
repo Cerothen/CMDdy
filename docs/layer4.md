@@ -48,6 +48,45 @@ inside a single host.
 - **CrowdSec** has a Layer 4 matcher, so banned addresses are refused before a connection is proxied.
 - HTTP-only features (basic auth, forward auth, the web firewall, rate limits, GeoIP by request) do not apply.
 
+## Ports shared with HTTP sites
+
+An L4 host can listen on a port the HTTP(S) sites also use (for example SSH and RDP on 443). Two listeners can't
+bind one port, so CMDdy writes those L4 routes as a `layer4` **listener wrapper** of Caddy's HTTP server on that
+port. Each new connection is checked against the L4 matchers first; connections none of them match continue to
+the normal HTTP/TLS handling and the site blocks.
+
+```caddyfile
+{
+	servers :443 {
+		listener_wrappers {
+			layer4 {
+				@h5 ssh
+				route @h5 {
+					proxy 10.0.0.10:22
+				}
+				# Connections no route above matches continue to Caddy's HTTP/TLS handling
+			}
+			tls
+		}
+	}
+}
+```
+
+- On a shared port an L4 host (or route) needs a protocol matcher that leaves other traffic alone: SSH, RDP,
+  TLS or HTTP **with** a hostname, a regular expression, and so on. CMDdy refuses to save `any`, plain `tls` or
+  plain `http` there, because it would take every connection from the sites.
+- The other ports of the same host stay ordinary `layer4` servers.
+- UDP works the same way: on an HTTPS port (where Caddy serves HTTP/3 over QUIC) UDP L4 routes become a
+  `layer4` entry under `packet_conn_wrappers`, and flows they don't match go on to HTTP/3.
+- Because L4 matching always happens first, **Sites & Routes** lists Layer 4 hosts in their own group above the
+  HTTP(S) hosts. Hosts can be reordered only within their group.
+
+## When Caddy lacks caddy-l4
+
+L4 hosts are kept but left out of the Caddyfile. The host card says **Can't start**, the dashboard and the
+apply dialog list them under the missing plugin, and new hosts can't pick the Layer 4 type until a Caddy with
+caddy-l4 is built in the Build Center.
+
 ## Example: SSH on a public port
 
 ```caddyfile
@@ -65,6 +104,9 @@ inside a single host.
 
 In CMDdy: a Layer 4 host with **Match protocol** `ssh`, **Transport** TCP, a listener on `2222` and an upstream
 `10.0.0.9` port `22`.
+
+**Official documentation:** [caddy-l4](https://github.com/mholt/caddy-l4) (matchers, handlers and the Caddyfile
+syntax CMDdy writes for Layer 4 hosts).
 
 ## Related
 

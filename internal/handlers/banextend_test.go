@@ -1,0 +1,42 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/Cerothen/CMDdy/internal/models"
+)
+
+func TestExtendBan(t *testing.T) {
+	h, mux := routeTestServer(t)
+	ck := login(t, mux, "superadmin", "secret123")
+	post := func(body string) (int, models.Ban) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, wafReq(http.MethodPost, "/api/threat/bans", body, ck))
+		var b models.Ban
+		_ = json.Unmarshal(rec.Body.Bytes(), &b)
+		return rec.Code, b
+	}
+	code, first := post(`{"ip":"203.0.113.9","duration":3600}`)
+	if code != http.StatusCreated || first.ExpiresAt == nil {
+		t.Fatalf("ban: %d %+v", code, first)
+	}
+	code, ext := post(`{"ip":"203.0.113.9","duration":600,"extend":true}`)
+	if code != http.StatusOK || ext.ID != first.ID || ext.ExpiresAt == nil {
+		t.Fatalf("extend: %d %+v", code, ext)
+	}
+	if d := ext.ExpiresAt.Sub(*first.ExpiresAt); d < 599*time.Second || d > 601*time.Second {
+		t.Fatalf("extended by %v, want 10m", d)
+	}
+	list, _ := h.db.ActiveBans()
+	if len(list) != 1 || list[0].ExpiresAt == nil || !list[0].ExpiresAt.Equal(ext.ExpiresAt.UTC()) && list[0].ExpiresAt.Sub(*ext.ExpiresAt).Abs() > time.Second {
+		t.Fatalf("stored bans %+v", list)
+	}
+	// Extending an IP without a ban creates one.
+	if code, b := post(`{"ip":"198.51.100.4","duration":60,"extend":true}`); code != http.StatusCreated || b.ID == first.ID {
+		t.Fatalf("extend without ban: %d %+v", code, b)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -415,8 +416,7 @@ func extractToolchain(zipPath, dest string) error {
 		}
 		_, err = io.Copy(out, rc)
 		rc.Close()
-		out.Close()
-		if err != nil {
+		if err = errors.Join(err, out.Close()); err != nil {
 			return err
 		}
 	}

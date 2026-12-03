@@ -197,59 +197,17 @@ func (h *Handler) handleCleanBuild(w http.ResponseWriter, r *http.Request) {
 		IncludeToolchain bool `json:"include_toolchain"`
 	}
 	_ = decodeJSON(r, &req)
-	out := h.plugins.CleanBuildFiles(req.IncludeToolchain)
+	if h.buildRunning() {
+		middleware.ErrorResponse(w, http.StatusConflict, plugins.ErrBuildRunning.Error())
+		return
+	}
+	out, err := h.plugins.CleanBuildFiles(req.IncludeToolchain)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusConflict, err.Error())
+		return
+	}
 	h.auditLog(r, "caddy_build_clean", "Cleaned Caddy build files")
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "cleaned", "output": out})
-}
-
-func (h *Handler) handleBuildCaddy(w http.ResponseWriter, r *http.Request) {
-	req := struct {
-		Cleanup *bool `json:"cleanup"`
-	}{}
-	_ = decodeJSON(r, &req)
-	cleanup := req.Cleanup == nil || *req.Cleanup
-
-	plugs, err := h.plugins.ListPlugins()
-	if err != nil {
-		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	var modules []string
-	for _, p := range plugs {
-		if p.Enabled {
-			mod := p.ModulePath
-			if p.Version != "" {
-				mod += "@" + p.Version
-			}
-			modules = append(modules, mod)
-		}
-	}
-
-	h.auditLog(r, "caddy_build", fmt.Sprintf("Building custom Caddy with %d modules (cleanup: %v)", len(modules), cleanup))
-	res, err := h.plugins.Build(modules, cleanup)
-	if err != nil {
-		middleware.JSONResponse(w, http.StatusInternalServerError, map[string]string{"error": "Build failed: " + err.Error(), "output": res.Output})
-		return
-	}
-	h.auditLog(r, "caddy_build_complete", "Custom Caddy built: "+res.Path)
-	// With no usable Caddy before this build, start using the new one straight away.
-	activated := false
-	if !h.CaddyAvailable() {
-		if err := h.db.SetCaddyBinary(res.Name); err == nil {
-			h.useBinary(res.Path)
-			activated = true
-			_ = h.audit.LogSystem("caddy_binary_auto", "No Caddy binary was available; using new build "+res.Name)
-			go h.AutoStart()
-		}
-	}
-	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{
-		"status":    "built",
-		"activated": activated,
-		"output":    res.Output,
-		"name":      res.Name,
-		"path":      res.Path,
-		"running":   h.supervisor.Status().Running,
-	})
 }
 
 // handleEnsurePlugins adds (or re-enables) the plugins that configured features need,
@@ -302,4 +260,65 @@ func (h *Handler) handleEnsurePlugins(w http.ResponseWriter, r *http.Request) {
 		h.auditLog(r, "plugins_added", "Added to the Caddy build for configured features: "+strings.Join(added, ", "))
 	}
 	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{"added": added})
+}
+
+// installedBinary answers an upload or download: the new binary, and whether it was put
+// in use straight away (when no usable Caddy existed, e.g. during setup).
+func (h *Handler) installedBinary(w http.ResponseWriter, r *http.Request, b plugins.BuiltBinary, version, how string) {
+	h.auditLog(r, "caddy_binary_add", fmt.Sprintf("Added Caddy binary %s (%s, %s)", b.Name, how, version))
+	activated := h.activateBuild(plugins.BuildResult{Name: b.Name, Path: b.Path})
+	middleware.JSONResponse(w, http.StatusCreated, map[string]any{
+		"binary": b, "version": version, "activated": activated, "running": h.supervisor.Status().Running,
+	})
+}
+
+// handleUploadBinary stores an uploaded Caddy executable (POST /api/caddy/binaries/upload,
+// the raw file as the body). It is checked to be Caddy for this OS and CPU first.
+func (h *Handler) handleUploadBinary(w http.ResponseWriter, r *http.Request) {
+	if h.buildRunning() {
+		middleware.ErrorResponse(w, http.StatusConflict, plugins.ErrBuildRunning.Error())
+		return
+	}
+	body := http.MaxBytesReader(w, r.Body, plugins.MaxBinarySize+1)
+	b, version, err := h.plugins.InstallBinary(body, plugins.SourceUpload)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	h.installedBinary(w, r, b, version, "uploaded")
+}
+
+// handleDownloadOfficialBinary downloads a standard Caddy for this OS and CPU from
+// caddyserver.com (POST /api/caddy/binaries/download).
+func (h *Handler) handleDownloadOfficialBinary(w http.ResponseWriter, r *http.Request) {
+	if h.buildRunning() {
+		middleware.ErrorResponse(w, http.StatusConflict, plugins.ErrBuildRunning.Error())
+		return
+	}
+	b, version, err := h.plugins.DownloadOfficial(r.Context())
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	h.installedBinary(w, r, b, version, "downloaded from caddyserver.com")
+}
+
+// handleBinaryModules lists the modules of one binary (GET /api/caddy/binaries/modules?name=;
+// an empty name is the config.yaml caddy_bin).
+func (h *Handler) handleBinaryModules(w http.ResponseWriter, r *http.Request) {
+	p, err := h.binaryPathFor(r.URL.Query().Get("name"))
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if !executableExists(p) {
+		middleware.ErrorResponse(w, http.StatusNotFound, "Caddy executable not found: "+p)
+		return
+	}
+	mods, err := plugins.ModulesOf(p)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	middleware.JSONResponse(w, http.StatusOK, map[string]any{"path": p, "modules": mods})
 }

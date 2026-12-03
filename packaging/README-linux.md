@@ -61,6 +61,10 @@ journalctl -u cmddy -f
 sudo cmddy --uninstall-service                          # to remove it later (data is kept)
 ```
 
+Updates from the web UI: the .deb, .rpm and Arch packages include `cmddy-update.path`, a root helper that
+installs the release CMDdy asks for (it downloads and checks it itself), so CMDdy never needs root or sudo.
+Turn it off with `sudo systemctl mask --now cmddy-update.path`.
+
 `cmddy.service` is the same unit for installing by hand (see the comments at its top).
 
 The unit grants `CAP_NET_BIND_SERVICE` (the OpenRC script `capabilities="^cap_net_bind_service"`),

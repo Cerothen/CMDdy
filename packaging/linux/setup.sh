@@ -31,6 +31,12 @@ if [ -d "$DATA" ] && [ "$(stat -c %U "$DATA" 2>/dev/null)" != cmddy ]; then
 fi
 install -d -o cmddy -g cmddy -m 0700 "$DATA" "$DATA/home"
 install -d -o root -g cmddy -m 0750 "$ETC"
+if [ "$1" = systemd ]; then
+	# Update helper (cmddy-update.path): CMDdy drops update requests in the spool; root
+	# reports in the status folder.
+	install -d -o root -g cmddy -m 0770 /var/spool/cmddy-update
+	install -d -o root -g root -m 0755 /var/lib/cmddy-update
+fi
 if [ "$1" = openrc ]; then
 	install -d -o cmddy -g cmddy -m 0750 /var/log/cmddy
 fi

@@ -64,10 +64,30 @@ func main() {
 	httpPortFlag := flag.Int("http-port", 0, "With --init-config: the default HTTP port Caddy serves hosts on (default 80)")
 	httpsPortFlag := flag.Int("https-port", 0, "With --init-config: the default HTTPS port Caddy serves hosts on (default 443)")
 	serviceUserFlag := flag.String("service-user", "", "Account the service runs as on Linux and FreeBSD (default cmddy, created if missing)")
+	updateFlag := flag.Bool("update", false, "Download the newest release, stop the CMDdy service, install it the way CMDdy was installed (package manager or executable), start the service again, then exit")
+	updateToFlag := flag.String("update-to", "", "With --update: install this release tag instead of the newest")
+	prereleaseFlag := flag.Bool("prerelease", false, "With --update: include pre-releases")
+	applyRequestFlag := flag.Bool("apply-update-request", false, "Install the update the web UI requested through the update helper's spool folder, as root (run by the package's cmddy-update service or cron job), then exit")
 	flag.Parse()
 
 	if *versionFlag {
 		fmt.Printf("cmddy %s\n", version)
+		return
+	}
+
+	if *applyRequestFlag {
+		if err := applyUpdateRequest(); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if *updateFlag {
+		if err := updateCommand(*updateToFlag, *prereleaseFlag); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -291,7 +311,16 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	}
 	defer db.Close()
 
-	_ = db.CleanExpiredSessions()
+	// Daily upkeep: expired sign-ins and audit entries older than a year.
+	go func() {
+		for {
+			_ = db.CleanExpiredSessions()
+			if n, err := db.PruneAuditLogs(time.Now().Add(-database.AuditRetention)); err == nil && n > 0 {
+				log.Printf("pruned %d audit log entries older than %s", n, database.AuditRetention)
+			}
+			time.Sleep(24 * time.Hour)
+		}
+	}()
 	config.HardenPermissions(dataDir, cfg.LoadedFrom, cfg.DBPath, cfg.RequestsDBPath)
 
 	authSvc := auth.New(db, cfg.Username, cfg.PasswordHash)
@@ -311,6 +340,7 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	h.SetUITLS(uiTLS)
 	h.RegisterRoutes(mux)
 	h.SetConfigFile(cfg.LoadedFrom)
+	installedState(cfg, db)
 	h.SetTunnelBinaries(cfg.SSHBin, cfg.PlinkBin)
 	restartCh := make(chan struct{}, 1)
 	h.SetRestart(func() {
@@ -319,15 +349,9 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		default:
 		}
 	})
-	statsPath := strings.TrimSpace(cfg.StatsAPIPath)
-	if statsPath == "" {
-		statsPath = "/api/v1/stats"
+	if p := strings.TrimSpace(cfg.StatsAPIPath); p != "" && p != handlers.StatsAPIPath {
+		log.Printf("stats_api_path %q is no longer used: the statistics are part of the API at %s", p, handlers.StatsAPIPath)
 	}
-	if !strings.HasPrefix(statsPath, "/") || strings.ContainsAny(statsPath, " ?#") || strings.HasPrefix(statsPath, "/static/") {
-		log.Printf("stats_api_path %q is not a usable path; using /api/v1/stats", statsPath)
-		statsPath = "/api/v1/stats"
-	}
-	h.SetStatsAPIPath(statsPath)
 	if err := h.SetRequestsDB(cfg.RequestsDBPath); err != nil {
 		log.Printf("request history database %s: %v (request history is off)", cfg.RequestsDBPath, err)
 		_ = aud.LogSystem("requests_db_failed", err.Error())
@@ -365,11 +389,6 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == statsPath || r.URL.Path == statsPath+"/metrics" {
-			// Read-only statistics for other tools; authenticated with its own token.
-			h.ServeStatsAPI(w, r)
-			return
-		}
 		if r.URL.Path == "/ui-ca.crt" && uiTLS != nil && uiTLS.Auto() {
 			// The local CA that signs the web UI certificate, for adding to a trust store.
 			w.Header().Set("Content-Type", "application/x-x509-ca-cert")
@@ -432,7 +451,11 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		case <-stop:
 			log.Printf("service stop requested, shutting down...")
 		case <-restartCh:
-			log.Printf("update installed, restarting...")
+			if h.ResetRequested() {
+				log.Printf("reset to a fresh install requested, restarting...")
+			} else {
+				log.Printf("update installed, restarting...")
+			}
 			restartExe = h.Executable()
 		}
 		h.Shutdown()
@@ -445,6 +468,17 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		defer cancel()
 		if err := srv.Shutdown(ctx); err != nil {
 			log.Printf("HTTP server shutdown error: %v", err)
+		}
+		if h.ResetRequested() {
+			// Everything is stopped: delete the data (config.yaml stays) so the restart
+			// comes up as a new installation.
+			keyPath := db.KeyPath()
+			_ = db.Close()
+			if err := wipeDataDir(dataDir, []string{cfg.LoadedFrom}, []string{cfg.DBPath, cfg.RequestsDBPath, keyPath}); err != nil {
+				log.Printf("reset: some files could not be deleted: %v", err)
+			} else {
+				log.Printf("reset: data directory %s wiped", dataDir)
+			}
 		}
 	}()
 
@@ -537,4 +571,30 @@ func serveHelpFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(b)
+}
+
+// installedState records in the database, once, whether first-run setup is complete
+// and returns it. A database from before the flag counts as set up when config.yaml
+// says "installed: true" (written by v2026.12.01.2306) or it already has users or
+// hosts, so an upgrade isn't sent back through the setup wizard. A new database is not.
+func installedState(cfg *config.Config, db *database.DB) bool {
+	inst, set, err := db.Installed()
+	if err != nil {
+		log.Printf("could not read the setup state: %v", err)
+		return true // never lock an existing install into the wizard on a read error
+	}
+	if set {
+		return inst
+	}
+	inst, err = db.HasUsersOrHosts()
+	if err != nil {
+		log.Printf("could not check for an existing setup: %v", err)
+	}
+	if cfg.Installed != nil && *cfg.Installed {
+		inst = true
+	}
+	if err := db.SetInstalled(inst); err != nil {
+		log.Printf("could not save the setup state: %v", err)
+	}
+	return inst
 }

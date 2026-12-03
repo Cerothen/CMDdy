@@ -54,7 +54,7 @@ Use NPM's `data/database.sqlite` (recommended: it includes access list users), o
 | Custom locations | Routes |
 | SSL: Let's Encrypt, DNS challenge, custom certificate, Force SSL, HSTS, HTTP/2 | Certificate settings; the DNS provider and custom certificates are noted for you to set up |
 | Advanced config: `proxy_set_header`, `add_header`, `proxy_hide_header` | Request and response headers |
-| Other advanced nginx lines | Kept in the host's notes for you to review |
+| Other advanced nginx lines | Kept in the host's Record Import Information for you to review |
 | Access lists: IP allow/deny rules | An **IP access list** (first match wins, default deny) |
 | Access lists: users (from the SQLite file) | A **basic auth group** (passwords hashed with bcrypt on import) |
 | Redirection hosts | Custom hosts with a `redir` to the target, keeping the path if NPM did |
@@ -68,7 +68,7 @@ Access lists and basic auth groups with the same name as existing ones are reuse
 
 ## After importing
 
-1. Read the notes on each host and finish anything they mention.
+1. Read **Record Import Information** (host editor → Notes & Tags) on each host and finish anything they mention.
 2. Set up certificates ([Certificates and TLS](certificates-tls.md)): an ACME email, and a DNS provider if the
    source used DNS challenges.
 3. Enable the hosts and press **Apply**. The review shows the generated Caddyfile and whether Caddy accepts it.

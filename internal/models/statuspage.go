@@ -14,17 +14,56 @@ type StatusPageSettings struct {
 	Intro   string `json:"intro"`
 	// Hostname: Caddy serves the page there (empty = only the preview in CMDdy).
 	Hostname string `json:"hostname"`
-	// HostIDs: hosts shown (empty = every enabled host with a health check).
-	HostIDs []int64 `json:"host_ids"`
-	// Names: optional public names per host id (string key), instead of the host name.
-	Names       map[string]string `json:"names"`
+	// DefaultInclude: hosts without their own choice are shown ("all") or left out ("none").
+	DefaultInclude string `json:"default_include"`
+	// HostIDs and Names are the old global host list and public names. They are moved onto
+	// the hosts (Host.StatusPage) once and then stay empty.
+	HostIDs     []int64           `json:"host_ids,omitempty"`
+	Names       map[string]string `json:"names,omitempty"`
 	ShowLatency bool              `json:"show_latency"`
 	ShowUptime  bool              `json:"show_uptime"`
 }
 
+// HostStatusPage is a host's own status page settings (host editor > Monitoring).
+type HostStatusPage struct {
+	// Include: "" follows the status page default, "show" always lists the host, "hide" never does.
+	Include string `json:"include,omitempty"`
+	// Name is the public name shown instead of the host name.
+	Name string `json:"name,omitempty"`
+	// Description is a short public line shown under the name.
+	Description string `json:"description,omitempty"`
+}
+
+// Normalize trims the texts and drops unknown include values.
+func (h *HostStatusPage) Normalize() {
+	if h.Include != "show" && h.Include != "hide" {
+		h.Include = ""
+	}
+	h.Name = clip(strings.TrimSpace(h.Name), 100)
+	h.Description = clip(strings.TrimSpace(h.Description), 200)
+}
+
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// Shown reports whether the host is listed, given the page's default.
+func (h HostStatusPage) Shown(defaultInclude string) bool {
+	switch h.Include {
+	case "show":
+		return true
+	case "hide":
+		return false
+	}
+	return defaultInclude != "none"
+}
+
 // DefaultStatusPageSettings returns the defaults.
 func DefaultStatusPageSettings() StatusPageSettings {
-	return StatusPageSettings{Title: "Service status", ShowUptime: true, ShowLatency: false, HostIDs: []int64{}, Names: map[string]string{}}
+	return StatusPageSettings{Title: "Service status", DefaultInclude: "all", ShowUptime: true, ShowLatency: false}
 }
 
 // Normalized fills in defaults.
@@ -34,11 +73,8 @@ func (s StatusPageSettings) Normalized() StatusPageSettings {
 		s.Title = "Service status"
 	}
 	s.Hostname = strings.ToLower(strings.TrimSpace(s.Hostname))
-	if s.HostIDs == nil {
-		s.HostIDs = []int64{}
-	}
-	if s.Names == nil {
-		s.Names = map[string]string{}
+	if s.DefaultInclude != "none" {
+		s.DefaultInclude = "all"
 	}
 	return s
 }

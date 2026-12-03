@@ -7,7 +7,7 @@ if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 if [ "$1" = "purge" ]; then
-	rm -rf /etc/cmddy
+	rm -rf /etc/cmddy /var/spool/cmddy-update /var/lib/cmddy-update
 	if [ -d /var/lib/cmddy ]; then
 		echo "Kept /var/lib/cmddy (database and certificates). Remove it with: sudo rm -rf /var/lib/cmddy"
 	fi

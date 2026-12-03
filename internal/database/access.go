@@ -3,6 +3,8 @@ package database
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/Cerothen/CMDdy/internal/models"
 )
@@ -219,6 +221,46 @@ func (db *DB) SaveStatusPageSettings(s models.StatusPageSettings) error {
 		return db.SetPendingReload(true)
 	}
 	return nil
+}
+
+// MigrateStatusPageHosts moves the old global host list and public names of the status page
+// onto the hosts (Host.StatusPage), once. A list that named hosts becomes "none by default"
+// with those hosts shown, so the page keeps showing the same services.
+func (db *DB) MigrateStatusPageHosts() error {
+	s := db.GetStatusPageSettings()
+	if len(s.HostIDs) == 0 && len(s.Names) == 0 {
+		return nil
+	}
+	hosts, err := db.ListHosts()
+	if err != nil {
+		return err
+	}
+	listed := map[int64]bool{}
+	for _, id := range s.HostIDs {
+		listed[id] = true
+	}
+	for i := range hosts {
+		x := &hosts[i]
+		sp := x.StatusPage
+		changed := false
+		if listed[x.ID] && sp.Include == "" {
+			sp.Include, changed = "show", true
+		}
+		if n := strings.TrimSpace(s.Names[strconv.FormatInt(x.ID, 10)]); n != "" && sp.Name == "" {
+			sp.Name, changed = n, true
+		}
+		if changed {
+			if _, err := db.conn.Exec(`UPDATE hosts SET status_page_config = ? WHERE id = ?`, marshalJSON(sp), x.ID); err != nil {
+				return err
+			}
+		}
+	}
+	if len(s.HostIDs) > 0 {
+		s.DefaultInclude = "none"
+	}
+	s.HostIDs, s.Names = nil, nil
+	_, err = db.conn.Exec(`UPDATE global_settings SET status_page_settings = ? WHERE id = 1`, marshalJSON(s.Normalized()))
+	return err
 }
 
 // GetUpdateSettings returns the settings of CMDdy's own update check.

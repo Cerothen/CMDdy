@@ -2,6 +2,7 @@
 /usr/lib/cmddy/setup.sh systemd
 if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload >/dev/null 2>&1 || :
+	systemctl enable --now cmddy-update.path >/dev/null 2>&1 || :
 	if [ "$1" = 1 ]; then
 		systemctl enable --now cmddy.service >/dev/null 2>&1 || :
 		if systemctl is-active --quiet caddy.service 2>/dev/null; then

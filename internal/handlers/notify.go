@@ -34,6 +34,8 @@ func (h *Handler) wireNotifications(sup *caddy.Supervisor) {
 		what := "Backend for " + t.Name
 		if t.ID < 0 {
 			what = "Sign-in service " + t.Name
+		} else if t.RouteID > 0 {
+			what = "Route backend for " + t.Name
 		}
 		if t.State == "up" {
 			kind = models.NotifyBackendUp
@@ -45,7 +47,7 @@ func (h *Handler) wireNotifications(sup *caddy.Supervisor) {
 				kind = models.NotifyAuthDown
 			}
 		}
-		ev := notify.Event{Kind: kind, Key: fmt.Sprintf("%s:%d", kind, t.ID)}
+		ev := notify.Event{Kind: kind, Key: kind + ":" + t.Key()}
 		if t.State == "up" {
 			ev.Title = what + " is back up"
 			ev.Message = what + " is reachable again."
@@ -53,14 +55,14 @@ func (h *Handler) wireNotifications(sup *caddy.Supervisor) {
 				ev.Message += " It was down for " + roundDur(time.Since(t.Since)) + "."
 			}
 			// Let the next outage notify straight away.
-			h.notifier.Forget(fmt.Sprintf("%s:%d", downKind(t.ID), t.ID))
+			h.notifier.Forget(downKind(t.ID) + ":" + t.Key())
 		} else {
 			ev.Title = what + " is down"
 			ev.Message = what + " is not responding"
 			if t.Detail != "" {
 				ev.Message += ": " + t.Detail
 			}
-			h.notifier.Forget(fmt.Sprintf("%s:%d", upKind(t.ID), t.ID))
+			h.notifier.Forget(upKind(t.ID) + ":" + t.Key())
 		}
 		h.notifier.Notify(ev)
 	}

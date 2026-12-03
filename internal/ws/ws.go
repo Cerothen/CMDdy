@@ -26,6 +26,9 @@ type Conn struct {
 	mu     sync.Mutex
 	closed chan struct{}
 	once   sync.Once
+	// sentClose is set once a close frame went out: a second one makes browsers
+	// log "Close received after close". Guarded by mu.
+	sentClose bool
 }
 
 // SameOrigin reports whether the browser's Origin matches the requested host
@@ -152,6 +155,12 @@ func (c *Conn) readLoop() {
 func (c *Conn) writeFrame(op byte, p []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.sentClose {
+		return net.ErrClosed
+	}
+	if op == 0x8 {
+		c.sentClose = true
+	}
 	_ = c.c.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	h := []byte{0x80 | op}
 	switch n := len(p); {

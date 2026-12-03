@@ -585,15 +585,25 @@ func (s *Supervisor) Reload() error {
 	}
 
 	url := AdminBase(s.adminAPI) + "/load"
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(data))
-	if err != nil {
-		return fmt.Errorf("create reload request: %w", err)
+	client := AdminClient(s.adminAPI, 2*time.Minute)
+	// A freshly started Caddy needs a moment before its admin API listens; retry
+	// connection errors for a few seconds instead of failing the first apply.
+	deadline := time.Now().Add(adminStartupWait)
+	var resp *http.Response
+	for {
+		req, rerr := http.NewRequest(http.MethodPost, url, bytes.NewReader(data))
+		if rerr != nil {
+			return fmt.Errorf("create reload request: %w", rerr)
+		}
+		req.Header.Set("Content-Type", "text/caddyfile")
+		// Reload even when the config text is unchanged (files it reads may have changed).
+		req.Header.Set("Cache-Control", "must-revalidate")
+		resp, err = client.Do(req)
+		if err == nil || time.Now().After(deadline) || !s.Status().Running {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
-	req.Header.Set("Content-Type", "text/caddyfile")
-	// Reload even when the config text is unchanged (files it reads may have changed).
-	req.Header.Set("Cache-Control", "must-revalidate")
-
-	resp, err := AdminClient(s.adminAPI, 2*time.Minute).Do(req)
 	if err != nil {
 		return fmt.Errorf("reload request failed: %w", err)
 	}
@@ -606,6 +616,9 @@ func (s *Supervisor) Reload() error {
 
 	return nil
 }
+
+// adminStartupWait is how long Reload retries while Caddy's admin API comes up.
+var adminStartupWait = 10 * time.Second
 
 // Status returns the current state of the Caddy process.
 func (s *Supervisor) Status() models.CaddyStatus {

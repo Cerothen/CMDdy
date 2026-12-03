@@ -43,10 +43,12 @@ type certView struct {
 
 type wildcardView struct {
 	models.WildcardCert
-	Hosts   []certHostRef `json:"hosts"` // hosts whose hostnames this certificate covers
-	CertID  string        `json:"cert_id,omitempty"`
-	Expires string        `json:"expires,omitempty"`
-	Status  string        `json:"status"` // active, issued, pending, needs_dns, disabled
+	DNSProviderName string        `json:"dns_provider_name"` // "" = the default provider
+	DNSProviderType string        `json:"dns_provider_type"` // provider module used ("" = none)
+	Hosts           []certHostRef `json:"hosts"`             // hosts whose hostnames this certificate covers
+	CertID          string        `json:"cert_id,omitempty"`
+	Expires         string        `json:"expires,omitempty"`
+	Status          string        `json:"status"` // active, issued, pending, needs_dns, disabled
 }
 
 func hostRefsCovered(hosts []models.Host, names []string) []certHostRef {
@@ -97,11 +99,12 @@ func (h *Handler) handleListCerts(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tc, _ := h.db.GetTLSConfig()
-	dnsReady := tc != nil && strings.TrimSpace(tc.DNSProvider) != ""
 	wcs, _ := h.db.ListWildcardCerts()
 	wviews := []wildcardView{}
 	for _, wc := range wcs {
-		v := wildcardView{WildcardCert: wc, Hosts: hostRefsCovered(hosts, []string{"*." + wc.Domain})}
+		prov, pname := h.dnsProviderFor(wc, tc)
+		dnsReady := prov != ""
+		v := wildcardView{WildcardCert: wc, Hosts: hostRefsCovered(hosts, []string{"*." + wc.Domain}), DNSProviderName: pname, DNSProviderType: prov}
 		switch {
 		case !wc.Enabled:
 			v.Status = "disabled"
@@ -238,6 +241,26 @@ func (h *Handler) handleRenewCert(w http.ResponseWriter, r *http.Request) {
 	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{"backup": dest, "restarted": restarted})
 }
 
+// handleDeleteCert removes a certificate from Caddy's storage (DELETE /api/certs?id=).
+// It is moved to <data>/cert-backups rather than destroyed. A host that still uses it gets
+// a new one from Caddy after the next restart.
+func (h *Handler) handleDeleteCert(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	storage := h.certStorage()
+	c, err := certs.Load(storage.Dir, id)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusNotFound, "certificate not found")
+		return
+	}
+	dest, err := certs.Archive(storage.Dir, id, filepath.Join(h.dataDir, "cert-backups"))
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.auditLog(r, "cert_delete", fmt.Sprintf("Deleted %s (%s) from Caddy storage; backup in %s", c.Subject, c.ID, dest))
+	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted", "backup": dest})
+}
+
 func (h *Handler) handleDownloadCARoot(w http.ResponseWriter, r *http.Request) {
 	data, err := certs.LocalRootPEM(h.certStorage().Dir)
 	if err != nil {
@@ -275,6 +298,10 @@ func (h *Handler) handleCreateWildcard(w http.ResponseWriter, r *http.Request) {
 	}
 	wc.Domain = d
 	wc.Notes = strings.TrimSpace(wc.Notes)
+	if !h.dnsProviderExists(wc.DNSProviderID) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "unknown DNS provider")
+		return
+	}
 	id, err := h.db.CreateWildcardCert(&wc)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -296,12 +323,23 @@ func (h *Handler) handleUpdateWildcard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var wc models.WildcardCert
+	if list, err := h.db.ListWildcardCerts(); err == nil {
+		for _, x := range list {
+			if x.ID == id {
+				wc = x // fields the client leaves out keep their values
+			}
+		}
+	}
 	if err := decodeJSON(r, &wc); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	wc.ID = id
 	wc.Notes = strings.TrimSpace(wc.Notes)
+	if !h.dnsProviderExists(wc.DNSProviderID) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "unknown DNS provider")
+		return
+	}
 	if err := h.db.UpdateWildcardCert(&wc); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
@@ -316,10 +354,33 @@ func (h *Handler) handleDeleteWildcard(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
 		return
 	}
+	domain := ""
+	if list, err := h.db.ListWildcardCerts(); err == nil {
+		for _, wc := range list {
+			if wc.ID == id {
+				domain = wc.Domain
+			}
+		}
+	}
 	if err := h.db.DeleteWildcardCert(id); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	h.auditLog(r, "wildcard_delete", fmt.Sprintf("Removed wildcard certificate %d", id))
+	// ?certificate=1 also moves the issued *.domain certificate out of storage (admins only).
+	if r.URL.Query().Get("certificate") == "1" && domain != "" && isAdminReq(r) {
+		storage := h.certStorage()
+		list, _ := certs.List(storage.Dir)
+		for _, c := range list {
+			for _, n := range c.Names {
+				if strings.EqualFold(n, "*."+domain) {
+					if dest, err := certs.Archive(storage.Dir, c.ID, filepath.Join(h.dataDir, "cert-backups")); err == nil {
+						h.auditLog(r, "cert_delete", fmt.Sprintf("Deleted %s (%s) from Caddy storage; backup in %s", c.Subject, c.ID, dest))
+					}
+					break
+				}
+			}
+		}
+	}
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
 }

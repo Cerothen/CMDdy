@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Prometheus text output for the statistics API (<stats_api_path>/metrics or
+// Prometheus text output for the statistics API (/api/stats/metrics or
 // ?format=prometheus). Every number in the JSON becomes a gauge:
 //
 //	cmddy_<group>_<field>              for the global groups
