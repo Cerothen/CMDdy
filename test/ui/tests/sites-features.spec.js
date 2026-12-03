@@ -84,3 +84,29 @@ test('dashboard Backend Health keeps its filter across refreshes and opens sites
   await expect(page.locator('#dash-health tbody tr:not(.hidden)')).toHaveCount(1);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('host list: one button clears the text and feature filters', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const stamp = Date.now();
+  const id = (await api(page, 'POST', '/api/hosts', { name: `clr-${stamp}`, hostnames: `clr-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' })).data.id;
+  await page.goto('/#/sites');
+  const card = page.locator(`.site-card[data-id="${id}"]`);
+  const clear = page.locator('#sites-clear-filters');
+  await expect(card).toBeVisible();
+  await expect(clear).toBeDisabled();
+  await page.fill('#sites-filter', 'no-such-host-xyz');
+  await page.click('#sites-feat-btn');
+  await page.locator('#sites-feat input[value="routes"]').check();
+  await page.keyboard.press('Escape');
+  await expect(card).toBeHidden();
+  await expect(clear).toBeEnabled();
+  await clear.click();
+  await expect(card).toBeVisible();
+  await expect(page.locator('#sites-filter')).toHaveValue('');
+  await expect(page.locator('#sites-feat input[value="routes"]')).not.toBeChecked();
+  await expect(page.locator('#sites-feat-btn')).not.toContainText('(');
+  await expect(clear).toBeDisabled();
+  await api(page, 'DELETE', `/api/hosts/${id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
