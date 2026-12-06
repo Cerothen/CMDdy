@@ -73,8 +73,13 @@ func Download(ctx context.Context, source, dir, accountID, licenseKey string) (R
 		if strings.TrimSpace(accountID) == "" || strings.TrimSpace(licenseKey) == "" {
 			return Result{}, fmt.Errorf("a MaxMind account ID and license key are needed (free at maxmind.com)")
 		}
-		body, err := get(ctx, MaxMindURL, strings.TrimSpace(accountID), strings.TrimSpace(licenseKey))
+		id, key := strings.TrimSpace(accountID), strings.TrimSpace(licenseKey)
+		body, err := get(ctx, MaxMindURL, id, key)
 		if err != nil {
+			if strings.Contains(err.Error(), "HTTP 401") {
+				// Show what was sent (never the whole key) so a wrong or autofilled value is easy to spot.
+				return Result{}, fmt.Errorf("%w (sent account ID %q and a %d-character key ending %q)", err, id, len(key), keyTail(key))
+			}
 			return Result{}, err
 		}
 		defer body.Close()
@@ -85,6 +90,14 @@ func Download(ctx context.Context, source, dir, accountID, licenseKey string) (R
 		return Result{Path: dest, Source: SourceMaxMind, Size: n, URL: MaxMindURL}, nil
 	}
 	return Result{}, fmt.Errorf("unknown source %q", source)
+}
+
+// keyTail is the last 4 characters of a key (less for short keys).
+func keyTail(k string) string {
+	if len(k) <= 8 {
+		return ""
+	}
+	return k[len(k)-4:]
 }
 
 func get(ctx context.Context, url, user, pass string) (io.ReadCloser, error) {

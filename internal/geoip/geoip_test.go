@@ -71,6 +71,10 @@ func TestDownloadMaxMindTarGzAndAuth(t *testing.T) {
 	if _, err := Download(context.Background(), SourceMaxMind, dir, "123", "bad"); err == nil || !strings.Contains(err.Error(), "401") || !strings.Contains(err.Error(), "could not be authenticated") {
 		t.Fatalf("expected 401 error, got %v", err)
 	}
+	if _, err := Download(context.Background(), SourceMaxMind, dir, "123", "wrong-key-abcd"); err == nil ||
+		!strings.Contains(err.Error(), `account ID "123"`) || !strings.Contains(err.Error(), `14-character key ending "abcd"`) || strings.Contains(err.Error(), "wrong-key") {
+		t.Fatalf("401 error should name the account ID and key ending only, got %v", err)
+	}
 	res, err := Download(context.Background(), SourceMaxMind, dir, "123", "key")
 	if err != nil {
 		t.Fatal(err)
