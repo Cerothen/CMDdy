@@ -40,8 +40,8 @@ A route inherits its host's **Access Control** and **Threat Blocking** unless yo
 **Use access control specific to this route** on the route's Access Control tab to set different rules, for example to make
 `/admin/*` LAN only while the rest of the site is public. The firewall (WAF) can also be set per route.
 
-**Inherit from host** routes can also choose their own **Request History** recording on the Monitoring tab: the
-same as the host, off, or only chosen outcomes (for example to stop recording a noisy health endpoint).
+Every route can also choose its own **Request History** recording on the Monitoring tab: the same as the host,
+off, or only chosen outcomes (for example to stop recording a noisy health endpoint).
 
 ## Disabling a route
 

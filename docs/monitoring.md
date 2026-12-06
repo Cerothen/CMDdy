@@ -107,7 +107,7 @@ Every request with host, client IP, country, method, path, status, size, time, u
 outcome (permitted, or blocked and by what). Blocked requests also record how they were rejected, for example
 `fail2ban · connection closed` or `access list default · 403 Forbidden`; a closed connection is shown as a block,
 not a server error. Search it, chart it, and export CSV or JSONL. It is kept in its own database with a retention
-period you choose. Hosts, and "Inherit from host" routes, can choose what they record.
+period you choose. Hosts and routes can choose what they record.
 
 ![Request history](screenshots/request-history.png)
 

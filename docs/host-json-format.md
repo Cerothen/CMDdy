@@ -301,7 +301,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `auth_bypass_paths` | string | `""` | **Deprecated**, not shown in the UI. Paths that skip the route's `forward_auth_id`. |
 | `health` | HostHealth | `{}` | Route backend check (`reverse_proxy` routes only). `mode: ""` = Inherit Parent: the route uses the host's check and gets no check of its own. Otherwise `http` (needs `target` as `health_uri`; Host header = the host's first domain), `http_passive`, `tcp`, `ping` or `off`. Same fields/limits as §4.6; `down_page` is ignored (the host's page covers routes). |
 | `waf` | WAFSettings | `{}` | Inherits the host's unless set (§4.7). |
-| `request_log` | `{ "mode": "", "categories": [] }` | `{}` | `inherit` routes: the route's own request history choice. `mode`: `""` (same as the host), `off`, `custom` (only the listed categories, as on the host). Overrides the host's choice, including a host set to `off`. |
+| `request_log` | `{ "mode": "", "categories": [] }` | `{}` | The route's own request history choice (HTTP routes). `mode`: `""` (same as the host), `off`, `custom` (only the listed categories, as on the host). Overrides the host's choice, including a host set to `off`. |
 | `access_override` | bool | false | Use `access` instead of the host's access control for this route (§8.4). Ignored on disabled and `l4` routes. |
 | `access` | RouteAccess | `{}` | See §8.4. |
 | `l4_protocol`, `l4_matcher`, `l4_sni`, `l4_alpn`, `l4_regex_pattern`, `l4_regex_count`, `l4_proxy_protocol` | | | For `l4` routes, same meaning as on the host (§4.8). Set `l4_protocol` to the host's. |
