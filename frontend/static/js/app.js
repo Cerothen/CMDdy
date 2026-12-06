@@ -2775,7 +2775,6 @@
             <p id="dash-status-detail" class="muted">Checking status...</p>
           </div>
           <div class="btn-row">
-            ${opts.refresh ? refreshSelectorHtml('dash-refresh') : ''}
             ${editable ? `<button type="button" id="btn-caddy-start" class="btn btn-primary btn-sm">Start Caddy</button>
               <button type="button" id="btn-caddy-reload" class="btn btn-secondary btn-sm">Apply &amp; Reload</button>` : ''}
             ${fullControl ? '<button type="button" id="btn-caddy-stop" class="btn btn-danger btn-sm">Stop Caddy</button>' : ''}
@@ -2896,65 +2895,66 @@
   // (width in twelfths, height in pixels or automatic). The layout is kept per user in this browser.
   const statCard = (label, id, sub, subId) => `<div class="stat-card"><div class="stat-label">${label}</div><div class="stat-value" id="${id}">${id.startsWith('metric') ? '0' : '–'}</div><div class="stat-sub"${subId ? ` id="${subId}"` : ''}>${sub}</div></div>`;
   const DASH_WIDGETS = [
-    { id: 'supervisor', title: 'Caddy Supervisor', w: 12, html: () => supervisorCardHtml({ refresh: true, setup: true }) },
-    { id: 'live', title: 'Live Traffic', w: 12, html: () => `<div class="card" id="dash-live-card"><div class="card-header"><div><h3>Live Traffic</h3><p class="muted small" id="live-status">Connecting...</p></div></div><div class="stat-tiles st-tiles" id="live-tiles"></div></div>` },
-    { id: 'live-rps', title: 'Requests per Second (Live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Requests per Second</h3></div><div id="live-rps-box"></div></div>' },
-    { id: 'live-bw', title: 'Bandwidth (Live)', w: 6, html: () => '<div class="card"><div class="card-header"><h3>Bandwidth</h3></div><div id="live-bw-box"></div></div>' },
-    { id: 'health', title: 'Backend Health', w: 12, html: () => `<div class="card" id="dash-health-card"><div class="card-header"><div><h3>Backend Health</h3>
+    { id: 'supervisor', group: 'Caddy', title: 'Caddy Supervisor', w: 12, html: () => supervisorCardHtml({ refresh: true, setup: true }) },
+    { id: 'live', group: 'Traffic', title: 'Live Traffic', w: 12, off: true, html: () => `<div class="card" id="dash-live-card"><div class="card-header"><div><h3>Live Traffic</h3><p class="muted small" id="live-status">Connecting...</p></div></div><div class="stat-tiles st-tiles" id="live-tiles"></div></div>` },
+    { id: 'live-rps', group: 'Traffic', title: 'Requests per Second (Live)', w: 6, off: true, html: () => '<div class="card"><div class="card-header"><h3>Requests per Second</h3></div><div id="live-rps-box"></div></div>' },
+    { id: 'live-bw', group: 'Traffic', title: 'Bandwidth (Live)', w: 6, off: true, html: () => '<div class="card"><div class="card-header"><h3>Bandwidth</h3></div><div id="live-bw-box"></div></div>' },
+    { id: 'health', group: 'Health', title: 'Backend Health', w: 12, html: () => `<div class="card" id="dash-health-card"><div class="card-header"><div><h3>Backend Health</h3>
         <p class="muted">Every health-checked backend and sign-in server, with outages in the last 24 hours.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/monitoring/health">Health settings</a></div><div id="dash-health"><p class="muted">Loading...</p></div></div>` },
-    { id: 'm-requests', title: 'Total Requests', w: 3, html: () => statCard('Total Requests', 'metric-requests', '– req/s', 'metric-rps') },
-    { id: 'm-conns', title: 'Active Connections', w: 3, html: () => statCard('Active Connections', 'metric-conns', 'Open upstream connections') },
-    { id: 'm-inflight', title: 'In-Flight Requests', w: 3, html: () => statCard('In-Flight Requests', 'metric-inflight', 'Currently processing') },
-    { id: 'm-bandwidth', title: 'Bandwidth Served', w: 3, html: () => statCard('Bandwidth Served', 'metric-bandwidth', 'In: 0 B / Out: 0 B', 'metric-bw-detail') },
-    { id: 'x-hosts', title: 'Hosts', w: 3, html: () => statCard('Hosts', 'dx-hosts', '&nbsp;', 'dx-hosts-sub') },
-    { id: 'x-req', title: 'Requests (24 H)', w: 3, html: () => statCard('Requests (24 H, History)', 'dx-req', '&nbsp;', 'dx-req-sub') },
-    { id: 'x-lat', title: 'Response Time (24 H)', w: 3, html: () => statCard('Response Time (24 H)', 'dx-lat', '&nbsp;', 'dx-lat-sub') },
-    { id: 'x-cert', title: 'Certificates', w: 3, html: () => statCard('Certificates', 'dx-cert', '&nbsp;', 'dx-cert-sub') },
-    { id: 'tunnel', title: 'SSH Tunnel', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-card"><div class="card-header">
+    { id: 'm-requests', group: 'Traffic', title: 'Total Requests', w: 3, off: true, html: () => statCard('Total Requests', 'metric-requests', '– req/s', 'metric-rps') },
+    { id: 'm-conns', group: 'Traffic', title: 'Active Connections', w: 3, off: true, html: () => statCard('Active Connections', 'metric-conns', 'Open upstream connections') },
+    { id: 'm-inflight', group: 'Traffic', title: 'In-Flight Requests', w: 3, off: true, html: () => statCard('In-Flight Requests', 'metric-inflight', 'Currently processing') },
+    { id: 'm-bandwidth', group: 'Traffic', title: 'Bandwidth Served', w: 3, off: true, html: () => statCard('Bandwidth Served', 'metric-bandwidth', 'In: 0 B / Out: 0 B', 'metric-bw-detail') },
+    { id: 'x-hosts', group: 'Sites & Certificates', title: 'Hosts', w: 3, off: true, html: () => statCard('Hosts', 'dx-hosts', '&nbsp;', 'dx-hosts-sub') },
+    { id: 'x-req', group: 'Traffic', title: 'Requests (24 H)', w: 3, off: true, html: () => statCard('Requests (24 H, History)', 'dx-req', '&nbsp;', 'dx-req-sub') },
+    { id: 'x-lat', group: 'Traffic', title: 'Response Time (24 H)', w: 3, off: true, html: () => statCard('Response Time (24 H)', 'dx-lat', '&nbsp;', 'dx-lat-sub') },
+    { id: 'x-cert', group: 'Sites & Certificates', title: 'Certificates', w: 3, off: true, html: () => statCard('Certificates', 'dx-cert', '&nbsp;', 'dx-cert-sub') },
+    { id: 'tunnel', group: 'SSH Tunnel', title: 'SSH Tunnel', w: 12, off: true, html: () => `<div class="card hidden" id="dash-tunnel-card"><div class="card-header">
         <div><h3>SSH Tunnel</h3><p class="muted" id="dash-tunnel-sub">Reverse tunnel to the public server.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a></div><div id="dash-tunnel"></div></div>` },
-    { id: 'threats', title: 'Threat Blocking', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Threat Blocking</h3>
+    { id: 'threats', group: 'Security', title: 'Threat Blocking', w: 12, off: true, html: () => `<div class="card"><div class="card-header"><div><h3>Threat Blocking</h3>
         <p class="muted">fail2ban bans made by CMDdy and CrowdSec decisions.</p></div>
         <a class="btn btn-secondary btn-sm" href="#/threats">Manage bans</a></div><div id="dash-threats"><p class="muted">Loading...</p></div></div>` },
-    { id: 'why-blocked', title: 'Why Was This Blocked?', w: 12, html: () => `<div class="card" id="dash-why-card"><div class="card-header"><div><h3>Why Was This Blocked?</h3>
+    { id: 'why-blocked', group: 'Security', title: 'Why Was This Blocked?', w: 12, off: true, html: () => `<div class="card" id="dash-why-card"><div class="card-header"><div><h3>Why Was This Blocked?</h3>
         <p class="muted small">Simulate a request against the current rules: enter a hostname, client IP and optionally a path and method.</p></div></div>
         ${requestTesterHtml('dw-why', true)}</div>` },
-    { id: 'perf', title: 'Caddy Performance', w: 12, html: () => perfCardHtml() },
-    { id: 'top-sites', title: 'Top Sites', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Top Sites</h3>
+    { id: 'perf', group: 'Caddy', title: 'Caddy Performance', w: 12, off: true, html: () => perfCardHtml() },
+    { id: 'top-sites', group: 'Traffic', title: 'Top Sites', w: 12, off: true, html: () => `<div class="card"><div class="card-header"><div><h3>Top Sites</h3>
         <p class="muted">Counted from Caddy's access logs since CMDdy started.</p></div>
         ${canEditGlobal() ? '<button type="button" id="btn-reset-stats" class="btn btn-secondary btn-sm">Reset counters</button>' : ''}</div>
         <div id="dash-top-sites" class="top-grid"><p class="muted">Loading...</p></div></div>` },
-    { id: 'servers', title: 'Per-Server Telemetry', w: 12, html: () => `<div class="card"><div class="card-header"><h3>Per-Server Telemetry</h3></div>
+    { id: 'servers', group: 'Caddy', title: 'Per-Server Telemetry', w: 12, off: true, html: () => `<div class="card"><div class="card-header"><h3>Per-Server Telemetry</h3></div>
         <div class="table-wrap"><table><thead><tr><th>Server</th><th>Requests</th><th>Connections</th><th>In-flight</th><th>Bytes read</th><th>Bytes written</th></tr></thead>
         <tbody id="per-service-body"><tr><td colspan="6" class="muted">Loading metrics...</td></tr></tbody></table></div></div>` },
-    { id: 'binary', title: 'Caddy Binary', w: 12, html: () => `<div class="card"><div class="card-header"><div><h3>Caddy Binary</h3>
+    { id: 'binary', group: 'Caddy', title: 'Caddy Binary', w: 12, off: true, html: () => `<div class="card"><div class="card-header"><div><h3>Caddy Binary</h3>
         <p class="muted">Read once each time the Caddy process starts.</p></div></div><div id="dash-binary"><p class="muted">Loading...</p></div></div>` },
-    { id: 'logs', title: 'Live Caddy Logs', w: 12, html: () => logsCardHtml() },
-    { id: 'tunnel-log', title: 'SSH Tunnel Log', w: 12, html: () => `<div class="card hidden" id="dash-tunnel-log-card"><div class="card-header">
+    { id: 'logs', group: 'Caddy', title: 'Live Caddy Logs', w: 12, off: true, html: () => logsCardHtml() },
+    { id: 'tunnel-log', group: 'SSH Tunnel', title: 'SSH Tunnel Log', w: 12, off: true, html: () => `<div class="card hidden" id="dash-tunnel-log-card"><div class="card-header">
         <div><h3>SSH Tunnel Log</h3><p class="muted">Output of the SSH client (passwords are hidden).</p></div>
         <div class="checkbox-row"><label class="toggle-label"><input type="checkbox" id="chk-tn-log-scroll" checked> Auto-Scroll</label>
           <a class="btn btn-secondary btn-sm" href="#/settings/tunnel">Tunnel settings</a></div></div>
         <pre class="log-viewer" id="dash-tunnel-log"></pre></div>` },
-    // Host system and glance widgets (see renderGlanceWidgets). off: hidden until added.
-    { id: 'sys-glance', title: 'System at a Glance', w: 12, html: () => gw('sys-glance', 'System at a Glance', '<div class="gl-tiles" data-g="sys-glance"></div>') },
-    { id: 'sys-cpu', title: 'CPU Usage (Gauge)', w: 4, off: true, html: () => gw('sys-cpu', 'CPU Usage', '<div data-g="sys-cpu" class="gl-center"></div>') },
-    { id: 'sys-mem', title: 'Memory (Ring)', w: 4, off: true, html: () => gw('sys-mem', 'Memory', '<div data-g="sys-mem" class="gl-center"></div>') },
-    { id: 'sys-disk', title: 'Storage Space', w: 4, off: true, html: () => gw('sys-disk', 'Storage', '<div data-g="sys-disk"></div>') },
-    { id: 'sys-cpu-chart', title: 'CPU History (Area Chart)', w: 6, off: true, html: () => gw('sys-cpu-chart', 'CPU History', '<div data-g="sys-cpu-chart"></div>') },
-    { id: 'sys-mem-chart', title: 'Memory History (Area Chart)', w: 6, off: true, html: () => gw('sys-mem-chart', 'Memory History', '<div data-g="sys-mem-chart"></div>') },
-    { id: 'sys-net', title: 'Network Throughput (Line Chart)', w: 6, off: true, html: () => gw('sys-net', 'Network Throughput', '<div data-g="sys-net"></div>') },
-    { id: 'sys-load', title: 'Load Average (Bars)', w: 4, off: true, html: () => gw('sys-load', 'Load Average', '<div data-g="sys-load"></div>') },
-    { id: 'sys-info', title: 'Host Information', w: 4, off: true, html: () => gw('sys-info', 'Host', '<div data-g="sys-info"></div>') },
-    { id: 'sys-proc', title: 'CMDdy Process', w: 4, off: true, html: () => gw('sys-proc', 'CMDdy Process', '<div data-g="sys-proc"></div>') },
-    { id: 'g-req-donut', title: 'Request Outcomes (Donut, 24 H)', w: 4, off: true, html: () => gw('g-req-donut', 'Request Outcomes (24 H)', '<div data-g="g-req-donut" class="gl-center"></div>') },
-    { id: 'g-top-bars', title: 'Top Sites (Bar Chart)', w: 6, off: true, html: () => gw('g-top-bars', 'Top Sites by Requests', '<div data-g="g-top-bars"></div>') },
-    { id: 'g-health-donut', title: 'Backend Health (Donut)', w: 4, off: true, html: () => gw('g-health-donut', 'Backend Health', '<div data-g="g-health-donut" class="gl-center"></div>') },
-    { id: 'g-certs', title: 'Certificate Status (Meter)', w: 4, off: true, html: () => gw('g-certs', 'Certificates', '<div data-g="g-certs"></div>') },
-    { id: 'g-rps', title: 'Requests per Second (Big Number)', w: 4, off: true, html: () => gw('g-rps', 'Requests per Second', '<div data-g="g-rps"></div>') },
-    { id: 'g-latency', title: 'Average Latency (Big Number)', w: 4, off: true, html: () => gw('g-latency', 'Average Latency', '<div data-g="g-latency"></div>') },
-    { id: 'g-clock', title: 'Server Clock', w: 3, off: true, html: () => gw('g-clock', 'Server Time', '<div data-g="g-clock" class="gl-center"></div>') },
-    { id: 'g-caddy-up', title: 'Caddy Uptime', w: 3, off: true, html: () => gw('g-caddy-up', 'Caddy', '<div data-g="g-caddy-up" class="gl-center"></div>') },
+    // Host system and glance widgets (see renderGlanceWidgets). off: hidden until added (the
+    // default dashboard shows Caddy, the host and backend health). group: Add Widget list.
+    { id: 'sys-glance', group: 'Host System', title: 'System at a Glance', w: 12, html: () => gw('sys-glance', 'System at a Glance', '<div class="gl-tiles" data-g="sys-glance"></div>') },
+    { id: 'sys-cpu', group: 'Host System', title: 'CPU Usage (Gauge)', w: 4, off: true, html: () => gw('sys-cpu', 'CPU Usage', '<div data-g="sys-cpu" class="gl-center"></div>') },
+    { id: 'sys-mem', group: 'Host System', title: 'Memory (Ring)', w: 4, off: true, html: () => gw('sys-mem', 'Memory', '<div data-g="sys-mem" class="gl-center"></div>') },
+    { id: 'sys-disk', group: 'Host System', title: 'Storage Space', w: 4, off: true, html: () => gw('sys-disk', 'Storage', '<div data-g="sys-disk"></div>') },
+    { id: 'sys-cpu-chart', group: 'Host System', title: 'CPU History (Area Chart)', w: 6, off: true, html: () => gw('sys-cpu-chart', 'CPU History', '<div data-g="sys-cpu-chart"></div>') },
+    { id: 'sys-mem-chart', group: 'Host System', title: 'Memory History (Area Chart)', w: 6, off: true, html: () => gw('sys-mem-chart', 'Memory History', '<div data-g="sys-mem-chart"></div>') },
+    { id: 'sys-net', group: 'Host System', title: 'Network Throughput (Line Chart)', w: 6, off: true, html: () => gw('sys-net', 'Network Throughput', '<div data-g="sys-net"></div>') },
+    { id: 'sys-load', group: 'Host System', title: 'Load Average (Bars)', w: 4, off: true, html: () => gw('sys-load', 'Load Average', '<div data-g="sys-load"></div>') },
+    { id: 'sys-info', group: 'Host System', title: 'Host Information', w: 4, html: () => gw('sys-info', 'Host', '<div data-g="sys-info"></div>') },
+    { id: 'sys-proc', group: 'Host System', title: 'CMDdy Process', w: 4, off: true, html: () => gw('sys-proc', 'CMDdy Process', '<div data-g="sys-proc"></div>') },
+    { id: 'g-req-donut', group: 'Traffic', title: 'Request Outcomes (Donut, 24 H)', w: 4, off: true, html: () => gw('g-req-donut', 'Request Outcomes (24 H)', '<div data-g="g-req-donut" class="gl-center"></div>') },
+    { id: 'g-top-bars', group: 'Traffic', title: 'Top Sites (Bar Chart)', w: 6, off: true, html: () => gw('g-top-bars', 'Top Sites by Requests', '<div data-g="g-top-bars"></div>') },
+    { id: 'g-health-donut', group: 'Health', title: 'Backend Health (Donut)', w: 4, off: true, html: () => gw('g-health-donut', 'Backend Health', '<div data-g="g-health-donut" class="gl-center"></div>') },
+    { id: 'g-certs', group: 'Sites & Certificates', title: 'Certificate Status (Meter)', w: 4, off: true, html: () => gw('g-certs', 'Certificates', '<div data-g="g-certs"></div>') },
+    { id: 'g-rps', group: 'Traffic', title: 'Requests per Second (Big Number)', w: 4, off: true, html: () => gw('g-rps', 'Requests per Second', '<div data-g="g-rps"></div>') },
+    { id: 'g-latency', group: 'Traffic', title: 'Average Latency (Big Number)', w: 4, off: true, html: () => gw('g-latency', 'Average Latency', '<div data-g="g-latency"></div>') },
+    { id: 'g-clock', group: 'Host System', title: 'Server Clock', w: 3, off: true, html: () => gw('g-clock', 'Server Time', '<div data-g="g-clock" class="gl-center"></div>') },
+    { id: 'g-caddy-up', group: 'Caddy', title: 'Caddy Uptime', w: 3, off: true, html: () => gw('g-caddy-up', 'Caddy', '<div data-g="g-caddy-up" class="gl-center"></div>') },
   ];
   // A glance widget's card: its body is filled by renderGlanceWidgets.
   function gw(id, title, body) { return `<div class="card gl-card" id="gw-${id}"><div class="card-header"><h3>${esc(title)}</h3></div>${body}</div>`; }
@@ -3084,7 +3084,14 @@
     const refreshAddList = () => {
       const sel = document.getElementById('dash-add');
       const hidden = layout.filter((x) => x.hidden);
-      sel.innerHTML = `<option value="">${hidden.length ? 'Add widget...' : 'All widgets shown'}</option>${hidden.map((x) => opt(x.id, DASH_WIDGETS.find((d) => d.id === x.id).title, '')).join('')}`;
+      // Grouped alphabetically, with the widgets of each group in alphabetical order.
+      const byGroup = {};
+      hidden.forEach((x) => {
+        const d = DASH_WIDGETS.find((w) => w.id === x.id);
+        (byGroup[d.group || 'Other'] = byGroup[d.group || 'Other'] || []).push(d);
+      });
+      const cmp = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+      sel.innerHTML = `<option value="">${hidden.length ? 'Add widget...' : 'All widgets shown'}</option>${Object.keys(byGroup).sort(cmp).map((g) => `<optgroup label="${esc(g)}">${byGroup[g].sort((a, b) => cmp(a.title, b.title)).map((d) => opt(d.id, d.title, '')).join('')}</optgroup>`).join('')}`;
       sel.disabled = !hidden.length;
     };
     refreshAddList();
@@ -3174,6 +3181,7 @@
       <div class="dash-toolbar" id="dash-toolbar">
         <select id="dash-add" class="input-sm dash-edit-only" aria-label="Add widget"></select>
         <button type="button" id="dash-reset" class="btn btn-secondary btn-sm dash-edit-only">Reset layout</button>
+        ${refreshSelectorHtml('dash-refresh')}
         <button type="button" id="dash-edit" class="btn btn-secondary btn-sm" title="Add, remove, move and resize dashboard widgets">Customize</button>
       </div>
       <div class="grid-stack dash-grid" id="dash-grid">${layout.filter((x) => !x.hidden).map(dashWidgetHtml).join('')}</div>
