@@ -25,7 +25,8 @@ You set:
 - **Counting window** and **maximum failures**;
 - **Ban length**, and longer bans for repeat offenders;
 - a **whitelist**, and **never ban LAN** addresses;
-- whether bans cover every host or only the host where the failures happened.
+- whether bans cover every host or only the host where the failures happened;
+- what banned clients get: the **connection closed** (default) or **403 Forbidden**.
 
 Hosts can override the rules. An **external ban file** written by the classic fail2ban daemon can be used too.
 The fail2ban tab lists active bans with the time left, unban and manual ban buttons, ban history, and addresses
@@ -40,7 +41,9 @@ ban file).
 [CrowdSec](https://www.crowdsec.net) shares decisions about malicious addresses. Point CMDdy at your CrowdSec
 Local API (URL and bouncer key) and turn on **CrowdSec** per host. HTTP hosts use the HTTP handler, Layer 4 hosts
 the L4 matcher. The tab has a connection test, the decision list, an IP lookup, adding and removing decisions,
-and whitelists.
+and whitelists. **Blocked Clients Get** chooses **403 Forbidden** (default) or **connection closed** for HTTP
+hosts; closing the connection needs caddy-crowdsec-bouncer v0.13 or later (CMDdy turns on its
+`enable_caddy_error` option and closes the connection in each host's `handle_errors`).
 
 **Official documentation:** [CrowdSec documentation](https://docs.crowdsec.net/) (installing the agent and Local
 API, creating a bouncer key with `cscli bouncers add`, scenarios and blocklists) and

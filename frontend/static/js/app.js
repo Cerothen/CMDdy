@@ -8542,6 +8542,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-group"><label>Longest Ban for Repeat Offenders</label>
               ${durField('ts-maxban', ts.max_ban_time || 0, { unit: 'm', zero: 'no doubling', max: 31536000, placeholder: '0 = no doubling' })}
               <p class="muted small">Each new ban of the same IP doubles the ban length up to this limit.</p></div>
+            <div class="form-group"><label>Banned Clients Get</label>
+              <select id="ts-f2b-resp">${opt('abort', 'Connection closed', ts.fail2ban_response || 'abort')}${opt('403', '403 Forbidden', ts.fail2ban_response)}</select></div>
           </div>
           <div class="form-row">
             <div class="form-group"><label>Never Ban These IPs <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges, one per line." aria-label="More information" aria-expanded="false">&#9432;</button></label>
@@ -8575,6 +8577,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <input type="password" id="ts-cs-pass" value="${esc(ts.crowdsec_machine_password || '')}" autocomplete="new-password"></div>
             <div class="form-group"><label>Default Ban Length <button type="button" class="info-btn" data-info="For bans made in CMDdy." aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <select id="ts-cs-dur">${CS_DURATIONS.map(([v, l]) => opt(v, l, ts.crowdsec_ban_duration || '4h')).join('')}</select></div>
+            <div class="form-group"><label>Blocked Clients Get <button type="button" class="info-btn" data-info="Closing the connection needs CrowdSec bouncer v0.13 or later." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+              <select id="ts-cs-resp">${opt('403', '403 Forbidden', ts.crowdsec_response || '403')}${opt('abort', 'Connection closed', ts.crowdsec_response)}</select></div>
           </div>
           <div class="form-group"><label>Never Block These IPs <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges CrowdSec never blocks, one per line." aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <textarea id="ts-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ts.crowdsec_ignore_ips || '')}</textarea>
@@ -8754,12 +8758,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       policy: readPolicy(main, 'tp'),
       ban_scope: document.getElementById('ts-scope').value,
       max_ban_time: readDur(main, 'ts-maxban'),
+      fail2ban_response: document.getElementById('ts-f2b-resp').value,
       ignore_ips: document.getElementById('ts-ignore').value.trim(),
       ignore_lan: document.getElementById('ts-ignore-lan').checked,
       crowdsec_machine_id: document.getElementById('ts-cs-machine').value.trim(),
       crowdsec_machine_password: document.getElementById('ts-cs-pass').value,
       crowdsec_ignore_ips: document.getElementById('ts-cs-ignore').value.trim(),
       crowdsec_ban_duration: document.getElementById('ts-cs-dur').value,
+      crowdsec_response: document.getElementById('ts-cs-resp').value,
       maxmind_account_id: document.getElementById('ts-mm-id').value.trim(),
       maxmind_license_key: document.getElementById('ts-mm-key').value.trim(),
     });

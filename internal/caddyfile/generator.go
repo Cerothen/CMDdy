@@ -1773,8 +1773,17 @@ func writeCrowdSecGlobal(gs *models.GlobalSettings, hosts ...[]models.Host) stri
 	if t := strings.TrimSpace(gs.CrowdSecTickerInterval); t != "" {
 		b.WriteString("\t\tticker_interval " + quoteIfNeeded(t) + "\n")
 	}
+	if crowdSecAbort(gs) {
+		// Blocks become Caddy errors so each host's handle_errors can close the connection.
+		b.WriteString("\t\tenable_caddy_error\n")
+	}
 	b.WriteString("\t}")
 	return b.String()
+}
+
+// crowdSecAbort reports whether CrowdSec blocks close the connection instead of answering 403.
+func crowdSecAbort(gs *models.GlobalSettings) bool {
+	return gs != nil && models.BlockResponse(gs.Threat.CrowdSecResponse, "403") == "abort"
 }
 
 // writeAccessControl emits fail2ban, CrowdSec, LAN-only, remote_ip / remote_ip_list (allow or NOT/deny) and GeoIP rules.
@@ -1820,7 +1829,7 @@ func (g *Generator) writeAccessControl(buf *strings.Builder, host *models.Host, 
 				buf.WriteString(indent + "}\n")
 			}
 			buf.WriteString(indent + "log_append " + name + " cmddy_block fail2ban\n")
-			buf.WriteString(indent + "abort " + name + "\n")
+			buf.WriteString(indent + denyDirective(models.BlockResponse(ts.Fail2BanResponse, "abort"), name) + "\n")
 		}
 	}
 	if host.CrowdSecEnabled && !f.CrowdSec {

@@ -183,7 +183,9 @@ func (g *Generator) writeErrorHandling(buf *strings.Builder, host *models.Host, 
 	gs := g.db.GetHealthSettings()
 	auth := usesForwardAuth(host, routes)
 	backend := health.CaddyPageFor(host, gs)
-	if !auth && !backend {
+	glob, _ := g.db.GetGlobalSettings()
+	csAbort := host.CrowdSecEnabled && g.feat().CrowdSec && crowdSecConfigured(glob) && crowdSecAbort(glob)
+	if !auth && !backend && !csAbort {
 		return
 	}
 	dir := health.PageDir(g.dataDir)
@@ -198,6 +200,12 @@ func (g *Generator) writeErrorHandling(buf *strings.Builder, host *models.Host, 
 	}
 	pushSrc(buf, hl+" > Monitoring tab > Backend down page; sign-in unavailable page (Caddy health checks)")
 	buf.WriteString(in + "handle_errors {\n")
+	if csAbort {
+		buf.WriteString(in2 + "# CrowdSec ban decision: close the connection (Threat Blocking > CrowdSec response)\n")
+		buf.WriteString(in2 + "@cmddy_crowdsec_abort vars crowdsec.remediation ban captcha\n")
+		buf.WriteString(in2 + "log_append @cmddy_crowdsec_abort <cmddy_block crowdsec\n")
+		buf.WriteString(in2 + "abort @cmddy_crowdsec_abort\n")
+	}
 	if auth {
 		buf.WriteString(in2 + "# The sign-in server is down (Caddy's health check of its internal proxy)\n")
 		buf.WriteString(in2 + "@cmddy_auth_down vars " + authInFlightVar + " true\n")
