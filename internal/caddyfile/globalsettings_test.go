@@ -144,3 +144,23 @@ func TestRouteRequestLogTag(t *testing.T) {
 		t.Errorf("only the route with its own choice should be tagged")
 	}
 }
+
+// TestGeoIPResponse checks the country filter answers 403 by default and can close the connection.
+func TestGeoIPResponse(t *testing.T) {
+	gen, _ := accessMatrixDB(t, models.GlobalSettings{GeoIPMode: "blacklist", GeoIPCountries: "CN"})
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "respond @cmddy_geoblock \"Forbidden\" 403\n") || strings.Contains(out, "abort @cmddy_geoblock") {
+		t.Fatalf("default GeoIP response should be 403")
+	}
+	ts := models.DefaultThreatSettings()
+	ts.GeoIPResponse = "abort"
+	if err := gen.db.SaveThreatSettings(ts, false); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ = gen.Render(); !strings.Contains(out, "abort @cmddy_geoblock\n") || strings.Contains(out, "respond @cmddy_geoblock") {
+		t.Errorf("GeoIP response abort not written:\n%s", out)
+	}
+}

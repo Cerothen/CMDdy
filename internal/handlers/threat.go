@@ -149,6 +149,7 @@ func (h *Handler) handleSaveThreatSettings(w http.ResponseWriter, r *http.Reques
 	}
 	ts.Fail2BanResponse = models.BlockResponse(ts.Fail2BanResponse, "abort")
 	ts.CrowdSecResponse = models.BlockResponse(ts.CrowdSecResponse, "403")
+	ts.GeoIPResponse = models.BlockResponse(ts.GeoIPResponse, "403")
 	ts.CrowdSecBanDuration = strings.TrimSpace(ts.CrowdSecBanDuration)
 	if ts.CrowdSecBanDuration == "" {
 		ts.CrowdSecBanDuration = "4h"
@@ -161,10 +162,17 @@ func (h *Handler) handleSaveThreatSettings(w http.ResponseWriter, r *http.Reques
 	ts.MaxMindAccountID = strings.TrimSpace(ts.MaxMindAccountID)
 	// Whitelists and the engine switch are written into the Caddyfile.
 	caddyfileChanged := ts.IgnoreIPs != prev.IgnoreIPs || ts.IgnoreLAN != prev.IgnoreLAN ||
-		ts.CrowdSecIgnoreIPs != prev.CrowdSecIgnoreIPs || ts.EngineEnabled != prev.EngineEnabled
+		ts.CrowdSecIgnoreIPs != prev.CrowdSecIgnoreIPs || ts.EngineEnabled != prev.EngineEnabled ||
+		ts.Fail2BanResponse != prev.Fail2BanResponse || ts.CrowdSecResponse != prev.CrowdSecResponse
 	if err := h.db.SaveThreatSettings(ts, caddyfileChanged); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if ts.GeoIPResponse != prev.GeoIPResponse {
+		// Any host can use the country filter (globally or its own).
+		caddyfileChanged = true
+		_ = h.db.SetPendingReload(true)
+		_ = h.db.MarkAllHostsPending()
 	}
 	h.threat.Refresh()
 	h.auditLog(r, "threat_settings_update", fmt.Sprintf("Updated threat blocking settings (max retry %d, window %ds, ban %ds, scope %s)",
