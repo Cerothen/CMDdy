@@ -7,6 +7,21 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.06.2024] - 2026-12-06
+
+### Added
+- 403 or connection-close response for fail2ban and CrowdSec blocks.
+- Trusted proxies setting for Caddy.
+- Request history options on "Inherit from host" routes.
+- OPNsense package for FreeBSD 15.
+
+### Changed
+- Blocked requests record how they were rejected.
+- Clearer MaxMind 401 error; MaxMind fields ignored by password managers.
+
+### Fixed
+- Aborted blocked requests no longer counted as 5xx server errors.
+
 ## [2026.12.06.0649] - 2026-12-06
 
 ### Added
