@@ -10,9 +10,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ## [2026.12.06.2039] - 2026-12-06
 
 ### Added
-- 403 or connection-close response for fail2ban and CrowdSec blocks.
+- 403 or connection-close response for fail2ban, CrowdSec and GeoIP blocks.
 - Trusted proxies setting for Caddy.
-- Request history options on "Inherit from host" routes.
+- Request history options on every route.
 - OPNsense package for FreeBSD 15.
 
 ### Changed
