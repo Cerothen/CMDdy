@@ -818,6 +818,14 @@ func checkSecurityText(in *models.SecurityConfig) error {
 // normalizeRouteAccess checks and tidies a route's own access control the same way a
 // host's is (the values are written into the Caddyfile).
 func normalizeRouteAccess(rt *models.Route) error {
+	switch rt.RequestLog.Mode {
+	case "", "off", "custom":
+	default:
+		rt.RequestLog.Mode = ""
+	}
+	if rt.RequestLog.Mode != "custom" {
+		rt.RequestLog.Categories = nil
+	}
 	if !rt.AccessOverride {
 		return nil
 	}

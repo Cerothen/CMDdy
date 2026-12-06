@@ -1630,6 +1630,11 @@ func (g *Generator) writeRouteBlock(buf *strings.Builder, host *models.Host, rou
 			buf.WriteString(in + "# " + sanitizeComment(l) + "\n")
 		}
 	}
+	if route.RequestLog.Mode != "" && route.ID > 0 {
+		// The route has its own request history choice: tag its requests (early, so
+		// requests its access control rejects are tagged too).
+		fmt.Fprintf(buf, "%slog_append <cmddy_route %d\n", in, route.ID)
+	}
 	buf.WriteString(pre)
 	if strip != "" && route.Type != "reverse_proxy" {
 		buf.WriteString(fmt.Sprintf("%suri strip_prefix %s\n", in, strip))

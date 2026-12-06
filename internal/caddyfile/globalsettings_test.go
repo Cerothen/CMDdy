@@ -60,6 +60,11 @@ func accessMatrixDB(t *testing.T, gs models.GlobalSettings) (*Generator, string)
 	route(models.Route{HostID: r, PathMatcher: "/admin/*", SortOrder: 2, AccessOverride: true,
 		Access: models.RouteAccess{ForwardAuthID: &fa, IPMatchType: "remote_ip", IPMatchValues: "10.0.0.0/8", Fail2BanEnabled: true}})
 	route(models.Route{HostID: r, PathMatcher: "/waf/*", SortOrder: 3, WAF: models.WAFSettings{Mode: "block"}})
+	inh := models.Route{HostID: r, PathMatcher: "/quiet/*", Type: models.RouteTypeInherit, SortOrder: 4,
+		RequestLog: models.HostRequestLog{Mode: "custom", Categories: []string{"permitted"}}}
+	if _, err := db.CreateRoute(&inh); err != nil {
+		t.Fatal(err)
+	}
 	mk(models.Host{Name: "ForwardAuth", Hostnames: "fa.example.com", ForwardAuthID: &fa, AuthBypassPaths: "/public/*"})
 	mk(models.Host{Name: "IPAllow", Hostnames: "ip.example.com", IPMatchType: "remote_ip", IPMatchValues: "192.0.2.0/24"})
 	mk(models.Host{Name: "IPDeny", Hostnames: "ipdeny.example.com", IPMatchType: "remote_ip", IPMatchValues: "192.0.2.1", IPMatchNot: true})
@@ -120,5 +125,22 @@ func TestTrustedProxies(t *testing.T) {
 	gen, _ = accessMatrixDB(t, models.GlobalSettings{})
 	if out, _ = gen.Render(); strings.Contains(out, "trusted_proxies static") {
 		t.Errorf("no trusted proxies expected")
+	}
+}
+
+// TestRouteRequestLogTag checks an inherit route with its own request history choice
+// tags its requests for the request history.
+func TestRouteRequestLogTag(t *testing.T) {
+	gen, _ := accessMatrixDB(t, models.GlobalSettings{})
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := strings.Index(out, "handle /quiet/* {")
+	if i < 0 || !strings.Contains(out[i:i+200], "log_append <cmddy_route ") {
+		t.Errorf("inherit route not tagged:\n%s", out)
+	}
+	if strings.Count(out, "<cmddy_route ") != 1 {
+		t.Errorf("only the route with its own choice should be tagged")
 	}
 }

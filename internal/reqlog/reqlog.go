@@ -58,6 +58,8 @@ type Store struct {
 	Settings func() models.RequestLogSettings
 	// HostConfig returns the host's request history choice and whether CrowdSec is on for it.
 	HostConfig func(id int64) (models.HostRequestLog, bool)
+	// RouteConfig returns a route's own request history choice (Mode "" = follow the host).
+	RouteConfig func(id int64) models.HostRequestLog
 	// HostID maps a request hostname to a host id (0 = not a configured host).
 	HostID func(host string) int64
 	// Country looks up an IP's ISO country code ("" when unknown).
@@ -134,8 +136,9 @@ type logLine struct {
 	RawUp       any `json:"cmddy_up"`
 	LogUpMs     any `json:"cmddy_upms"`
 	RawUser     any `json:"cmddy_user"`
+	RawRoute    any `json:"cmddy_route"`
 
-	LogBlock, LogRule, LogEvent, LogAuth, LogCrowdSec, LogUp, LogUser string `json:"-"`
+	LogBlock, LogRule, LogEvent, LogAuth, LogCrowdSec, LogUp, LogUser, LogRoute string `json:"-"`
 }
 
 func loose(v any) string {
@@ -253,7 +256,7 @@ func (s *Store) HandleLogLine(line string) {
 		return
 	}
 	l.LogBlock, l.LogRule, l.LogEvent, l.LogAuth = loose(l.RawBlock), loose(l.RawRule), loose(l.RawEvent), loose(l.RawAuth)
-	l.LogCrowdSec, l.LogUp, l.LogUser = loose(l.RawCrowdSec), loose(l.RawUp), loose(l.RawUser)
+	l.LogCrowdSec, l.LogUp, l.LogUser, l.LogRoute = loose(l.RawCrowdSec), loose(l.RawUp), loose(l.RawUser), loose(l.RawRoute)
 	set := models.DefaultRequestLogSettings()
 	if s.Settings != nil {
 		set = s.Settings().Normalized()
@@ -267,16 +270,28 @@ func (s *Store) HandleLogLine(line string) {
 		hostID = s.HostID(host)
 	}
 	cats := set.Categories
-	crowdsec := false
+	crowdsec, off := false, false
 	if hostID > 0 && s.HostConfig != nil {
 		hc, cs := s.HostConfig(hostID)
 		crowdsec = cs
 		switch hc.Mode {
 		case "off":
-			return
+			off = true
 		case "custom":
 			cats = hc.Categories
 		}
+	}
+	// A route with its own choice (log_append cmddy_route) overrides the host's.
+	if id, err := strconv.ParseInt(l.LogRoute, 10, 64); err == nil && id > 0 && s.RouteConfig != nil {
+		switch rc := s.RouteConfig(id); rc.Mode {
+		case "off":
+			off = true
+		case "custom":
+			off, cats = false, rc.Categories
+		}
+	}
+	if off {
+		return
 	}
 	cat, reason := classify(&l, crowdsec)
 	if !wants(cats, cat) {

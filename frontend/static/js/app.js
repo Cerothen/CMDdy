@@ -5965,6 +5965,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const hostAccess = accessOf(host);
     // Override starts from the host's settings, so switching it on changes nothing until edited.
     const startAccess = r.access_override && r.access ? r.access : hostAccess;
+    const rq = r.request_log || { mode: '', categories: [] };
+    const hostRq = host.request_log || { mode: '', categories: [] };
     const html = `
       <div class="tabs" id="route-modal-tabs">
         <button type="button" class="tab-btn" data-tab="general">General</button>
@@ -6034,6 +6036,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <p class="muted rt-section" data-type="static">Static file routes are served by Caddy itself, so they have no upstream to health-check.</p>
           <p class="muted rt-section" data-type="custom">Custom directive routes aren't health-checked; the host's check still applies.</p>
           <p class="muted rt-section" data-type="inherit">This route uses the host's target, so the host's health check covers it.</p>
+          <fieldset class="fieldset rt-section" data-type="inherit">
+            <legend>Request History</legend>
+            <div class="form-group"><label for="r-rq-mode">Record Requests to This Route</label>
+              <select id="r-rq-mode">
+                ${opt('', `Same as the host (${hostRq.mode === 'off' ? 'off' : (hostRq.mode === 'custom' ? 'only chosen outcomes' : 'global setting')})`, rq.mode)}
+                ${opt('off', 'Off: never record this route', rq.mode)}
+                ${opt('custom', 'Only these outcomes', rq.mode)}
+              </select></div>
+            <div class="r-rq-custom">${reqCatChecks('rrq', rq.mode === 'custom' ? rq.categories : (hostRq.mode === 'custom' ? hostRq.categories : undefined))}</div>
+          </fieldset>
         </div>
         <div class="tab-pane" data-pane="notes">
           <fieldset class="fieldset"><legend>Notes</legend>
@@ -6056,6 +6068,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const sync = () => ov.$$('.rt-section').forEach((sct) => sct.classList.toggle('hidden', sct.dataset.type !== $('#r-type').value));
     $('#r-type').onchange = sync;
     sync();
+    const syncRQ = () => $('.r-rq-custom').classList.toggle('hidden', $('#r-rq-mode').value !== 'custom');
+    $('#r-rq-mode').onchange = syncRQ;
+    syncRQ();
     bindLB(ov.el, 'rl');
     const rUps = bindRouteUpstreams(ov, r);
     bindRouteHealth(ov.el, host);
@@ -6093,6 +6108,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
         custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
         forward_auth_id: null, auth_bypass_paths: '', waf: readWAF(ov.el, 'rw'),
+        request_log: v('#r-type') === 'inherit' ? { mode: v('#r-rq-mode'), categories: readCats(ov.el, 'rrq') } : { mode: '', categories: [] },
       };
       if (payload.type === 'inherit') Object.assign(payload, { upstreams: [], dest_host: '', dest_port: '', strip_prefix: '', prepend_prefix: '', root_dir: '', custom_config: '' });
       try {

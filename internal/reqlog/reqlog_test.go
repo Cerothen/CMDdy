@@ -121,3 +121,37 @@ func TestFlushFailureKeepsRows(t *testing.T) {
 		t.Fatalf("buffered rows after failed flush = %d, want 1", n)
 	}
 }
+
+// TestRouteRequestLog checks a route's own request history choice overrides its host's.
+func TestRouteRequestLog(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	set := models.DefaultRequestLogSettings()
+	st.Settings = func() models.RequestLogSettings { return set }
+	st.HostID = func(string) int64 { return 7 }
+	st.HostConfig = func(int64) (models.HostRequestLog, bool) { return models.HostRequestLog{Mode: "off"}, false }
+	st.RouteConfig = func(id int64) models.HostRequestLog {
+		switch id {
+		case 5:
+			return models.HostRequestLog{Mode: "custom", Categories: []string{"permitted"}}
+		case 6:
+			return models.HostRequestLog{Mode: "off"}
+		}
+		return models.HostRequestLog{}
+	}
+	st.HandleLogLine(line(200, "/host-off", "203.0.113.5", ``))
+	st.HandleLogLine(line(200, "/route5", "203.0.113.5", `,"cmddy_route":5`))
+	st.HandleLogLine(line(404, "/route5-404", "203.0.113.5", `,"cmddy_route":5`))
+	st.HandleLogLine(line(200, "/route6", "203.0.113.5", `,"cmddy_route":"6"`))
+	st.HandleLogLine(line(200, "/route9", "203.0.113.5", `,"cmddy_route":9`))
+	rows, total, err := st.Search(Filter{Sort: "ts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || rows[0].Path != "/route5" {
+		t.Fatalf("want only /route5 recorded, got %d rows: %+v", total, rows)
+	}
+}

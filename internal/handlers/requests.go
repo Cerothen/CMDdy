@@ -24,6 +24,7 @@ type reqHostCache struct {
 	mu     sync.Mutex
 	at     time.Time
 	byID   map[int64]models.Host
+	routes map[int64]models.HostRequestLog // routes with their own request history choice
 	geo    *maxminddb.Reader
 	geoMod time.Time
 	geoAt  time.Time
@@ -45,14 +46,27 @@ func (h *Handler) SetRequestsDB(path string) error {
 		if c.byID == nil || time.Since(c.at) > 30*time.Second {
 			c.at = time.Now()
 			c.byID = map[int64]models.Host{}
+			c.routes = map[int64]models.HostRequestLog{}
 			if hosts, err := h.db.ListHosts(); err == nil {
 				for _, x := range hosts {
 					c.byID[x.ID] = x
+					rs, _ := h.db.ListRoutesByHost(x.ID)
+					for _, r := range rs {
+						if r.RequestLog.Mode != "" {
+							c.routes[r.ID] = r.RequestLog
+						}
+					}
 				}
 			}
 		}
 		x := c.byID[id]
 		return x.RequestLog, x.CrowdSecEnabled
+	}
+	// Routes are only asked about after their host (HostConfig fills the cache).
+	st.RouteConfig = func(id int64) models.HostRequestLog {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.routes[id]
 	}
 	st.Country = func(ip string) string {
 		p := net.ParseIP(ip)
