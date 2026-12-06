@@ -544,6 +544,9 @@ func (db *DB) migrate() error {
 	if err := addColumnIfMissing(tx, "host_stats", "down_reqs", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(tx, "host_stats", "ws_reqs", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	for _, c := range [][2]string{
 		{"proxy_paths", "TEXT NOT NULL DEFAULT ''"},
 		{"health_check", "INTEGER NOT NULL DEFAULT 1"},

@@ -27,21 +27,24 @@ type StatRow struct {
 	HcFail   int64
 	HcMsSum  float64
 	DownReqs int64 // requests answered while the backend was down (not counted as errors)
+	// WSReqs are WebSocket (upgraded) connections. Their duration is the connection's
+	// lifetime, so they are left out of DurSumMs and DurMaxMs.
+	WSReqs int64
 }
 
-const statUpsert = `INSERT INTO host_stats (host_id, res, ts, requests, s2xx, s3xx, s4xx, s5xx, dropped, bytes_out, bytes_in, dur_sum_ms, dur_max_ms, hc_ok, hc_fail, hc_ms_sum, down_reqs)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+const statUpsert = `INSERT INTO host_stats (host_id, res, ts, requests, s2xx, s3xx, s4xx, s5xx, dropped, bytes_out, bytes_in, dur_sum_ms, dur_max_ms, hc_ok, hc_fail, hc_ms_sum, down_reqs, ws_reqs)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(host_id, res, ts) DO UPDATE SET
 		requests = requests + excluded.requests, s2xx = s2xx + excluded.s2xx, s3xx = s3xx + excluded.s3xx,
 		s4xx = s4xx + excluded.s4xx, s5xx = s5xx + excluded.s5xx, dropped = dropped + excluded.dropped,
 		bytes_out = bytes_out + excluded.bytes_out, bytes_in = bytes_in + excluded.bytes_in,
 		dur_sum_ms = dur_sum_ms + excluded.dur_sum_ms, dur_max_ms = MAX(dur_max_ms, excluded.dur_max_ms),
 		hc_ok = hc_ok + excluded.hc_ok, hc_fail = hc_fail + excluded.hc_fail, hc_ms_sum = hc_ms_sum + excluded.hc_ms_sum,
-		down_reqs = down_reqs + excluded.down_reqs`
+		down_reqs = down_reqs + excluded.down_reqs, ws_reqs = ws_reqs + excluded.ws_reqs`
 
 func statArgs(r StatRow) []interface{} {
 	return []interface{}{r.HostID, r.Res, r.TS, r.Requests, r.S2xx, r.S3xx, r.S4xx, r.S5xx, r.Dropped,
-		r.BytesOut, r.BytesIn, r.DurSumMs, r.DurMaxMs, r.HcOK, r.HcFail, r.HcMsSum, r.DownReqs}
+		r.BytesOut, r.BytesIn, r.DurSumMs, r.DurMaxMs, r.HcOK, r.HcFail, r.HcMsSum, r.DownReqs, r.WSReqs}
 }
 
 // AddStats adds the rows' counts to the stored buckets.
@@ -62,7 +65,7 @@ func (db *DB) AddStats(rows []StatRow) error {
 	return tx.Commit()
 }
 
-const statCols = `host_id, res, ts, requests, s2xx, s3xx, s4xx, s5xx, dropped, bytes_out, bytes_in, dur_sum_ms, dur_max_ms, hc_ok, hc_fail, hc_ms_sum, down_reqs`
+const statCols = `host_id, res, ts, requests, s2xx, s3xx, s4xx, s5xx, dropped, bytes_out, bytes_in, dur_sum_ms, dur_max_ms, hc_ok, hc_fail, hc_ms_sum, down_reqs, ws_reqs`
 
 func scanStats(rows interface {
 	Next() bool
@@ -72,7 +75,7 @@ func scanStats(rows interface {
 	for rows.Next() {
 		var r StatRow
 		if err := rows.Scan(&r.HostID, &r.Res, &r.TS, &r.Requests, &r.S2xx, &r.S3xx, &r.S4xx, &r.S5xx, &r.Dropped,
-			&r.BytesOut, &r.BytesIn, &r.DurSumMs, &r.DurMaxMs, &r.HcOK, &r.HcFail, &r.HcMsSum, &r.DownReqs); err != nil {
+			&r.BytesOut, &r.BytesIn, &r.DurSumMs, &r.DurMaxMs, &r.HcOK, &r.HcFail, &r.HcMsSum, &r.DownReqs, &r.WSReqs); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -146,6 +149,7 @@ func (db *DB) CondenseStats(from, to string, before int64, align func(int64) int
 		m.HcFail += r.HcFail
 		m.HcMsSum += r.HcMsSum
 		m.DownReqs += r.DownReqs
+		m.WSReqs += r.WSReqs
 	}
 	for _, k := range order {
 		if _, err := tx.Exec(statUpsert, statArgs(*merged[k])...); err != nil {

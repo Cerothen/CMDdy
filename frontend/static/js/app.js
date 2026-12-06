@@ -9981,7 +9981,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="stat-card"><div class="stat-label">Requests</div><div class="stat-value">${formatNum(t.requests || 0)}</div><div class="stat-sub">peak ${formatNum(peak)} ${esc(per)}${t.down_reqs ? ` · ${formatNum(t.down_reqs)} during outages` : ''}</div></div>
         <div class="stat-card"><div class="stat-label">Errors</div><div class="stat-value">${esc(pct(errRate))}</div><div class="stat-sub">${formatNum(t.s4xx || 0)} client (4xx) · ${formatNum(t.s5xx || 0)} server (5xx)</div></div>
         <div class="stat-card"><div class="stat-label">Bandwidth</div><div class="stat-value">${formatBytes((t.bytes_out || 0) + (t.bytes_in || 0))}</div><div class="stat-sub">Out ${formatBytes(t.bytes_out)} · In ${formatBytes(t.bytes_in)}</div></div>
-        <div class="stat-card"><div class="stat-label">Response time</div><div class="stat-value">${formatMs(t.avg_ms || 0)}</div><div class="stat-sub">average · slowest ${formatMs(t.max_ms || 0)}</div></div>
+        <div class="stat-card"><div class="stat-label">Response time</div><div class="stat-value">${formatMs(t.avg_ms || 0)}</div><div class="stat-sub">average · slowest ${formatMs(t.max_ms || 0)}${t.ws_reqs ? ' · WebSockets excluded' : ''}</div></div>
+        <div class="stat-card"><div class="stat-label">Open WebSockets</div><div class="stat-value">${d.ws_open === null || d.ws_open === undefined ? '–' : formatNum(d.ws_open)}</div><div class="stat-sub">${d.ws_open === null || d.ws_open === undefined ? 'not reported by this Caddy version' : 'connections to the upstreams'} · ${formatNum(t.ws_reqs || 0)} logged in this period</div></div>
         <div class="stat-card"><div class="stat-label">Backend uptime</div><div class="stat-value">${t.uptime === null || t.uptime === undefined ? '–' : esc(pct(t.uptime))}</div>
           <div class="stat-sub">${hasHealth ? `${outages} outage(s) · down ${esc(durText(downMs / 1000))}${t.hc_avg_ms ? ` · check ${esc(formatMs(t.hc_avg_ms))}` : ''}` : 'no health checks in this period'}</div></div>
       </div>
@@ -10001,7 +10002,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="st-chart"><h4>Backend Uptime <span class="muted small">share of passing health checks ${esc(per)}</span></h4>${hasHealth ? timeChart('ch-up', b, res, [
           { value: (x) => x.uptime, label: 'Uptime', color: CH.good, type: 'line' }], (v) => `${Math.round(v)}%`, { title: 'Uptime', max: 100, height: 130 }) : '<p class="muted small">Turn on a health check for this host (Health tab in the host editor) to track uptime.</p>'}</div>
       </div>
-      <div class="st-lists">
+      <div class="settings-tabs st-list-tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-stl="main">Outages &amp; Errors</button>
+        <button type="button" class="tab-btn" data-stl="ws">WebSockets${(d.ws_conns || []).length ? ` <span class="badge badge-muted">${(d.ws_conns || []).length}</span>` : ''}</button></div>
+      <div class="st-lists hidden" data-stl-pane="ws">
+        <div class="top-card st-ws-card"><h4>WebSocket Connections ${infoHtml('From the access log, newest first. Caddy logs a WebSocket when it closes (newer versions when it opens); the open count comes from Caddy metrics.')}</h4>${(d.ws_conns || []).length ? `<div class="table-wrap"><table><thead><tr><th>Client IP</th><th>Path</th><th>Duration</th><th>Logged</th></tr></thead><tbody>${d.ws_conns.map((c) => `<tr><td class="mono">${esc(c.client_ip || '')}</td><td class="mono small">${esc(c.path || '')}</td><td>${esc(durText(c.seconds || 0))}</td><td>${timeHtml(c.logged_at, relTime(c.logged_at))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No WebSocket connections logged since CMDdy started.</p>'}</div>
+      </div>
+      <div class="st-lists" data-stl-pane="main">
         <div class="top-card"><h4>Backend Outages</h4>${events.length ? `<ul class="thr-ul">${events.slice(0, 15).map((e) => `<li><span>${e.state === 'down' ? '<span class="badge badge-danger">Down</span>' : '<span class="badge badge-accent">Up</span>'} <span class="small">${esc(e.detail || '')}</span></span><span class="muted small" title="${esc(formatTime(e.time))}">${esc(formatTime(e.time))}</span></li>`).join('')}</ul>` : '<p class="muted small">No outages recorded in this period.</p>'}</div>
         <div class="top-card"><h4>Recent Caddy Errors <span class="muted small">since start or last clear</span>${d.can_edit ? ' <button type="button" id="st-clear-err" class="btn btn-ghost btn-sm">Clear errors</button>' : ''}</h4>${(d.errors || []).length ? `<ul class="thr-ul">${d.errors.slice(0, 12).map((e) => `<li><span class="small"><span class="badge badge-danger">${esc(e.status || 'err')}</span> ${esc(e.message)}${e.count > 1 ? ` <span class="badge badge-muted">×${e.count}</span>` : ''}<br><span class="muted mono">${esc(e.method || '')} ${esc(e.uri || '')}</span></span><span class="muted small">${esc(relTime(e.time))}</span></li>`).join('')}</ul>` : '<p class="muted small">No errors logged.</p>'}</div>
         <div class="top-card"><h4>Top Server Error Paths <span class="muted small">5xx, since start</span></h4>${(d.err_paths || []).length ? `<ul class="thr-ul">${d.err_paths.map((p) => `<li><span class="mono small">${esc(p.path)}</span><span><span class="badge ${p.status >= 500 ? 'badge-danger' : 'badge-warning'}">${esc(p.status)}</span> <strong>${formatNum(p.count)}</strong></span></li>`).join('')}</ul>` : '<p class="muted small">No server errors (5xx).</p>'}</div>
@@ -10016,6 +10023,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       ['ch-up', [{ value: (x) => x.uptime, label: 'Uptime', color: CH.good, fmt: pct }, { value: (x) => (x.hc_ok ? x.hc_avg_ms : null), label: 'Check time', color: CH.blue, fmt: formatMs }, { value: (x) => x.hc_fail, label: 'Failed checks', color: CH.crit, fmt: formatNum }], pct],
     ];
     charts.forEach(([id, s, f]) => bindTimeChart(ov.el, id, b, res, s, f));
+    ov.$$('.st-list-tabs .tab-btn').forEach((btn) => {
+      btn.onclick = () => {
+        ov.$$('.st-list-tabs .tab-btn').forEach((x) => x.classList.toggle('active', x === btn));
+        ov.$$('[data-stl-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.stlPane !== btn.dataset.stl));
+      };
+    });
     const chk = ov.$('#st-check');
     if (chk) chk.onclick = async () => {
       chk.disabled = true;

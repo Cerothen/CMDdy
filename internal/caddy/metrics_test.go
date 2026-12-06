@@ -13,8 +13,12 @@ caddy_http_response_size_bytes_sum{server="srv0"} 4096
 caddy_http_request_size_bytes_sum{server="srv0"} 1024
 caddy_reverse_proxy_upstreams_healthy{upstream="127.0.0.1:3000"} 1
 caddy_reverse_proxy_upstreams_healthy{upstream="tcp/auth:9091"} 0
+caddy_reverse_proxy_streams_active{upstream="127.0.0.1:3000"} 2
 `
 	m := parsePrometheusText(sample)
+	if m.StreamsActive["127.0.0.1:3000"] != 2 {
+		t.Fatalf("streams active %v", m.StreamsActive)
+	}
 	if m.TotalRequests != 150 {
 		t.Fatalf("expected 150 total requests, got %v", m.TotalRequests)
 	}

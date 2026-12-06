@@ -31,7 +31,10 @@ type Metrics struct {
 	// UpstreamsHealthy is Caddy's health result per reverse_proxy upstream dial address
 	// (1 healthy, 0 not), from caddy_reverse_proxy_upstreams_healthy.
 	UpstreamsHealthy map[string]float64 `json:"upstreams_healthy,omitempty"`
-	FetchedAt        time.Time          `json:"fetched_at"`
+	// StreamsActive is the number of open upgraded (WebSocket) connections per upstream,
+	// from caddy_reverse_proxy_streams_active (only Caddy versions that publish it).
+	StreamsActive map[string]float64 `json:"streams_active,omitempty"`
+	FetchedAt     time.Time          `json:"fetched_at"`
 }
 
 // MetricsCache holds a time-limited cached copy of the metrics.
@@ -162,6 +165,13 @@ func parsePrometheusText(text string) *Metrics {
 				sm := m.PerService[service]
 				sm.Connections += val
 				m.PerService[service] = sm
+			}
+		case name == "caddy_reverse_proxy_streams_active":
+			if up := extractLabel(labels, "upstream"); up != "" {
+				if m.StreamsActive == nil {
+					m.StreamsActive = map[string]float64{}
+				}
+				m.StreamsActive[up] += val
 			}
 		case name == "caddy_http_requests_total":
 			m.TotalRequests += val
