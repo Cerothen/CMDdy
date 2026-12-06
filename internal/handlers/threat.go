@@ -59,6 +59,26 @@ func validList(name, s string) (string, error) {
 	return strings.Join(out, "\n"), nil
 }
 
+// validTrustedProxies checks the trusted proxy list: IPs, CIDR ranges and private_ranges.
+func validTrustedProxies(s string) (string, error) {
+	var out, rest []string
+	for _, v := range models.SplitList(strings.ReplaceAll(s, " ", "\n")) {
+		if v == "private_ranges" {
+			out = append(out, v)
+		} else {
+			rest = append(rest, v)
+		}
+	}
+	ips, err := validList("Trusted proxies", strings.Join(rest, "\n"))
+	if err != nil {
+		return "", err
+	}
+	if ips != "" {
+		out = append(out, ips)
+	}
+	return strings.Join(out, "\n"), nil
+}
+
 func validPolicy(p *models.BanPolicy) error {
 	if p.MaxRetry < 1 || p.MaxRetry > 1000 {
 		return fmt.Errorf("allowed failures must be between 1 and 1000")

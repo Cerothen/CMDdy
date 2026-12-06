@@ -3,6 +3,7 @@ package caddyfile
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -758,6 +759,25 @@ func (g *Generator) tunnelProxyPorts(httpHosts []models.Host) map[string]bool {
 	return out
 }
 
+// trustedProxiesLine is the servers option that makes Caddy believe X-Forwarded-For from
+// the trusted upstream proxies ("" when none are set).
+func trustedProxiesLine(gs *models.GlobalSettings) string {
+	if gs == nil {
+		return ""
+	}
+	var list []string
+	for _, v := range models.SplitList(strings.ReplaceAll(gs.TrustedProxies, " ", "\n")) {
+		// Only addresses reach the Caddyfile, whatever was stored.
+		if _, _, err := net.ParseCIDR(v); err == nil || net.ParseIP(v) != nil || v == "private_ranges" {
+			list = append(list, v)
+		}
+	}
+	if len(list) == 0 {
+		return ""
+	}
+	return "trusted_proxies static " + strings.Join(list, " ")
+}
+
 // serverWrapperBlocks writes the per-port "servers" options: HTTP->HTTPS redirect on
 // non-standard ports, and the PROXY protocol listener for ports the SSH tunnel feeds.
 // l4 holds the L4 hosts written as a layer4 listener wrapper on ports shared with HTTP.
@@ -816,6 +836,9 @@ func (g *Generator) serverWrapperBlocks(httpHosts []models.Host, gs *models.Glob
 			b.WriteString("\t\t\thttp_redirect\n")
 		}
 		b.WriteString("\t\t\ttls\n\t\t}\n")
+		if tp := trustedProxiesLine(gs); tp != "" {
+			b.WriteString("\t\t" + tp + "\n")
+		}
 		if hs := l4["udp/"+p]; len(hs) > 0 {
 			// UDP flows (HTTP/3 uses QUIC on this port) are matched the same way.
 			b.WriteString("\t\tpacket_conn_wrappers {\n")
@@ -849,6 +872,10 @@ func (g *Generator) writeGlobalOptions(buf *strings.Builder, tc *models.TLSConfi
 	}
 	// Per-port server options must come before the catch-all servers block (first match wins).
 	opts = append(opts, g.serverWrapperBlocks(httpHosts, gs, wrapped)...)
+	if tp := trustedProxiesLine(gs); tp != "" {
+		// Settings > Caddy > Trusted Proxies (repeated in each per-port block above).
+		opts = append(opts, "\tservers {\n\t\t"+tp+"\n\t}")
+	}
 	// Prometheus metrics (per_host adds a host label used for per-site statistics).
 	opts = append(opts, "\tmetrics {\n\t\tper_host\n\t}")
 
