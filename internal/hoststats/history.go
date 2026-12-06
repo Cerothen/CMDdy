@@ -90,11 +90,12 @@ type Recorder struct {
 	patterns map[string]int64
 	loadedAt time.Time
 	down     map[int64]bool // hosts whose backend is down: their errors are not counted
+	ws       map[int64][]models.WSConn
 }
 
 // New creates a Recorder.
 func New(db *database.DB) *Recorder {
-	return &Recorder{db: db, pending: map[[2]int64]*database.StatRow{}, errs: map[int64]*hostErrors{}, down: map[int64]bool{}}
+	return &Recorder{db: db, pending: map[[2]int64]*database.StatRow{}, errs: map[int64]*hostErrors{}, down: map[int64]bool{}, ws: map[int64][]models.WSConn{}}
 }
 
 // SetDown tells the recorder whether a host's backend is down. While it is, failed
@@ -267,6 +268,14 @@ func (r *Recorder) HandleLogLine(line string) {
 		reqBytes = parseNum(v[0])
 	}
 	ms := e.Duration * 1000
+	upgrade := models.IsUpgrade(e.Status, e.Request.Headers)
+	if upgrade {
+		// The duration of a WebSocket is how long it stayed open: keep it out of the
+		// response times and list the connection instead.
+		row.WSReqs++
+		r.addWSLocked(id, models.WSConn{ClientIP: ip, Path: e.Request.URI, Closed: at, Seconds: e.Duration, Status: e.Status})
+		ms = 0
+	}
 	row.Requests++
 	switch {
 	case isDown && (e.Status == 0 || e.Status >= 500):
@@ -305,6 +314,29 @@ func (r *Recorder) HandleLogLine(line string) {
 		}
 		pc.Count++
 	}
+}
+
+const maxWSConns = 50
+
+func (r *Recorder) addWSLocked(id int64, c models.WSConn) {
+	l := append(r.ws[id], c)
+	if len(l) > maxWSConns {
+		l = l[len(l)-maxWSConns:]
+	}
+	r.ws[id] = l
+}
+
+// WebSockets returns the host's recent WebSocket connections, newest first. Caddy logs
+// one when it closes (newer versions when it opens), with its client IP and duration.
+func (r *Recorder) WebSockets(hostID int64) []models.WSConn {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.ws[hostID]
+	out := make([]models.WSConn, 0, len(l))
+	for i := len(l) - 1; i >= 0; i-- {
+		out = append(out, l[i])
+	}
+	return out
 }
 
 func (r *Recorder) errsLocked(id int64) *hostErrors {
@@ -418,6 +450,7 @@ func (r *Recorder) requeue(rows []database.StatRow) {
 		row.HcOK += x.HcOK
 		row.HcFail += x.HcFail
 		row.HcMsSum += x.HcMsSum
+		row.WSReqs += x.WSReqs
 		row.DownReqs += x.DownReqs
 	}
 }
@@ -512,14 +545,15 @@ type Bucket struct {
 	HcFail   int64     `json:"hc_fail"`
 	HcAvgMs  float64   `json:"hc_avg_ms"`
 	DownReqs int64     `json:"down_reqs"` // requests while the backend was down (not counted as errors)
+	WSReqs   int64     `json:"ws_reqs"`   // WebSocket connections (not in the response times)
 	Uptime   *float64  `json:"uptime"`    // percent of passing health checks (nil = no checks)
 	durSum   float64
 	hcMs     float64
 }
 
 func (b *Bucket) finish() {
-	if b.Requests > 0 {
-		b.AvgMs = b.durSum / float64(b.Requests)
+	if n := b.Requests - b.WSReqs; n > 0 {
+		b.AvgMs = b.durSum / float64(n)
 	}
 	if n := b.HcOK + b.HcFail; n > 0 {
 		u := float64(b.HcOK) * 100 / float64(n)
@@ -589,6 +623,7 @@ func (r *Recorder) History(hostID int64, rng string) ([]Bucket, Bucket, error) {
 			b.HcFail += row.HcFail
 			b.hcMs += row.HcMsSum
 			b.DownReqs += row.DownReqs
+			b.WSReqs += row.WSReqs
 		}
 	}
 	for i := range buckets {

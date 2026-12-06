@@ -56,7 +56,23 @@ func (h *Handler) handleHostStats(w http.ResponseWriter, r *http.Request) {
 		"errors":    recent,
 		"err_paths": paths,
 		"can_edit":  h.canEditHost(r, host),
+		"ws_open":   h.openWebSockets(host),
+		"ws_conns":  h.history.WebSockets(id),
 	})
+}
+
+// openWebSockets is the number of open WebSocket connections to the host's upstreams,
+// or nil when the running Caddy doesn't publish it (caddy_reverse_proxy_streams_active).
+func (h *Handler) openWebSockets(host *models.Host) *float64 {
+	m, err := h.metrics.Fetch()
+	if err != nil || m == nil || m.StreamsActive == nil {
+		return nil
+	}
+	n := 0.0
+	for _, d := range health.Dials(host) {
+		n += m.StreamsActive[d] + m.StreamsActive["tcp/"+d]
+	}
+	return &n
 }
 
 func (h *Handler) handleClearHostStats(w http.ResponseWriter, r *http.Request) {

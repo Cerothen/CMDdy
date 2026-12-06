@@ -15,6 +15,7 @@ type hostCounter struct {
 	bandwidth       float64
 	errors          float64
 	totalDurationMs float64
+	upgrades        float64 // WebSocket connections (left out of the response time)
 	lastAccess      string
 }
 
@@ -81,7 +82,12 @@ func (t *SiteStatsTracker) RecordLogLine(line string) {
 	if entry.Status >= 500 {
 		c.errors++
 	}
-	c.totalDurationMs += entry.Duration * 1000.0
+	if models.IsUpgrade(entry.Status, entry.Request.Headers) {
+		// A WebSocket's duration is how long it stayed open, not how fast the page answered.
+		c.upgrades++
+	} else {
+		c.totalDurationMs += entry.Duration * 1000.0
+	}
 	c.lastAccess = time.Now().Format(time.RFC3339)
 }
 
@@ -97,7 +103,7 @@ func (t *SiteStatsTracker) Snapshot(hosts []models.Host) []models.SiteStats {
 			HostName:  h.Name,
 			Hostnames: h.Hostnames,
 		}
-		var totalDur float64
+		var totalDur, upgrades float64
 		patterns := map[string]bool{}
 		for _, raw := range models.SplitList(h.Hostnames) {
 			if dom := normalizeHost(raw); dom != "" {
@@ -113,13 +119,14 @@ func (t *SiteStatsTracker) Snapshot(hosts []models.Host) []models.SiteStats {
 				st.Bandwidth += c.bandwidth
 				st.Errors += c.errors
 				totalDur += c.totalDurationMs
+				upgrades += c.upgrades
 				if c.lastAccess > st.LastAccess {
 					st.LastAccess = c.lastAccess
 				}
 			}
 		}
-		if st.Accesses > 0 {
-			st.AvgLatencyMs = totalDur / st.Accesses
+		if n := st.Accesses - upgrades; n > 0 {
+			st.AvgLatencyMs = totalDur / n
 		}
 		out = append(out, st)
 	}

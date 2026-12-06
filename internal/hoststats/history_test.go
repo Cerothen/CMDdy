@@ -120,3 +120,27 @@ func TestCondenseKeepsTotals(t *testing.T) {
 		t.Fatalf("second condense changed rows: %+v", res2)
 	}
 }
+
+// WebSockets stay out of the response times (their duration is how long they were open)
+// and are listed with their client IP.
+func TestWebSocketsExcludedFromLatency(t *testing.T) {
+	db := newDB(t)
+	id, err := db.CreateHost(&models.Host{Name: "ws", Hostnames: "ws.example.com", Type: "reverse_proxy", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(db)
+	r.HandleLogLine(`{"logger":"http.log.access","request":{"client_ip":"5.6.7.8","host":"ws.example.com","uri":"/"},"duration":0.1,"status":200}`)
+	r.HandleLogLine(`{"logger":"http.log.access","request":{"client_ip":"9.9.9.9","host":"ws.example.com","uri":"/socket","headers":{"Upgrade":["websocket"]}},"duration":3600,"status":101}`)
+	_, total, err := r.History(id, "hour")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total.Requests != 2 || total.WSReqs != 1 || total.AvgMs < 99 || total.AvgMs > 101 || total.MaxMs > 101 {
+		t.Fatalf("total %+v", total)
+	}
+	ws := r.WebSockets(id)
+	if len(ws) != 1 || ws[0].ClientIP != "9.9.9.9" || ws[0].Path != "/socket" || ws[0].Seconds != 3600 {
+		t.Fatalf("websockets %+v", ws)
+	}
+}
