@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Cerothen/CMDdy/internal/database"
@@ -83,6 +84,7 @@ func TestGlobalSettingsAndAccessMatrixCaddyValidate(t *testing.T) {
 		"unknown redirect": {UnknownHostAction: "redirect", UnknownHostRedirectURL: "https://example.com/"},
 		"unknown html":     {UnknownHostAction: "html", UnknownHostHTML: "<h1>No such site</h1>"},
 		"custom ports":     {HTTPPort: 8080, HTTPSPort: 8443},
+		"trusted proxies":  {TrustedProxies: "private_ranges\n203.0.113.0/24", HTTPPort: 8080, HTTPSPort: 8443},
 		"ban engine":       {Threat: models.ThreatSettings{EngineEnabled: true, IgnoreLAN: true, IgnoreIPs: "203.0.113.9"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -96,5 +98,27 @@ func TestGlobalSettingsAndAccessMatrixCaddyValidate(t *testing.T) {
 				t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
 			}
 		})
+	}
+}
+
+// TestTrustedProxies checks the trusted_proxies servers option and that only addresses
+// are written.
+func TestTrustedProxies(t *testing.T) {
+	gen, _ := accessMatrixDB(t, models.GlobalSettings{TrustedProxies: "private_ranges\n203.0.113.0/24, 198.51.100.7\nbad}token",
+		HTTPPort: 8080, HTTPSPort: 8443})
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := "trusted_proxies static private_ranges 203.0.113.0/24 198.51.100.7\n"
+	if !strings.Contains(out, "\tservers {\n\t\t"+line+"\t}") {
+		t.Errorf("catch-all servers block missing:\n%s", out)
+	}
+	if strings.Contains(out, "bad}token") {
+		t.Errorf("invalid entry written")
+	}
+	gen, _ = accessMatrixDB(t, models.GlobalSettings{})
+	if out, _ = gen.Render(); strings.Contains(out, "trusted_proxies static") {
+		t.Errorf("no trusted proxies expected")
 	}
 }
