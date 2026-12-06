@@ -7,6 +7,28 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.06.0633] - 2026-12-06
+
+### Added
+- Status page linked to a "Status Page" host.
+- "Inherit from host" route type.
+- Open WebSocket count and WebSocket clients tab in host statistics.
+- Per-host revert of unapplied changes.
+
+### Changed
+- Caddyfile kept out of the filesystem; config loaded through the admin API.
+- Host reorder marks only the moved host pending.
+- Dashboard defaults, grouped Add Widget list, Auto-Refresh placement, in-place refresh.
+- Host badges with "+ More" on access and certificate tables; add buttons in card headers.
+- Caddy binaries: plugin badge overflow, running binary highlighted.
+
+### Fixed
+- WebSockets excluded from response times.
+- Row menus covered by the sticky actions column in the binaries table.
+
+### Removed
+- Bypass paths (migrated to Inherit-from-host routes).
+
 ## [2026.12.03.0031] - 2026-12-03
 
 ### Added
