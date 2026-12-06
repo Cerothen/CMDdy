@@ -44,6 +44,7 @@ func main() {
 	version := fs.String("version", "", "package version")
 	out := fs.String("out", "", "output file")
 	arch := fs.String("arch", "amd64", "CPU architecture (deb: amd64 or arm64)")
+	freebsd := fs.Int("freebsd", 15, "opnsense: FreeBSD major version of the target OPNsense base (pkg ABI)")
 	_ = fs.Parse(os.Args[2:])
 	if *bin == "" || *version == "" || *out == "" {
 		fs.Usage()
@@ -54,7 +55,7 @@ func main() {
 	case "deb":
 		err = buildDeb(*bin, *version, *arch, *out)
 	case "opnsense":
-		err = buildOPNsense(*bin, *version, *out)
+		err = buildOPNsense(*bin, *version, *out, *freebsd)
 	default:
 		err = fmt.Errorf("unknown package kind %q", kind)
 	}
@@ -230,7 +231,7 @@ Firewall > NAT > Port Forward rules from WAN 80 and 443 to 127.0.0.1 ports 10080
 this package.
 `
 
-func buildOPNsense(bin, version, out string) error {
+func buildOPNsense(bin, version, out string, freebsd int) error {
 	doc := "/usr/local/share/doc/cmddy/"
 	files := []file{
 		{"/usr/local/bin/cmddy", 0o755, mustRead(bin)},
@@ -273,8 +274,8 @@ func buildOPNsense(bin, version, out string) error {
 		"comment":      "Caddy web server supervisor and web UI",
 		"maintainer":   "noreply@cmddy.invalid",
 		"www":          "https://caddyserver.com/",
-		"abi":          "FreeBSD:14:amd64",
-		"arch":         "freebsd:14:x86:64",
+		"abi":          fmt.Sprintf("FreeBSD:%d:amd64", freebsd),
+		"arch":         fmt.Sprintf("freebsd:%d:x86:64", freebsd),
 		"prefix":       "/usr/local",
 		"flatsize":     flat,
 		"licenselogic": "single",
