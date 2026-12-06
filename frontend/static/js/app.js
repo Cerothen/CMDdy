@@ -8515,7 +8515,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="card">
           <div class="card-header"><div><h3>Trusted Proxies</h3>
             <p class="muted">Upstream proxies (a load balancer, Cloudflare, another reverse proxy) whose X-Forwarded-For header Caddy believes, so logs and client IP rules see the visitor's address. Changing them needs an apply.</p></div></div>
-          <div class="form-group"><label for="gs-trusted-proxies">Trusted Proxy Addresses <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges, one per line. private_ranges covers every LAN and loopback range." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+          <div class="form-group"><label for="gs-trusted-proxies">Trusted Addresses <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges, one per line. private_ranges covers every LAN and loopback range." aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <textarea id="gs-trusted-proxies" rows="3" class="lines-input code-input" placeholder="private_ranges&#10;203.0.113.0/24">${esc(gs.trusted_proxies || '')}</textarea>
             <p class="muted small">Leave empty to trust no proxy. Only list proxies you control: anyone in these ranges can choose the client address Caddy sees.</p></div>
         </div>
