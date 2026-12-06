@@ -141,6 +141,9 @@ func (g *Generator) loadCtx() (*renderCtx, error) {
 	})
 	ctx := &renderCtx{tls: tc, gs: gs, groups: map[int64]*models.BasicAuthGroup{}, bareUsed: map[string]bool{}}
 	for _, h := range enabled {
+		if h.Type == models.HostTypeStatus && len(siteNames(&h)) == 0 {
+			continue // no hostname yet: it would otherwise answer every request on its ports
+		}
 		if h.Type == "l4" {
 			ctx.l4 = append(ctx.l4, h)
 		} else {
@@ -233,9 +236,6 @@ func (g *Generator) renderBody(ctx *renderCtx) (string, error) {
 
 	// 3b2. Internal proxies of the forward-auth servers (health-checked once by Caddy)
 	g.writeInternalAuthSites(&buf)
-
-	// 3c. Public status page (a static page CMDdy keeps up to date)
-	g.writeStatusPageSite(&buf, g.db.GetStatusPageSettings(), usedNames)
 
 	// 4. Wildcard certificate site blocks (*.domain via DNS-01)
 	g.writeWildcardSites(&buf, g.planWildcards(ctx.tls, ctx.http), ctx.gs)
@@ -1397,6 +1397,8 @@ func hasHostRootHandler(host *models.Host) bool {
 		return host.RootDir != "" || host.BrowseEnabled
 	case "custom":
 		return strings.TrimSpace(host.CustomConfig) != ""
+	case models.HostTypeStatus:
+		return true
 	}
 	return false
 }
@@ -1412,6 +1414,8 @@ func (g *Generator) writeHostRootDirectives(buf *strings.Builder, host *models.H
 		if host.CustomConfig != "" {
 			writeIndentedBlock(buf, host.CustomConfig, indent)
 		}
+	case models.HostTypeStatus:
+		g.writeStatusFiles(buf, indent)
 	}
 }
 
@@ -2563,27 +2567,18 @@ func userHeader(trust string) string {
 	return ""
 }
 
-// writeStatusPageSite serves data/status on the status page's own hostname. The page is
-// static (rewritten every 30 seconds), so nothing of CMDdy itself is exposed.
-func (g *Generator) writeStatusPageSite(buf *strings.Builder, sp models.StatusPageSettings, used map[string]bool) {
-	if !sp.Enabled || sp.Hostname == "" {
-		return
-	}
-	if used[sp.Hostname] {
-		buf.WriteString("# WARNING: status page hostname " + sanitizeComment(sp.Hostname) + " is already used by a host; status page skipped\n\n")
-		return
-	}
+// writeStatusFiles serves data/status (the public status page, a static page CMDdy
+// rewrites every 30 seconds) as the status host's content, so nothing of CMDdy itself is
+// exposed.
+func (g *Generator) writeStatusFiles(buf *strings.Builder, indent string) {
 	dir := models.StatusDir(g.dataDir)
 	_ = os.MkdirAll(dir, 0o755)
-	buf.WriteString("# Public status page (Monitoring & Alerts > Status page)\n")
-	buf.WriteString(quoteIfNeeded(sp.Hostname) + " {\n")
-	buf.WriteString("\troot * " + quoteIfNeeded(nativePath(dir)) + "\n")
-	buf.WriteString("\theader Cache-Control \"no-cache\"\n")
-	buf.WriteString("\theader X-Robots-Tag \"noindex\"\n")
-	buf.WriteString("\t@cmddy_status_paths not path / /index.html /status.json\n")
-	buf.WriteString("\trespond @cmddy_status_paths 404\n")
-	buf.WriteString("\tfile_server\n")
-	buf.WriteString("}\n\n")
+	buf.WriteString(indent + "root * " + quoteIfNeeded(nativePath(dir)) + "\n")
+	buf.WriteString(indent + "header Cache-Control \"no-cache\"\n")
+	buf.WriteString(indent + "header X-Robots-Tag \"noindex\"\n")
+	buf.WriteString(indent + "@cmddy_status_paths not path / /index.html /status.json\n")
+	buf.WriteString(indent + "respond @cmddy_status_paths 404\n")
+	buf.WriteString(indent + "file_server\n")
 }
 
 // adminSocket mirrors caddy.AdminSocket (no import cycle).

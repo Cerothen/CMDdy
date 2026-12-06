@@ -121,7 +121,13 @@ you choose and is refused by every other API endpoint.
 A public page with the services you choose, under public names, shown as operational, degraded, outage or
 maintenance, with uptime. In Monitoring > Status page choose whether hosts are included by default (all or
 none). Each host overrides that, and sets its public name and description, in the host editor's Monitoring
-tab under **Status page**. Caddy serves it as static files, so nothing of CMDdy is exposed to the internet.
+tab under **Status page**, or from the host list on the Status page (public name, description, shown or not).
+Caddy serves it as static files, so nothing of CMDdy is exposed to the internet.
+
+Enabling the status page adds a **status host** to Sites & Routes. Give it a hostname there and apply: it
+serves the page and can use access control, threat blocking and monitoring like any host. **Edit Status
+Host** on the Status page opens it. Disabling the page disables the host, and disabling or deleting the host
+disables the page.
 
 ## Related
 

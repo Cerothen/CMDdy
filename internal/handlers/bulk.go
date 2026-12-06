@@ -214,6 +214,7 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 		h.syncMaintenance()
 	}
 	if changed > 0 {
+		h.syncStatusFromHosts()
 		h.health.Invalidate()
 		h.threat.Refresh()
 		h.auditLog(r, "host_bulk_"+in.Action, fmt.Sprintf("Bulk %s on %d hosts", strings.ReplaceAll(in.Action, "_", " "), changed))

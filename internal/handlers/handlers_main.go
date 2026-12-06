@@ -115,6 +115,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	if err := db.MigrateStatusPageHosts(); err != nil {
 		log.Printf("moving status page hosts onto the hosts: %v", err)
 	}
+	h.migrateStatusHost()
 	h.setupTunnel()
 	h.setupUpdater()
 	gen.SetFeatures(func() (caddyfile.Features, bool) {
@@ -269,6 +270,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("DELETE /api/hosts/{id}", h.anyEditMw(h.handleDeleteHost))
 	mux.Handle("POST /api/hosts/{id}/duplicate", h.anyEditMw(h.handleDuplicateHost))
 	mux.Handle("POST /api/hosts/{id}/maintenance", h.anyEditMw(h.handleHostMaintenance))
+	mux.Handle("PUT /api/hosts/{id}/status-page", h.anyEditMw(h.handleSaveHostStatusPage))
 	mux.Handle("GET /api/hosts/{id}/preview", authed(h.handleHostPreview))
 	mux.Handle("GET /api/hosts/{id}/export", authed(h.handleHostExport))
 	mux.Handle("GET /api/hosts/{id}/lines", authed(h.handleHostLines))
@@ -1250,7 +1252,7 @@ func normalizeHost(host *models.Host) error {
 		host.RequestLog.Mode = ""
 	}
 	switch host.Type {
-	case "reverse_proxy", "static", "custom", "l4":
+	case "reverse_proxy", "static", "custom", "l4", models.HostTypeStatus:
 	case "":
 		host.Type = "reverse_proxy"
 	default:
@@ -1336,6 +1338,10 @@ func (h *Handler) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if host.Type == models.HostTypeStatus {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "the status page host is created by enabling Monitoring & Alerts > Status Page")
+		return
+	}
 	if !h.canEditHost(r, &host) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you cannot create hosts with this security tag")
 		return
@@ -1410,6 +1416,10 @@ func (h *Handler) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 		updated.Upstreams = nil
 	}
 	updated.ID = id
+	if (existing.Type == models.HostTypeStatus) != (updated.Type == models.HostTypeStatus) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "the status page host keeps its type; other hosts can't become one")
+		return
+	}
 	if err := h.normalizeEndpoints(&updated); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
@@ -1437,6 +1447,9 @@ func (h *Handler) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.auditLog(r, "host_update", fmt.Sprintf("Updated host: %s", updated.Name))
+	if updated.Type == models.HostTypeStatus {
+		h.syncStatusFromHosts()
+	}
 	saved, _ := h.db.GetHost(id)
 	if saved == nil {
 		saved = &updated
@@ -1459,6 +1472,9 @@ func (h *Handler) handleDeleteHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.auditLog(r, "host_delete", fmt.Sprintf("Deleted host: %s (id %d)", host.Name, id))
+	if host.Type == models.HostTypeStatus {
+		h.syncStatusFromHosts()
+	}
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
@@ -1470,6 +1486,10 @@ func (h *Handler) handleDuplicateHost(w http.ResponseWriter, r *http.Request) {
 	}
 	src, ok := h.loadHostSection(w, r, id, "*")
 	if !ok {
+		return
+	}
+	if src.Type == models.HostTypeStatus {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "the status page host can't be duplicated")
 		return
 	}
 	cp := *src
