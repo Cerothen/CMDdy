@@ -16,6 +16,12 @@ import (
 // buildSecurityScenario covers fail2ban, CrowdSec, one-per-line fields and wildcard certificates.
 func buildSecurityScenario(t *testing.T) (*Generator, string) {
 	t.Helper()
+	return buildSecurityScenarioWith(t, nil)
+}
+
+// buildSecurityScenarioWith lets a test change the threat settings first.
+func buildSecurityScenarioWith(t *testing.T, edit func(*models.ThreatSettings)) (*Generator, string) {
+	t.Helper()
 	tmp := t.TempDir()
 	db, err := database.New(filepath.Join(tmp, "test.db"))
 	if err != nil {
@@ -29,6 +35,9 @@ func buildSecurityScenario(t *testing.T) (*Generator, string) {
 	ts := models.DefaultThreatSettings()
 	ts.IgnoreIPs = "203.0.113.50"
 	ts.CrowdSecIgnoreIPs = "198.51.100.0/24"
+	if edit != nil {
+		edit(&ts)
+	}
 	if err := db.SaveThreatSettings(ts, false); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +83,7 @@ func TestSecurityScenarioContent(t *testing.T) {
 		"https://a.example.com, https://b.example.com {",
 		"# Security tags: prod, media",
 		"@cmddy_fail2ban {\n\t\t\tfail2ban " + quoteIfNeeded(filepath.Join(tmp, "fail2ban", "host-1.ips")) + "\n\t\t\tnot remote_ip private_ranges 203.0.113.50\n\t\t}",
-		"abort @cmddy_fail2ban\n",
+		"log_append @cmddy_fail2ban cmddy_block fail2ban\n\t\tabort @cmddy_fail2ban\n",
 		"@cmddy_crowdsec not remote_ip 198.51.100.0/24\n\t\tlog_append @cmddy_crowdsec cmddy_crowdsec on\n\t\tcrowdsec @cmddy_crowdsec\n",
 		"@cmddy_ip_blocked remote_ip 10.0.0.0/8 192.168.0.0/16",
 		"fail2ban " + quoteIfNeeded(filepath.Join(tmp, "fail2ban", "host-2.ips")),
@@ -104,6 +113,42 @@ func TestSecurityScenarioContent(t *testing.T) {
 	}
 }
 
+// TestBlockResponses checks the 403 / abort choice for fail2ban and CrowdSec.
+func TestBlockResponses(t *testing.T) {
+	gen, _ := buildSecurityScenarioWith(t, func(ts *models.ThreatSettings) {
+		ts.Fail2BanResponse = "403"
+		ts.CrowdSecResponse = "abort"
+	})
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		"respond @cmddy_fail2ban \"Forbidden\" 403\n",
+		"respond @cmddy_fail2ban_2 \"Forbidden\" 403\n",
+		"\t\tenable_caddy_error\n",
+		"handle_errors {\n",
+		"@cmddy_crowdsec_abort vars crowdsec.remediation ban captcha\n",
+		"log_append @cmddy_crowdsec_abort <cmddy_block crowdsec\n",
+		"abort @cmddy_crowdsec_abort\n",
+	} {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q", w)
+		}
+	}
+	if strings.Contains(out, "abort @cmddy_fail2ban") {
+		t.Errorf("fail2ban should answer 403, not abort")
+	}
+	if t.Failed() {
+		t.Log(out)
+	}
+	// Default CrowdSec response (403) adds no error handling.
+	gen, _ = buildSecurityScenario(t)
+	if out, _ = gen.Render(); strings.Contains(out, "enable_caddy_error") || strings.Contains(out, "cmddy_crowdsec_abort") {
+		t.Errorf("403 CrowdSec response should not enable caddy errors")
+	}
+}
+
 func TestWildcardHelpers(t *testing.T) {
 	if d := WildcardDomainOf("https://app.example.com:8443"); d != "example.com" {
 		t.Errorf("WildcardDomainOf = %q", d)
@@ -127,14 +172,20 @@ func TestWildcardHelpers(t *testing.T) {
 // caddy-fail2ban and the CrowdSec bouncer (http + layer4). Set CADDY_SEC_BIN to run it.
 func TestSecurityCaddyValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_SEC_BIN")
-	gen, tmp := buildSecurityScenario(t)
-	out, err := gen.Generate()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate")
-	res, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("caddy adapt --validate failed: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
+	for _, alt := range []bool{false, true} {
+		gen, tmp := buildSecurityScenarioWith(t, func(ts *models.ThreatSettings) {
+			if alt {
+				ts.Fail2BanResponse, ts.CrowdSecResponse = "403", "abort"
+			}
+		})
+		out, err := gen.Generate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate")
+		res, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("caddy adapt --validate failed (alt=%v): %v\n%s\n--- Caddyfile ---\n%s", alt, err, res, out)
+		}
 	}
 }

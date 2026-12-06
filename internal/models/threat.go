@@ -24,11 +24,15 @@ type ThreatSettings struct {
 	IgnoreIPs     string    `json:"ignore_ips"`   // never banned / blocked by fail2ban (one per line)
 	IgnoreLAN     bool      `json:"ignore_lan"`   // never ban private / loopback addresses
 	MaxBanTime    int       `json:"max_ban_time"` // seconds; repeat offenders get double the previous ban up to this (0 = no increase)
+	// Fail2BanResponse is what a banned client gets: "abort" (close the connection, default) or "403".
+	Fail2BanResponse string `json:"fail2ban_response"`
 
 	CrowdSecMachineID       string `json:"crowdsec_machine_id"`       // watcher login for managing decisions
 	CrowdSecMachinePassword string `json:"crowdsec_machine_password"` // masked in API responses
 	CrowdSecIgnoreIPs       string `json:"crowdsec_ignore_ips"`       // never blocked by the bouncer (one per line)
 	CrowdSecBanDuration     string `json:"crowdsec_ban_duration"`     // default duration of manual bans, e.g. 4h
+	// CrowdSecResponse is what a client with a ban decision gets: "403" (default) or "abort".
+	CrowdSecResponse string `json:"crowdsec_response"`
 
 	MaxMindAccountID  string `json:"maxmind_account_id"`
 	MaxMindLicenseKey string `json:"maxmind_license_key"` // masked in API responses
@@ -37,6 +41,15 @@ type ThreatSettings struct {
 // DefaultThreatSettings is used when nothing has been saved yet.
 func DefaultThreatSettings() ThreatSettings {
 	return ThreatSettings{EngineEnabled: true, Policy: DefaultBanPolicy(), BanScope: "all", IgnoreLAN: true, CrowdSecBanDuration: "4h"}
+}
+
+// BlockResponse normalises a block response setting to "403" or "abort"; anything else is def.
+func BlockResponse(v, def string) string {
+	switch v {
+	case "403", "abort":
+		return v
+	}
+	return def
 }
 
 // HostThreat are a host's fail2ban / CrowdSec overrides (stored as JSON on the host).

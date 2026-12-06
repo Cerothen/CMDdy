@@ -127,6 +127,8 @@ func (h *Handler) handleSaveThreatSettings(w http.ResponseWriter, r *http.Reques
 	if ts.MaxBanTime < 0 {
 		ts.MaxBanTime = 0
 	}
+	ts.Fail2BanResponse = models.BlockResponse(ts.Fail2BanResponse, "abort")
+	ts.CrowdSecResponse = models.BlockResponse(ts.CrowdSecResponse, "403")
 	ts.CrowdSecBanDuration = strings.TrimSpace(ts.CrowdSecBanDuration)
 	if ts.CrowdSecBanDuration == "" {
 		ts.CrowdSecBanDuration = "4h"
