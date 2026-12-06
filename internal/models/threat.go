@@ -33,6 +33,8 @@ type ThreatSettings struct {
 	CrowdSecBanDuration     string `json:"crowdsec_ban_duration"`     // default duration of manual bans, e.g. 4h
 	// CrowdSecResponse is what a client with a ban decision gets: "403" (default) or "abort".
 	CrowdSecResponse string `json:"crowdsec_response"`
+	// GeoIPResponse is what a client outside the country filter gets: "403" (default) or "abort".
+	GeoIPResponse string `json:"geoip_response"`
 
 	MaxMindAccountID  string `json:"maxmind_account_id"`
 	MaxMindLicenseKey string `json:"maxmind_license_key"` // masked in API responses

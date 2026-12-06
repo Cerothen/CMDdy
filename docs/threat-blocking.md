@@ -106,7 +106,8 @@ Allow or block countries per host or route, using the free **DB-IP** country dat
 
 A **global country filter** (Threat Blocking → GeoIP) applies to every host. Each host or route picks one of:
 **Inherit global** (the default), **None** (no country filter), **Only allow listed** or **Block listed** with its own
-countries.
+countries. **Blocked Clients Get** (on the same card) chooses **403 Forbidden** (default) or **connection closed** for
+every country filter.
 
 > **Note:** Country data is approximate and VPNs move people around. Use country filters to cut noise, not as
 > the only protection for something sensitive.
