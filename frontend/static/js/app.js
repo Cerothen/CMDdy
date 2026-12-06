@@ -8682,8 +8682,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <button type="button" id="geo-dl-dbip" class="btn btn-primary btn-sm">Download DB-IP Lite</button>
             <span class="muted small">No account needed.</span></div>` })}
           ${sectionHtml({ title: 'MaxMind GeoLite2', info: 'Free account at maxmind.com → GeoIP / GeoLite → Manage license keys.', body: `<div class="form-row">
-            <div class="form-group"><label>MaxMind Account ID</label><input type="text" id="ts-mm-id" class="mono" value="${esc(ts.maxmind_account_id || '')}" autocomplete="off"></div>
-            <div class="form-group"><label>License Key</label><input type="password" id="ts-mm-key" class="mono" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password"></div>
+            <div class="form-group"><label>MaxMind Account ID</label><input type="text" id="ts-mm-id" class="mono" value="${esc(ts.maxmind_account_id || '')}" inputmode="numeric" pattern="[0-9]+" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore></div>
+            <div class="form-group"><label>License Key</label><input type="password" id="ts-mm-key" class="mono" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore></div>
           </div>
           <div class="btn-row"><button type="button" id="geo-dl-mm" class="btn btn-secondary btn-sm">Download GeoLite2</button></div>` })}
           ${sectionHtml({ title: 'Attribution', body: `<p class="muted small geo-attrib"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Country data is approximate.</p>` })}
