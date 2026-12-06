@@ -6298,7 +6298,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <h3>IP Access Lists</h3>
             <p class="muted">Reusable, ordered allow / deny rules for client addresses: static IPs and CIDR ranges, list files, the LAN, and hostnames (DNS, ${needsBadge('remote_host', state.caps.remote_host)}). Link a list to HTTP(S) hosts in their Access Control tab. The host's own LAN-only and IP matcher options still work for every host type, including L4.</p>
           </div>
-          ${editable ? '<button id="btn-add-acl" class="btn btn-primary btn-sm">+ Add access list</button>' : ''}
+          ${editable ? '<button id="btn-add-acl" class="btn btn-primary btn-sm">+ Add Access List</button>' : ''}
         </div>
         <div id="acl-list"><p class="muted">Loading...</p></div>
       </div></div>
@@ -6363,18 +6363,22 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { id: 'custom', name: 'Custom / other', url: '', auth_path: '', trust_headers: '', note: 'Fill in the fields yourself.' },
   ];
 
-  // Which hosts use each Access Control item (count, with the host names in a tooltip).
+  // Which hosts use each Access Control item: a badge per host, more than 3 behind "+ N More".
   async function fetchAccessUsage() {
     try { state.accUsage = await API.get('/api/access-usage'); } catch { state.accUsage = null; }
     return state.accUsage;
+  }
+  // Host names as badges: up to 3, the rest in a "+ N More" popover (style guide §7).
+  function hostBadges3(hosts, empty) {
+    return badgeList((hosts || []).map((x) => x.name), { max: 3, cls: 'badge-muted', empty });
   }
   function usageCell(kind, key, fallback) {
     if (!state.accUsage) return fallback === undefined ? '' : (fallback ? `${fallback} host${fallback === 1 ? '' : 's'}` : '<span class="muted">unused</span>');
     const u = (state.accUsage[kind] || {})[String(key)] || { hosts: [], hidden: 0 };
     const n = u.hosts.length + (u.hidden || 0);
     if (!n) return '<span class="muted">unused</span>';
-    const tip = u.hosts.map((x) => x.name).join('\n') + (u.hidden ? `${u.hosts.length ? '\n' : ''}+ ${u.hidden} host${u.hidden === 1 ? '' : 's'} you can't see` : '');
-    return `<span class="usage-count" title="${esc(tip)}">${n} host${n === 1 ? '' : 's'}</span>`;
+    const hidden = u.hidden ? ` <span class="muted small" title="Hosts you can't see">+ ${u.hidden} hidden</span>` : '';
+    return `<span class="usage-hosts">${u.hosts.length ? hostBadges3(u.hosts) : ''}${hidden}</span>`;
   }
 
   async function loadForwardAuthTable() {
@@ -6391,7 +6395,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <td class="nowrap">${p.health_check ? healthBadge((prov || {})[p.id], true, 'Server') : '<span class="badge badge-muted" title="Health check turned off for this provider">Not checked</span>'}</td>
           <td class="mono">${esc(p.url)}</td><td class="mono">${esc(p.auth_path)}</td>
           <td class="mono small">${esc((p.trust_headers || '').replace(/\n/g, ', '))}${p.proxy_paths ? `<div class="muted">pass-through: ${esc(p.proxy_paths.replace(/\n/g, ', '))}</div>` : ''}</td>
-          <td class="nowrap">${usageCell('forward_auth', p.id, null)}</td>
+          <td>${usageCell('forward_auth', p.id, null)}</td>
           <td class="nowrap">${editable ? `<button class="btn btn-secondary btn-sm btn-edit-fa" data-id="${p.id}">Edit</button>
             <button class="btn btn-danger btn-sm btn-del-fa" data-id="${p.id}">Delete</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>`;
@@ -6514,7 +6518,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             : 'Inline';
           const users = g.source_type === 'file' ? formatNum(g.file_users) : (g.users || []).map((u) => esc(u.username)).join(', ') || '<span class="muted">none</span>';
           return `<tr><td><strong>${esc(g.name)}</strong></td><td>${src}</td><td>${users}</td>
-            <td class="nowrap">${usageCell('basic_auth', g.id, g.used_by || 0)}</td>
+            <td>${usageCell('basic_auth', g.id, g.used_by || 0)}</td>
             <td class="nowrap">${editable || (inlineOnly && g.source_type !== 'file') ? `<button class="btn btn-secondary btn-sm btn-edit-ba" data-id="${g.id}">${editable ? 'Edit' : 'Edit users'}</button>` : ''}
               ${editable ? `<button class="btn btn-danger btn-sm btn-del-ba" data-id="${g.id}">Delete</button>` : ''}</td></tr>`;
         }).join('')}</tbody></table></div>`;
@@ -6669,7 +6673,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <td><ol class="acl-rules">${a.rules.map((r) => `<li>${aclRuleSummary(r)}${r.type === 'host' && !state.caps.remote_host ? ` ${needsBadge('remote_host', false)}` : ''}</li>`).join('') || '<li class="muted">No rules</li>'}</ol>${aclSourcesHtml(a)}</td>
           <td>${a.default_action === 'deny' ? '<span class="badge badge-danger">deny</span>' : '<span class="badge badge-accent">allow</span>'}</td>
           <td class="nowrap">${a.deny_action === 'abort' ? 'Connection closed' : a.deny_action === '404' ? '404 Not Found' : '403 Forbidden'}</td>
-          <td class="nowrap">${usageCell('access_list', a.id, a.host_count || 0)}</td>
+          <td>${usageCell('access_list', a.id, a.host_count || 0)}</td>
           <td class="nowrap">${editable ? `${(a.sources || []).length ? `<button class="btn btn-secondary btn-sm acl-refresh" data-id="${a.id}" title="Download the list URLs again now">Refresh lists</button> ` : ''}<button class="btn btn-secondary btn-sm acl-edit" data-id="${a.id}">Edit</button> <button class="btn btn-danger btn-sm acl-del" data-id="${a.id}">Delete</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>`;
       wrap.querySelectorAll('.acl-edit').forEach((b) => { b.onclick = () => openAccessListModal(list.find((a) => String(a.id) === b.dataset.id), loadAccessLists); });
@@ -6793,14 +6797,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <input type="text" class="rl-key-custom mono input-sm ${known ? 'hidden' : ''}" value="${esc(known ? '' : z.key)}" placeholder="{http.request.header.X-Api-Key}"></td>
       <td><textarea class="rl-paths code-input" rows="1" placeholder="all paths">${esc(z.paths || '')}</textarea></td>
       <td><input type="text" class="rl-methods input-sm" value="${esc(z.methods || '')}" placeholder="all"></td>
-      ${global ? `<td class="center"><input type="checkbox" class="rl-shared" ${checked(z.shared)} title="One counter for every host instead of one per host"></td><td class="nowrap small">${z.name ? usageCell('rate_limit', 'global:' + z.name, null) : ''}</td>` : ''}
+      ${global ? `<td class="center"><input type="checkbox" class="rl-shared" ${checked(z.shared)} title="One counter for every host instead of one per host"></td><td class="small">${z.name ? usageCell('rate_limit', 'global:' + z.name, null) : ''}</td>` : ''}
       <td><button type="button" class="btn btn-ghost btn-sm rl-rm" title="Remove">&times;</button></td></tr>`;
   }
+  // global: the Rate Limits page, whose "+ Add Limit" button sits in the card header.
   function zonesEditorHtml(id, zones, global) {
     return `<div class="table-wrap"><table class="rl-table" id="${id}">
       <thead><tr><th>Name</th><th>Requests</th><th>Per</th><th>Counted for</th><th>Only these paths</th><th>Methods</th>${global ? '<th title="Share one counter across all hosts">Shared</th><th>Used by</th>' : ''}<th></th></tr></thead>
       <tbody>${zones.map((z, i) => zoneRow(z, i, global)).join('')}</tbody></table></div>
-      <button type="button" class="btn btn-secondary btn-sm" data-add-zone="${id}">+ Add limit</button>`;
+      ${global ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-add-zone="${id}">+ Add limit</button>`}`;
   }
   function readZones(root, id) {
     const t = root.querySelector(`#${id}`);
@@ -6829,7 +6834,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         row.querySelector('.rl-rm').onclick = () => { row.remove(); };
       });
     };
-    root.querySelector(`[data-add-zone="${id}"]`).onclick = () => {
+    const add = root.querySelector(`[data-add-zone="${id}"]`);
+    if (add) add.onclick = () => {
       let zs = [];
       try { zs = readZones(root, id); } catch { /* keep going */ }
       zs.push({ name: `limit${zs.length + 1}`, events: 100, window_sec: 60, key: 'ip' });
@@ -6848,7 +6854,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const ok = state.caps.ratelimit;
     wrap.innerHTML = `${tabPluginBanners(['ratelimit'])}<div class="card" ${needsAttr('ratelimit', ok)}>
       <div class="card-header"><div><h3>Global Rate Limits ${needsBadge('ratelimit', ok)}</h3>
-        <p class="muted">Limit how many requests a client can make in a time window. Clients over a limit get <strong>429 Too Many Requests</strong>. Hosts pick "global default", their own limits, both, or none in their Access Control tab.</p></div></div>
+        <p class="muted">Limit how many requests a client can make in a time window. Clients over a limit get <strong>429 Too Many Requests</strong>. Hosts pick "global default", their own limits, both, or none in their Access Control tab.</p></div>
+        ${editable && ok ? '<button type="button" class="btn btn-primary btn-sm" data-add-zone="rl-global">+ Add Limit</button>' : ''}</div>
       <form id="rl-form"><fieldset class="plain-fieldset" ${editable && ok ? '' : 'disabled'}>
         <label class="toggle-label block"><input type="checkbox" id="rl-all" ${checked(s.apply_to_all)}> Apply to Every Host on Global Default <button type="button" class="info-btn" data-info="Applies these limits to every HTTP host whose rate limit is set to &quot;global default&quot;." aria-label="More information" aria-expanded="false">&#9432;</button></label>
         <p class="muted small indent">Off: only hosts that choose "global limits" use them.</p>
@@ -6918,14 +6925,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${cfg.policies.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Portal</th><th>Allowed roles</th><th>Options</th><th>Hosts</th><th></th></tr></thead><tbody>
           ${cfg.policies.map((p) => `<tr><td><strong>${esc(p.name)}</strong></td><td>${esc((cfg.portals.find((x) => x.id === p.portal_id) || {}).name || '(missing)')}</td>
             <td class="mono small">${esc(p.allow_roles || 'authp/admin authp/user')}</td>
-            <td class="small">${p.validate_bearer ? 'Bearer tokens · ' : ''}${p.inject_headers ? 'User headers to backend' : ''}</td><td class="nowrap">${usageCell('security_policy', p.id, used[p.id] || 0)}</td>
+            <td class="small">${p.validate_bearer ? 'Bearer tokens · ' : ''}${p.inject_headers ? 'User headers to backend' : ''}</td><td>${usageCell('security_policy', p.id, used[p.id] || 0)}</td>
             <td class="nowrap">${admin ? `<button class="btn btn-secondary btn-sm sec-epol" data-id="${p.id}">Edit</button> <button class="btn btn-danger btn-sm sec-dpol" data-id="${p.id}">Delete</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="muted">No policies yet.</p>'}
       </div>
       ${admin ? `<div class="card" ${needsAttr('security', ok)}>
         <div class="card-header"><div><h3>Local Accounts ${ok ? '' : needsBadge('security', false)}</h3>
           <p class="muted">Accounts for portals with "local accounts" on, kept in <span class="mono">${esc(data.users_file || '')}</span>. caddy-security creates a <span class="mono">webadmin</span> account with a random password the first time it starts; set a password for it here or add your own accounts. Caddy is reloaded automatically after a change.</p></div>
-          <button class="btn btn-primary btn-sm" id="sec-add-user">+ Add account</button></div>
+          <button class="btn btn-primary btn-sm" id="sec-add-user">+ Add Account</button></div>
         <div id="sec-users"><p class="muted">Loading...</p></div>
       </div>
       <div class="card"><details><summary><strong>Advanced: extra lines in the global security block</strong></summary>
@@ -10411,7 +10418,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <td><span class="mono">*.${esc(w.domain)}</span>${w.notes ? `<div class="muted small">${esc(w.notes)}</div>` : ''}
                 ${editor && dnsProvs.length > 1 ? `<div><select class="input-sm wild-dns" data-id="${w.id}" aria-label="DNS-01 provider for *.${esc(w.domain)}">${dnsProvOptions(w.dns_provider_id)}</select></div>` : `<div class="muted small">DNS-01: ${esc(w.dns_provider_name || (dnsDefault ? `${dnsDefault.name} (default)` : 'default'))}</div>`}</td>
               <td><span class="badge ${cls}">${esc(label)}</span></td>
-              <td>${(w.hosts || []).length ? w.hosts.slice(0, 4).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') + (w.hosts.length > 4 ? ` <button type="button" class="badge badge-muted badge-btn wild-more" data-id="${w.id}" title="Show all ${w.hosts.length} hosts">+${w.hosts.length - 4} more</button>` : '') : '<span class="muted small">none yet</span>'}</td>
+              <td>${hostBadges3(w.hosts, '<span class="muted small">none yet</span>')}</td>
               <td class="nowrap">${esc(w.expires || '')}</td>
               <td class="nowrap">${editor ? `<button class="btn btn-secondary btn-sm wild-toggle" data-id="${w.id}" data-enabled="${w.enabled ? '1' : '0'}" data-notes="${esc(w.notes || '')}">${w.enabled ? 'Disable' : 'Enable'}</button>
                 ${admin && w.cert_id ? `<button class="btn btn-warning btn-sm wild-renew" data-id="${esc(w.cert_id)}" data-subject="*.${esc(w.domain)}" title="Obtain a new certificate now">Renew</button>` : ''}
@@ -10468,7 +10475,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <td>${esc(c.issuer_name)}<div class="muted small">${esc(c.key_type || '')}</div></td>
               <td><span class="badge ${cls}">${esc(label)}</span></td>
               <td class="nowrap">${c.not_after ? `${esc(formatTime(c.not_after))}<div class="muted small">${daysLeftText(c)}</div>` : ''}</td>
-              <td>${(c.hosts || []).length ? c.hosts.slice(0, 4).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ') + (c.hosts.length > 4 ? ` <button type="button" class="badge badge-muted badge-btn cert-more" data-id="${esc(c.id)}" title="Show all ${c.hosts.length} hosts">+${c.hosts.length - 4} more</button>` : '') : '<span class="muted small">no host</span>'}</td>
+              <td>${hostBadges3(c.hosts, '<span class="muted small">no host</span>')}</td>
               <td class="nowrap row-actions" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}" data-used="${(c.hosts || []).length}">
                 <button class="btn btn-secondary btn-sm cert-info" data-id="${esc(c.id)}">Details</button>
                 ${admin ? `<button class="btn btn-warning btn-sm cert-renew" data-id="${esc(c.id)}" data-subject="${esc(c.subject)}">Re-issue</button>` : ''}
@@ -10537,9 +10544,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       };
     }
     const byId = Object.fromEntries(list.map((c) => [c.id, c]));
-    main.querySelectorAll('.cert-more').forEach((b) => {
-      b.onclick = () => { const d = [...main.querySelectorAll('.cert-info')].find((x) => x.dataset.id === b.dataset.id); if (d) d.click(); };
-    });
     // Certificate details dialog. hosts overrides the certificate's own host list (the
     // wildcard table passes the hosts covered by the wildcard).
     const certDetails = (c, hosts) => {
@@ -10563,16 +10567,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     main.querySelectorAll('.cert-info').forEach((b) => {
       b.onclick = () => certDetails(byId[b.dataset.id]);
-    });
-    main.querySelectorAll('.wild-more').forEach((b) => {
-      b.onclick = () => {
-        const w = wild.find((x) => String(x.id) === b.dataset.id);
-        if (!w) return;
-        const subj = `*.${w.domain}`.toLowerCase();
-        const stored = list.find((c) => String(c.subject || '').toLowerCase() === subj) || list.find((c) => (c.names || []).some((n) => String(n).toLowerCase() === subj));
-        const [cls, label] = WILD_STATUS[w.status] || ['badge-muted', w.status];
-        certDetails(stored || { subject: `*.${w.domain}`, names: [`*.${w.domain}`], expires: w.expires, status_label: `<span class="badge ${cls}">${esc(label)}</span>` }, w.hosts || []);
-      };
     });
     bindMenus(main);
     const rowData = (b) => (b.dataset.id ? b.dataset : b.closest('.row-actions').dataset);

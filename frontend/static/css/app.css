@@ -1003,7 +1003,7 @@ option:disabled { color: var(--text-muted); }
 .perm-sections .toggle-label { margin: 0; font-size: 0.82rem; }
 .tab-lock { font-size: 0.7rem; opacity: 0.7; }
 @media (max-width: 640px) { .feat-grid { grid-template-columns: 1fr; } .perm-row-wide { grid-template-columns: 1fr 100px auto; } }
-.usage-count { cursor: help; border-bottom: 1px dotted var(--text-muted); }
+.usage-hosts .badge-list { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .route-off td { opacity: 0.55; } .route-off td:last-child { opacity: 1; }
 
 /* Round 10: fixed dialog footer */
