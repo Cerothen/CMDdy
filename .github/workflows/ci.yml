@@ -1,0 +1,229 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  caddy:
+    # Builds test/caddy/caddy-stock and caddy-full once (cached weekly); the jobs below
+    # restore them from the cache instead of building Caddy themselves.
+    name: Prepare test Caddy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/test-caddy
+
+  test:
+    name: Test (${{ matrix.os }})
+    needs: caddy
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest] # macOS runners queue for long periods; darwin is still cross-built below
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/test-caddy
+        if: runner.os == 'Linux'
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        # Linux runs the Caddy validation tests against the prebuilt test Caddy
+        # and records per-package coverage for the job summary.
+        run: |
+          go test -race -count=1 -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./... 2>&1 | tee test.log
+          # Per-package coverage from the merged profile (a block counts once, covered if any test hit it).
+          { echo '### Coverage'; echo '```'
+            awk 'NR>1 {split($1,f,":"); s[$1]=$2; if ($3>0) c[$1]=1} END {for (k in s) {split(k,f,":"); d=f[1]; sub(/\/[^\/]*$/,"",d); sub(/^github.com\/Cerothen\/CMDdy\/?/,"",d); if (d=="") d="(main)"; t[d]+=s[k]; T+=s[k]; if (k in c) {h[d]+=s[k]; H+=s[k]}} for (d in t) printf "%5.1f%%  %s\n", 100*h[d]/t[d], d; printf "%5.1f%%  TOTAL\n", 100*H/T}' coverage.out | sort -n
+            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          CMDDY_TEST_CADDY_REQUIRED: "1"
+        if: runner.os == 'Linux'
+      - uses: actions/upload-artifact@v5
+        if: runner.os == 'Linux'
+        with:
+          name: coverage
+          path: coverage.out
+          retention-days: 7
+      - name: go test
+        run: go test -count=1 ./...
+        if: runner.os != 'Linux'
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "Not gofmt-formatted:"; echo "$out"; exit 1; fi
+      - uses: ./.github/actions/go-tools
+      - name: golangci-lint
+        # Built from source (cached) so it matches the Go version in go.mod.
+        run: golangci-lint run ./...
+      - name: Frontend syntax check
+        run: |
+          node --check frontend/static/js/app.js
+          for f in frontend/static/i18n/*.json; do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" || exit 1; done
+
+  vuln:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/go-tools
+      - run: govulncheck ./...
+
+  gosec:
+    name: gosec (report only)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/go-tools
+      - name: gosec
+        # Findings go to the Security tab for triage; they don't fail the build.
+        run: gosec -no-fail -fmt sarif -out gosec.sarif ./...
+      - uses: github/codeql-action/upload-sarif@v4
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          sarif_file: gosec.sarif
+          category: gosec
+
+  e2e:
+    name: End-to-end (CMDdy driving real Caddy)
+    needs: caddy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/test-caddy
+      - name: End-to-end tests
+        env:
+          CMDDY_TEST_CADDY_REQUIRED: "1"
+        run: go test -tags e2e -count=1 -v ./test/e2e
+
+  ui:
+    name: Web UI (Playwright)
+    needs: caddy
+    runs-on: ubuntu-24.04 # Playwright 1.55 has no browsers for newer Ubuntu yet
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: test/ui/package-lock.json
+      - uses: ./.github/actions/test-caddy
+      - name: Build CMDdy
+        run: go build -o "$RUNNER_TEMP/cmddy" .
+      - name: Start CMDdy
+        run: |
+          hash="$("$RUNNER_TEMP/cmddy" --hash-password ui-test-pw | tail -n 1)"
+          cat > "$RUNNER_TEMP/config.yaml" <<EOF
+          username: admin
+          password_hash: "$hash"
+          caddy_bin: $GITHUB_WORKSPACE/test/caddy/caddy-full
+          caddy_admin_api: http://127.0.0.1:12019
+          listen_addr: "127.0.0.1:18443"
+          ui_tls: "off"
+          http_port: 18080
+          https_port: 18444
+          EOF
+          nohup "$RUNNER_TEMP/cmddy" --config "$RUNNER_TEMP/config.yaml" --datadir "$RUNNER_TEMP/data" > "$RUNNER_TEMP/cmddy.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:18443/ && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/cmddy.log"; exit 1
+      - uses: actions/cache@v4
+        id: pw
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('test/ui/package-lock.json') }}
+      - name: Install Playwright
+        working-directory: test/ui
+        run: |
+          npm ci --no-audit --no-fund
+          if [ "${{ steps.pw.outputs.cache-hit }}" = true ]; then npx playwright install-deps chromium; else npx playwright install --with-deps chromium; fi
+      - name: Vendored libraries match npm
+        working-directory: test/ui
+        run: |
+          cmp node_modules/validator/validator.min.js ../../frontend/static/vendor/validator/validator.min.js
+          cmp node_modules/gridstack/dist/gridstack-all.js ../../frontend/static/vendor/gridstack/gridstack-all.js
+          cmp node_modules/gridstack/dist/gridstack.min.css ../../frontend/static/vendor/gridstack/gridstack.min.css
+          test "$(node -p "require('validator/package.json').version")" = "$(cat ../../frontend/static/vendor/validator/VERSION)"
+          test "$(node -p "require('gridstack/package.json').version")" = "$(cat ../../frontend/static/vendor/gridstack/VERSION)"
+      - name: Run UI tests
+        working-directory: test/ui
+        env:
+          CMDDY_URL: http://127.0.0.1:18443
+          CMDDY_USER: admin
+          CMDDY_PASSWORD: ui-test-pw
+        run: npx playwright test
+      - name: Failure details
+        if: failure()
+        run: |
+          find test/ui/test-results -name error-context.md -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \; || true
+          cat "$RUNNER_TEMP/cmddy.log"
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: playwright-report
+          path: test/ui/playwright-report
+          retention-days: 7
+
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+          - { goos: windows, goarch: arm64 }
+          - { goos: darwin, goarch: arm64 }
+          - { goos: freebsd, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -trimpath -ldflags "-s -w" -o /dev/null .

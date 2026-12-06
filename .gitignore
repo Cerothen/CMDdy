@@ -1,0 +1,97 @@
+# CMDdy .gitignore
+
+# ---- Runtime data (created on first start; holds secrets) ----
+# The database, config.yaml with the admin hash, the generated Caddyfile with DNS tokens and
+# API keys, certificates and private keys, SSH keys, snapshots, GeoIP databases, downloaded
+# Caddy binaries and the Go build cache all live here. Never commit it.
+/data/
+data/
+
+# Secrets and local configuration anywhere in the tree
+config.yaml
+!config.yaml.example
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.basicauth
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.env
+.env.*
+
+# ---- Build output ----
+/dist/
+/cmddy
+/cmddy.exe
+/cmddy.old.exe
+/cmddy-linux-*
+/cmddy-darwin-*
+/cmddy-windows-*
+/cmddy-freebsd-*
+/*.deb
+/*.pkg
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+*.coverprofile
+/vendor/
+
+# Release archives
+*.zip
+*.tar.gz
+*.tgz
+
+# Backups made before updates
+*-backup-*/
+
+# ---- Logs and temporary files ----
+*.log
+*.tmp
+*.partial
+*.swp
+*~
+.#*
+
+# ---- Editors and tools ----
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.iml
+.fleet/
+*.sublime-workspace
+node_modules/
+.eslintcache
+
+# ---- Operating systems ----
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# Linux packages
+*.rpm
+*.apk
+*.pkg.tar.zst
+*.flatpak
+
+# Prebuilt test Caddy binaries (test/caddy/build.sh)
+/test/caddy/caddy-stock*
+/test/caddy/caddy-full*
+/test/caddy/.gobin/

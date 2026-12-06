@@ -1,0 +1,182 @@
+package handlers
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/middleware"
+)
+
+// DiffLine is one line of a unified diff. Op is " " (same), "-" (removed), "+" (added)
+// or "~" (skipped unchanged lines; Text says how many).
+type DiffLine struct {
+	Op   string `json:"op"`
+	Text string `json:"text"`
+	A    int    `json:"a,omitempty"` // line number in the old text
+	B    int    `json:"b,omitempty"` // line number in the new text
+}
+
+// DiffResult is a line diff with counts.
+type DiffResult struct {
+	Lines   []DiffLine `json:"lines"`
+	Added   int        `json:"added"`
+	Removed int        `json:"removed"`
+}
+
+func splitLines(s string) []string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.TrimSuffix(s, "\n")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+// diffLines compares two texts line by line and keeps ctx unchanged lines around changes.
+func diffLines(oldText, newText string, ctx int) DiffResult {
+	a, b := splitLines(oldText), splitLines(newText)
+	// Trim the common prefix and suffix; what's left is usually small.
+	pre := 0
+	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
+		pre++
+	}
+	suf := 0
+	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
+		suf++
+	}
+	am, bm := a[pre:len(a)-suf], b[pre:len(b)-suf]
+
+	var ops []DiffLine
+	for i := 0; i < pre; i++ {
+		ops = append(ops, DiffLine{Op: " ", Text: a[i], A: i + 1, B: i + 1})
+	}
+	n, m := len(am), len(bm)
+	if n*m > 9_000_000 {
+		for i, l := range am {
+			ops = append(ops, DiffLine{Op: "-", Text: l, A: pre + i + 1})
+		}
+		for j, l := range bm {
+			ops = append(ops, DiffLine{Op: "+", Text: l, B: pre + j + 1})
+		}
+	} else {
+		// LCS table, built from the end.
+		w := m + 1
+		t := make([]int32, (n+1)*w)
+		for i := n - 1; i >= 0; i-- {
+			for j := m - 1; j >= 0; j-- {
+				if am[i] == bm[j] {
+					t[i*w+j] = t[(i+1)*w+j+1] + 1
+				} else if t[(i+1)*w+j] >= t[i*w+j+1] {
+					t[i*w+j] = t[(i+1)*w+j]
+				} else {
+					t[i*w+j] = t[i*w+j+1]
+				}
+			}
+		}
+		i, j := 0, 0
+		for i < n || j < m {
+			switch {
+			case i < n && j < m && am[i] == bm[j]:
+				ops = append(ops, DiffLine{Op: " ", Text: am[i], A: pre + i + 1, B: pre + j + 1})
+				i++
+				j++
+			case i < n && (j == m || t[(i+1)*w+j] >= t[i*w+j+1]):
+				ops = append(ops, DiffLine{Op: "-", Text: am[i], A: pre + i + 1})
+				i++
+			default:
+				ops = append(ops, DiffLine{Op: "+", Text: bm[j], B: pre + j + 1})
+				j++
+			}
+		}
+	}
+	for k := 0; k < suf; k++ {
+		ia, ib := len(a)-suf+k, len(b)-suf+k
+		ops = append(ops, DiffLine{Op: " ", Text: a[ia], A: ia + 1, B: ib + 1})
+	}
+
+	res := DiffResult{Lines: []DiffLine{}}
+	keep := make([]bool, len(ops))
+	for k, o := range ops {
+		if o.Op == " " {
+			continue
+		}
+		if o.Op == "+" {
+			res.Added++
+		} else {
+			res.Removed++
+		}
+		for d := k - ctx; d <= k+ctx; d++ {
+			if d >= 0 && d < len(ops) {
+				keep[d] = true
+			}
+		}
+	}
+	skipped := 0
+	for k, o := range ops {
+		if !keep[k] {
+			skipped++
+			continue
+		}
+		if skipped > 0 {
+			res.Lines = append(res.Lines, DiffLine{Op: "~", Text: strconv.Itoa(skipped) + " unchanged lines"})
+			skipped = 0
+		}
+		res.Lines = append(res.Lines, o)
+	}
+	if skipped > 0 && len(res.Lines) > 0 {
+		res.Lines = append(res.Lines, DiffLine{Op: "~", Text: strconv.Itoa(skipped) + " unchanged lines"})
+	}
+	return res
+}
+
+// handleConfigDiff shows what Apply would change: the applied Caddyfile against a fresh render,
+// the hosts with unapplied edits, and (with ?validate=1) whether Caddy accepts the new config.
+func (h *Handler) handleConfigDiff(w http.ResponseWriter, r *http.Request) {
+	rendered, err := h.generator.Render()
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	appliedText, appliedOK := h.appliedText()
+	applied := []byte(appliedText)
+	type pendingHost struct {
+		ID      int64  `json:"id"`
+		Name    string `json:"name"`
+		Enabled bool   `json:"enabled"`
+	}
+	pend := []pendingHost{}
+	for _, ho := range h.visibleHosts(r) {
+		if ho.Pending {
+			pend = append(pend, pendingHost{ID: ho.ID, Name: ho.Name, Enabled: ho.Enabled})
+		}
+	}
+	resp := map[string]interface{}{
+		"applied_exists": appliedOK,
+		"changed":        string(applied) != rendered,
+		"pending_hosts":  pend,
+		"running":        h.supervisor.Status().Running,
+	}
+	// The diff never shows credentials, and only someone who may see every
+	// host sees it at all (it spans every site in the Caddyfile).
+	if h.canViewAllHosts(r) {
+		resp["diff"] = diffLines(caddyfile.Redact(string(applied)), caddyfile.Redact(rendered), 3)
+	} else {
+		d := diffLines(string(applied), rendered, 0)
+		resp["diff"] = DiffResult{Lines: []DiffLine{}, Added: d.Added, Removed: d.Removed}
+		resp["diff_hidden"] = true
+	}
+	if gs, err := h.db.GetGlobalSettings(); err == nil && gs != nil {
+		resp["global_pending"] = gs.PendingReload
+	}
+	if r.URL.Query().Get("validate") == "1" {
+		out, verr := h.supervisor.Validate(rendered)
+		resp["valid"] = verr == nil
+		if verr != nil {
+			resp["error"] = firstErrorLine(out, verr)
+			resp["output"] = caddyfile.Redact(out)
+		}
+	}
+	middleware.JSONResponse(w, http.StatusOK, resp)
+}

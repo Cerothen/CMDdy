@@ -1,0 +1,5 @@
+# CMDdy's root update helper: installs an update the web UI asked for (it writes the
+# release tag to /var/spool/cmddy-update/request). The helper downloads that release
+# itself, checks its SHA256SUMS and package name, installs it with pkg and restarts
+# cmddy. It exits at once when there is no request. Result: /var/db/cmddy-update/status.json
+* * * * * root /usr/local/bin/cmddy --apply-update-request >/dev/null 2>&1

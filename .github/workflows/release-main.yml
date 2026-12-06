@@ -1,0 +1,24 @@
+name: Release (main)
+
+# Updating main (merging a pull request) publishes a full release tagged with the date
+# and time of the run (vYYYY.MM.DD.HHmm, UTC) and the newest docs/releases notes.
+# The tag is created by the workflow.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: ./.github/workflows/release.yml
+    with:
+      stable: true
+    secrets: inherit

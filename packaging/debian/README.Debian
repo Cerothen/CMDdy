@@ -1,0 +1,28 @@
+CMDdy for Debian and Ubuntu
+===========================
+
+Files
+  /bin/cmddy                         the program
+  /etc/cmddy/config.yaml             settings and the admin password hash (root:cmddy 0640)
+  /var/lib/cmddy                     data: database, Caddyfile, certificates, Caddy builds
+  /lib/systemd/system/cmddy.service  the service (runs as the "cmddy" account)
+
+The first install creates config.yaml with user "admin" and a random password, printed
+once during the install. To set a new password:
+  sudo cmddy --hash-password 'new-password'
+and paste the hash into /etc/cmddy/config.yaml, then: sudo systemctl restart cmddy
+
+The web UI listens on port 8443 (listen_addr in config.yaml). Caddy is started and
+supervised by CMDdy, and binds ports 80 and 443 through the service's
+CAP_NET_BIND_SERVICE capability, so nothing runs as root. CMDdy needs a Caddy binary:
+build one in the Build Center (it is kept in /var/lib/cmddy) or install Caddy and leave
+caddy_bin as "caddy". If the distribution's caddy.service is running, stop it first:
+  sudo systemctl disable --now caddy
+
+Service
+  sudo systemctl status cmddy
+  journalctl -u cmddy -f
+  sudo systemctl edit cmddy     (local overrides, kept across upgrades)
+
+"apt remove cmddy" keeps the config and data. "apt purge cmddy" also removes /etc/cmddy
+but keeps /var/lib/cmddy so hosts and certificates are never lost by accident.

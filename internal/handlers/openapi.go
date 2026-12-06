@@ -1,0 +1,234 @@
+package handlers
+
+import (
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/Cerothen/CMDdy/internal/middleware"
+)
+
+// apiSummaries describes the endpoints whose purpose isn't obvious from the path.
+var apiSummaries = map[string]string{
+	"POST /api/login":                    "Sign in with username and password (and a two-factor code when turned on). Sets the session cookie.",
+	"POST /api/logout":                   "Sign out (ends the session).",
+	"GET /api/openapi.json":              "This API description (OpenAPI 3.1).",
+	"GET /api/me":                        "The signed-in user (or the token's owner), role and effective permissions.",
+	"GET /api/tokens":                    "List your API tokens (admins: ?all=1 for everyone's). Secrets are never shown again.",
+	"POST /api/tokens":                   "Create an API token: {name, scopes: {feature: view|edit}, admin, expires_days}. The secret is in the answer only.",
+	"DELETE /api/tokens/{id}":            "Revoke an API token.",
+	"GET /api/status":                    "Caddy process state, version and configuration status.",
+	"GET /api/metrics":                   "Live request counters from Caddy's metrics.",
+	"POST /api/caddy/start":              "Start Caddy.",
+	"POST /api/caddy/stop":               "Stop Caddy.",
+	"POST /api/caddy/reload":             "Generate the Caddyfile from the current settings and apply it (graceful reload).",
+	"POST /api/caddy/validate":           "Check the generated Caddyfile with Caddy without applying it.",
+	"GET /api/caddy/logs/stream":         "Caddy's log as a server-sent event stream.",
+	"GET /api/caddyfile/export":          "The complete generated Caddyfile.",
+	"GET /api/caddyfile/diff":            "Differences between the generated and the applied Caddyfile.",
+	"GET /api/hosts":                     "List hosts (sites) you may see.",
+	"POST /api/hosts":                    "Create a host. Body: a host object as returned by GET /api/hosts/{id}.",
+	"PUT /api/hosts/{id}":                "Replace a host's settings. Body: a host object as returned by GET.",
+	"GET /api/hosts/{id}/preview":        "The Caddyfile lines this host generates.",
+	"POST /api/hosts/{id}/maintenance":   "Turn the host's maintenance page on or off: {enabled}.",
+	"GET /api/hosts/{id}/routes":         "List the host's routes (path handlers).",
+	"POST /api/hosts/{id}/routes":        "Add a route to the host.",
+	"POST /api/hosts/bulk":               "Apply one action to several hosts: {ids, action}.",
+	"POST /api/hosts/import":             "Import hosts from a Caddyfile or a bundle.",
+	"GET /api/requests":                  "Search request history (query: host, status, ip, from, to, limit...).",
+	"GET /api/requests/summary":          "Request history totals and top lists for the same filters as GET /api/requests.",
+	"GET /api/requests/export":           "Request history as CSV or JSON.",
+	"GET /api/tls":                       "ACME / DNS-01 settings (secrets masked).",
+	"PUT /api/tls":                       "Save ACME / DNS-01 settings, including acme_profile (classic, tlsserver, shortlived).",
+	"GET /api/certs":                     "Certificates in Caddy's storage.",
+	"GET /api/certs/in-use":              "Certificates currently served for your hosts, with renewal status.",
+	"POST /api/certs/check":              "Check served certificates now (reload Caddy if a renewed one isn't in use yet).",
+	"POST /api/certs/renew":              "Re-issue a certificate.",
+	"POST /api/custom-certs":             "Import a certificate and private key (PEM) from an external source.",
+	"DELETE /api/certs":                  "Delete a certificate from Caddy's storage (moved to cert-backups).",
+	"POST /api/certs/bulk":               "Bulk action on stored certificates: {action: export|renew|delete, ids} (export returns a zip of .crt files).",
+	"GET /api/dns-providers":             "List the configured DNS-01 challenge providers (secrets masked).",
+	"POST /api/dns-providers":            "Add a DNS-01 challenge provider.",
+	"GET /api/ui-tls":                    "The web UI's own HTTPS certificate.",
+	"GET /api/settings":                  "Global settings.",
+	"GET /api/updates":                   "CMDdy's update status: running and newest version, install kind and the update check settings.",
+	"PUT /api/updates/settings":          "Save the update check: {mode: off|notify|auto, channel: stable|prerelease, interval_hours}.",
+	"POST /api/updates/check":            "Check GitHub for a newer CMDdy release now.",
+	"POST /api/updates/install":          "Download, verify (SHA256SUMS) and install the newer release (or {tag} to pick one, older = downgrade), then restart CMDdy.",
+	"GET /api/updates/releases":          "The 8 most recent CMDdy releases and pre-releases, newest first.",
+	"PUT /api/settings":                  "Save global settings.",
+	"GET /api/threat/bans":               "Active bans (fail2ban / CrowdSec).",
+	"POST /api/threat/unban":             "Remove a ban: {ip}.",
+	"GET /api/audit":                     "Audit log.",
+	"GET /api/backup":                    "Full backup (database and data files) as a download.",
+	"POST /api/snapshots/{name}/restore": "Restore a saved configuration.",
+	"GET /api/dashboard/stats":           "Dashboard statistics.",
+	"GET /api/stats":                     "Statistics for other tools (query: scope=all|global|hosts, host, types). Also accepts the global read-only statistics key.",
+	"GET /api/stats/metrics":             "The same statistics in Prometheus text format.",
+	"GET /api/stats/live":                "Live traffic samples over a WebSocket (Upgrade: websocket).",
+	"GET /api/templates":                 "List templates in the library.",
+	"GET /api/templates/export":          "Export templates (?ids=1,2 for some; all when empty) as a JSON file.",
+	"POST /api/templates/import":         "Import templates from an export file.",
+	"POST /api/templates/{id}/apply":     "Create a host or route from a template, filling its variables.",
+}
+
+// AppVersion is the running CMDdy version (set by main).
+var AppVersion = "dev"
+
+var pathParamRe = regexp.MustCompile(`\{([a-z_]+)\}`)
+
+// autoSummary makes a short summary from the method and path.
+func autoSummary(method, path string) string {
+	p := strings.TrimPrefix(path, "/api/")
+	p = pathParamRe.ReplaceAllString(p, "")
+	parts := []string{}
+	for _, s := range strings.Split(p, "/") {
+		if s != "" {
+			parts = append(parts, strings.ReplaceAll(s, "-", " "))
+		}
+	}
+	thing := strings.Join(parts, " ")
+	switch method {
+	case "GET":
+		return "Get " + thing
+	case "POST":
+		return "Create or run: " + thing
+	case "PUT":
+		return "Update " + thing
+	case "DELETE":
+		return "Delete " + thing
+	}
+	return method + " " + thing
+}
+
+var featureTags = map[string]string{
+	"": "Account", "dashboard": "Dashboard", "hosts": "Sites & Routes", "access": "Access Control", "threats": "Threat Blocking",
+	"tls": "ACME & DNS-01", "certs": "Certificates", "settings": "Settings", "build": "Build Center",
+	"logs": "Logs", "requests": "Request History", "audit": "Audit Log", "caddy": "Caddy control",
+}
+
+var openapiOnce struct {
+	sync.Mutex
+	body map[string]interface{}
+}
+
+func (h *Handler) openAPISpec() map[string]interface{} {
+	openapiOnce.Lock()
+	defer openapiOnce.Unlock()
+	if openapiOnce.body != nil {
+		return openapiOnce.body
+	}
+	paths := map[string]map[string]interface{}{}
+	tagSet := map[string]bool{}
+	routes := append([]apiRoute{}, h.routes...)
+	sort.SliceStable(routes, func(i, j int) bool { return routes[i].Path < routes[j].Path })
+	for _, rt := range routes {
+		key := rt.Method + " " + rt.Path
+		summary := apiSummaries[key]
+		if summary == "" {
+			summary = autoSummary(rt.Method, rt.Path)
+		}
+		feature := featureFor(rt.Path)
+		tag := featureTags[feature]
+		if rt.Admin {
+			tag = "Administration"
+		}
+		tagSet[tag] = true
+		level := "view"
+		if rt.Method != "GET" {
+			level = "edit"
+		}
+		op := map[string]interface{}{
+			"summary":     summary,
+			"operationId": strings.ToLower(rt.Method) + strings.NewReplacer("/api/", "_", "/", "_", "{", "", "}", "", "-", "_", ".", "_").Replace(rt.Path),
+			"tags":        []string{tag},
+			"responses": map[string]interface{}{
+				"200": map[string]interface{}{"description": "OK", "content": map[string]interface{}{"application/json": map[string]interface{}{"schema": map[string]interface{}{"type": "object"}}}},
+				"401": map[string]interface{}{"$ref": "#/components/responses/Unauthorized"},
+				"403": map[string]interface{}{"$ref": "#/components/responses/Forbidden"},
+			},
+		}
+		var notes []string
+		switch {
+		case rt.Public:
+			op["security"] = []interface{}{}
+		case rt.Admin:
+			notes = append(notes, "Needs an admin account; a token needs the admin scope.")
+		case feature != "":
+			notes = append(notes, "Token scope: "+feature+":"+level+".")
+		}
+		if len(notes) > 0 {
+			op["description"] = strings.Join(notes, " ")
+		}
+		op["x-cmddy-scope"] = map[string]interface{}{"feature": feature, "level": level, "admin": rt.Admin}
+		var params []interface{}
+		for _, m := range pathParamRe.FindAllStringSubmatch(rt.Path, -1) {
+			schema := map[string]interface{}{"type": "string"}
+			if m[1] == "id" {
+				schema = map[string]interface{}{"type": "integer"}
+			}
+			params = append(params, map[string]interface{}{"name": m[1], "in": "path", "required": true, "schema": schema})
+		}
+		if len(params) > 0 {
+			op["parameters"] = params
+		}
+		if rt.Method == "POST" || rt.Method == "PUT" {
+			op["requestBody"] = map[string]interface{}{"required": false, "content": map[string]interface{}{"application/json": map[string]interface{}{"schema": map[string]interface{}{"type": "object"}}}}
+		}
+		if paths[rt.Path] == nil {
+			paths[rt.Path] = map[string]interface{}{}
+		}
+		paths[rt.Path][strings.ToLower(rt.Method)] = op
+	}
+	var tags []interface{}
+	names := make([]string, 0, len(tagSet))
+	for t := range tagSet {
+		names = append(names, t)
+	}
+	sort.Strings(names)
+	for _, t := range names {
+		tags = append(tags, map[string]interface{}{"name": t})
+	}
+	errResp := func(d string) map[string]interface{} {
+		return map[string]interface{}{"description": d, "content": map[string]interface{}{"application/json": map[string]interface{}{"schema": map[string]interface{}{"$ref": "#/components/schemas/Error"}}}}
+	}
+	openapiOnce.body = map[string]interface{}{
+		"openapi": "3.1.0",
+		"info": map[string]interface{}{
+			"title":   "CMDdy API",
+			"version": AppVersion,
+			"description": "Everything the CMDdy web UI does goes through this API. Authenticate with a personal API token " +
+				"(Account > API tokens) in the header `Authorization: Bearer cmddy_pat_...`. A token acts as its owner, " +
+				"limited to its scopes: each feature at view (GET) or edit (changes) level, plus optional admin scope for " +
+				"user management, restores and other admin-only endpoints. Tokens can't manage tokens, passkeys or two-factor sign-in. " +
+				"Request bodies are the same JSON objects the matching GET returns.",
+		},
+		"servers": []interface{}{map[string]interface{}{"url": "/"}},
+		"tags":    tags,
+		"paths":   paths,
+		"security": []interface{}{
+			map[string]interface{}{"bearerToken": []string{}},
+			map[string]interface{}{"sessionCookie": []string{}},
+		},
+		"components": map[string]interface{}{
+			"securitySchemes": map[string]interface{}{
+				"bearerToken":   map[string]interface{}{"type": "http", "scheme": "bearer", "description": "Personal API token (cmddy_pat_...)."},
+				"sessionCookie": map[string]interface{}{"type": "apiKey", "in": "cookie", "name": "cmddy_session"},
+			},
+			"schemas": map[string]interface{}{
+				"Error": map[string]interface{}{"type": "object", "properties": map[string]interface{}{"error": map[string]interface{}{"type": "string"}}},
+			},
+			"responses": map[string]interface{}{
+				"Unauthorized": errResp("Not signed in, or the token is invalid or expired."),
+				"Forbidden":    errResp("Signed in, but the account or the token's scopes don't allow this."),
+			},
+		},
+	}
+	return openapiOnce.body
+}
+
+func (h *Handler) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	middleware.JSONResponse(w, http.StatusOK, h.openAPISpec())
+}

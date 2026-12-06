@@ -1,0 +1,34 @@
+# Example Docker Compose file for CMDdy. From the source folder:
+#   docker compose -f packaging/docker/compose.yaml up -d --build
+#   docker compose -f packaging/docker/compose.yaml logs cmddy   # first admin password
+# Then open https://<docker host>:8443 (the certificate comes from CMDdy's own local CA;
+# download it from https://<docker host>:8443/ui-ca.crt to trust it).
+services:
+  cmddy:
+    build:
+      context: ../..
+      args:
+        VERSION: docker
+    image: cmddy:latest
+    container_name: cmddy
+    restart: unless-stopped
+    ports:
+      - "8443:8443"      # web UI (keep it on your LAN or behind a VPN)
+      - "80:80"          # sites served by Caddy
+      - "443:443"
+      - "443:443/udp"    # HTTP/3
+    # Lets the unprivileged account bind 80 and 443 inside the container (the default on
+    # current Docker; set here for older engines and other runtimes).
+    sysctls:
+      - net.ipv4.ip_unprivileged_port_start=0
+    environment:
+      TZ: America/Toronto
+      # Admin password for the first start (otherwise a random one is printed in the log).
+      # CMDDY_ADMIN_PASSWORD: change-me
+    volumes:
+      - cmddy-data:/data
+    # Optional: to manage Caddy's real client IPs behind another proxy, or to reach
+    # backends on the host network, use network_mode: host instead of the ports above.
+
+volumes:
+  cmddy-data:

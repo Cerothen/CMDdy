@@ -1,0 +1,334 @@
+# Changelog
+
+All notable changes to CMDdy are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Semantic Versioning](https://semver.org/)). Development notes from before this file are in
+[CHANGES.md](CHANGES.md).
+
+## [Unreleased]
+
+## [2026.12.03.0031] - 2026-12-03
+
+### Added
+- Sites & Routes clear-all-filters button.
+
+### Changed
+- GeoIP tab options in titled sections inside cards.
+- MaxMind download errors include MaxMind's reason.
+
+### Fixed
+- "Why was this blocked?" removed from the host Statistics popup.
+
+## [2026.12.02.2227] - 2026-12-02
+
+### Added
+- Sites & Routes Features filter, clickable hostnames, foldable Layer 4 / HTTP(S) groups.
+- Backend Health widget Open button; `hostnames`, `tls_mode` and `type` in /api/health/summary rows; `route_features` on /api/hosts items.
+
+### Changed
+- Host feature badges only for host-set (non-inherited, enabled) settings; route-only features get one route-coloured badge.
+
+### Fixed
+- /api/access-usage counts items linked by a route's own access settings.
+- Auto table filters survive refreshes; dashboard widget removal page error.
+- Caddy health checks use the `health_headers` block for the Host header.
+
+## [2026.12.02.2033] - 2026-12-02
+
+### Added
+- Responsive dashboard grid (GridStack.js 14.1.1, vendored): 12/6/1 columns, edge and corner resizing, auto height.
+- Style guide primitives: info popovers, searchable selects, secret show/hide, copy buttons, fold cards, skeletons, empty states, pager, unsaved-changes guard.
+- STYLEGUIDE.md and AGENTS.md.
+
+### Changed
+- Proper Case labels with explanations in info popovers; case-insensitive translation lookups.
+- Validation uses validator.js 13.15.35 (vendored) with inline errors; busy spinners on mutating buttons.
+- Theme tokens replace literal colours; tabs show plugin status as a dot; sticky row actions, monospace addresses, table filters.
+
+### Fixed
+- Phone menu stays fixed while open and locks the page behind it.
+
+## [2026.12.02.1744] - 2026-12-02
+
+### Added
+- Dashboard "Why was this blocked?" widget and POST /api/test-request (host by hostname).
+- Ban IP / Extend ban in the request detail popup; POST /api/threat/bans accepts extend.
+
+### Changed
+- Blocked-request explainer follows the Caddyfile order, reads WAF events, explains recorded requests by request_id with a drift notice; moved from the host editor to host statistics.
+- Compact plugin tables on the Build page.
+
+### Fixed
+- Host stats bucket by log timestamp, normalise Host headers, reload hostnames on apply, and requeue rows on failed writes (also request history).
+
+## [2026.12.02.1541] - 2026-12-02
+
+### Added
+- Health check types per host kind: HTTP Active, HTTP Passive and L4 Passive (native Caddy), TCP Connect, Ping.
+- Four reload modes for the backend down page (temp_caddyfile default, clean_only, apply_all, disabled).
+
+### Changed
+- Default health check is TCP Connect; layer 4 UDP hosts default to off.
+- Health settings split into per-type defaults and a down page card; global HTTP path removed (health_uri per host).
+- Database migration 5 fits saved health checks to the allowed types.
+
+### Fixed
+- Inherit Parent routes no longer run a duplicate health check.
+- Sites & Routes row menus stay open across background refreshes.
+
+## [2026.12.02.1256] - 2026-12-02
+
+### Fixed
+- Release build for 2026.12.02.1242 failed; this release ships its changes.
+
+## [2026.12.02.1242] - 2026-12-02
+
+### Added
+- Bulk export, re-issue and delete for stored certificates.
+- Upload a validated Caddy executable or download the official one (Settings > Caddy and the setup guide).
+- Cancel a running Caddy build.
+
+### Changed
+- Certificate and Caddy binary rows show two buttons and a menu.
+- Caddy binaries table moved to Settings > Caddy (paged, in-use pinned, modules per binary); Build Center cards removed.
+- Builds show in the build notification with a log dialog.
+- Default health check is HTTP (run by Caddy); layer 4: TCP for TCP hosts, off for UDP hosts.
+
+## [2026.12.02.0439] - 2026-12-02
+
+### Fixed
+- Live traffic WebSocket no longer sends a second close frame.
+- Release build for 2026.12.02.0422 failed; this release ships its changes.
+
+## [2026.12.02.0422] - 2026-12-02
+
+### Fixed
+- Plain HTTP upstreams on port 443 (and HTTPS on 80) no longer break the reload.
+- No more Caddy warnings about unnecessary X-Forwarded-* header_up lines.
+
+### Added
+- Host import/export JSON format reference (docs/host-json-format.md).
+
+## [2026.12.02.0232] - 2026-12-02
+
+### Security
+- go-jose updated to v4.1.6 (GHSA alerts: JWK RSA DoS, JSON and CBC-HMAC panics).
+
+## [2026.12.02.0229] - 2026-12-02
+
+### Fixed
+- Phone tab bars no longer cover page content.
+
+## [2026.12.02.0207] - 2026-12-02
+
+### Added
+- Dashboard SSH tunnel log widget.
+
+### Changed
+- Settings > Caddy / SSH tunnel: live log card is second and folds into a title bar (closed by default).
+- Phone layout improvements (media queries only).
+
+### Fixed
+- Mobile browser bars now hide while the phone menu is open.
+- "Insert before" only within the selection's host group (Layer 4 / HTTP).
+
+## [2026.12.02.0056] - 2026-12-02
+
+### Added
+- Packaged installs (.deb, .rpm, Arch, OPNsense/FreeBSD) update from the web UI without root: a root helper (systemd `cmddy-update.path`, cron on FreeBSD) installs the requested release from a spool folder.
+
+### Changed
+- `cmddy --update` checks a downloaded package is the cmddy package before installing it.
+
+## [2026.12.02.0027] - 2026-12-02
+
+### Added
+- Reset to a fresh install (TOTP or password confirmation); configurable snapshot limit (default 50) with pinning; 19 dashboard widgets including host CPU, memory, storage, network and load.
+
+### Changed
+- First-run installed flag stored in the database instead of config.yaml; paged, newest-first configuration history.
+
+### Fixed
+- Same-second snapshots listed out of order after pruning.
+
+## [2026.12.01.2306] - 2026-12-01
+
+### Added
+- `installed` flag in config.yaml, set once the first-run setup wizard is completed.
+
+### Changed
+- Setup wizard opens at every admin sign-in until completed; building the first Caddy can't be skipped, later steps can. Upgraded installs with users or hosts are marked installed.
+
+### Fixed
+- First-run setup wizard not showing on new installs.
+
+## [2026.12.01.2240] - 2026-12-01
+
+### Added
+- Customizable dashboard widgets; downloaded IP blocklists (URL) for access lists; recent releases list with install/downgrade on Settings > Updates; Caddy Supervisor, stats dialog and live logs on Settings > Caddy; database schema versioning with pre-upgrade backups.
+
+### Changed
+- Host dialog stages route changes until the host is saved; tunnel stats and certificate import in dialogs; built binaries card moved up; foreign keys for host links; audit log pruned after a year; plugin docs link to official documentation.
+
+### Fixed
+- Self-update crash after a failed re-check, missed and repeated automatic installs, endless "installing" on package updates; user rename losing two-factor, passkeys and tokens.
+
+## [2026.12.01.2011] - 2026-12-01
+
+### Added
+- Several DNS-01 providers (default + per wildcard); certificate import with expiry notifications; delete certificates; renew wildcards; renewal window setting.
+- Sites & Routes list options (Settings > Web UI) and nested routes in the list.
+- Request History explains why a request was blocked or let through.
+- Sticky build progress away from the Build Center.
+- Admin controls for a user's theme, language, API tokens and two-factor sign-in.
+
+### Changed
+- Granite is the default theme; language is saved per user.
+- Missing-plugin banners at the top of global settings tabs; GeoIP country filter card; route health on a Monitoring tab; Monitoring tab order; host Force HTTPS greyed out when forced globally; selected hosts stay visible while filtering; API token scope selects; centred help.
+
+### Fixed
+- Setup guide closable before Caddy was built; dashboard log colours; clipped sidebar brand.
+
+## [2026.12.01.1610] - 2026-12-01
+
+### Added
+- Layer 4 UDP hosts share HTTPS ports with HTTP/3 (caddy-l4 packet conn wrapper).
+- Security tests: Caddyfile quoting fuzz test, hostile host fields (generator and real Caddy), save-time validation, auth middleware, token limits, WebSocket, help-file traversal, zip slip, status page escaping.
+- Route smoke tests (every API route, malformed bodies), admin lifecycle tests, Caddy supervisor test.
+
+### Changed
+- CI caches Go tools and Playwright; screenshots reuse the test Caddy; coverage table in the job summary; unit tests on Linux and Windows only.
+
+### Fixed
+- Caddyfile injection through Unicode spaces in single-token fields.
+- Values with a backtick plus \" or a trailing backslash broke out of their quotes.
+- Bad plugin module path and unknown profile type return 400, not 5xx.
+
+## [2026.12.01.1451] - 2026-12-01
+
+### Added
+- Caddy-run HTTP(S) health checks read from Caddy's metrics; TCP/ping/L4 stay with CMDdy.
+- Internal health-checked forward-auth proxy per provider (Unix socket, loopback on Windows); sign-in down page and state.
+- Host states up / partial / sign-in down / down in dashboard, sites, status page and API.
+- Routes: load balancer, upstreams, upstream request headers, health check.
+- Bulk Actions menu on Sites & Routes, including zip export.
+- Per-host status page options; global include-all/none default.
+- Forward-auth health check path.
+
+### Changed
+- Statistics API moved to /api/stats in the automation API; static key is read-only to statistics.
+- API reference as one sectioned table.
+
+## [2026.12.01.1446] - 2026-12-01
+
+### Added
+- Layer 4 hosts on ports shared with HTTP sites, as a caddy-l4 listener wrapper (unmatched connections go on to HTTP/TLS).
+- Sites & Routes: Layer 4 group above HTTP(S); reordering only within a group.
+
+### Changed
+- Catch-all L4 matchers refused on ports shared with HTTP sites.
+- L4 host cards say "Can't start" when Caddy lacks caddy-l4.
+- Tests use one prebuilt Caddy, cached weekly in CI.
+
+### Fixed
+- Reload retry while Caddy's admin API starts; Docker build; config.yaml admin theme; late settings render; CodeQL alerts.
+
+## [2026.12.01.0520] - 2026-12-01
+
+### Added
+- Date-based versions (vYYYY.MM.DD.HHmm); updater orders them after the 0.1.0 betas.
+- `cmddy --update` command (stop service, install, start service).
+- In-app updates of package installs when CMDdy may run the package manager; a permission message otherwise.
+- Eight more colour themes, including AMOLED Black, Obsidian and Granite.
+- OPNsense service page status dashboard from the Statistics API.
+
+### Changed
+- Theme picked in My account and saved per user.
+- Pending hosts: thicker border only; selected hosts: tinted background.
+- Sign out from the sidebar only, with a confirmation.
+- Sidebar brand centred, larger, aligned with the title bar.
+
+## [0.1.0-beta.5] - 2026-12-01
+
+### Added
+- Global GeoIP country filter with per-host / per-route inherit, none, allow-list or block-list.
+- Sites & Routes: insert selected hosts before another host; bulk colour.
+- Named colour themes replacing the light/dark toggle.
+- SSH tunnel status in the sidebar.
+- Help links on global settings tabs.
+
+### Changed
+- Import findings go to a separate Record Import Information field, not the host's notes.
+- Username badge opens My account as a dialog.
+- Build Center: plugin categories and search, background builds with progress, setup guide builds Caddy first.
+
+## [0.1.0-beta.4] - 2026-12-01
+
+### Changed
+- OPNsense package: web UI on port 10440 instead of 8443 (existing default configs are moved on upgrade).
+- `--init-config` honours `--listen`.
+
+### Fixed
+- OPNsense package: install no longer fails and the service starts when `/var/log` is full; all directories
+  are created at install and logging falls back to `/var/db/cmddy/log`, then syslog.
+
+## [0.1.0-beta.3] - 2026-12-01
+
+### Added
+- Update check in **Settings > Updates** (second tab): scheduled checks of the GitHub releases (interval 1 to
+  720 hours, or off), stable or pre-release channel, notify or install automatically, **Check for updates** and
+  **Update now**.
+- Self-update for release archives: the archive for the running OS and architecture is verified against the
+  release's `SHA256SUMS`, test-run with `--version`, swapped in, and CMDdy restarts (exec in place on Unix,
+  service recovery on Windows). Package, Flatpak and container installs are notify-only.
+- `update_available` notification event and `GET/PUT/POST /api/updates…` API (admins only).
+
+## [0.1.0-beta.2] - 2026-12-01
+
+### Added
+- 31 DNS-01 providers (was 6), among them Azure, Google Cloud DNS, Hetzner, OVHcloud, Gandi, GoDaddy, IONOS,
+  deSEC, PowerDNS and RFC 2136. The TLS page, the Build Center and the missing-plugin notes share one catalogue.
+- Certificate issuance diagnostics: hostnames without a certificate show as Obtaining or Not issued, and
+  certificates that are not issued, not renewing or expired show Caddy's last ACME error (with secrets removed).
+- Firewall events and false-positive tuning: Threat Blocking lists the requests Coraza scored, explains which
+  rules matched and where, and adds a narrow exclusion (host, path prefix, variable) in one click.
+- Light and dark themes. The switch in the top bar cycles System, Light and Dark; System follows the operating
+  system and the choice is kept per browser.
+- Brand identity: logo on the sign-in page, icon in the sidebar and browser tab, brand colour palette.
+
+### Changed
+- A release is published by pushing `docs/releases/<tag>.md` to `dev`; the workflow creates the tag.
+
+## [0.1.0-beta.1] - 2026-12-01
+
+### Security
+- DNS provider credentials and the settings that hold client secrets, tokens and passwords are encrypted at
+  rest (AES-256-GCM, key in `secret.key` next to the database). Existing values are encrypted on their next
+  save. Back up `secret.key` with the database.
+- OpenID Connect sign-in now uses the maintained `coreos/go-oidc` and `golang.org/x/oauth2` libraries instead
+  of hand-written token checks.
+- Viewers can no longer create, change, import or delete shared templates.
+- The logout cookie now carries `SameSite=Strict` and `Secure`.
+- Added `SECURITY.md` with a private reporting process.
+
+### Changed
+- Go module path is now `github.com/Cerothen/CMDdy`.
+- Flatpak app ID is now `io.github.cerothen.CMDdy`. Existing Flatpak installs keep their data under the old ID.
+- The `internal/uitls` package (web UI TLS) is renamed `internal/webtls`.
+- Flatpak, OPNsense, Windows on ARM and macOS are marked experimental.
+
+### Fixed
+- Data race when the web UI listener closed.
+- `docker build` failed because the embedded docs were not copied into the image.
+
+### Added
+- Continuous integration: tests on Linux, Windows and macOS, linting, `govulncheck`, `gosec`, CodeQL,
+  cross-builds and Caddyfile validation against real Caddy builds. Dependabot for dependencies.
+- Tests that walk every API route for authentication and permission checks, and tests for sign-in, logout,
+  cross-site request refusal and two-factor sign-in.
+- Security tests for API token scopes, lockout, session fixation, path traversal, SQL injection probes,
+  oversized bodies and secret leaks.
+- End-to-end tests that drive a real Caddy through CMDdy (proxying, IP lists, rate limits, WAF, basic auth,
+  refused configuration injection) and Playwright browser tests of the web UI.
+- Release workflow that builds every binary and package on GitHub and publishes the Docker image to GitHub
+  Packages.

@@ -1,0 +1,44 @@
+# systemd unit for CMDdy on Linux.
+# Simplest: "sudo cmddy --install-service" writes an equivalent unit for you.
+# Install by hand:
+#   sudo useradd --system --home /opt/cmddy --shell /usr/sbin/nologin cmddy
+#   sudo mkdir -p /opt/cmddy/data/home
+#   sudo cp cmddy-linux-amd64 /opt/cmddy/cmddy
+#   sudo chown -R cmddy:cmddy /opt/cmddy
+#   (no config.yaml needed: the first start creates data/config.yaml and prints the admin
+#    password once; see it with journalctl -u cmddy)
+#   sudo cp cmddy.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now cmddy
+#
+# CMDdy starts and supervises Caddy itself, so do not also run the distro's
+# caddy.service (stop and disable it first: sudo systemctl disable --now caddy).
+
+[Unit]
+Description=CMDdy (Caddy supervisor and web UI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cmddy
+Group=cmddy
+WorkingDirectory=/opt/cmddy
+ExecStart=/opt/cmddy/cmddy --datadir /opt/cmddy/data
+Restart=on-failure
+RestartSec=5
+# Caddy (a child process) must bind ports 80 and 443 without running as root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+# Caddy keeps its config and certificates in data/caddy; HOME only covers the Go build cache.
+Environment=HOME=/opt/cmddy/data/home
+LimitNOFILE=1048576
+# Hardening: files the service creates are private to it, and it can't gain privileges
+# or change the system outside its own folder.
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

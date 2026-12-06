@@ -1,0 +1,51 @@
+# Example CMDdy configuration file (do NOT embed in binary).
+# Lookup priority order:
+#   1. --config <path>
+#   2. <datadir>/config.yaml
+#   3. <executable_directory>/config.yaml
+#   4. /etc/cmddy/config.yaml or /usr/local/etc/cmddy/config.yaml (Unix), %ProgramData%\cmddy\config.yaml (Windows)
+
+# Superuser credentials (generate hash with: cmddy --hash-password "your-password")
+username: admin
+password_hash: "$2a$12$exampleReplaceWithOutputFromHashPasswordFlag"
+
+# Optional custom SQLite database path (defaults to <datadir>/cmddy.db)
+db_path: ""
+
+# Optional request history database path (defaults to <datadir>/requests.db).
+# Kept separate from the main database so it can grow and be cleared on its own.
+# A relative path is resolved against the data directory.
+requests_db_path: ""
+
+# Caddy binary and Admin API URL. If this binary does not exist (and no build is selected
+# in Settings), CMDdy only shows the Build Center so you can build one.
+caddy_bin: caddy
+caddy_admin_api: http://localhost:2019
+
+# Go and xcaddy for the Build Center. Leave as-is to search the data directory, PATH and the
+# usual install folders; missing tools are downloaded into <datadir>/build automatically.
+go_bin: go
+xcaddy_bin: xcaddy
+
+# SSH client for the SSH tunnel (Settings > SSH tunnel). Leave empty to search: on Windows
+# plink.exe (PuTTY) in the data directory, then PATH; elsewhere ssh from PATH.
+# ssh_bin: /usr/bin/ssh
+# plink_bin: C:\Tools\PuTTY\plink.exe
+
+# Web UI listen address
+listen_addr: ":8443"
+
+# The web UI is served over HTTPS. Without certificate files CMDdy uses a certificate from
+# its own local CA (data/ui-tls; download the CA in Settings > Web UI to trust it).
+# Plain-HTTP requests are redirected to HTTPS, except from this machine itself (so a local
+# reverse proxy such as Caddy can still reach http://localhost:8443).
+# ui_tls: off            # serve plain HTTP only
+# Your own certificate and key instead (PEM; relative paths are next to this file;
+# reloaded when the files change):
+# tls_cert_file: ui.crt
+# tls_key_file: ui.key
+
+# Default main ports Caddy serves hosts on (Settings > Caddy can change them).
+# The OPNsense package sets 10080 and 10443 because the firewall uses 80 and 443.
+# http_port: 80
+# https_port: 443

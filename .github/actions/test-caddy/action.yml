@@ -1,0 +1,23 @@
+name: Prebuilt test Caddy
+description: >
+  Puts test/caddy/caddy-stock and test/caddy/caddy-full (every plugin in
+  test/caddy/plugins.txt) in place, from the cache or by running test/caddy/build.sh.
+  Needs actions/setup-go first. The cache is refreshed weekly and when the plugin list
+  or build script changes.
+runs:
+  using: composite
+  steps:
+    - id: week
+      shell: bash
+      run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          test/caddy/caddy-stock
+          test/caddy/caddy-full
+        key: test-caddy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/caddy/plugins.txt', 'test/caddy/build.sh') }}-${{ steps.week.outputs.week }}
+    - name: Build test Caddy
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: test/caddy/build.sh

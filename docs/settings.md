@@ -1,0 +1,106 @@
+# Application settings
+
+The **Settings** page holds what applies to the whole installation. Its tabs are **Caddy**, **Updates**,
+**HTTPS & unknown hosts**, **SSH tunnel**, **Web UI**, **Single sign-on** and **History & backup**. Settings that
+belong to a feature (fail2ban, health checks, notifications…) live on that feature's page instead, so each
+setting has one home. Every tab is split into titled sections, and sections that need a plugin say so in
+their title.
+
+Some settings are only in `config.yaml` because CMDdy needs them before the database opens (listen address,
+paths, the superuser). See [config.yaml](../README.md#configyaml) in the README.
+
+The colour theme is not a setting: each user picks it under **My account** (the username badge at the bottom
+of the sidebar). There are sixteen named themes, including AMOLED Black, Obsidian and Granite, plus System,
+which follows the operating system. The choice is saved to the user's account and follows them to every browser.
+
+## Caddy
+
+- **Caddy process:** start, stop, restart and reload Caddy; start Caddy automatically when CMDdy starts; restart
+  it automatically if it crashes.
+- **Listening ports:** the main HTTP and HTTPS ports (80 and 443 by default). Each host can add its own
+  [listeners](sites-and-hosts.md#listeners).
+- **Applying changes:** show the changes and check them with Caddy before applying (recommended).
+
+## Updates
+
+Administrators only. CMDdy checks the releases of [github.com/Cerothen/CMDdy](https://github.com/Cerothen/CMDdy/releases).
+
+- **When a new release is out:** *Off* (check only with **Check for updates**), *Check and notify* (default:
+  the audit log and the **A new CMDdy release is available** notification event, once per release) or
+  *Check and install automatically*.
+- **Channel:** stable releases only, or pre-releases as well. Versions are dates (vYYYY.MM.DD.HHmm, UTC); newer dates are newer releases.
+- **Check every:** 1 to 720 hours (default 24). The first check runs a couple of minutes after start.
+- In *install automatically* mode a newer release found by a scheduled or manual check is installed once; if
+  that install fails it is not retried until a newer release appears (or you press **Update now**).
+- **Recent releases** lists the 8 newest releases and pre-releases with their notes. **Install** installs that
+  release. An older release is a downgrade: CMDdy warns first, because downgrading is not supported and might
+  break things (back up the data folder).
+- **Update now** is enabled when a newer release is known. CMDdy downloads the archive for its OS and
+  architecture, checks it against the release's `SHA256SUMS`, runs it once with `--version`, replaces its
+  executable (the old one is kept as `cmddy.old` until the next start on Windows), and restarts with Caddy.
+  Under systemd, launchd and rc.d the process keeps its PID; a Windows service is restarted by its recovery
+  actions.
+- Package installs (.deb, .rpm, Arch, OPNsense) update without root: CMDdy writes the release tag to
+  `/var/spool/cmddy-update` and the package's root update helper (`cmddy-update.path` on systemd, a cron job on
+  OPNsense / FreeBSD) downloads that release itself, checks its SHA256SUMS and package name, installs it and
+  restarts CMDdy. CMDdy keeps `NoNewPrivileges`; the result is in `/var/lib/cmddy-update/status.json`
+  (`/var/db/cmddy-update` on FreeBSD). Turn it off with `sudo systemctl mask --now cmddy-update.path`. Alpine,
+  and packages without the helper, update when CMDdy runs as root or has passwordless sudo; otherwise run
+  `sudo cmddy --update` on the server.
+- **`cmddy --update`** (command line) downloads and verifies the newest release (`--prerelease` to include
+  pre-releases, `--update-to <tag>` for a specific one), stops the CMDdy service, installs it the way CMDdy was
+  installed (package manager or executable replacement) and starts the service again.
+- Flatpak, containers (pull the new image) and folders CMDdy's account can't write to are only notified, with
+  how to update them. Development builds (`dev`) never see a release as newer.
+
+## HTTPS & unknown hosts
+
+- **HTTPS upgrade:** force every HTTP(S) host to upgrade from HTTP to HTTPS.
+- **Unknown hosts:** what a request for a name you have not configured gets: Caddy's default, 404, a redirect, no
+  response, or your own HTML.
+
+## SSH tunnel
+
+For servers without a public IP. CMDdy signs in to a server that has one and asks it to forward ports (80 and
+443, or any) down an SSH tunnel to Caddy. Nothing is installed on that server.
+
+- **Built-in SSH client** (default) passes each visitor's real IP to Caddy with the PROXY protocol, so IP rules,
+  GeoIP, bans, rate limits and logs see the real visitor. The system OpenSSH or PuTTY plink can be used instead.
+- **Key or password** sign-in; the server's host key is remembered on first connect.
+- **Server check:** on connect, CMDdy checks over SSH that each forwarded port listens on the public address and
+  explains how to fix it if not.
+- **Health check through the tunnel:** a round-trip echo through a loopback-only port on the server (37583 by
+  default) and a check that Caddy answers.
+
+The server needs `AllowTcpForwarding yes` and `GatewayPorts clientspecified` in `sshd_config`. See
+[SSH tunnel: remote server setup](../README.md#ssh-tunnel-remote-server-setup).
+
+## Web UI
+
+- The web interface certificate: CMDdy's local CA (download `ca.crt` here and trust it on your devices), or
+  your own certificate and key files.
+- **Sites & Routes list:** which parts of each host the list shows (notes, badges, ports, host type,
+  destination, quick stats) and whether nested routes are listed under their host.
+
+## Single sign-on
+
+Sign in to CMDdy with **OpenID Connect** (Authentik, Keycloak, Entra ID, Google, Okta, Pocket ID…) or **SAML
+2.0**, with automatic account creation, a default role, allowed groups and group-to-role mappings. Admins only.
+See [Users and permissions](users-permissions.md#single-sign-on).
+
+## History & backup
+
+- **Configuration history:** every Apply is saved. Admins set how many are kept (default 50). Pin a snapshot
+  to keep it for good: pinned snapshots don't count toward the limit and are never removed as the oldest.
+  The list is paged, newest first. View the diff against the current file and restore any of them.
+- **Full backup:** one zip with the database, `config.yaml`, the Caddyfile, auth and ban files, and
+  certificates.
+- **Reset to a fresh install** (admins): deletes everything in the data directory (database, history,
+  certificates, Caddy builds, logs) and restarts CMDdy as a new installation with the setup guide.
+  `config.yaml` is kept. Confirm with your two-factor code, or your password if you have no two-factor sign-in.
+
+> **Warning:** A full backup contains private keys, password hashes and API secrets. Store it like a password.
+
+## Related
+
+- [How CMDdy is designed](architecture.md) · [CMDdy's own security](security.md)

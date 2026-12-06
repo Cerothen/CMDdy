@@ -1,0 +1,98 @@
+name: Screenshots
+
+# Retakes docs/screenshots/*.png with demo data and commits them to dev.
+# Runs by hand, or when the capture script changes on dev.
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - test/ui/screenshots/**
+      - test/ui/screenshots.config.js
+      - .github/workflows/screenshots.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: screenshots
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04 # Playwright 1.55 has no browsers for newer Ubuntu yet
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: dev
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: test/ui/package-lock.json
+      - uses: ./.github/actions/test-caddy
+      - name: Build CMDdy
+        run: go build -o "$RUNNER_TEMP/cmddy" .
+      - name: Start demo backend and CMDdy
+        run: |
+          mkdir -p "$RUNNER_TEMP/www" && echo ok > "$RUNNER_TEMP/www/index.html"
+          nohup python3 -m http.server 19001 --bind 127.0.0.1 --directory "$RUNNER_TEMP/www" > /dev/null 2>&1 &
+          hash="$("$RUNNER_TEMP/cmddy" --hash-password demo-pw | tail -n 1)"
+          cat > "$RUNNER_TEMP/config.yaml" <<CFG
+          username: admin
+          password_hash: "$hash"
+          caddy_bin: $GITHUB_WORKSPACE/test/caddy/caddy-full
+          caddy_admin_api: http://127.0.0.1:12019
+          listen_addr: "127.0.0.1:18443"
+          ui_tls: "off"
+          http_port: 18080
+          https_port: 18444
+          CFG
+          nohup "$RUNNER_TEMP/cmddy" --config "$RUNNER_TEMP/config.yaml" --datadir "$RUNNER_TEMP/data" > "$RUNNER_TEMP/cmddy.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:18443/ && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/cmddy.log"; exit 1
+      - uses: actions/cache@v4
+        id: pw
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('test/ui/package-lock.json') }}
+      - name: Install Playwright
+        working-directory: test/ui
+        run: |
+          npm ci --no-audit --no-fund
+          if [ "${{ steps.pw.outputs.cache-hit }}" = true ]; then npx playwright install-deps chromium; else npx playwright install --with-deps chromium; fi
+      - name: Generate demo traffic
+        run: |
+          nohup bash -c 'while true; do
+            for h in cloud grafana ha media vault git; do
+              curl -s -o /dev/null -m 2 -H "Host: $h.home.example" "http://127.0.0.1:18080/" &
+              curl -s -o /dev/null -m 2 -H "Host: $h.home.example" "http://127.0.0.1:18080/api/status" &
+            done
+            curl -s -o /dev/null -m 2 -H "Host: cloud.home.example" "http://127.0.0.1:18080/wp-login.php" &
+            sleep 0.3
+          done' > /dev/null 2>&1 &
+      - name: Capture screenshots
+        working-directory: test/ui
+        env:
+          CMDDY_URL: http://127.0.0.1:18443
+          CMDDY_USER: admin
+          CMDDY_PASSWORD: demo-pw
+        run: npx playwright test --config screenshots.config.js
+      - name: CMDdy log
+        if: failure()
+        run: cat "$RUNNER_TEMP/cmddy.log"
+      - name: Commit screenshots to dev
+        run: |
+          git config user.name Cerothen
+          git config user.email 9008757+Cerothen@users.noreply.github.com
+          git add docs/screenshots
+          if git diff --cached --quiet; then echo "No screenshot changes"; exit 0; fi
+          git commit -m "docs: retake screenshots (dark theme, sites in light)"
+          for i in 1 2 3; do
+            git pull --rebase origin dev && git push origin HEAD:dev && exit 0
+            sleep 5
+          done
+          exit 1

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=CMDdy
+GenericName=Caddy web server manager
+Comment=Configure, run and monitor the Caddy web server from your browser
+Exec=cmddy-flatpak --open
+Icon=io.github.cerothen.CMDdy
+Terminal=false
+Categories=Network;System;
+Keywords=caddy;web server;reverse proxy;certificates;

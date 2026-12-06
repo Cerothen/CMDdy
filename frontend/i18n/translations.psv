@@ -1,0 +1,357 @@
+# CMDdy interface translations: English|fr|de|it|es|zh|ja|ko|ru|pl|nl|hi
+# One row per English string, exactly as shown in the page. Regenerate the dictionaries with:
+#   go run ./frontend/i18n
+Dashboard|Tableau de bord|Dashboard|Pannello|Panel|仪表板|ダッシュボード|대시보드|Панель|Pulpit|Dashboard|डैशबोर्ड
+Overview|Vue d'ensemble|Übersicht|Panoramica|Resumen|概览|概要|개요|Обзор|Przegląd|Overzicht|अवलोकन
+Configuration|Configuration|Konfiguration|Configurazione|Configuración|配置|設定|구성|Конфигурация|Konfiguracja|Configuratie|कॉन्फ़िगरेशन
+System|Système|System|Sistema|Sistema|系统|システム|시스템|Система|System|Systeem|सिस्टम
+Sites & Routes|Sites et routes|Sites & Routen|Siti e route|Sitios y rutas|站点与路由|サイトとルート|사이트 및 경로|Сайты и маршруты|Witryny i trasy|Sites & routes|साइटें और रूट
+Templates|Modèles|Vorlagen|Modelli|Plantillas|模板|テンプレート|템플릿|Шаблоны|Szablony|Sjablonen|टेम्पलेट
+Template Library|Bibliothèque de modèles|Vorlagenbibliothek|Libreria modelli|Biblioteca de plantillas|模板库|テンプレートライブラリ|템플릿 라이브러리|Библиотека шаблонов|Biblioteka szablonów|Sjabloonbibliotheek|टेम्पलेट लाइब्रेरी
+Access Control|Contrôle d'accès|Zugriffskontrolle|Controllo accessi|Control de acceso|访问控制|アクセス制御|접근 제어|Контроль доступа|Kontrola dostępu|Toegangsbeheer|पहुँच नियंत्रण
+Threat Blocking|Blocage des menaces|Bedrohungsabwehr|Blocco minacce|Bloqueo de amenazas|威胁拦截|脅威ブロック|위협 차단|Блокировка угроз|Blokowanie zagrożeń|Dreigingsblokkering|ख़तरा अवरोधन
+Threat blocking|Blocage des menaces|Bedrohungsabwehr|Blocco minacce|Bloqueo de amenazas|威胁拦截|脅威ブロック|위협 차단|Блокировка угроз|Blokowanie zagrożeń|Dreigingsblokkering|ख़तरा अवरोधन
+TLS & DNS-01|TLS et DNS-01|TLS & DNS-01|TLS e DNS-01|TLS y DNS-01|TLS 与 DNS-01|TLS と DNS-01|TLS 및 DNS-01|TLS и DNS-01|TLS i DNS-01|TLS & DNS-01|TLS और DNS-01
+Certificate Center|Centre des certificats|Zertifikatszentrale|Centro certificati|Centro de certificados|证书中心|証明書センター|인증서 센터|Центр сертификатов|Centrum certyfikatów|Certificaatcentrum|प्रमाणपत्र केंद्र
+Global Settings|Paramètres globaux|Globale Einstellungen|Impostazioni globali|Ajustes globales|全局设置|全体設定|전역 설정|Глобальные настройки|Ustawienia globalne|Algemene instellingen|वैश्विक सेटिंग्स
+Build Center|Centre de compilation|Build-Zentrale|Centro build|Centro de compilación|构建中心|ビルドセンター|빌드 센터|Центр сборки|Centrum kompilacji|Buildcentrum|बिल्ड केंद्र
+Users|Utilisateurs|Benutzer|Utenti|Usuarios|用户|ユーザー|사용자|Пользователи|Użytkownicy|Gebruikers|उपयोगकर्ता
+Requests|Requêtes|Anfragen|Richieste|Solicitudes|请求|リクエスト|요청|Запросы|Żądania|Verzoeken|अनुरोध
+Request History|Historique des requêtes|Anfrageverlauf|Cronologia richieste|Historial de solicitudes|请求历史|リクエスト履歴|요청 기록|История запросов|Historia żądań|Verzoekgeschiedenis|अनुरोध इतिहास
+Request history|Historique des requêtes|Anfrageverlauf|Cronologia richieste|Historial de solicitudes|请求历史|リクエスト履歴|요청 기록|История запросов|Historia żądań|Verzoekgeschiedenis|अनुरोध इतिहास
+Logs|Journaux|Protokolle|Log|Registros|日志|ログ|로그|Журналы|Logi|Logboeken|लॉग
+Audit Log|Journal d'audit|Audit-Protokoll|Registro di audit|Registro de auditoría|审计日志|監査ログ|감사 로그|Журнал аудита|Dziennik audytu|Auditlogboek|ऑडिट लॉग
+Sign out|Se déconnecter|Abmelden|Esci|Cerrar sesión|退出登录|サインアウト|로그아웃|Выйти|Wyloguj|Afmelden|साइन आउट
+Sign In|Se connecter|Anmelden|Accedi|Iniciar sesión|登录|サインイン|로그인|Войти|Zaloguj|Aanmelden|साइन इन
+Sign in to supervise & configure Caddy|Connectez-vous pour superviser et configurer Caddy|Anmelden, um Caddy zu überwachen und zu konfigurieren|Accedi per supervisionare e configurare Caddy|Inicia sesión para supervisar y configurar Caddy|登录以监控和配置 Caddy|サインインして Caddy を監視・設定|로그인하여 Caddy를 관리하고 구성하세요|Войдите, чтобы управлять Caddy и настраивать его|Zaloguj się, aby nadzorować i konfigurować Caddy|Meld je aan om Caddy te beheren en te configureren|Caddy की निगरानी और कॉन्फ़िगर करने के लिए साइन इन करें
+Username|Nom d'utilisateur|Benutzername|Nome utente|Usuario|用户名|ユーザー名|사용자 이름|Имя пользователя|Nazwa użytkownika|Gebruikersnaam|उपयोगकर्ता नाम
+User Name|Nom d'utilisateur|Benutzername|Nome utente|Usuario|用户名|ユーザー名|사용자 이름|Имя пользователя|Nazwa użytkownika|Gebruikersnaam|उपयोगकर्ता नाम
+Password|Mot de passe|Passwort|Password|Contraseña|密码|パスワード|비밀번호|Пароль|Hasło|Wachtwoord|पासवर्ड
+Authenticator code|Code d'authentification|Authentifizierungscode|Codice di autenticazione|Código de autenticación|验证器代码|認証コード|인증 코드|Код аутентификатора|Kod uwierzytelniający|Authenticatorcode|प्रमाणक कोड
+Sign in with a passkey|Se connecter avec une clé d'accès|Mit Passkey anmelden|Accedi con una passkey|Iniciar sesión con una llave de acceso|使用通行密钥登录|パスキーでサインイン|패스키로 로그인|Войти с ключом доступа|Zaloguj się kluczem dostępu|Aanmelden met een passkey|पासकी से साइन इन करें
+Language|Langue|Sprache|Lingua|Idioma|语言|言語|언어|Язык|Język|Taal|भाषा
+Cancel|Annuler|Abbrechen|Annulla|Cancelar|取消|キャンセル|취소|Отмена|Anuluj|Annuleren|रद्द करें
+Save|Enregistrer|Speichern|Salva|Guardar|保存|保存|저장|Сохранить|Zapisz|Opslaan|सहेजें
+Delete|Supprimer|Löschen|Elimina|Eliminar|删除|削除|삭제|Удалить|Usuń|Verwijderen|हटाएँ
+Remove|Retirer|Entfernen|Rimuovi|Quitar|移除|削除|제거|Убрать|Usuń|Verwijderen|निकालें
+Edit|Modifier|Bearbeiten|Modifica|Editar|编辑|編集|편집|Изменить|Edytuj|Bewerken|संपादित करें
+View|Voir|Ansehen|Visualizza|Ver|查看|表示|보기|Просмотр|Wyświetl|Bekijken|देखें
+Close|Fermer|Schließen|Chiudi|Cerrar|关闭|閉じる|닫기|Закрыть|Zamknij|Sluiten|बंद करें
+Copy|Copier|Kopieren|Copia|Copiar|复制|コピー|복사|Копировать|Kopiuj|Kopiëren|कॉपी करें
+Refresh|Actualiser|Aktualisieren|Aggiorna|Actualizar|刷新|更新|새로고침|Обновить|Odśwież|Vernieuwen|रीफ़्रेश करें
+Next|Suivant|Weiter|Avanti|Siguiente|下一步|次へ|다음|Далее|Dalej|Volgende|आगे
+Back|Retour|Zurück|Indietro|Atrás|返回|戻る|뒤로|Назад|Wstecz|Terug|वापस
+Download|Télécharger|Herunterladen|Scarica|Descargar|下载|ダウンロード|다운로드|Скачать|Pobierz|Downloaden|डाउनलोड करें
+Export|Exporter|Exportieren|Esporta|Exportar|导出|エクスポート|내보내기|Экспорт|Eksportuj|Exporteren|निर्यात करें
+Import|Importer|Importieren|Importa|Importar|导入|インポート|가져오기|Импорт|Importuj|Importeren|आयात करें
+Enable|Activer|Aktivieren|Abilita|Habilitar|启用|有効化|활성화|Включить|Włącz|Inschakelen|सक्षम करें
+Disable|Désactiver|Deaktivieren|Disabilita|Deshabilitar|禁用|無効化|비활성화|Отключить|Wyłącz|Uitschakelen|अक्षम करें
+Enabled|Activé|Aktiviert|Abilitato|Habilitado|已启用|有効|활성화됨|Включено|Włączone|Ingeschakeld|सक्षम
+Disabled|Désactivé|Deaktiviert|Disabilitato|Deshabilitado|已禁用|無効|비활성화됨|Отключено|Wyłączone|Uitgeschakeld|अक्षम
+Turn on|Activer|Einschalten|Attiva|Activar|开启|オンにする|켜기|Включить|Włącz|Inschakelen|चालू करें
+Turn off|Désactiver|Ausschalten|Disattiva|Desactivar|关闭|オフにする|끄기|Выключить|Wyłącz|Uitschakelen|बंद करें
+Test|Tester|Testen|Prova|Probar|测试|テスト|테스트|Проверить|Testuj|Testen|परीक्षण
+Check|Vérifier|Prüfen|Verifica|Comprobar|检查|確認|확인|Проверить|Sprawdź|Controleren|जाँचें
+Check now|Vérifier maintenant|Jetzt prüfen|Verifica ora|Comprobar ahora|立即检查|今すぐ確認|지금 확인|Проверить сейчас|Sprawdź teraz|Nu controleren|अभी जाँचें
+Validate|Valider|Validieren|Convalida|Validar|验证|検証|검증|Проверить|Waliduj|Valideren|मान्य करें
+Apply now|Appliquer maintenant|Jetzt anwenden|Applica ora|Aplicar ahora|立即应用|今すぐ適用|지금 적용|Применить сейчас|Zastosuj teraz|Nu toepassen|अभी लागू करें
+Apply & Reload|Appliquer et recharger|Anwenden & neu laden|Applica e ricarica|Aplicar y recargar|应用并重新加载|適用して再読み込み|적용 및 다시 로드|Применить и перезагрузить|Zastosuj i przeładuj|Toepassen & herladen|लागू करें और रीलोड करें
+Apply changes|Appliquer les modifications|Änderungen anwenden|Applica modifiche|Aplicar cambios|应用更改|変更を適用|변경 사항 적용|Применить изменения|Zastosuj zmiany|Wijzigingen toepassen|परिवर्तन लागू करें
+Pending changes · Apply|Modifications en attente · Appliquer|Ausstehende Änderungen · Anwenden|Modifiche in sospeso · Applica|Cambios pendientes · Aplicar|待应用的更改 · 应用|保留中の変更 · 適用|대기 중인 변경 · 적용|Ожидающие изменения · Применить|Oczekujące zmiany · Zastosuj|Wachtende wijzigingen · Toepassen|लंबित परिवर्तन · लागू करें
+Pending|En attente|Ausstehend|In sospeso|Pendiente|待处理|保留中|대기 중|Ожидает|Oczekujące|In afwachting|लंबित
+Start|Démarrer|Starten|Avvia|Iniciar|启动|開始|시작|Запустить|Uruchom|Starten|शुरू करें
+Stop|Arrêter|Stoppen|Ferma|Detener|停止|停止|중지|Остановить|Zatrzymaj|Stoppen|रोकें
+Start Caddy|Démarrer Caddy|Caddy starten|Avvia Caddy|Iniciar Caddy|启动 Caddy|Caddy を開始|Caddy 시작|Запустить Caddy|Uruchom Caddy|Caddy starten|Caddy शुरू करें
+Stop Caddy|Arrêter Caddy|Caddy stoppen|Ferma Caddy|Detener Caddy|停止 Caddy|Caddy を停止|Caddy 중지|Остановить Caddy|Zatrzymaj Caddy|Caddy stoppen|Caddy रोकें
+Checking...|Vérification...|Wird geprüft...|Verifica in corso...|Comprobando...|正在检查...|確認中...|확인 중...|Проверка...|Sprawdzanie...|Controleren...|जाँच हो रही है...
+Checking status...|Vérification de l'état...|Status wird geprüft...|Verifica stato...|Comprobando estado...|正在检查状态...|状態を確認中...|상태 확인 중...|Проверка состояния...|Sprawdzanie stanu...|Status controleren...|स्थिति जाँची जा रही है...
+Loading...|Chargement...|Wird geladen...|Caricamento...|Cargando...|加载中...|読み込み中...|불러오는 중...|Загрузка...|Ładowanie...|Laden...|लोड हो रहा है...
+Connecting...|Connexion...|Verbinden...|Connessione...|Conectando...|正在连接...|接続中...|연결 중...|Подключение...|Łączenie...|Verbinden...|कनेक्ट हो रहा है...
+Running|En cours|Läuft|In esecuzione|En ejecución|运行中|実行中|실행 중|Работает|Działa|Actief|चल रहा है
+Stopped|Arrêté|Gestoppt|Fermato|Detenido|已停止|停止中|중지됨|Остановлен|Zatrzymany|Gestopt|रुका हुआ
+Connected|Connecté|Verbunden|Connesso|Conectado|已连接|接続済み|연결됨|Подключено|Połączono|Verbonden|कनेक्टेड
+Read-only|Lecture seule|Nur lesen|Sola lettura|Solo lectura|只读|読み取り専用|읽기 전용|Только чтение|Tylko do odczytu|Alleen-lezen|केवल पढ़ने योग्य
+Name|Nom|Name|Nome|Nombre|名称|名前|이름|Имя|Nazwa|Naam|नाम
+Description|Description|Beschreibung|Descrizione|Descripción|描述|説明|설명|Описание|Opis|Beschrijving|विवरण
+Status|État|Status|Stato|Estado|状态|状態|상태|Статус|Stan|Status|स्थिति
+State|État|Zustand|Stato|Estado|状态|状態|상태|Состояние|Stan|Toestand|स्थिति
+Type|Type|Typ|Tipo|Tipo|类型|種類|유형|Тип|Typ|Type|प्रकार
+Mode|Mode|Modus|Modalità|Modo|模式|モード|모드|Режим|Tryb|Modus|मोड
+Time|Heure|Zeit|Ora|Hora|时间|時刻|시간|Время|Czas|Tijd|समय
+Host|Hôte|Host|Host|Host|主机|ホスト|호스트|Хост|Host|Host|होस्ट
+Hosts|Hôtes|Hosts|Host|Hosts|主机|ホスト|호스트|Хосты|Hosty|Hosts|होस्ट
+Path|Chemin|Pfad|Percorso|Ruta|路径|パス|경로|Путь|Ścieżka|Pad|पथ
+Target|Cible|Ziel|Destinazione|Destino|目标|ターゲット|대상|Цель|Cel|Doel|लक्ष्य
+Notes|Notes|Notizen|Note|Notas|备注|メモ|메모|Заметки|Notatki|Notities|नोट्स
+User|Utilisateur|Benutzer|Utente|Usuario|用户|ユーザー|사용자|Пользователь|Użytkownik|Gebruiker|उपयोगकर्ता
+Role|Rôle|Rolle|Ruolo|Rol|角色|ロール|역할|Роль|Rola|Rol|भूमिका
+Roles|Rôles|Rollen|Ruoli|Roles|角色|ロール|역할|Роли|Role użytkowników|Rollen|भूमिकाएँ
+Group|Groupe|Gruppe|Gruppo|Grupo|组|グループ|그룹|Группа|Grupa|Groep|समूह
+Groups|Groupes|Gruppen|Gruppi|Grupos|组|グループ|그룹|Группы|Grupy|Groepen|समूह
+Members|Membres|Mitglieder|Membri|Miembros|成员|メンバー|구성원|Участники|Członkowie|Leden|सदस्य
+Email|E-mail|E-Mail|Email|Correo electrónico|电子邮件|メール|이메일|Эл. почта|E-mail|E-mail|ईमेल
+Version|Version|Version|Versione|Versión|版本|バージョン|버전|Версия|Wersja|Versie|संस्करण
+Plugins|Plugins|Plugins|Plugin|Complementos|插件|プラグイン|플러그인|Плагины|Wtyczki|Plug-ins|प्लगइन
+Details|Détails|Details|Dettagli|Detalles|详情|詳細|세부 정보|Подробности|Szczegóły|Details|विवरण
+Source|Source|Quelle|Origine|Origen|来源|ソース|출처|Источник|Źródło|Bron|स्रोत
+Reason|Raison|Grund|Motivo|Motivo|原因|理由|이유|Причина|Powód|Reden|कारण
+Outcome|Résultat|Ergebnis|Esito|Resultado|结果|結果|결과|Результат|Wynik|Resultaat|परिणाम
+Errors|Erreurs|Fehler|Errori|Errores|错误|エラー|오류|Ошибки|Błędy|Fouten|त्रुटियाँ
+Country|Pays|Land|Paese|País|国家|国|국가|Страна|Kraj|Land|देश
+Countries|Pays|Länder|Paesi|Países|国家|国|국가|Страны|Kraje|Landen|देश
+Port|Port|Port|Porta|Puerto|端口|ポート|포트|Порт|Port|Poort|पोर्ट
+Ports|Ports|Ports|Porte|Puertos|端口|ポート|포트|Порты|Porty|Poorten|पोर्ट
+Address|Adresse|Adresse|Indirizzo|Dirección|地址|アドレス|주소|Адрес|Adres|Adres|पता
+Addresses|Adresses|Adressen|Indirizzi|Direcciones|地址|アドレス|주소|Адреса|Adresy|Adressen|पते
+IP address|Adresse IP|IP-Adresse|Indirizzo IP|Dirección IP|IP 地址|IP アドレス|IP 주소|IP-адрес|Adres IP|IP-adres|IP पता
+Client IP|IP du client|Client-IP|IP client|IP del cliente|客户端 IP|クライアント IP|클라이언트 IP|IP клиента|IP klienta|Client-IP|क्लाइंट IP
+Expires|Expire|Läuft ab|Scade|Caduca|到期|有効期限|만료|Истекает|Wygasa|Verloopt|समाप्ति
+Issuer|Émetteur|Aussteller|Emittente|Emisor|颁发者|発行者|발급자|Издатель|Wystawca|Uitgever|जारीकर्ता
+Certificate|Certificat|Zertifikat|Certificato|Certificado|证书|証明書|인증서|Сертификат|Certyfikat|Certificaat|प्रमाणपत्र
+Certificates|Certificats|Zertifikate|Certificati|Certificados|证书|証明書|인증서|Сертификаты|Certyfikaty|Certificaten|प्रमाणपत्र
+Certificate Authority|Autorité de certification|Zertifizierungsstelle|Autorità di certificazione|Autoridad de certificación|证书颁发机构|認証局|인증 기관|Центр сертификации|Urząd certyfikacji|Certificeringsinstantie|प्रमाणपत्र प्राधिकरण
+Bandwidth|Bande passante|Bandbreite|Larghezza di banda|Ancho de banda|带宽|帯域幅|대역폭|Трафик|Przepustowość|Bandbreedte|बैंडविड्थ
+Connections|Connexions|Verbindungen|Connessioni|Conexiones|连接|接続|연결|Соединения|Połączenia|Verbindingen|कनेक्शन
+Response Time|Temps de réponse|Antwortzeit|Tempo di risposta|Tiempo de respuesta|响应时间|応答時間|응답 시간|Время ответа|Czas odpowiedzi|Reactietijd|प्रतिक्रिया समय
+Top Sites|Sites principaux|Top-Sites|Siti principali|Sitios principales|热门站点|上位サイト|상위 사이트|Топ сайтов|Najpopularniejsze witryny|Topsites|शीर्ष साइटें
+Live Traffic|Trafic en direct|Live-Verkehr|Traffico in tempo reale|Tráfico en vivo|实时流量|ライブトラフィック|실시간 트래픽|Трафик в реальном времени|Ruch na żywo|Live verkeer|लाइव ट्रैफ़िक
+Requests per Second|Requêtes par seconde|Anfragen pro Sekunde|Richieste al secondo|Solicitudes por segundo|每秒请求数|毎秒リクエスト数|초당 요청|Запросов в секунду|Żądania na sekundę|Verzoeken per seconde|प्रति सेकंड अनुरोध
+Backend Health|Santé des backends|Backend-Zustand|Stato dei backend|Salud de los backends|后端健康状况|バックエンドの状態|백엔드 상태|Состояние бэкендов|Kondycja backendów|Backendstatus|बैकएंड स्वास्थ्य
+Health settings|Paramètres de santé|Zustandseinstellungen|Impostazioni stato|Ajustes de salud|健康检查设置|ヘルス設定|상태 확인 설정|Настройки проверки|Ustawienia kondycji|Statusinstellingen|स्वास्थ्य सेटिंग्स
+Total requests|Total des requêtes|Anfragen gesamt|Richieste totali|Solicitudes totales|请求总数|リクエスト合計|총 요청|Всего запросов|Łącznie żądań|Totaal verzoeken|कुल अनुरोध
+Active connections|Connexions actives|Aktive Verbindungen|Connessioni attive|Conexiones activas|活动连接|アクティブな接続|활성 연결|Активные соединения|Aktywne połączenia|Actieve verbindingen|सक्रिय कनेक्शन
+Bandwidth served|Bande passante servie|Ausgelieferte Bandbreite|Banda servita|Ancho de banda servido|已服务带宽|配信帯域幅|제공된 대역폭|Отдано трафика|Obsłużony transfer|Geleverde bandbreedte|सर्व की गई बैंडविड्थ
+Caddy Supervisor|Superviseur Caddy|Caddy-Überwachung|Supervisore Caddy|Supervisor de Caddy|Caddy 监控|Caddy スーパーバイザー|Caddy 관리자|Супервизор Caddy|Nadzorca Caddy|Caddy-supervisor|Caddy पर्यवेक्षक
+Caddy is not running.|Caddy n'est pas en cours d'exécution.|Caddy läuft nicht.|Caddy non è in esecuzione.|Caddy no se está ejecutando.|Caddy 未运行。|Caddy は実行されていません。|Caddy가 실행 중이 아닙니다.|Caddy не запущен.|Caddy nie działa.|Caddy draait niet.|Caddy नहीं चल रहा है।
+Changes not applied yet.|Modifications pas encore appliquées.|Änderungen noch nicht angewendet.|Modifiche non ancora applicate.|Cambios aún no aplicados.|更改尚未应用。|変更はまだ適用されていません。|변경 사항이 아직 적용되지 않았습니다.|Изменения ещё не применены.|Zmiany nie zostały jeszcze zastosowane.|Wijzigingen nog niet toegepast.|परिवर्तन अभी लागू नहीं हुए।
+Not All Configured Features Are Running|Toutes les fonctions configurées ne sont pas actives|Nicht alle konfigurierten Funktionen laufen|Non tutte le funzioni configurate sono attive|No todas las funciones configuradas están activas|并非所有已配置的功能都在运行|設定した機能の一部が動作していません|구성된 기능 중 일부가 실행되지 않습니다|Не все настроенные функции работают|Nie wszystkie skonfigurowane funkcje działają|Niet alle geconfigureerde functies draaien|सभी कॉन्फ़िगर की गई सुविधाएँ नहीं चल रही हैं
+Open Build Center|Ouvrir le centre de compilation|Build-Zentrale öffnen|Apri centro build|Abrir centro de compilación|打开构建中心|ビルドセンターを開く|빌드 센터 열기|Открыть центр сборки|Otwórz centrum kompilacji|Buildcentrum openen|बिल्ड केंद्र खोलें
+Build Caddy|Compiler Caddy|Caddy bauen|Compila Caddy|Compilar Caddy|构建 Caddy|Caddy をビルド|Caddy 빌드|Собрать Caddy|Zbuduj Caddy|Caddy bouwen|Caddy बिल्ड करें
+Build Caddy with these plugins|Compiler Caddy avec ces plugins|Caddy mit diesen Plugins bauen|Compila Caddy con questi plugin|Compilar Caddy con estos complementos|使用这些插件构建 Caddy|これらのプラグインで Caddy をビルド|이 플러그인으로 Caddy 빌드|Собрать Caddy с этими плагинами|Zbuduj Caddy z tymi wtyczkami|Caddy bouwen met deze plug-ins|इन प्लगइन के साथ Caddy बिल्ड करें
+Apply without these features|Appliquer sans ces fonctions|Ohne diese Funktionen anwenden|Applica senza queste funzioni|Aplicar sin estas funciones|不使用这些功能直接应用|これらの機能なしで適用|이 기능 없이 적용|Применить без этих функций|Zastosuj bez tych funkcji|Toepassen zonder deze functies|इन सुविधाओं के बिना लागू करें
+Caddy Binary|Binaire Caddy|Caddy-Programm|Eseguibile Caddy|Binario de Caddy|Caddy 可执行文件|Caddy 実行ファイル|Caddy 실행 파일|Исполняемый файл Caddy|Plik wykonywalny Caddy|Caddy-programma|Caddy बाइनरी
+Caddyfile changes|Modifications du Caddyfile|Caddyfile-Änderungen|Modifiche al Caddyfile|Cambios en el Caddyfile|Caddyfile 更改|Caddyfile の変更|Caddyfile 변경 사항|Изменения Caddyfile|Zmiany w Caddyfile|Caddyfile-wijzigingen|Caddyfile परिवर्तन
+Show output|Afficher la sortie|Ausgabe anzeigen|Mostra output|Mostrar salida|显示输出|出力を表示|출력 보기|Показать вывод|Pokaż wynik|Uitvoer tonen|आउटपुट दिखाएँ
+Configured hosts|Hôtes configurés|Konfigurierte Hosts|Host configurati|Hosts configurados|已配置的主机|設定済みホスト|구성된 호스트|Настроенные хосты|Skonfigurowane hosty|Geconfigureerde hosts|कॉन्फ़िगर किए गए होस्ट
++ Add Host|+ Ajouter un hôte|+ Host hinzufügen|+ Aggiungi host|+ Añadir host|+ 添加主机|+ ホストを追加|+ 호스트 추가|+ Добавить хост|+ Dodaj host|+ Host toevoegen|+ होस्ट जोड़ें
++ Add a host|+ Ajouter un hôte|+ Host hinzufügen|+ Aggiungi un host|+ Añadir un host|+ 添加主机|+ ホストを追加|+ 호스트 추가|+ Добавить хост|+ Dodaj host|+ Host toevoegen|+ होस्ट जोड़ें
+Import hosts|Importer des hôtes|Hosts importieren|Importa host|Importar hosts|导入主机|ホストをインポート|호스트 가져오기|Импорт хостов|Importuj hosty|Hosts importeren|होस्ट आयात करें
+Export full Caddyfile|Exporter le Caddyfile complet|Gesamtes Caddyfile exportieren|Esporta Caddyfile completo|Exportar Caddyfile completo|导出完整 Caddyfile|Caddyfile 全体をエクスポート|전체 Caddyfile 내보내기|Экспорт полного Caddyfile|Eksportuj cały Caddyfile|Volledige Caddyfile exporteren|पूरी Caddyfile निर्यात करें
+Export host|Exporter l'hôte|Host exportieren|Esporta host|Exportar host|导出主机|ホストをエクスポート|호스트 내보내기|Экспорт хоста|Eksportuj host|Host exporteren|होस्ट निर्यात करें
+Save host|Enregistrer l'hôte|Host speichern|Salva host|Guardar host|保存主机|ホストを保存|호스트 저장|Сохранить хост|Zapisz host|Host opslaan|होस्ट सहेजें
+Save as template|Enregistrer comme modèle|Als Vorlage speichern|Salva come modello|Guardar como plantilla|另存为模板|テンプレートとして保存|템플릿으로 저장|Сохранить как шаблон|Zapisz jako szablon|Opslaan als sjabloon|टेम्पलेट के रूप में सहेजें
+Loading hosts...|Chargement des hôtes...|Hosts werden geladen...|Caricamento host...|Cargando hosts...|正在加载主机...|ホストを読み込み中...|호스트 불러오는 중...|Загрузка хостов...|Ładowanie hostów...|Hosts laden...|होस्ट लोड हो रहे हैं...
+Add tag|Ajouter une étiquette|Tag hinzufügen|Aggiungi tag|Añadir etiqueta|添加标签|タグを追加|태그 추가|Добавить метку|Dodaj tag|Tag toevoegen|टैग जोड़ें
+Remove tag|Retirer l'étiquette|Tag entfernen|Rimuovi tag|Quitar etiqueta|移除标签|タグを削除|태그 제거|Убрать метку|Usuń tag|Tag verwijderen|टैग निकालें
+Clear selection|Effacer la sélection|Auswahl aufheben|Cancella selezione|Borrar selección|清除选择|選択を解除|선택 해제|Снять выделение|Wyczyść zaznaczenie|Selectie wissen|चयन साफ़ करें
+Routes|Routes|Routen|Route|Rutas|路由|ルート|경로|Маршруты|Trasy|Routes|रूट
+TLS & HTTPS|TLS et HTTPS|TLS & HTTPS|TLS e HTTPS|TLS y HTTPS|TLS 与 HTTPS|TLS と HTTPS|TLS 및 HTTPS|TLS и HTTPS|TLS i HTTPS|TLS & HTTPS|TLS और HTTPS
+Health|Santé|Zustand|Stato|Salud|健康检查|ヘルス|상태|Состояние|Kondycja|Status|स्वास्थ्य
+General|Général|Allgemein|Generale|General|常规|一般|일반|Общие|Ogólne|Algemeen|सामान्य
+Notes & Security|Notes et sécurité|Notizen & Sicherheit|Note e sicurezza|Notas y seguridad|备注与安全|メモとセキュリティ|메모 및 보안|Заметки и безопасность|Notatki i bezpieczeństwo|Notities & beveiliging|नोट्स और सुरक्षा
+Display name|Nom affiché|Anzeigename|Nome visualizzato|Nombre visible|显示名称|表示名|표시 이름|Отображаемое имя|Nazwa wyświetlana|Weergavenaam|प्रदर्शित नाम
+Hostnames (one per line)|Noms d'hôte (un par ligne)|Hostnamen (einer pro Zeile)|Nomi host (uno per riga)|Nombres de host (uno por línea)|主机名（每行一个）|ホスト名（1 行に 1 つ）|호스트 이름(한 줄에 하나)|Имена хостов (по одному в строке)|Nazwy hostów (jedna w wierszu)|Hostnamen (één per regel)|होस्टनाम (प्रति पंक्ति एक)
+Host type|Type d'hôte|Host-Typ|Tipo di host|Tipo de host|主机类型|ホストの種類|호스트 유형|Тип хоста|Typ hosta|Hosttype|होस्ट प्रकार
+Upstream scheme|Schéma amont|Upstream-Schema|Schema upstream|Esquema upstream|上游协议|アップストリームのスキーム|업스트림 스킴|Схема upstream|Schemat upstream|Upstream-schema|अपस्ट्रीम स्कीम
+Upstream port|Port amont|Upstream-Port|Porta upstream|Puerto upstream|上游端口|アップストリームのポート|업스트림 포트|Порт upstream|Port upstream|Upstream-poort|अपस्ट्रीम पोर्ट
+Test upstream|Tester l'amont|Upstream testen|Prova upstream|Probar upstream|测试上游|アップストリームをテスト|업스트림 테스트|Проверить upstream|Testuj upstream|Upstream testen|अपस्ट्रीम का परीक्षण करें
+Upstream request headers|En-têtes de requête amont|Upstream-Anfrage-Header|Intestazioni richiesta upstream|Cabeceras de solicitud upstream|上游请求头|アップストリームのリクエストヘッダー|업스트림 요청 헤더|Заголовки запросов к upstream|Nagłówki żądań upstream|Upstream-verzoekheaders|अपस्ट्रीम अनुरोध हेडर
+Root directory|Répertoire racine|Stammverzeichnis|Directory radice|Directorio raíz|根目录|ルートディレクトリ|루트 디렉터리|Корневой каталог|Katalog główny|Hoofdmap|रूट निर्देशिका
+Forward Auth|Authentification déléguée|Forward-Auth|Autenticazione inoltrata|Autenticación delegada|转发认证|フォワード認証|포워드 인증|Внешняя аутентификация|Uwierzytelnianie przekazywane|Forward-auth|फ़ॉरवर्ड ऑथ
+Basic Auth|Authentification basique|Basic-Auth|Autenticazione base|Autenticación básica|基本认证|Basic 認証|기본 인증|Базовая аутентификация|Uwierzytelnianie podstawowe|Basic-auth|बेसिक ऑथ
+IP Access Lists|Listes d'accès IP|IP-Zugriffslisten|Elenchi di accesso IP|Listas de acceso IP|IP 访问列表|IP アクセスリスト|IP 접근 목록|Списки доступа по IP|Listy dostępu IP|IP-toegangslijsten|IP पहुँच सूचियाँ
+IP access list|Liste d'accès IP|IP-Zugriffsliste|Elenco di accesso IP|Lista de acceso IP|IP 访问列表|IP アクセスリスト|IP 접근 목록|Список доступа по IP|Lista dostępu IP|IP-toegangslijst|IP पहुँच सूची
+Rate Limits|Limites de débit|Ratenbegrenzung|Limiti di frequenza|Límites de velocidad|速率限制|レート制限|속도 제한|Ограничения частоты|Limity żądań|Snelheidslimieten|दर सीमाएँ
+Authentication|Authentification|Authentifizierung|Autenticazione|Autenticación|认证|認証|인증|Аутентификация|Uwierzytelnianie|Authenticatie|प्रमाणीकरण
+Web Application Firewall|Pare-feu applicatif web|Web Application Firewall|Firewall per applicazioni web|Cortafuegos de aplicaciones web|Web 应用防火墙|Web アプリケーションファイアウォール|웹 애플리케이션 방화벽|Межсетевой экран веб-приложений|Zapora aplikacji webowych|Webapplicatie-firewall|वेब एप्लिकेशन फ़ायरवॉल
+Firewall|Pare-feu|Firewall|Firewall|Cortafuegos|防火墙|ファイアウォール|방화벽|Межсетевой экран|Zapora|Firewall|फ़ायरवॉल
+Paranoia Level|Niveau de paranoïa|Paranoia-Stufe|Livello di paranoia|Nivel de paranoia|偏执级别|パラノイアレベル|편집증 수준|Уровень паранойи|Poziom paranoi|Paranoianiveau|पैरानॉइया स्तर
+Anomaly Threshold|Seuil d'anomalie|Anomalie-Schwelle|Soglia di anomalia|Umbral de anomalía|异常阈值|異常スコアのしきい値|이상 임계값|Порог аномалий|Próg anomalii|Anomaliedrempel|विसंगति सीमा
+Detect only|Détection seule|Nur erkennen|Solo rilevamento|Solo detectar|仅检测|検出のみ|탐지만|Только обнаружение|Tylko wykrywanie|Alleen detecteren|केवल पता लगाएँ
+Block|Bloquer|Blockieren|Blocca|Bloquear|拦截|ブロック|차단|Блокировать|Blokuj|Blokkeren|ब्लॉक करें
+Block attacks|Bloquer les attaques|Angriffe blockieren|Blocca gli attacchi|Bloquear ataques|拦截攻击|攻撃をブロック|공격 차단|Блокировать атаки|Blokuj ataki|Aanvallen blokkeren|हमलों को ब्लॉक करें
+Save firewall defaults|Enregistrer les valeurs par défaut du pare-feu|Firewall-Standards speichern|Salva impostazioni predefinite firewall|Guardar valores predeterminados del cortafuegos|保存防火墙默认设置|ファイアウォールの既定値を保存|방화벽 기본값 저장|Сохранить настройки межсетевого экрана|Zapisz domyślne ustawienia zapory|Firewallstandaarden opslaan|फ़ायरवॉल डिफ़ॉल्ट सहेजें
+Active bans|Bannissements actifs|Aktive Sperren|Ban attivi|Bloqueos activos|当前封禁|有効な禁止|활성 차단|Активные блокировки|Aktywne blokady|Actieve blokkades|सक्रिय प्रतिबंध
+Manage bans|Gérer les bannissements|Sperren verwalten|Gestisci ban|Gestionar bloqueos|管理封禁|禁止を管理|차단 관리|Управление блокировками|Zarządzaj blokadami|Blokkades beheren|प्रतिबंध प्रबंधित करें
+Ban length|Durée du bannissement|Sperrdauer|Durata del ban|Duración del bloqueo|封禁时长|禁止期間|차단 기간|Длительность блокировки|Czas blokady|Blokkeerduur|प्रतिबंध अवधि
+Why Was This Blocked?|Pourquoi est-ce bloqué ?|Warum wurde das blockiert?|Perché è stato bloccato?|¿Por qué se bloqueó?|为什么被拦截？|ブロックされた理由|차단된 이유는?|Почему это заблокировано?|Dlaczego to zablokowano?|Waarom is dit geblokkeerd?|इसे क्यों ब्लॉक किया गया?
+Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy|Caddy
+Threats|Menaces|Bedrohungen|Minacce|Amenazas|威胁|脅威|위협|Угрозы|Zagrożenia|Dreigingen|ख़तरे
+Stats|Statistiques|Statistiken|Statistiche|Estadísticas|统计|統計|통계|Статистика|Statystyki|Statistieken|आँकड़े
+SSH Tunnel|Tunnel SSH|SSH-Tunnel|Tunnel SSH|Túnel SSH|SSH 隧道|SSH トンネル|SSH 터널|SSH-туннель|Tunel SSH|SSH-tunnel|SSH टनल
+Statistics API|API de statistiques|Statistik-API|API statistiche|API de estadísticas|统计 API|統計 API|통계 API|API статистики|API statystyk|Statistieken-API|आँकड़े API
+Status Page|Page d'état|Statusseite|Pagina di stato|Página de estado|状态页|ステータスページ|상태 페이지|Страница статуса|Strona stanu|Statuspagina|स्थिति पृष्ठ
+Notifications|Notifications|Benachrichtigungen|Notifiche|Notificaciones|通知|通知|알림|Уведомления|Powiadomienia|Meldingen|सूचनाएँ
+History & Backup|Historique et sauvegarde|Verlauf & Sicherung|Cronologia e backup|Historial y copia de seguridad|历史与备份|履歴とバックアップ|기록 및 백업|История и резервные копии|Historia i kopia zapasowa|Geschiedenis & back-up|इतिहास और बैकअप
+Web UI|Interface web|Weboberfläche|Interfaccia web|Interfaz web|Web 界面|Web UI|웹 UI|Веб-интерфейс|Interfejs WWW|Webinterface|वेब UI
+Single Sign-On|Authentification unique|Single Sign-On|Single Sign-On|Inicio de sesión único|单点登录|シングルサインオン|싱글 사인온|Единый вход|Jednokrotne logowanie|Eenmalige aanmelding|सिंगल साइन-ऑन
+Sign-In Security|Sécurité de connexion|Anmeldesicherheit|Sicurezza di accesso|Seguridad de inicio de sesión|登录安全|サインインのセキュリティ|로그인 보안|Безопасность входа|Bezpieczeństwo logowania|Aanmeldbeveiliging|साइन-इन सुरक्षा
+API Tokens|Jetons d'API|API-Token|Token API|Tokens de API|API 令牌|API トークン|API 토큰|API-токены|Tokeny API|API-tokens|API टोकन
+API Reference|Référence de l'API|API-Referenz|Riferimento API|Referencia de la API|API 参考|API リファレンス|API 참조|Справочник API|Dokumentacja API|API-referentie|API संदर्भ
+New Token|Nouveau jeton|Neues Token|Nuovo token|Nuevo token|新令牌|新しいトークン|새 토큰|Новый токен|Nowy token|Nieuw token|नया टोकन
+Create token|Créer le jeton|Token erstellen|Crea token|Crear token|创建令牌|トークンを作成|토큰 생성|Создать токен|Utwórz token|Token aanmaken|टोकन बनाएँ
+Revoke|Révoquer|Widerrufen|Revoca|Revocar|撤销|取り消す|취소|Отозвать|Unieważnij|Intrekken|निरस्त करें
+Last used|Dernière utilisation|Zuletzt verwendet|Ultimo utilizzo|Último uso|上次使用|最終使用|마지막 사용|Последнее использование|Ostatnio użyty|Laatst gebruikt|अंतिम उपयोग
+Added|Ajouté|Hinzugefügt|Aggiunto|Añadido|添加时间|追加日|추가됨|Добавлено|Dodano|Toegevoegd|जोड़ा गया
+Passkeys|Clés d'accès|Passkeys|Passkey|Llaves de acceso|通行密钥|パスキー|패스키|Ключи доступа|Klucze dostępu|Passkeys|पासकी
+Add a passkey|Ajouter une clé d'accès|Passkey hinzufügen|Aggiungi una passkey|Añadir una llave de acceso|添加通行密钥|パスキーを追加|패스키 추가|Добавить ключ доступа|Dodaj klucz dostępu|Passkey toevoegen|पासकी जोड़ें
+Two-Factor Sign-In|Connexion à deux facteurs|Zwei-Faktor-Anmeldung|Accesso a due fattori|Inicio de sesión en dos pasos|双因素登录|2 要素サインイン|2단계 로그인|Двухфакторный вход|Logowanie dwuskładnikowe|Tweestapsaanmelding|दो-चरणीय साइन-इन
+Set up two-factor sign-in|Configurer la connexion à deux facteurs|Zwei-Faktor-Anmeldung einrichten|Configura l'accesso a due fattori|Configurar el inicio de sesión en dos pasos|设置双因素登录|2 要素サインインを設定|2단계 로그인 설정|Настроить двухфакторный вход|Skonfiguruj logowanie dwuskładnikowe|Tweestapsaanmelding instellen|दो-चरणीय साइन-इन सेट करें
+Copy codes|Copier les codes|Codes kopieren|Copia codici|Copiar códigos|复制代码|コードをコピー|코드 복사|Копировать коды|Kopiuj kody|Codes kopiëren|कोड कॉपी करें
+New template|Nouveau modèle|Neue Vorlage|Nuovo modello|Nueva plantilla|新模板|新しいテンプレート|새 템플릿|Новый шаблон|Nowy szablon|Nieuw sjabloon|नया टेम्पलेट
+Save template|Enregistrer le modèle|Vorlage speichern|Salva modello|Guardar plantilla|保存模板|テンプレートを保存|템플릿 저장|Сохранить шаблон|Zapisz szablon|Sjabloon opslaan|टेम्पलेट सहेजें
+Export selected|Exporter la sélection|Auswahl exportieren|Esporta selezionati|Exportar selección|导出所选|選択項目をエクスポート|선택 항목 내보내기|Экспорт выбранного|Eksportuj zaznaczone|Selectie exporteren|चयनित निर्यात करें
+Export library|Exporter la bibliothèque|Bibliothek exportieren|Esporta libreria|Exportar biblioteca|导出模板库|ライブラリをエクスポート|라이브러리 내보내기|Экспорт библиотеки|Eksportuj bibliotekę|Bibliotheek exporteren|लाइब्रेरी निर्यात करें
+Use|Utiliser|Verwenden|Usa|Usar|使用|使用|사용|Использовать|Użyj|Gebruiken|उपयोग करें
+Duplicate|Dupliquer|Duplizieren|Duplica|Duplicar|复制|複製|복제|Дублировать|Duplikuj|Dupliceren|डुप्लिकेट करें
+Variables|Variables|Variablen|Variabili|Variables|变量|変数|변수|Переменные|Zmienne|Variabelen|चर
+Health Checks|Contrôles de santé|Zustandsprüfungen|Controlli di stato|Comprobaciones de salud|健康检查|ヘルスチェック|상태 확인|Проверки состояния|Kontrole kondycji|Statuscontroles|स्वास्थ्य जाँच
+Backups|Sauvegardes|Sicherungen|Backup|Copias de seguridad|备份|バックアップ|백업|Резервные копии|Kopie zapasowe|Back-ups|बैकअप
+Maintenance mode|Mode maintenance|Wartungsmodus|Modalità manutenzione|Modo de mantenimiento|维护模式|メンテナンスモード|유지 관리 모드|Режим обслуживания|Tryb konserwacji|Onderhoudsmodus|रखरखाव मोड
+Maintenance|Maintenance|Wartung|Manutenzione|Mantenimiento|维护|メンテナンス|유지 관리|Обслуживание|Konserwacja|Onderhoud|रखरखाव
+Live Caddy Logs|Journaux Caddy en direct|Live-Caddy-Protokolle|Log Caddy in tempo reale|Registros de Caddy en vivo|实时 Caddy 日志|Caddy のライブログ|실시간 Caddy 로그|Журналы Caddy в реальном времени|Logi Caddy na żywo|Live Caddy-logboeken|लाइव Caddy लॉग
+Auto-Scroll|Défilement auto|Automatisch scrollen|Scorrimento automatico|Desplazamiento automático|自动滚动|自動スクロール|자동 스크롤|Автопрокрутка|Autoprzewijanie|Automatisch scrollen|ऑटो-स्क्रॉल
+Clear|Effacer|Leeren|Pulisci|Limpiar|清除|クリア|지우기|Очистить|Wyczyść|Wissen|साफ़ करें
+Server|Serveur|Server|Server|Servidor|服务器|サーバー|서버|Сервер|Serwer|Server|सर्वर
+Started|Démarré|Gestartet|Avviato|Iniciado|启动时间|開始|시작됨|Запущен|Uruchomiono|Gestart|शुरू हुआ
+Executable|Exécutable|Programm|Eseguibile|Ejecutable|可执行文件|実行ファイル|실행 파일|Исполняемый файл|Plik wykonywalny|Programma|निष्पादन योग्य
+Command line|Ligne de commande|Befehlszeile|Riga di comando|Línea de comandos|命令行|コマンドライン|명령줄|Командная строка|Wiersz poleceń|Opdrachtregel|कमांड लाइन
+Caddy Performance|Performances de Caddy|Caddy-Leistung|Prestazioni di Caddy|Rendimiento de Caddy|Caddy 性能|Caddy のパフォーマンス|Caddy 성능|Производительность Caddy|Wydajność Caddy|Caddy-prestaties|Caddy प्रदर्शन
+Reset counters|Réinitialiser les compteurs|Zähler zurücksetzen|Azzera contatori|Restablecer contadores|重置计数器|カウンターをリセット|카운터 초기화|Сбросить счётчики|Resetuj liczniki|Tellers resetten|काउंटर रीसेट करें
+None|Aucun|Keine|Nessuno|Ninguno|无|なし|없음|Нет|Brak|Geen|कोई नहीं
+None yet.|Aucun pour l'instant.|Noch keine.|Ancora nessuno.|Ninguno todavía.|暂无。|まだありません。|아직 없습니다.|Пока нет.|Jeszcze brak.|Nog geen.|अभी कोई नहीं।
+never|jamais|nie|mai|nunca|从不|なし|없음|никогда|nigdy|nooit|कभी नहीं
+(optional)|(facultatif)|(optional)|(facoltativo)|(opcional)|（可选）|（任意）|(선택 사항)|(необязательно)|(opcjonalnie)|(optioneel)|(वैकल्पिक)
+Setup guide|Guide de configuration|Einrichtungsanleitung|Guida all'installazione|Guía de configuración|设置指南|セットアップガイド|설정 가이드|Руководство по настройке|Przewodnik konfiguracji|Installatiehandleiding|सेटअप गाइड
+Worth doing next|À faire ensuite|Als Nächstes sinnvoll|Prossimi passi consigliati|Siguientes pasos recomendados|建议下一步|次にやること|다음에 할 일|Что сделать дальше|Warto zrobić dalej|De moeite waard om nu te doen|आगे करने योग्य
+Local Accounts|Comptes locaux|Lokale Konten|Account locali|Cuentas locales|本地帐户|ローカルアカウント|로컬 계정|Локальные учётные записи|Konta lokalne|Lokale accounts|स्थानीय खाते
+Client ID|ID client|Client-ID|ID client|ID de cliente|客户端 ID|クライアント ID|클라이언트 ID|ID клиента|ID klienta|Client-ID|क्लाइंट ID
+Client Secret|Secret client|Client-Geheimnis|Segreto client|Secreto de cliente|客户端密钥|クライアントシークレット|클라이언트 시크릿|Секрет клиента|Sekret klienta|Clientgeheim|क्लाइंट सीक्रेट
+Areas of the App|Zones de l'application|Bereiche der App|Aree dell'app|Áreas de la aplicación|应用区域|アプリの領域|앱 영역|Разделы приложения|Obszary aplikacji|Onderdelen van de app|ऐप के क्षेत्र
+Special Permissions|Autorisations spéciales|Sonderrechte|Permessi speciali|Permisos especiales|特殊权限|特別な権限|특수 권한|Особые разрешения|Uprawnienia specjalne|Speciale rechten|विशेष अनुमतियाँ
+My account: sign-in security and API tokens|Mon compte : sécurité de connexion et jetons d'API|Mein Konto: Anmeldesicherheit und API-Token|Il mio account: sicurezza di accesso e token API|Mi cuenta: seguridad de inicio de sesión y tokens de API|我的帐户：登录安全和 API 令牌|マイアカウント：サインインのセキュリティと API トークン|내 계정: 로그인 보안 및 API 토큰|Моя учётная запись: безопасность входа и API-токены|Moje konto: bezpieczeństwo logowania i tokeny API|Mijn account: aanmeldbeveiliging en API-tokens|मेरा खाता: साइन-इन सुरक्षा और API टोकन
+Collapse sidebar|Réduire la barre latérale|Seitenleiste einklappen|Comprimi barra laterale|Contraer barra lateral|折叠侧边栏|サイドバーを折りたたむ|사이드바 접기|Свернуть боковую панель|Zwiń pasek boczny|Zijbalk inklappen|साइडबार छोटा करें
+Hosts with unapplied changes|Hôtes avec des modifications non appliquées|Hosts mit nicht angewendeten Änderungen|Host con modifiche non applicate|Hosts con cambios sin aplicar|有未应用更改的主机|未適用の変更があるホスト|적용되지 않은 변경이 있는 호스트|Хосты с неприменёнными изменениями|Hosty z niezastosowanymi zmianami|Hosts met niet-toegepaste wijzigingen|बिना लागू परिवर्तनों वाले होस्ट
+Apply saved changes to Caddy|Appliquer les modifications enregistrées à Caddy|Gespeicherte Änderungen auf Caddy anwenden|Applica a Caddy le modifiche salvate|Aplicar a Caddy los cambios guardados|将已保存的更改应用到 Caddy|保存した変更を Caddy に適用|저장된 변경 사항을 Caddy에 적용|Применить сохранённые изменения к Caddy|Zastosuj zapisane zmiany w Caddy|Opgeslagen wijzigingen toepassen op Caddy|सहेजे गए परिवर्तन Caddy पर लागू करें
+Menu|Menu|Menü|Menu|Menú|菜单|メニュー|메뉴|Меню|Menu|Menu|मेनू
+Open menu|Ouvrir le menu|Menü öffnen|Apri menu|Abrir menú|打开菜单|メニューを開く|메뉴 열기|Открыть меню|Otwórz menu|Menu openen|मेनू खोलें
+Main navigation|Navigation principale|Hauptnavigation|Navigazione principale|Navegación principal|主导航|メインナビゲーション|기본 탐색|Основная навигация|Nawigacja główna|Hoofdnavigatie|मुख्य नेविगेशन
+Sign out of all devices|Se déconnecter de tous les appareils|Von allen Geräten abmelden|Esci da tutti i dispositivi|Cerrar sesión en todos los dispositivos|从所有设备退出|すべてのデバイスからサインアウト|모든 기기에서 로그아웃|Выйти на всех устройствах|Wyloguj ze wszystkich urządzeń|Afmelden op alle apparaten|सभी डिवाइस से साइन आउट करें
+Saved|Enregistré|Gespeichert|Salvato|Guardado|已保存|保存しました|저장됨|Сохранено|Zapisano|Opgeslagen|सहेजा गया
+Settings saved|Paramètres enregistrés|Einstellungen gespeichert|Impostazioni salvate|Ajustes guardados|设置已保存|設定を保存しました|설정이 저장됨|Настройки сохранены|Ustawienia zapisane|Instellingen opgeslagen|सेटिंग्स सहेजी गईं
+Save settings|Enregistrer les paramètres|Einstellungen speichern|Salva impostazioni|Guardar ajustes|保存设置|設定を保存|설정 저장|Сохранить настройки|Zapisz ustawienia|Instellingen opslaan|सेटिंग्स सहेजें
+Yes|Oui|Ja|Sì|Sí|是|はい|예|Да|Tak|Ja|हाँ
+No|Non|Nein|No|No|否|いいえ|아니요|Нет|Nie|Nee|नहीं
+OK|OK|OK|OK|Aceptar|确定|OK|확인|ОК|OK|OK|ठीक है
+Off|Désactivé|Aus|Disattivato|Desactivado|关闭|オフ|끔|Выкл.|Wyłączone|Uit|बंद
+On|Activé|An|Attivato|Activado|开启|オン|켬|Вкл.|Włączone|Aan|चालू
+Search|Rechercher|Suchen|Cerca|Buscar|搜索|検索|검색|Поиск|Szukaj|Zoeken|खोजें
+Filter|Filtrer|Filtern|Filtra|Filtrar|筛选|フィルター|필터|Фильтр|Filtruj|Filteren|फ़िल्टर
+All|Tous|Alle|Tutti|Todos|全部|すべて|전체|Все|Wszystkie|Alle|सभी
+My Account|Mon compte|Mein Konto|Il mio account|Mi cuenta|我的帐户|マイアカウント|내 계정|Моя учётная запись|Moje konto|Mijn account|मेरा खाता
+Dashboard & Performance|Tableau de bord et performances|Dashboard & Leistung|Pannello e prestazioni|Panel y rendimiento|仪表板与性能|ダッシュボードとパフォーマンス|대시보드 및 성능|Панель и производительность|Pulpit i wydajność|Dashboard & prestaties|डैशबोर्ड और प्रदर्शन
+TLS, ACME & DNS-01|TLS, ACME et DNS-01|TLS, ACME & DNS-01|TLS, ACME e DNS-01|TLS, ACME y DNS-01|TLS、ACME 与 DNS-01|TLS、ACME と DNS-01|TLS, ACME 및 DNS-01|TLS, ACME и DNS-01|TLS, ACME i DNS-01|TLS, ACME & DNS-01|TLS, ACME और DNS-01
+Users & Permissions|Utilisateurs et autorisations|Benutzer & Berechtigungen|Utenti e permessi|Usuarios y permisos|用户与权限|ユーザーと権限|사용자 및 권한|Пользователи и права|Użytkownicy i uprawnienia|Gebruikers & rechten|उपयोगकर्ता और अनुमतियाँ
+Caddy running|Caddy en cours|Caddy läuft|Caddy in esecuzione|Caddy en ejecución|Caddy 运行中|Caddy 実行中|Caddy 실행 중|Caddy работает|Caddy działa|Caddy actief|Caddy चल रहा है
+Caddy stopped|Caddy arrêté|Caddy gestoppt|Caddy fermato|Caddy detenido|Caddy 已停止|Caddy 停止中|Caddy 중지됨|Caddy остановлен|Caddy zatrzymany|Caddy gestopt|Caddy रुका हुआ
+Pending changes|Modifications en attente|Ausstehende Änderungen|Modifiche in sospeso|Cambios pendientes|待应用的更改|保留中の変更|대기 중인 변경|Ожидающие изменения|Oczekujące zmiany|Wachtende wijzigingen|लंबित परिवर्तन
+· Apply|· Appliquer|· Anwenden|· Applica|· Aplicar|· 应用|· 適用|· 적용|· Применить|· Zastosuj|· Toepassen|· लागू करें
+Auto-Refresh|Actualisation auto|Auto-Aktualisierung|Aggiornamento automatico|Actualización automática|自动刷新|自動更新|자동 새로고침|Автообновление|Autoodświeżanie|Automatisch vernieuwen|ऑटो-रीफ़्रेश
+Review in Sites & Routes|Vérifier dans Sites et routes|In Sites & Routen prüfen|Rivedi in Siti e route|Revisar en Sitios y rutas|在站点与路由中查看|サイトとルートで確認|사이트 및 경로에서 검토|Проверить в разделе «Сайты и маршруты»|Sprawdź w Witryny i trasy|Bekijken in Sites & routes|साइटें और रूट में देखें
+Global settings changed since the last apply.|Les paramètres globaux ont changé depuis la dernière application.|Globale Einstellungen wurden seit dem letzten Anwenden geändert.|Le impostazioni globali sono cambiate dall'ultima applicazione.|Los ajustes globales cambiaron desde la última aplicación.|自上次应用以来全局设置已更改。|前回の適用後に全体設定が変更されました。|마지막 적용 이후 전역 설정이 변경되었습니다.|Глобальные настройки изменились после последнего применения.|Ustawienia globalne zmieniły się od ostatniego zastosowania.|Algemene instellingen zijn gewijzigd sinds de laatste toepassing.|पिछली बार लागू करने के बाद वैश्विक सेटिंग्स बदली हैं।
+Updates every second. Hover a chart to pause it.|Mise à jour chaque seconde. Survolez un graphique pour le mettre en pause.|Aktualisiert sich jede Sekunde. Zum Anhalten mit der Maus über ein Diagramm fahren.|Si aggiorna ogni secondo. Passa sopra un grafico per metterlo in pausa.|Se actualiza cada segundo. Pasa el ratón por un gráfico para pausarlo.|每秒更新。将鼠标悬停在图表上可暂停。|毎秒更新されます。グラフにカーソルを合わせると一時停止します。|매초 업데이트됩니다. 차트에 마우스를 올리면 일시 중지됩니다.|Обновляется каждую секунду. Наведите на график, чтобы приостановить.|Aktualizacja co sekundę. Najedź na wykres, aby go wstrzymać.|Wordt elke seconde bijgewerkt. Beweeg over een grafiek om te pauzeren.|हर सेकंड अपडेट होता है। रोकने के लिए चार्ट पर होवर करें।
+Requests/s|Requêtes/s|Anfragen/s|Richieste/s|Solicitudes/s|请求/秒|リクエスト/秒|요청/초|Запросов/с|Żądania/s|Verzoeken/s|अनुरोध/से
+In flight|En cours|In Bearbeitung|In corso|En curso|处理中|処理中|처리 중|В обработке|W toku|Bezig|प्रगति में
+Sent to clients|Envoyé aux clients|An Clients gesendet|Inviato ai client|Enviado a clientes|发送给客户端|クライアントへ送信|클라이언트로 전송|Отправлено клиентам|Wysłano do klientów|Verzonden naar clients|क्लाइंट को भेजा गया
+Received|Reçu|Empfangen|Ricevuto|Recibido|已接收|受信|수신|Получено|Odebrano|Ontvangen|प्राप्त
+Top 3 by requests, bandwidth, errors and latency since CMDdy started.|Top 3 par requêtes, bande passante, erreurs et latence depuis le démarrage de CMDdy.|Top 3 nach Anfragen, Bandbreite, Fehlern und Latenz seit dem Start von CMDdy.|Primi 3 per richieste, banda, errori e latenza dall'avvio di CMDdy.|Top 3 por solicitudes, ancho de banda, errores y latencia desde que se inició CMDdy.|自 CMDdy 启动以来按请求、带宽、错误和延迟排名前 3。|CMDdy 起動後のリクエスト、帯域幅、エラー、遅延の上位 3 件。|CMDdy 시작 이후 요청, 대역폭, 오류, 지연 시간 기준 상위 3개.|Топ-3 по запросам, трафику, ошибкам и задержке с момента запуска CMDdy.|Top 3 według żądań, transferu, błędów i opóźnień od uruchomienia CMDdy.|Top 3 op verzoeken, bandbreedte, fouten en latentie sinds CMDdy is gestart.|CMDdy शुरू होने के बाद से अनुरोध, बैंडविड्थ, त्रुटियों और विलंब के अनुसार शीर्ष 3।
+Most requests|Le plus de requêtes|Meiste Anfragen|Più richieste|Más solicitudes|请求最多|リクエスト最多|요청 최다|Больше всего запросов|Najwięcej żądań|Meeste verzoeken|सबसे अधिक अनुरोध
+Most bandwidth|Le plus de bande passante|Meiste Bandbreite|Più banda|Más ancho de banda|带宽最多|帯域幅最多|대역폭 최다|Больше всего трафика|Największy transfer|Meeste bandbreedte|सबसे अधिक बैंडविड्थ
+Most server errors (5xx)|Le plus d'erreurs serveur (5xx)|Meiste Serverfehler (5xx)|Più errori del server (5xx)|Más errores de servidor (5xx)|服务器错误最多 (5xx)|サーバーエラー最多 (5xx)|서버 오류 최다 (5xx)|Больше всего ошибок сервера (5xx)|Najwięcej błędów serwera (5xx)|Meeste serverfouten (5xx)|सबसे अधिक सर्वर त्रुटियाँ (5xx)
+Slowest (avg latency)|Le plus lent (latence moy.)|Am langsamsten (Ø Latenz)|Più lento (latenza media)|Más lento (latencia media)|最慢（平均延迟）|最も遅い（平均遅延）|가장 느림(평균 지연)|Самые медленные (средняя задержка)|Najwolniejsze (śr. opóźnienie)|Traagst (gem. latentie)|सबसे धीमा (औसत विलंब)
+No traffic recorded yet.|Aucun trafic enregistré pour l'instant.|Noch kein Verkehr aufgezeichnet.|Nessun traffico registrato.|Aún no hay tráfico registrado.|尚未记录流量。|まだトラフィックがありません。|아직 기록된 트래픽이 없습니다.|Трафик ещё не записан.|Brak zarejestrowanego ruchu.|Nog geen verkeer geregistreerd.|अभी तक कोई ट्रैफ़िक दर्ज नहीं हुआ।
+No traffic recorded yet|Aucun trafic enregistré pour l'instant|Noch kein Verkehr aufgezeichnet|Nessun traffico registrato|Aún no hay tráfico registrado|尚未记录流量|まだトラフィックがありません|아직 기록된 트래픽이 없습니다|Трафик ещё не записан|Brak zarejestrowanego ruchu|Nog geen verkeer geregistreerd|अभी तक कोई ट्रैफ़िक दर्ज नहीं हुआ
+Caddy applies hosts in this order. Drag a card (or use the arrows) to change it.|Caddy applique les hôtes dans cet ordre. Faites glisser une carte (ou utilisez les flèches) pour le changer.|Caddy wendet die Hosts in dieser Reihenfolge an. Zum Ändern eine Karte ziehen (oder die Pfeile verwenden).|Caddy applica gli host in quest'ordine. Trascina una scheda (o usa le frecce) per cambiarlo.|Caddy aplica los hosts en este orden. Arrastra una tarjeta (o usa las flechas) para cambiarlo.|Caddy 按此顺序应用主机。拖动卡片（或使用箭头）可更改顺序。|Caddy はこの順序でホストを適用します。カードをドラッグ（または矢印を使用）して変更します。|Caddy는 이 순서로 호스트를 적용합니다. 카드를 끌거나 화살표를 사용해 변경하세요.|Caddy применяет хосты в этом порядке. Перетащите карточку (или используйте стрелки), чтобы изменить его.|Caddy stosuje hosty w tej kolejności. Przeciągnij kartę (lub użyj strzałek), aby ją zmienić.|Caddy past hosts in deze volgorde toe. Sleep een kaart (of gebruik de pijlen) om dit te wijzigen.|Caddy इस क्रम में होस्ट लागू करता है। बदलने के लिए कार्ड खींचें (या तीरों का उपयोग करें)।
+Clear all filters|Effacer tous les filtres|Alle Filter löschen|Cancella tutti i filtri|Borrar todos los filtros|清除所有筛选|すべてのフィルターをクリア|모든 필터 지우기|Сбросить все фильтры|Wyczyść wszystkie filtry|Alle filters wissen|सभी फ़िल्टर हटाएँ
+Filter hosts...|Filtrer les hôtes...|Hosts filtern...|Filtra host...|Filtrar hosts...|筛选主机...|ホストを絞り込む...|호스트 필터...|Фильтр хостов...|Filtruj hosty...|Hosts filteren...|होस्ट फ़िल्टर करें...
+Import from Caddyfile / NPM|Importer depuis Caddyfile / NPM|Aus Caddyfile / NPM importieren|Importa da Caddyfile / NPM|Importar desde Caddyfile / NPM|从 Caddyfile / NPM 导入|Caddyfile / NPM からインポート|Caddyfile / NPM에서 가져오기|Импорт из Caddyfile / NPM|Importuj z Caddyfile / NPM|Importeren uit Caddyfile / NPM|Caddyfile / NPM से आयात करें
+Some changes not applied yet.|Certaines modifications ne sont pas encore appliquées.|Einige Änderungen sind noch nicht angewendet.|Alcune modifiche non sono ancora applicate.|Algunos cambios aún no se han aplicado.|部分更改尚未应用。|一部の変更がまだ適用されていません。|일부 변경 사항이 아직 적용되지 않았습니다.|Некоторые изменения ещё не применены.|Niektóre zmiany nie zostały jeszcze zastosowane.|Sommige wijzigingen zijn nog niet toegepast.|कुछ परिवर्तन अभी लागू नहीं हुए।
+Highlighted hosts have saved edits that Caddy is not running.|Les hôtes en surbrillance ont des modifications enregistrées que Caddy n'exécute pas.|Hervorgehobene Hosts haben gespeicherte Änderungen, die Caddy noch nicht ausführt.|Gli host evidenziati hanno modifiche salvate che Caddy non sta eseguendo.|Los hosts resaltados tienen cambios guardados que Caddy no está ejecutando.|突出显示的主机有已保存但 Caddy 尚未运行的更改。|強調表示されたホストには、Caddy が実行していない保存済みの変更があります。|강조 표시된 호스트에는 Caddy가 실행하지 않는 저장된 변경 사항이 있습니다.|У выделенных хостов есть сохранённые изменения, которые Caddy ещё не использует.|Wyróżnione hosty mają zapisane zmiany, których Caddy jeszcze nie używa.|Gemarkeerde hosts hebben opgeslagen wijzigingen die Caddy nog niet uitvoert.|हाइलाइट किए गए होस्ट में सहेजे गए बदलाव हैं जिन्हें Caddy नहीं चला रहा है।
+Select hosts for bulk actions|Sélectionner des hôtes pour des actions groupées|Hosts für Sammelaktionen auswählen|Seleziona host per azioni multiple|Seleccionar hosts para acciones masivas|选择主机进行批量操作|一括操作するホストを選択|일괄 작업할 호스트 선택|Выбрать хосты для массовых действий|Wybierz hosty do działań zbiorczych|Hosts selecteren voor bulkacties|बल्क कार्रवाई के लिए होस्ट चुनें
+Active|Actif|Aktiv|Attivo|Activo|活动|有効|활성|Активен|Aktywny|Actief|सक्रिय
+Reverse proxy|Proxy inverse|Reverse-Proxy|Proxy inverso|Proxy inverso|反向代理|リバースプロキシ|리버스 프록시|Обратный прокси|Odwrotne proxy|Reverse proxy|रिवर्स प्रॉक्सी
+Static files|Fichiers statiques|Statische Dateien|File statici|Archivos estáticos|静态文件|静的ファイル|정적 파일|Статические файлы|Pliki statyczne|Statische bestanden|स्टैटिक फ़ाइलें
+Redirect|Redirection|Weiterleitung|Reindirizzamento|Redirección|重定向|リダイレクト|리디렉션|Перенаправление|Przekierowanie|Omleiding|रीडायरेक्ट
+Custom|Personnalisé|Benutzerdefiniert|Personalizzato|Personalizado|自定义|カスタム|사용자 지정|Пользовательский|Niestandardowy|Aangepast|कस्टम
+Statistics|Statistiques|Statistiken|Statistiche|Estadísticas|统计|統計|통계|Статистика|Statystyki|Statistieken|आँकड़े
+Uptime|Disponibilité|Laufzeit|Tempo di attività|Tiempo activo|运行时间|稼働時間|가동 시간|Время работы|Czas działania|Uptime|अपटाइम
+Response|Réponse|Antwort|Risposta|Respuesta|响应|応答|응답|Ответ|Odpowiedź|Antwoord|प्रतिक्रिया
+Method|Méthode|Methode|Metodo|Método|方法|メソッド|메서드|Метод|Metoda|Methode|विधि
+Size|Taille|Größe|Dimensione|Tamaño|大小|サイズ|크기|Размер|Rozmiar|Grootte|आकार
+Duration|Durée|Dauer|Durata|Duración|持续时间|期間|기간|Длительность|Czas trwania|Duur|अवधि
+Domain|Domaine|Domain|Dominio|Dominio|域名|ドメイン|도메인|Домен|Domena|Domein|डोमेन
+Domains|Domaines|Domains|Domini|Dominios|域名|ドメイン|도메인|Домены|Domeny|Domeinen|डोमेन
+Provider|Fournisseur|Anbieter|Provider|Proveedor|提供商|プロバイダー|공급자|Поставщик|Dostawca|Provider|प्रदाता
+Action|Action|Aktion|Azione|Acción|操作|操作|작업|Действие|Akcja|Actie|कार्रवाई
+Actions|Actions|Aktionen|Azioni|Acciones|操作|操作|작업|Действия|Akcje|Acties|कार्रवाइयाँ
+Date|Date|Datum|Data|Fecha|日期|日付|날짜|Дата|Data|Datum|दिनांक
+Value|Valeur|Wert|Valore|Valor|值|値|값|Значение|Wartość|Waarde|मान
+Level|Niveau|Stufe|Livello|Nivel|级别|レベル|수준|Уровень|Poziom|Niveau|स्तर
+Message|Message|Nachricht|Messaggio|Mensaje|消息|メッセージ|메시지|Сообщение|Wiadomość|Bericht|संदेश
+Build|Compiler|Bauen|Compila|Compilar|构建|ビルド|빌드|Собрать|Zbuduj|Bouwen|बिल्ड करें
+Installed|Installé|Installiert|Installato|Instalado|已安装|インストール済み|설치됨|Установлено|Zainstalowano|Geïnstalleerd|स्थापित
+Add|Ajouter|Hinzufügen|Aggiungi|Añadir|添加|追加|추가|Добавить|Dodaj|Toevoegen|जोड़ें
+Create|Créer|Erstellen|Crea|Crear|创建|作成|만들기|Создать|Utwórz|Aanmaken|बनाएँ
+Update|Mettre à jour|Aktualisieren|Aggiorna|Actualizar|更新|更新|업데이트|Обновить|Aktualizuj|Bijwerken|अपडेट करें
+Upload|Téléverser|Hochladen|Carica|Subir|上传|アップロード|업로드|Загрузить|Prześlij|Uploaden|अपलोड करें
+Restore|Restaurer|Wiederherstellen|Ripristina|Restaurar|恢复|復元|복원|Восстановить|Przywróć|Herstellen|पुनर्स्थापित करें
+Reset|Réinitialiser|Zurücksetzen|Reimposta|Restablecer|重置|リセット|재설정|Сбросить|Resetuj|Resetten|रीसेट करें
+Unblock|Débloquer|Entsperren|Sblocca|Desbloquear|解除拦截|ブロック解除|차단 해제|Разблокировать|Odblokuj|Deblokkeren|अनब्लॉक करें
+Ban|Bannir|Sperren|Banna|Bloquear|封禁|禁止|차단|Заблокировать|Zablokuj|Blokkeren|प्रतिबंधित करें
+Allow|Autoriser|Erlauben|Consenti|Permitir|允许|許可|허용|Разрешить|Zezwól|Toestaan|अनुमति दें
+Deny|Refuser|Verweigern|Nega|Denegar|拒绝|拒否|거부|Запретить|Odmów|Weigeren|अस्वीकार करें
+Admin|Administrateur|Administrator|Amministratore|Administrador|管理员|管理者|관리자|Администратор|Administrator|Beheerder|व्यवस्थापक
+Editor|Éditeur|Bearbeiter|Editor|Editor|编辑者|編集者|편집자|Редактор|Edytor|Bewerker|संपादक
+Viewer|Lecteur|Betrachter|Visualizzatore|Lector|查看者|閲覧者|뷰어|Наблюдатель|Przeglądający|Kijker|दर्शक
++ Add user|+ Ajouter un utilisateur|+ Benutzer hinzufügen|+ Aggiungi utente|+ Añadir usuario|+ 添加用户|+ ユーザーを追加|+ 사용자 추가|+ Добавить пользователя|+ Dodaj użytkownika|+ Gebruiker toevoegen|+ उपयोगकर्ता जोड़ें
+Hidden|Masqué|Ausgeblendet|Nascosto|Oculto|隐藏|非表示|숨김|Скрыто|Ukryte|Verborgen|छिपा हुआ
+Optional|Facultatif|Optional|Facoltativo|Opcional|可选|任意|선택 사항|Необязательно|Opcjonalne|Optioneel|वैकल्पिक
+Required|Obligatoire|Erforderlich|Obbligatorio|Obligatorio|必填|必須|필수|Обязательно|Wymagane|Vereist|आवश्यक
+Default|Par défaut|Standard|Predefinito|Predeterminado|默认|既定|기본값|По умолчанию|Domyślne|Standaard|डिफ़ॉल्ट
+Inherit|Hériter|Erben|Eredita|Heredar|继承|継承|상속|Наследовать|Dziedzicz|Overnemen|इनहेरिट करें
+Global default|Valeur globale par défaut|Globaler Standard|Predefinito globale|Predeterminado global|全局默认|全体の既定値|전역 기본값|Глобальное значение по умолчанию|Domyślne globalne|Algemene standaard|वैश्विक डिफ़ॉल्ट
+Unknown|Inconnu|Unbekannt|Sconosciuto|Desconocido|未知|不明|알 수 없음|Неизвестно|Nieznane|Onbekend|अज्ञात
+Today|Aujourd'hui|Heute|Oggi|Hoy|今天|今日|오늘|Сегодня|Dzisiaj|Vandaag|आज
+Last 24 hours|Dernières 24 heures|Letzte 24 Stunden|Ultime 24 ore|Últimas 24 horas|过去 24 小时|過去 24 時間|최근 24시간|Последние 24 часа|Ostatnie 24 godziny|Afgelopen 24 uur|पिछले 24 घंटे
+Last 7 days|7 derniers jours|Letzte 7 Tage|Ultimi 7 giorni|Últimos 7 días|过去 7 天|過去 7 日間|최근 7일|Последние 7 дней|Ostatnie 7 dni|Afgelopen 7 dagen|पिछले 7 दिन
+Last 30 days|30 derniers jours|Letzte 30 Tage|Ultimi 30 giorni|Últimos 30 días|过去 30 天|過去 30 日間|최근 30일|Последние 30 дней|Ostatnie 30 dni|Afgelopen 30 dagen|पिछले 30 दिन
+Saved in this browser. Text that has no translation yet stays in English.|Enregistré dans ce navigateur. Le texte sans traduction reste en anglais.|In diesem Browser gespeichert. Text ohne Übersetzung bleibt auf Englisch.|Salvato in questo browser. Il testo non ancora tradotto resta in inglese.|Se guarda en este navegador. El texto sin traducción se queda en inglés.|保存在此浏览器中。尚未翻译的文本保持英文。|このブラウザーに保存されます。未翻訳のテキストは英語のままです。|이 브라우저에 저장됩니다. 아직 번역되지 않은 텍스트는 영어로 표시됩니다.|Сохраняется в этом браузере. Непереведённый текст остаётся на английском.|Zapisane w tej przeglądarce. Tekst bez tłumaczenia pozostaje po angielsku.|Opgeslagen in deze browser. Tekst zonder vertaling blijft Engels.|इस ब्राउज़र में सहेजा गया। जिस पाठ का अनुवाद नहीं है वह अंग्रेज़ी में रहता है।
+Monitoring & Alerts|Surveillance et alertes|Überwachung & Warnungen|Monitoraggio e avvisi|Monitorización y alertas|监控与警报|監視とアラート|모니터링 및 알림|Мониторинг и оповещения|Monitorowanie i alerty|Monitoring & meldingen|निगरानी और अलर्ट
+Certificates & TLS|Certificats et TLS|Zertifikate & TLS|Certificati e TLS|Certificados y TLS|证书与 TLS|証明書と TLS|인증서 및 TLS|Сертификаты и TLS|Certyfikaty i TLS|Certificaten & TLS|प्रमाणपत्र और TLS
+Application Settings|Paramètres de l'application|Anwendungseinstellungen|Impostazioni dell'applicazione|Ajustes de la aplicación|应用设置|アプリケーション設定|애플리케이션 설정|Настройки приложения|Ustawienia aplikacji|Applicatie-instellingen|एप्लिकेशन सेटिंग्स
+Settings|Paramètres|Einstellungen|Impostazioni|Ajustes|设置|設定|설정|Настройки|Ustawienia|Instellingen|सेटिंग्स
+Web firewall|Pare-feu web|Web-Firewall|Firewall web|Cortafuegos web|Web 防火墙|Web ファイアウォール|웹 방화벽|Веб-экран|Zapora WWW|Webfirewall|वेब फ़ायरवॉल
+Wildcards|Jokers|Wildcards|Wildcard|Comodines|通配符|ワイルドカード|와일드카드|Wildcard-сертификаты|Wieloznaczne|Wildcards|वाइल्डकार्ड
+Storage|Stockage|Speicher|Archiviazione|Almacenamiento|存储|ストレージ|저장소|Хранилище|Magazyn|Opslag|स्टोरेज
+Local CA|AC locale|Lokale CA|CA locale|CA local|本地 CA|ローカル CA|로컬 CA|Локальный ЦС|Lokalny urząd CA|Lokale CA|स्थानीय CA
+ACME & DNS-01|ACME et DNS-01|ACME & DNS-01|ACME e DNS-01|ACME y DNS-01|ACME 与 DNS-01|ACME と DNS-01|ACME 및 DNS-01|ACME и DNS-01|ACME i DNS-01|ACME & DNS-01|ACME और DNS-01
+HTTPS & Unknown Hosts|HTTPS et hôtes inconnus|HTTPS & unbekannte Hosts|HTTPS e host sconosciuti|HTTPS y hosts desconocidos|HTTPS 与未知主机|HTTPS と不明なホスト|HTTPS 및 알 수 없는 호스트|HTTPS и неизвестные хосты|HTTPS i nieznane hosty|HTTPS & onbekende hosts|HTTPS और अज्ञात होस्ट
+fail2ban Rules|Règles fail2ban|fail2ban-Regeln|Regole fail2ban|Reglas de fail2ban|fail2ban 规则|fail2ban ルール|fail2ban 규칙|Правила fail2ban|Reguły fail2ban|fail2ban-regels|fail2ban नियम
+CrowdSec Connection|Connexion CrowdSec|CrowdSec-Verbindung|Connessione CrowdSec|Conexión con CrowdSec|CrowdSec 连接|CrowdSec 接続|CrowdSec 연결|Подключение к CrowdSec|Połączenie z CrowdSec|CrowdSec-verbinding|CrowdSec कनेक्शन
+Certificates in Use|Certificats utilisés|Verwendete Zertifikate|Certificati in uso|Certificados en uso|正在使用的证书|使用中の証明書|사용 중인 인증서|Используемые сертификаты|Używane certyfikaty|Certificaten in gebruik|उपयोग में प्रमाणपत्र
+Certificates in Storage|Certificats stockés|Gespeicherte Zertifikate|Certificati archiviati|Certificados almacenados|存储中的证书|保存済みの証明書|저장된 인증서|Сертификаты в хранилище|Certyfikaty w magazynie|Opgeslagen certificaten|स्टोरेज में प्रमाणपत्र
+Wildcard Certificates|Certificats joker|Wildcard-Zertifikate|Certificati wildcard|Certificados comodín|通配符证书|ワイルドカード証明書|와일드카드 인증서|Wildcard-сертификаты|Certyfikaty wieloznaczne|Wildcardcertificaten|वाइल्डकार्ड प्रमाणपत्र
+Caddy Local CA|AC locale de Caddy|Lokale Caddy-CA|CA locale di Caddy|CA local de Caddy|Caddy 本地 CA|Caddy ローカル CA|Caddy 로컬 CA|Локальный ЦС Caddy|Lokalny urząd CA Caddy|Lokale Caddy-CA|Caddy स्थानीय CA
+Backend Health Checks|Contrôles de santé des backends|Backend-Zustandsprüfungen|Controlli di stato dei backend|Comprobaciones de salud de backends|后端健康检查|バックエンドのヘルスチェック|백엔드 상태 확인|Проверки состояния бэкендов|Kontrole kondycji backendów|Backend-statuscontroles|बैकएंड स्वास्थ्य जाँच
+Statistics History|Historique des statistiques|Statistikverlauf|Cronologia statistiche|Historial de estadísticas|统计历史|統計履歴|통계 기록|История статистики|Historia statystyk|Statistiekgeschiedenis|आँकड़ों का इतिहास
+Public Status Page|Page d'état publique|Öffentliche Statusseite|Pagina di stato pubblica|Página de estado pública|公共状态页|公開ステータスページ|공개 상태 페이지|Публичная страница статуса|Publiczna strona stanu|Openbare statuspagina|सार्वजनिक स्थिति पृष्ठ
+Caddy Process|Processus Caddy|Caddy-Prozess|Processo Caddy|Proceso de Caddy|Caddy 进程|Caddy プロセス|Caddy 프로세스|Процесс Caddy|Proces Caddy|Caddy-proces|Caddy प्रक्रिया
+Listening Ports|Ports d'écoute|Lauschende Ports|Porte in ascolto|Puertos de escucha|监听端口|待ち受けポート|수신 포트|Порты прослушивания|Porty nasłuchu|Luisterpoorten|सुनने वाले पोर्ट
+Applying Changes|Application des modifications|Änderungen anwenden|Applicazione delle modifiche|Aplicación de cambios|应用更改|変更の適用|변경 사항 적용|Применение изменений|Stosowanie zmian|Wijzigingen toepassen|परिवर्तन लागू करना
+HTTPS Upgrade|Passage en HTTPS|HTTPS-Umleitung|Passaggio a HTTPS|Redirección a HTTPS|HTTPS 升级|HTTPS へのアップグレード|HTTPS 업그레이드|Переход на HTTPS|Przejście na HTTPS|HTTPS-upgrade|HTTPS अपग्रेड
+Unknown Hosts|Hôtes inconnus|Unbekannte Hosts|Host sconosciuti|Hosts desconocidos|未知主机|不明なホスト|알 수 없는 호스트|Неизвестные хосты|Nieznane hosty|Onbekende hosts|अज्ञात होस्ट
+Watching|Surveillance|Beobachtung|In osservazione|Vigilando|监视中|監視中|감시 중|Наблюдение|Obserwowane|Bewaking|निगरानी
+fail2ban Bans|Bannissements fail2ban|fail2ban-Sperren|Ban fail2ban|Bloqueos de fail2ban|fail2ban 封禁|fail2ban の禁止|fail2ban 차단|Блокировки fail2ban|Blokady fail2ban|fail2ban-blokkades|fail2ban प्रतिबंध
+CrowdSec Decisions|Décisions CrowdSec|CrowdSec-Entscheidungen|Decisioni CrowdSec|Decisiones de CrowdSec|CrowdSec 决策|CrowdSec の判定|CrowdSec 결정|Решения CrowdSec|Decyzje CrowdSec|CrowdSec-beslissingen|CrowdSec निर्णय
+Monitoring|Surveillance|Überwachung|Monitoraggio|Monitorización|监控|監視|모니터링|Мониторинг|Monitorowanie|Monitoring|निगरानी
+Notes & Tags|Notes et étiquettes|Notizen & Tags|Note e tag|Notas y etiquetas|备注与标签|メモとタグ|메모 및 태그|Заметки и метки|Notatki i tagi|Notities & tags|नोट्स और टैग

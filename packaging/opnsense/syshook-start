@@ -1,0 +1,5 @@
+#!/bin/sh
+# OPNsense boot hook: start CMDdy once the firewall and networking are up.
+if [ -f /etc/rc.conf.d/cmddy ] && grep -q '^cmddy_enable="YES"' /etc/rc.conf.d/cmddy; then
+	/usr/local/etc/rc.d/cmddy start
+fi

@@ -1,0 +1,6 @@
+# Settings for /etc/init.d/cmddy (installed by the cmddy Alpine package).
+#cmddy_config=/etc/cmddy/config.yaml
+#cmddy_datadir=/var/lib/cmddy
+#cmddy_user=cmddy
+# Extra command-line options, e.g. "--listen :9443"
+#cmddy_args=
