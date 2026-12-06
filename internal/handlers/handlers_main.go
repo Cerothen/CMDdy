@@ -117,6 +117,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	}
 	h.migrateStatusHost()
 	go h.sealSnapshots()
+	_ = db.RecordAppliedHosts(true)
 	h.setupTunnel()
 	h.setupUpdater()
 	gen.SetFeatures(func() (caddyfile.Features, bool) {
@@ -272,6 +273,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/hosts/{id}/duplicate", h.anyEditMw(h.handleDuplicateHost))
 	mux.Handle("POST /api/hosts/{id}/maintenance", h.anyEditMw(h.handleHostMaintenance))
 	mux.Handle("PUT /api/hosts/{id}/status-page", h.anyEditMw(h.handleSaveHostStatusPage))
+	mux.Handle("POST /api/hosts/{id}/revert", h.anyEditMw(h.handleRevertHost))
 	mux.Handle("GET /api/hosts/{id}/preview", authed(h.handleHostPreview))
 	mux.Handle("GET /api/hosts/{id}/export", authed(h.handleHostExport))
 	mux.Handle("GET /api/hosts/{id}/lines", authed(h.handleHostLines))
@@ -809,6 +811,9 @@ func (h *Handler) applyConfig(start bool) (string, error) {
 		}
 	}
 	_ = h.db.ClearAllPending()
+	if err := h.db.RecordAppliedHosts(false); err != nil {
+		log.Printf("recording applied hosts: %v", err)
+	}
 	return content, nil
 }
 
@@ -1070,6 +1075,8 @@ type hostView struct {
 	// RouteFeatures are the access features set by the host's enabled routes (keys as in
 	// routeFeatures), for the host list's route badges and feature filter.
 	RouteFeatures []string `json:"route_features,omitempty"`
+	// Revertable: the host has unapplied changes and an applied version to go back to.
+	Revertable bool `json:"revertable,omitempty"`
 }
 
 // routeFeatures lists the access features a set of routes turn on, each key once.
@@ -1131,9 +1138,11 @@ func (h *Handler) handleListHosts(w http.ResponseWriter, r *http.Request) {
 	}
 	sess := h.session(r)
 	withRoutes := r.URL.Query().Get("routes") == "1"
+	appliedIDs := h.db.AppliedHostIDs()
 	out := make([]hostView, 0, len(hosts))
 	for i := range hosts {
 		v := hostView{Host: hosts[i], CanEdit: h.canEditHost(r, &hosts[i])}
+		v.Revertable = v.CanEdit && hosts[i].Pending && appliedIDs[hosts[i].ID]
 		if v.CanEdit && sess != nil && sess.Role != "admin" {
 			v.EditSections = h.auth.HostSections(sess, hosts[i].SecurityTag)
 		}
@@ -1457,6 +1466,38 @@ func (h *Handler) handleDeleteHost(w http.ResponseWriter, r *http.Request) {
 		h.syncStatusFromHosts()
 	}
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// POST /api/hosts/{id}/revert: undo a host's unapplied changes (it and its routes go back
+// to how they were last applied).
+func (h *Handler) handleRevertHost(w http.ResponseWriter, r *http.Request) {
+	id, err := h.parseID(r)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	host, ok := h.loadHostSection(w, r, id, "*")
+	if !ok {
+		return
+	}
+	reverted, err := h.db.RevertHost(id)
+	if errors.Is(err, database.ErrNotApplied) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !h.hasPendingChanges() {
+		_ = h.db.SetPendingReload(false)
+	}
+	h.health.Invalidate()
+	if host.Type == models.HostTypeStatus {
+		h.syncStatusFromHosts()
+	}
+	h.auditLog(r, "host_revert", fmt.Sprintf("Reverted unapplied changes of host %s", host.Name))
+	middleware.JSONResponse(w, http.StatusOK, reverted)
 }
 
 func (h *Handler) handleDuplicateHost(w http.ResponseWriter, r *http.Request) {
