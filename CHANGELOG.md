@@ -7,7 +7,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
-## [2026.12.06.2024] - 2026-12-06
+## [2026.12.06.2039] - 2026-12-06
 
 ### Added
 - 403 or connection-close response for fail2ban and CrowdSec blocks.
