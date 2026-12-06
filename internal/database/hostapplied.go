@@ -68,17 +68,17 @@ func (db *DB) RecordAppliedHosts(onlyMissing bool) error {
 	if err != nil {
 		return err
 	}
-	tx, err := db.conn.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	// Read everything before the transaction: the database has one connection, so a
+	// query made while the transaction holds it would wait forever.
 	have := map[int64]bool{}
 	if onlyMissing {
 		have = db.AppliedHostIDs()
-	} else if _, err := tx.Exec(`DELETE FROM host_applied`); err != nil {
-		return err
 	}
+	type rec struct {
+		id   int64
+		data string
+	}
+	recs := make([]rec, 0, len(hosts))
 	for i := range hosts {
 		if onlyMissing && (have[hosts[i].ID] || hosts[i].Pending) {
 			continue
@@ -92,7 +92,20 @@ func (db *DB) RecordAppliedHosts(onlyMissing bool) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO host_applied (host_id, data) VALUES (?, ?)`, hosts[i].ID, data); err != nil {
+		recs = append(recs, rec{hosts[i].ID, data})
+	}
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if !onlyMissing {
+		if _, err := tx.Exec(`DELETE FROM host_applied`); err != nil {
+			return err
+		}
+	}
+	for _, r := range recs {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO host_applied (host_id, data) VALUES (?, ?)`, r.id, r.data); err != nil {
 			return err
 		}
 	}
