@@ -1484,6 +1484,10 @@ td .copy-btn { min-height: 26px; min-width: 26px; padding: 0 4px; font-size: 0.8
 .table-toolbar .tt-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 .table-wrap td.col-actions, .table-wrap th.col-actions { position: sticky; right: 0; z-index: 1; background: var(--surface-popover); box-shadow: -6px 0 6px -6px var(--overlay); white-space: nowrap; text-align: right; }
 .table-wrap td.col-actions .btn-row, .table-wrap td.col-actions { gap: 6px; }
+/* A row menu opened from the sticky actions column must sit above later rows' sticky cells. */
+.table-wrap td.col-actions:has(.menu-pop:not(.hidden)) { z-index: 3; }
+/* The binary Caddy is running now. */
+.bin-table tr.bin-inuse > td { background-image: linear-gradient(var(--accent-soft), var(--accent-soft)); }
 td.mono, .val-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.84em; }
 /* Menus float above scrolling tables */
 .menu-pop.menu-fixed { position: fixed; right: auto; top: auto; z-index: 10000; }
