@@ -153,7 +153,7 @@ func TestHostileFieldsCaddyAdapt(t *testing.T) {
 	if _, err := gen.Generate(); err != nil {
 		return // refusing to write the hostile hosts is a safe outcome
 	}
-	out, err := exec.Command(bin, "adapt", "--config", gen.CaddyfilePath(), "--adapter", "caddyfile").CombinedOutput()
+	out, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile").CombinedOutput()
 	if err != nil {
 		return // Caddy rejects it: nothing would be served
 	}

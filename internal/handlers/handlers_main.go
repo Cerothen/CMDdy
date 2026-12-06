@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -72,6 +71,7 @@ type Handler struct {
 	sys sysinfo.Sampler
 
 	applyMu sync.Mutex // serialises generate + reload/start
+	applied appliedCache
 	// buildJob is the background Caddy build (setup guide or Build Center).
 	buildJob buildJob
 	autoMu   sync.Mutex // one automatic apply at a time
@@ -116,6 +116,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		log.Printf("moving status page hosts onto the hosts: %v", err)
 	}
 	h.migrateStatusHost()
+	go h.sealSnapshots()
 	h.setupTunnel()
 	h.setupUpdater()
 	gen.SetFeatures(func() (caddyfile.Features, bool) {
@@ -770,32 +771,13 @@ func (h *Handler) applyConfig(start bool) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to generate Caddyfile: %w", err)
 	}
-	path := h.generator.CaddyfilePath()
-	// Put back anything changed outside CMDdy first, so a failed apply
-	// falls back to the last applied Caddyfile and not to an unexpected one.
-	h.checkCaddyfileDrift()
-	prev, prevErr := os.ReadFile(path)
-	prevApplied, prevAppliedErr := os.ReadFile(h.appliedCopyPath())
-
-	cfGuardMu.Lock()
-	err = os.WriteFile(path, []byte(content), 0o600)
-	if err == nil {
-		h.recordApplied(content)
-	}
-	cfGuardMu.Unlock()
-	if err != nil {
-		return "", fmt.Errorf("write Caddyfile: %w", err)
-	}
+	// The configuration goes to Caddy through the admin API and is kept (encrypted) in the
+	// database only; a failed apply puts the previous one back.
+	prev, hadPrev := h.appliedText()
+	h.recordApplied(content)
 	restore := func() {
-		cfGuardMu.Lock()
-		defer cfGuardMu.Unlock()
-		if prevErr == nil {
-			_ = os.WriteFile(path, prev, 0o600)
-		}
-		if prevAppliedErr == nil {
-			h.recordApplied(string(prevApplied))
-		} else if prevErr == nil {
-			h.recordApplied(string(prev))
+		if hadPrev {
+			h.recordApplied(prev)
 		}
 	}
 
@@ -836,14 +818,14 @@ func needsRestart(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "already belongs to a security runtime")
 }
 
-// restartCaddy stops Caddy and starts it again with the Caddyfile on disk.
+// restartCaddy stops Caddy and starts it again with the applied configuration.
 func (h *Handler) restartCaddy() error {
 	_ = h.supervisor.Stop()
 	_ = h.audit.LogSystem("caddy_restart", "Caddy restarted to load the new configuration (caddy-security local accounts can't be reloaded in place)")
 	return h.supervisor.Start()
 }
 
-// reloadOrRestart re-reads the current Caddyfile, restarting Caddy when a reload isn't possible.
+// reloadOrRestart loads the applied configuration again, restarting Caddy when a reload isn't possible.
 func (h *Handler) reloadOrRestart() error {
 	err := h.supervisor.Reload()
 	if needsRestart(err) {
@@ -880,8 +862,7 @@ func (h *Handler) AutoStart() {
 		log.Printf("auto-start skipped: Caddy executable %q not found; build one in the Build Center", h.supervisor.CaddyBin())
 		return
 	}
-	path := h.generator.CaddyfilePath()
-	if _, statErr := os.Stat(path); statErr != nil {
+	if _, ok := h.appliedText(); !ok {
 		if _, err := h.applyConfig(true); err != nil {
 			_ = h.audit.LogSystem("caddy_autostart_failed", err.Error())
 			log.Printf("auto-start: %v", err)

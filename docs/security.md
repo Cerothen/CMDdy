@@ -50,7 +50,12 @@ This page describes how it protects itself and what you should do. For advice ab
   keeps those values out of copies of the database file. It does not help against someone who can read the
   whole data folder, because the key is there too. Back up `secret.key` with the database: without it the
   encrypted values cannot be read and must be entered again. Full backups include it.
-- Caddy needs the real values, so the generated Caddyfile still contains them; it is written `0600`.
+- Caddy needs the real values, so the generated Caddyfile still contains them. It is never written to disk:
+  CMDdy keeps it in the database (encrypted like the other secrets) and loads it into Caddy through the admin API
+  (a Unix socket on Linux). The `Caddyfile` in the data folder is only a bootstrap that opens the admin API, and
+  every config sets `persist_config off`, so Caddy doesn't save it either (`autosave.json`). Validation passes it
+  to Caddy on standard input (on Windows through a temporary file that is removed right away). Snapshot
+  Caddyfiles in `history/` are encrypted too.
 - Credentials in the generated Caddyfile (DNS tokens, CrowdSec and other API keys, OAuth client secrets,
   signing keys, password hashes) are shown as `[redacted]` in diffs, history, validation output, and in exports
   by anyone who is not an admin.

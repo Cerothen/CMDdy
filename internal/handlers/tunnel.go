@@ -43,26 +43,22 @@ func (h *Handler) setupTunnel() {
 		}
 	}
 	m.AdminPort = adminPortOf(h.supervisor.AdminAPI())
-	// Ports the running Caddy accepts the PROXY header on: read from the Caddyfile on disk
-	// (the applied one), re-read when it changes.
+	// Ports the running Caddy accepts the PROXY header on: read from the applied
+	// Caddyfile, re-read when it changes.
 	var ppMu sync.Mutex
-	var ppMod time.Time
-	var ppSize int64
+	var ppVer uint64
+	ppLoaded := false
 	pp := map[int]bool{}
 	m.ProxyPorts = func() map[int]bool {
 		ppMu.Lock()
 		defer ppMu.Unlock()
-		st, err := os.Stat(h.generator.CaddyfilePath())
-		if err != nil {
-			return map[int]bool{}
-		}
-		if !st.ModTime().Equal(ppMod) || st.Size() != ppSize {
-			b, err := os.ReadFile(h.generator.CaddyfilePath())
-			if err != nil {
+		if v := h.appliedVersion(); !ppLoaded || v != ppVer {
+			b, ok := h.appliedText()
+			if !ok {
 				return map[int]bool{}
 			}
-			pp = caddyfile.TunnelProxyPorts(string(b))
-			ppMod, ppSize = st.ModTime(), st.Size()
+			pp = caddyfile.TunnelProxyPorts(b)
+			ppVer, ppLoaded = v, true
 		}
 		out := make(map[int]bool, len(pp))
 		for k, v := range pp {

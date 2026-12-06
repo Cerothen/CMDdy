@@ -779,7 +779,7 @@ copy.
 | --- | --- |
 | `config.yaml` | Created on first start (mode 600). |
 | `cmddy.db`, `requests.db` | Settings, users, statistics; request history. |
-| `Caddyfile`, `.Caddyfile.applied` | The generated Caddyfile and the last applied copy (guard). |
+| `Caddyfile` | Bootstrap only (opens Caddy's admin API). The real configuration is kept encrypted in the database and loaded through the admin API, so its secrets are never on disk. |
 | `caddy/` | Caddy's working folder, config and certificate storage. |
 | `bin/`, `build/` | Caddy builds; Go, xcaddy and build caches. |
 | `history/` | Saved configurations (last 30 applies). |

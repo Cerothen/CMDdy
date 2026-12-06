@@ -358,6 +358,7 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	}
 	sup.SetRestartPolicy(h.RestartPolicy)
 	sup.SetPreStart(h.EnsureCaddyfile)
+	sup.SetConfigSource(h.AppliedConfig)
 	h.ApplyBinarySelection()
 	// Caddy now keeps its certificates inside the data directory; copy existing ones over once.
 	if gs, err := db.GetGlobalSettings(); err == nil && strings.TrimSpace(gs.StorageDir) == "" {

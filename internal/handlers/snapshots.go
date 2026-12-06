@@ -40,6 +40,41 @@ type snapshotMeta struct {
 
 func (h *Handler) snapshotDir() string { return filepath.Join(h.dataDir, "history") }
 
+// readSnapCaddyfile reads a snapshot's Caddyfile (encrypted; older snapshots are plain).
+func (h *Handler) readSnapCaddyfile(dir string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "Caddyfile"))
+	if err != nil {
+		return "", err
+	}
+	return h.db.OpenText(string(b))
+}
+
+// sealSnapshots encrypts the Caddyfiles of snapshots taken by older versions in place.
+func (h *Handler) sealSnapshots() {
+	entries, err := os.ReadDir(h.snapshotDir())
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !snapNameRe.MatchString(e.Name()) {
+			continue
+		}
+		p := filepath.Join(h.snapshotDir(), e.Name(), "Caddyfile")
+		b, err := os.ReadFile(p)
+		if err != nil || len(b) == 0 {
+			continue
+		}
+		sealed, err := h.db.SealText(string(b))
+		if err != nil || sealed == string(b) {
+			continue
+		}
+		tmp := p + ".tmp"
+		if os.WriteFile(tmp, []byte(sealed), 0o600) == nil {
+			_ = os.Rename(tmp, p)
+		}
+	}
+}
+
 // takeSnapshot saves the applied Caddyfile and the configuration tables.
 // When the Caddyfile is the same as the newest snapshot's and onlyIfChanged is set, nothing is saved.
 func (h *Handler) takeSnapshot(caddyfile, by, note string, onlyIfChanged bool) (*snapshotMeta, error) {
@@ -49,7 +84,7 @@ func (h *Handler) takeSnapshot(caddyfile, by, note string, onlyIfChanged bool) (
 	}
 	if onlyIfChanged {
 		if list := h.listSnapshots(); len(list) > 0 {
-			if prev, err := os.ReadFile(filepath.Join(root, list[0].Name, "Caddyfile")); err == nil && string(prev) == caddyfile {
+			if prev, err := h.readSnapCaddyfile(filepath.Join(root, list[0].Name)); err == nil && prev == caddyfile {
 				return nil, nil
 			}
 		}
@@ -66,7 +101,12 @@ func (h *Handler) takeSnapshot(caddyfile, by, note string, onlyIfChanged bool) (
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "Caddyfile"), []byte(caddyfile), 0o600); err != nil {
+	// Encrypted like the settings it comes from: snapshots never hold secrets in plain text.
+	sealed, err := h.db.SealText(caddyfile)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Caddyfile"), []byte(sealed), 0o600); err != nil {
 		return nil, err
 	}
 	meta := snapshotMeta{Name: name, Time: now, By: by, Note: note, Bytes: int64(len(caddyfile))}
@@ -135,7 +175,7 @@ func (h *Handler) listSnapshots() []snapshotMeta {
 	if err != nil {
 		return []snapshotMeta{}
 	}
-	applied, _ := os.ReadFile(h.generator.CaddyfilePath())
+	applied, _ := h.appliedText()
 	out := []snapshotMeta{}
 	for _, e := range entries {
 		if !e.IsDir() || !snapNameRe.MatchString(e.Name()) {
@@ -152,9 +192,9 @@ func (h *Handler) listSnapshots() []snapshotMeta {
 				m.Time = t
 			}
 		}
-		if cf, err := os.ReadFile(filepath.Join(dir, "Caddyfile")); err == nil {
+		if cf, err := h.readSnapCaddyfile(dir); err == nil {
 			m.Bytes = int64(len(cf))
-			m.Current = len(applied) > 0 && string(cf) == string(applied)
+			m.Current = len(applied) > 0 && cf == applied
 		}
 		_, err := os.Stat(filepath.Join(dir, "config.db"))
 		m.HasDB = err == nil
@@ -281,7 +321,7 @@ func (h *Handler) handleCreateSnapshot(w http.ResponseWriter, r *http.Request) {
 		Note string `json:"note"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
-	applied, _ := os.ReadFile(h.generator.CaddyfilePath())
+	applied, _ := h.appliedText()
 	note := strings.TrimSpace(in.Note)
 	if note == "" {
 		note = "Manual snapshot"
@@ -300,12 +340,13 @@ func (h *Handler) handleSnapshotCaddyfile(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "Caddyfile"))
+	cf, err := h.readSnapCaddyfile(dir)
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusNotFound, "this snapshot has no Caddyfile")
 		return
 	}
-	applied, _ := os.ReadFile(h.generator.CaddyfilePath())
+	b := []byte(cf)
+	applied, _ := h.appliedText()
 	snap := caddyfile.Redact(string(b))
 	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{
 		"caddyfile": snap,
@@ -341,8 +382,8 @@ func (h *Handler) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := filepath.Base(dir)
-	applied, _ := os.ReadFile(h.generator.CaddyfilePath())
-	if _, err := h.takeSnapshot(string(applied), userName(r), "Before restoring "+name, false); err != nil {
+	applied, _ := h.appliedText()
+	if _, err := h.takeSnapshot(applied, userName(r), "Before restoring "+name, false); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, "could not save the current state first: "+err.Error())
 		return
 	}
@@ -366,7 +407,7 @@ func userName(r *http.Request) string {
 // ---------- full backup ----------
 
 // handleFullBackup streams a zip with everything needed to rebuild this install:
-// the database, config.yaml, the applied Caddyfile, basic auth files and Caddy's
+// the database (which holds the applied Caddyfile), config.yaml, basic auth files and Caddy's
 // certificate storage. Downloaded binaries and build folders are left out.
 func (h *Handler) handleFullBackup(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
