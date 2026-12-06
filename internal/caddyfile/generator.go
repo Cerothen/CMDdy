@@ -1860,7 +1860,7 @@ func (g *Generator) writeAccessControl(buf *strings.Builder, host *models.Host, 
 				buf.WriteString(indent + "\tnot remote_ip " + strings.Join(wl, " ") + "\n")
 				buf.WriteString(indent + "}\n")
 			}
-			buf.WriteString(indent + "log_append " + name + " cmddy_block fail2ban\n")
+			buf.WriteString(indent + "log_append " + name + " <cmddy_block fail2ban\n")
 			buf.WriteString(indent + denyDirective(models.BlockResponse(ts.Fail2BanResponse, "abort"), name) + "\n")
 		}
 	}
@@ -1886,7 +1886,7 @@ func (g *Generator) writeAccessControl(buf *strings.Builder, host *models.Host, 
 	if host.LANOnly {
 		buf.WriteString(indent + "# LAN only: reject clients outside private address ranges\n")
 		buf.WriteString(indent + "@cmddy_not_lan not remote_ip " + g.lanRanges() + "\n")
-		buf.WriteString(indent + "log_append @cmddy_not_lan cmddy_block lan\n")
+		buf.WriteString(indent + "log_append @cmddy_not_lan <cmddy_block lan\n")
 		buf.WriteString(indent + "respond @cmddy_not_lan \"Forbidden\" 403\n")
 	}
 
@@ -1905,17 +1905,17 @@ func (g *Generator) writeAccessControl(buf *strings.Builder, host *models.Host, 
 		case len(vals) == 0 && !host.IPMatchNot:
 			// Allow-list resolved to nothing: fail closed.
 			buf.WriteString(indent + "# IP allow-list is empty: deny everyone\n")
-			buf.WriteString(indent + "log_append cmddy_block ip\n")
+			buf.WriteString(indent + "log_append <cmddy_block ip\n")
 			buf.WriteString(indent + "respond \"Forbidden\" 403\n")
 		case len(vals) > 0 && host.IPMatchNot:
 			buf.WriteString(indent + "# Block listed client IPs (NOT)\n")
 			buf.WriteString(fmt.Sprintf("%s@cmddy_ip_blocked remote_ip %s\n", indent, strings.Join(vals, " ")))
-			buf.WriteString(indent + "log_append @cmddy_ip_blocked cmddy_block ip\n")
+			buf.WriteString(indent + "log_append @cmddy_ip_blocked <cmddy_block ip\n")
 			buf.WriteString(indent + "respond @cmddy_ip_blocked \"Forbidden\" 403\n")
 		case len(vals) > 0:
 			buf.WriteString(indent + "# Only allow listed client IPs\n")
 			buf.WriteString(fmt.Sprintf("%s@cmddy_ip_blocked not remote_ip %s\n", indent, strings.Join(vals, " ")))
-			buf.WriteString(indent + "log_append @cmddy_ip_blocked cmddy_block ip\n")
+			buf.WriteString(indent + "log_append @cmddy_ip_blocked <cmddy_block ip\n")
 			buf.WriteString(indent + "respond @cmddy_ip_blocked \"Forbidden\" 403\n")
 		}
 	}
@@ -1928,7 +1928,7 @@ func (g *Generator) writeAccessControl(buf *strings.Builder, host *models.Host, 
 			g.noteMissing("geoip", hostLabel(host))
 			buf.WriteString(indent + "# WARNING: GeoIP allow-list cannot be checked (this Caddy build lacks caddy-maxmind-geolocation): LAN only\n")
 			buf.WriteString(indent + "@cmddy_geoblock not remote_ip private_ranges\n")
-			buf.WriteString(indent + "log_append @cmddy_geoblock cmddy_block geoip\n")
+			buf.WriteString(indent + "log_append @cmddy_geoblock <cmddy_block geoip\n")
 			buf.WriteString(indent + "respond @cmddy_geoblock \"Forbidden\" 403\n")
 		} else {
 			g.noteMissing("geoip", hostLabel(host))
@@ -1989,7 +1989,7 @@ func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, inden
 	buf.WriteString(indent + "\t}\n")
 	buf.WriteString(indent + "\tnot remote_ip private_ranges\n")
 	buf.WriteString(indent + "}\n")
-	buf.WriteString(indent + "log_append @cmddy_geoblock cmddy_block geoip\n")
+	buf.WriteString(indent + "log_append @cmddy_geoblock <cmddy_block geoip\n")
 	buf.WriteString(indent + "respond @cmddy_geoblock \"Forbidden\" 403\n")
 }
 
