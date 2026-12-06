@@ -1,6 +1,6 @@
 // "Why was this blocked?" placement, request quick-ban and the compact plugin table.
 const { test, expect } = require('@playwright/test');
-const { signIn, api } = require('./helpers');
+const { signIn, api, showWidgets } = require('./helpers');
 
 const result = {
   verdict: 'Blocked by GeoIP country filter', ip: '203.0.113.9', path: '/admin', method: 'GET', host_name: 'Shop',
@@ -12,6 +12,7 @@ test('dashboard widget explains a request by hostname', async ({ page }) => {
   await page.route('**/api/test-request', (route) => { body = route.request().postDataJSON(); route.fulfill({ json: result }); });
   await signIn(page);
   await page.goto('/#/dashboard');
+  await showWidgets(page, ['why-blocked']);
   const card = page.locator('#dash-why-card');
   await card.locator('#dw-why-host').fill('shop.example.com');
   await card.locator('#dw-why-ip').fill('203.0.113.9');

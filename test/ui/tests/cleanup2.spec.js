@@ -132,7 +132,8 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   await page.click('#dash-reset');
   await page.locator('[data-act="yes"]').click();
   await expect(grid.locator('.dw').first()).toHaveAttribute('data-w', 'supervisor');
-  await expect(w('binary')).not.toHaveClass(/dw-fixed/);
+  // Reset goes back to the default widgets, which leave the binary widget out.
+  await expect(w('binary')).toBeHidden();
   expect(errors, errors.join('\n')).toEqual([]);
 });
 

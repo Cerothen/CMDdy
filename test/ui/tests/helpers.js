@@ -50,4 +50,11 @@ async function api(page, method, path, body) {
   }, [method, path, body]);
 }
 
-module.exports = { ADMIN, watchErrors, signIn, setInstalled, api };
+// Adds dashboard widgets that are hidden by default (the dashboard must be open).
+async function showWidgets(page, ids) {
+  await page.click('#dash-edit');
+  for (const id of ids) await page.selectOption('#dash-add', id);
+  await page.click('#dash-edit');
+}
+
+module.exports = { ADMIN, watchErrors, signIn, setInstalled, api, showWidgets };
