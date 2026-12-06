@@ -282,6 +282,12 @@ func (db *DB) migrate() error {
 			key TEXT PRIMARY KEY,
 			value TEXT NOT NULL DEFAULT ''
 		)`,
+		// host_applied: each host and its routes as last applied (encrypted JSON), so a
+		// host with unapplied changes can be reverted on its own.
+		`CREATE TABLE IF NOT EXISTS host_applied (
+			host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+			data TEXT NOT NULL DEFAULT ''
+		)`,
 		`CREATE TABLE IF NOT EXISTS caddy_plugins (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			module_path TEXT NOT NULL,
@@ -1026,14 +1032,27 @@ func (db *DB) DeleteHost(id int64) error {
 	return err
 }
 
+// ReorderHosts stores a new host order. Only the hosts that moved are marked pending: the
+// hosts that keep their order relative to each other (the longest such run) stay as they are.
 func (db *DB) ReorderHosts(ids []int64) error {
+	before := map[int64]int{}
+	if hosts, err := db.ListHosts(); err == nil {
+		for i, h := range hosts {
+			before[h.ID] = i
+		}
+	}
+	stay := unmovedIDs(ids, before)
 	tx, err := db.conn.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	for i, id := range ids {
-		if _, err := tx.Exec(`UPDATE hosts SET sort_order = ?, pending = 1 WHERE id = ?`, i, id); err != nil {
+		q := `UPDATE hosts SET sort_order = ?, pending = 1 WHERE id = ?`
+		if stay[id] {
+			q = `UPDATE hosts SET sort_order = ? WHERE id = ?`
+		}
+		if _, err := tx.Exec(q, i, id); err != nil {
 			return err
 		}
 	}

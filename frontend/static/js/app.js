@@ -4172,6 +4172,7 @@
               h.can_edit && { cls: 'btn-bundle-host', label: 'Export host', title: "Download this host's full configuration (routes, custom code, auth, threat rules) to import into another CMDdy" },
               h.can_edit && { cls: 'btn-tpl-host', label: 'Save as template', title: 'Save this host and its routes as a reusable template' },
               h.can_edit && hostFull(h) && { cls: 'btn-dup-host', label: 'Duplicate' },
+              h.revertable && hostFull(h) && { cls: 'btn-revert-host', label: 'Revert changes', title: 'Undo this host\'s unapplied changes: it and its routes go back to the applied settings' },
               h.can_edit && hostFull(h) && { sep: true },
               h.can_edit && hostFull(h) && { cls: 'btn-delete-host', label: 'Delete', danger: true },
             ], 'Actions')}
@@ -4227,6 +4228,15 @@
         } catch (e) { Toast.show(e.message, 'error'); }
       };
       card.querySelector('.btn-tpl-host').onclick = () => saveAsTemplate({ from_host_id: h.id }, h.name);
+      if (card.querySelector('.btn-revert-host')) card.querySelector('.btn-revert-host').onclick = async () => {
+        if (!await confirmAction(`Revert the unapplied changes of "${h.name}"? The host and its routes go back to the settings Caddy runs now.`, { target: h.name, ok: 'Revert' })) return;
+        try {
+          await API.post(`/api/hosts/${h.id}/revert`);
+          Toast.show('Host reverted to the applied settings', 'success');
+          afterHostChange();
+          refreshTopbarStatus();
+        } catch (e) { Toast.show(e.message, 'error'); }
+      };
       if (card.querySelector('.btn-dup-host')) card.querySelector('.btn-dup-host').onclick = async () => {
         try {
           await API.post(`/api/hosts/${h.id}/duplicate`);
