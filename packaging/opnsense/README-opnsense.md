@@ -27,7 +27,9 @@ The install:
   (`/usr/local/etc/monit.opnsense.d/cmddy.conf`) that restarts CMDdy if it stops or its web UI
   stops answering. Turn on **Services > Monit** to use it.
 
-The package is built for OPNsense releases based on FreeBSD 14 (amd64).
+Two packages are built (amd64): `cmddy-<version>-opnsense-amd64.pkg` for OPNsense 26.7 and later (FreeBSD 15), and
+`cmddy-<version>-opnsense-fbsd14-amd64.pkg` for OPNsense 26.1 (FreeBSD 14). The built-in updater picks the one that
+matches the running FreeBSD version.
 
 ## Use
 

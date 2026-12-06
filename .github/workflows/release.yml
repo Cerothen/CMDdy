@@ -129,7 +129,9 @@ jobs:
             go run -C packaging/linuxpkg . -root ../.. -bin "dist/cmddy-linux-${arch}" -arch "$arch" -version "$V" -packager archlinux -out dist
             go run -C packaging/linuxpkg . -root ../.. -bin "dist/cmddy-linux-${arch}" -arch "$arch" -version "$V" -packager apk -out dist
           done
-          go run ./packaging/mkpkg opnsense -bin dist/cmddy-freebsd-amd64 -version "$V" -out "dist/cmddy-${V}-opnsense-amd64.pkg"
+          # OPNsense 26.7+ (FreeBSD 15) and older 26.1 installs (FreeBSD 14): pkg checks the ABI.
+          go run ./packaging/mkpkg opnsense -freebsd 15 -bin dist/cmddy-freebsd-amd64 -version "$V" -out "dist/cmddy-${V}-opnsense-amd64.pkg"
+          go run ./packaging/mkpkg opnsense -freebsd 14 -bin dist/cmddy-freebsd-amd64 -version "$V" -out "dist/cmddy-${V}-opnsense-fbsd14-amd64.pkg"
           # The raw executables are inside the archives; keep the release list short.
           rm -f dist/cmddy-linux-* dist/cmddy-windows-* dist/cmddy-darwin-* dist/cmddy-freebsd-*
           ls -la dist
