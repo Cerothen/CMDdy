@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -225,9 +224,9 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 // handleHealthProviders returns the live state of the sign-in (forward auth) servers.
 func (h *Handler) handleHealthProviders(w http.ResponseWriter, r *http.Request) {
 	prov := h.health.Providers()
-	data, _ := os.ReadFile(h.generator.CaddyfilePath())
+	data, _ := h.appliedText()
 	for id, st := range prov {
-		st.PageApplied = strings.Contains(string(data), health.AuthCaddyPageFile(id))
+		st.PageApplied = strings.Contains(data, health.AuthCaddyPageFile(id))
 		prov[id] = st
 	}
 	middleware.JSONResponse(w, http.StatusOK, prov)

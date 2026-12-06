@@ -127,9 +127,8 @@ func (h *Handler) handleSelectBinary(w http.ResponseWriter, r *http.Request) {
 
 	restarted := false
 	if req.Restart && running {
-		content, rerr := os.ReadFile(h.generator.CaddyfilePath())
-		if rerr == nil {
-			if out, verr := h.supervisor.Validate(string(content)); verr != nil {
+		if content, ok := h.appliedText(); ok {
+			if out, verr := h.supervisor.Validate(content); verr != nil {
 				h.useBinary(oldPath)
 				middleware.JSONResponse(w, http.StatusBadRequest, map[string]string{
 					"error":  "the new binary rejects the current Caddyfile: " + firstErrorLine(out, verr),

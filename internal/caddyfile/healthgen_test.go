@@ -124,7 +124,7 @@ func TestRouteHealthConfig(t *testing.T) {
 func TestCaddyHealthValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Stock, "CADDY_STOCK_BIN")
 	_, gen, _, _, _ := healthScenario(t)
-	res, err := exec.Command(bin, "adapt", "--config", gen.CaddyfilePath(), "--adapter", "caddyfile", "--validate").CombinedOutput()
+	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy rejected the health check configuration: %v\n%s", err, res)
 	}
@@ -166,4 +166,19 @@ func TestSpliceDownPage(t *testing.T) {
 	if again, ok := gen.SpliceDownPage(out, id); !ok || again != out {
 		t.Error("splicing twice should change nothing")
 	}
+}
+
+// renderedFile writes the generated Caddyfile to a test file (CMDdy itself never writes it
+// to disk) and returns its path.
+func renderedFile(t *testing.T, gen *Generator) string {
+	t.Helper()
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "Caddyfile")
+	if err := os.WriteFile(p, []byte(out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

@@ -10,7 +10,7 @@ proxy: every byte of your visitors' traffic is handled by Caddy. This page expla
  ┌──────────────────────────────────┐        builds with Go + xcaddy
  │              CMDdy               │ ─────────────────────────────────► data/bin/caddy-…
  │  web UI · API · database (SQLite)│
- │  Caddyfile generator             │ ── writes ──► data/Caddyfile
+ │  Caddyfile generator             │ ── loads config via admin API (not written to disk)
  │  supervisor · health · stats     │ ── caddy validate / reload (admin API, Unix socket on Linux)
  └──────────────────────────────────┘
                  │ starts, restarts, reads logs and metrics

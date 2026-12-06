@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 
@@ -140,7 +139,8 @@ func (h *Handler) handleConfigDiff(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	applied, aerr := os.ReadFile(h.generator.CaddyfilePath())
+	appliedText, appliedOK := h.appliedText()
+	applied := []byte(appliedText)
 	type pendingHost struct {
 		ID      int64  `json:"id"`
 		Name    string `json:"name"`
@@ -153,7 +153,7 @@ func (h *Handler) handleConfigDiff(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp := map[string]interface{}{
-		"applied_exists": aerr == nil,
+		"applied_exists": appliedOK,
 		"changed":        string(applied) != rendered,
 		"pending_hosts":  pend,
 		"running":        h.supervisor.Status().Running,

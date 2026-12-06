@@ -111,6 +111,7 @@ type Supervisor struct {
 	policy        func() RestartPolicy
 	hookMu        sync.Mutex
 	preStart      func() error
+	configSource  func() (string, error)
 
 	// Details of the current (or last) Caddy process.
 	procBin     string
@@ -366,8 +367,28 @@ func NewSupervisor(caddyBin, adminAPI, dataDir string, db *database.DB) *Supervi
 	}
 }
 
+// SetConfigSource sets where the configuration Caddy runs comes from (the last applied
+// Caddyfile, kept in the database). Caddy starts from a bootstrap Caddyfile on disk that
+// only opens the admin API; the real configuration is then loaded through the admin API,
+// so it (and the secrets in it) is never written to disk.
+func (s *Supervisor) SetConfigSource(fn func() (string, error)) {
+	s.hookMu.Lock()
+	s.configSource = fn
+	s.hookMu.Unlock()
+}
+
+func (s *Supervisor) source() (string, error) {
+	s.hookMu.Lock()
+	fn := s.configSource
+	s.hookMu.Unlock()
+	if fn == nil {
+		return "", fmt.Errorf("no configuration source")
+	}
+	return fn()
+}
+
 // SetPreStart registers a check that runs before Caddy starts (including automatic restarts)
-// and before a reload from the Caddyfile on disk. It makes sure the file is the expected one.
+// and before a reload. It makes sure the bootstrap Caddyfile on disk is the expected one.
 func (s *Supervisor) SetPreStart(fn func() error) {
 	s.hookMu.Lock()
 	s.preStart = fn
@@ -386,13 +407,31 @@ func (s *Supervisor) Start() error {
 	return s.start(true)
 }
 
-// start launches Caddy. manual=true resets crash-recovery counters (a person asked for it).
+// start launches Caddy and loads the applied configuration into it. manual=true resets
+// crash-recovery counters (a person asked for it).
 func (s *Supervisor) start(manual bool) error {
 	if hook := s.preStartHook(); hook != nil {
 		if err := hook(); err != nil {
 			return err
 		}
 	}
+	content, err := s.source()
+	if err != nil {
+		return fmt.Errorf("load configuration: %w", err)
+	}
+	if err := s.launch(manual); err != nil {
+		return err
+	}
+	if err := s.post(content, true); err != nil {
+		s.logBuffer.Add("stderr", "[supervisor] loading the configuration failed: "+err.Error())
+		_ = s.Stop()
+		return fmt.Errorf("load configuration into Caddy: %w", err)
+	}
+	return nil
+}
+
+// launch starts the Caddy process with the bootstrap Caddyfile.
+func (s *Supervisor) launch(manual bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -411,7 +450,7 @@ func (s *Supervisor) start(manual bool) error {
 
 	caddyfilePath := filepath.Join(s.dataDir, "Caddyfile")
 	if _, err := os.Stat(caddyfilePath); os.IsNotExist(err) {
-		return fmt.Errorf("Caddyfile not found at %s", caddyfilePath)
+		return fmt.Errorf("bootstrap Caddyfile not found at %s", caddyfilePath)
 	}
 
 	args := []string{"run", "--config", caddyfilePath, "--adapter", "caddyfile"}
@@ -562,8 +601,8 @@ func (s *Supervisor) Stop() error {
 	return nil
 }
 
-// Reload reads the current Caddyfile and POSTs it to Caddy's admin API /load
-// endpoint so Caddy reloads its configuration without a full restart.
+// Reload loads the applied configuration into Caddy again through the admin API /load
+// endpoint, without a restart.
 func (s *Supervisor) Reload() error {
 	s.mu.RLock()
 	running := s.running
@@ -577,13 +616,18 @@ func (s *Supervisor) Reload() error {
 			return err
 		}
 	}
-
-	caddyfilePath := filepath.Join(s.dataDir, "Caddyfile")
-	data, err := os.ReadFile(caddyfilePath)
+	content, err := s.source()
 	if err != nil {
-		return fmt.Errorf("read Caddyfile: %w", err)
+		return fmt.Errorf("load configuration: %w", err)
 	}
+	return s.post(content, true)
+}
 
+// post sends Caddyfile content to the admin API /load endpoint. wait retries connection
+// errors while a freshly started Caddy opens its admin API.
+func (s *Supervisor) post(content string, wait bool) error {
+	data := []byte(content)
+	var err error
 	url := AdminBase(s.adminAPI) + "/load"
 	client := AdminClient(s.adminAPI, 2*time.Minute)
 	// A freshly started Caddy needs a moment before its admin API listens; retry
@@ -599,7 +643,7 @@ func (s *Supervisor) Reload() error {
 		// Reload even when the config text is unchanged (files it reads may have changed).
 		req.Header.Set("Cache-Control", "must-revalidate")
 		resp, err = client.Do(req)
-		if err == nil || time.Now().After(deadline) || !s.Status().Running {
+		if err == nil || !wait || time.Now().After(deadline) || !s.Status().Running {
 			break
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -706,28 +750,36 @@ func (s *Supervisor) SetCaddyBin(bin string) {
 }
 
 // Validate adapts and validates Caddyfile content with the configured Caddy binary
-// without touching the running instance. It returns Caddy's combined output.
+// without touching the running instance. It returns Caddy's combined output. The
+// content goes to Caddy on its standard input, so it isn't written to disk (Windows,
+// which has no /dev/stdin, uses a temporary file that is removed right away).
 func (s *Supervisor) Validate(content string) (string, error) {
-	tmp, err := os.CreateTemp(s.dataDir, "Caddyfile.validate-*")
-	if err != nil {
-		return "", fmt.Errorf("create temp file: %w", err)
-	}
-	path := tmp.Name()
-	defer os.Remove(path)
-	if _, err := tmp.WriteString(content); err != nil {
+	path := "/dev/stdin"
+	if runtime.GOOS == "windows" {
+		tmp, err := os.CreateTemp(s.dataDir, "Caddyfile.validate-*")
+		if err != nil {
+			return "", fmt.Errorf("create temp file: %w", err)
+		}
+		path = tmp.Name()
+		defer os.Remove(path)
+		if _, err := tmp.WriteString(content); err != nil {
+			tmp.Close()
+			return "", err
+		}
 		tmp.Close()
-		return "", err
 	}
-	tmp.Close()
 
 	cmd := exec.Command(s.CaddyBin(), "adapt", "--config", path, "--adapter", "caddyfile", "--validate")
+	if runtime.GOOS != "windows" {
+		cmd.Stdin = strings.NewReader(content)
+	}
 	_ = EnsureHome(s.dataDir)
 	cmd.Dir = HomeDir(s.dataDir)
 	cmd.Env = Env(s.dataDir)
 	var out bytes.Buffer
 	cmd.Stdout = io.Discard // adapted JSON is not needed
 	cmd.Stderr = &out
-	err = cmd.Run()
+	err := cmd.Run()
 	return filterValidateOutput(out.String()), err
 }
 
@@ -753,22 +805,7 @@ func (s *Supervisor) ReloadContent(content string) error {
 	if !running {
 		return fmt.Errorf("caddy is not running")
 	}
-	req, err := http.NewRequest(http.MethodPost, AdminBase(s.adminAPI)+"/load", strings.NewReader(content))
-	if err != nil {
-		return fmt.Errorf("create reload request: %w", err)
-	}
-	req.Header.Set("Content-Type", "text/caddyfile")
-	client := AdminClient(s.adminAPI, 60*time.Second)
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("reload request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("reload failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-	return nil
+	return s.post(content, false)
 }
 
 // ResetSiteStats clears the in-memory per-site statistics.

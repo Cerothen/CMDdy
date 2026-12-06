@@ -3,7 +3,6 @@ package handlers
 import (
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -146,9 +145,9 @@ func (h *Handler) handleCondenseStats(w http.ResponseWriter, r *http.Request) {
 
 // withApplied marks whether the applied Caddyfile can serve each host's down page.
 func (h *Handler) withApplied(list ...*models.HealthStatus) {
-	data, _ := os.ReadFile(h.generator.CaddyfilePath())
+	data, _ := h.appliedText()
 	for _, st := range list {
-		st.PageApplied = strings.Contains(string(data), health.PageFile(st.HostID)) || strings.Contains(string(data), health.CaddyPageFile(st.HostID))
+		st.PageApplied = strings.Contains(data, health.PageFile(st.HostID)) || strings.Contains(data, health.CaddyPageFile(st.HostID))
 	}
 }
 
@@ -465,13 +464,13 @@ func (h *Handler) handleHealthSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	if fas, err := h.db.ListForwardAuths(); err == nil {
 		prov := h.health.Providers()
-		applied, _ := os.ReadFile(h.generator.CaddyfilePath())
+		applied, _ := h.appliedText()
 		for _, fa := range fas {
 			st, ok := prov[fa.ID]
 			if !ok || st.State == "off" {
 				continue
 			}
-			st.PageApplied = strings.Contains(string(applied), health.AuthCaddyPageFile(fa.ID))
+			st.PageApplied = strings.Contains(applied, health.AuthCaddyPageFile(fa.ID))
 			evs, _ := h.db.HealthEvents(-fa.ID, from, 1000)
 			o, d, last := downtime(evs, from, now, st.State == "down", st.Since)
 			rows = append(rows, healthSummaryRow{ID: fa.ID, Name: fa.Name, Kind: "auth", Enabled: true, Status: st, Outages: o, DownSeconds: d, LastOutage: last})

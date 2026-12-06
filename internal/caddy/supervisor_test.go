@@ -38,7 +38,8 @@ func waitHTTP(url, want string) bool {
 	return false
 }
 
-// The supervisor starts, validates, reloads and stops a real Caddy.
+// The supervisor starts Caddy from a bootstrap Caddyfile, loads the configuration from
+// its source through the admin API, validates, reloads and stops a real Caddy.
 func TestSupervisorLifecycle(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Stock, "CADDY_STOCK_BIN")
 	dir := t.TempDir()
@@ -48,13 +49,16 @@ func TestSupervisorLifecycle(t *testing.T) {
 		return fmt.Sprintf("{\n\tadmin 127.0.0.1:%d\n\tauto_https off\n\tstorage file_system %s\n}\n:%d {\n\trespond %q\n}\n", admin, filepath.Join(dir, "storage"), web, body)
 	}
 	s := NewSupervisor(bin, adminURL, dir, nil)
+	current := conf("one")
+	s.SetConfigSource(func() (string, error) { return current, nil })
 	if err := s.Start(); err == nil {
-		t.Fatal("started without a Caddyfile")
+		t.Fatal("started without a bootstrap Caddyfile")
 	}
 	if err := s.ReloadContent(conf("x")); err == nil {
 		t.Fatal("reloaded while stopped")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "Caddyfile"), []byte(conf("one")), 0o600); err != nil {
+	boot := fmt.Sprintf("{\n\tadmin 127.0.0.1:%d\n\tpersist_config off\n}\n", admin)
+	if err := os.WriteFile(filepath.Join(dir, "Caddyfile"), []byte(boot), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := s.Validate(conf("ok")); err != nil {
@@ -89,12 +93,15 @@ func TestSupervisorLifecycle(t *testing.T) {
 	if !waitHTTP(web1, "two") {
 		t.Fatal("a failed reload took the site down")
 	}
-	_ = os.WriteFile(filepath.Join(dir, "Caddyfile"), []byte(conf("three")), 0o600)
+	current = conf("three")
 	if err := s.Reload(); err != nil {
 		t.Fatal(err)
 	}
 	if !waitHTTP(web1, "three") {
-		t.Fatal("file reload not applied")
+		t.Fatal("reload from the source not applied")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "Caddyfile")); string(b) != boot {
+		t.Fatal("the configuration was written to disk")
 	}
 	if len(s.GetLogs(100)) == 0 {
 		t.Error("no logs captured")

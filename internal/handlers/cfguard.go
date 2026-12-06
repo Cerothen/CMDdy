@@ -9,30 +9,80 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Cerothen/CMDdy/internal/caddy"
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/notify"
 )
 
-// The Caddyfile guard keeps a copy of the last Caddyfile that CMDdy applied
-// (".Caddyfile.applied" next to the Caddyfile). Before Caddy starts, restarts or reloads
-// from disk, the Caddyfile is compared with that copy: if another program changed it, the
-// changed file is kept aside as "Caddyfile.changed-<time>", the expected one is put back,
-// and the change is recorded in the audit log (and sent as a notification).
-// When nothing is pending, the Caddyfile is also rebuilt from the current settings, so Caddy
-// always starts from what CMDdy would generate now.
+// The configuration Caddy runs (the applied Caddyfile) is kept only in the database,
+// encrypted with the secrets key, and in Caddy's memory: it holds passwords, API keys and
+// other secrets. On disk there is just a bootstrap Caddyfile that opens Caddy's admin API;
+// the supervisor loads the applied configuration through the admin API after every start,
+// and every apply goes the same way.
+//
+// The bootstrap file is guarded: if another program changes it, the changed file is kept
+// aside as "Caddyfile.changed-<time>", the bootstrap is put back, and the change is
+// recorded in the audit log (and sent as a notification).
 
 var cfGuardMu sync.Mutex
 
-func (h *Handler) appliedCopyPath() string {
-	return filepath.Join(filepath.Dir(h.generator.CaddyfilePath()), ".Caddyfile.applied")
+// appliedCache keeps the decrypted applied Caddyfile in memory.
+type appliedCache struct {
+	mu     sync.Mutex
+	loaded bool
+	ok     bool
+	text   string
+	ver    uint64
 }
 
-// recordApplied stores the copy of the Caddyfile that Caddy is expected to run.
-func (h *Handler) recordApplied(content string) {
-	if err := os.WriteFile(h.appliedCopyPath(), []byte(content), 0o600); err != nil {
-		log.Printf("caddyfile guard: %v", err)
+// appliedText returns the applied Caddyfile; ok is false when nothing was applied yet.
+func (h *Handler) appliedText() (string, bool) {
+	c := &h.applied
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.loaded {
+		s, ok, err := h.db.AppliedCaddyfile()
+		if err != nil {
+			log.Printf("applied configuration: %v", err)
+			return "", false
+		}
+		c.text, c.ok, c.loaded = s, ok, true
 	}
+	return c.text, c.ok
+}
+
+// appliedVersion changes whenever the applied Caddyfile does.
+func (h *Handler) appliedVersion() uint64 {
+	h.applied.mu.Lock()
+	defer h.applied.mu.Unlock()
+	return h.applied.ver
+}
+
+// recordApplied stores the Caddyfile that Caddy is expected to run.
+func (h *Handler) recordApplied(content string) {
+	c := &h.applied
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := h.db.SetAppliedCaddyfile(content); err != nil {
+		log.Printf("applied configuration: %v", err)
+	}
+	c.text, c.ok, c.loaded = content, true, true
+	c.ver++
+}
+
+// AppliedConfig is the supervisor's configuration source: the applied Caddyfile, or one
+// built from the current settings when nothing was applied yet.
+func (h *Handler) AppliedConfig() (string, error) {
+	if s, ok := h.appliedText(); ok {
+		return s, nil
+	}
+	content, err := h.generator.Render()
+	if err != nil {
+		return "", fmt.Errorf("generate Caddyfile: %w", err)
+	}
+	h.recordApplied(content)
+	return content, nil
 }
 
 // hasPendingChanges reports saved settings that have not been applied yet.
@@ -52,46 +102,51 @@ func (h *Handler) hasPendingChanges() bool {
 	return false
 }
 
-// EnsureCaddyfile makes the Caddyfile on disk the expected one. It is the supervisor's
-// pre-start hook, so it runs before every start, automatic restart and reload from disk.
-func (h *Handler) EnsureCaddyfile() error {
-	cfGuardMu.Lock()
-	defer cfGuardMu.Unlock()
+// legacyAppliedPath is where older versions kept a copy of the applied Caddyfile.
+func (h *Handler) legacyAppliedPath() string {
+	return filepath.Join(filepath.Dir(h.generator.CaddyfilePath()), ".Caddyfile.applied")
+}
+
+// migrateDiskCaddyfile moves a configuration written to disk by an older version into
+// the database and removes the plain-text copies (the full Caddyfile, the guard's copy
+// and Caddy's autosave.json). Run with cfGuardMu held.
+func (h *Handler) migrateDiskCaddyfile(boot string) {
 	path := h.generator.CaddyfilePath()
 	disk, derr := os.ReadFile(path)
-	applied, aerr := os.ReadFile(h.appliedCopyPath())
-
-	if aerr != nil {
-		// No record yet (first start after upgrading): build one now.
-		if derr == nil && h.hasPendingChanges() {
-			// Keep running what was there; unapplied edits stay unapplied.
+	legacy, lerr := os.ReadFile(h.legacyAppliedPath())
+	if _, ok := h.appliedText(); !ok {
+		switch {
+		case lerr == nil && len(legacy) > 0:
+			h.recordApplied(string(legacy))
+		case derr == nil && string(disk) != boot && strings.Contains(string(disk), "{"):
 			h.recordApplied(string(disk))
-			return nil
 		}
-		content, err := h.generator.Render()
-		if err != nil {
-			if derr == nil {
-				h.recordApplied(string(disk))
-				return nil
-			}
-			return fmt.Errorf("generate Caddyfile: %w", err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			return fmt.Errorf("write Caddyfile: %w", err)
-		}
-		h.recordApplied(content)
+	}
+	if lerr == nil {
+		_ = os.Remove(h.legacyAppliedPath())
+	}
+	if derr == nil && string(disk) != boot && strings.HasPrefix(string(disk), "# Generated by CMDdy") {
+		// An old full Caddyfile written by CMDdy: replaced by the bootstrap below.
+		_ = os.WriteFile(path, []byte(boot), 0o600)
+		_ = h.audit.LogSystem("caddyfile_moved", "The Caddyfile with the running configuration was moved from disk into CMDdy's database; on disk only a bootstrap Caddyfile remains.")
+	}
+	_ = os.Remove(filepath.Join(caddy.HomeDir(h.dataDir), "config", "caddy", "autosave.json"))
+}
+
+// writeBootstrap makes the Caddyfile on disk the bootstrap one. A different file left by
+// another program is kept aside and reported. Run with cfGuardMu held.
+func (h *Handler) writeBootstrap(boot string, running bool) error {
+	path := h.generator.CaddyfilePath()
+	disk, derr := os.ReadFile(path)
+	if derr == nil && string(disk) == boot {
 		return nil
 	}
-
-	if derr != nil || string(disk) != string(applied) {
-		detail := "The Caddyfile was missing; the last applied version was put back."
-		if derr == nil {
-			aside := fmt.Sprintf("%s.changed-%s", path, time.Now().Format("20060102-150405"))
-			_ = os.WriteFile(aside, disk, 0o600)
-			detail = fmt.Sprintf("The Caddyfile was changed outside CMDdy. The changed file was kept as %s and the last applied version was put back.", filepath.Base(aside))
-		}
-		if err := os.WriteFile(path, applied, 0o600); err != nil {
-			return fmt.Errorf("restore Caddyfile: %w", err)
+	if derr == nil {
+		aside := fmt.Sprintf("%s.changed-%s", path, time.Now().Format("20060102-150405"))
+		_ = os.WriteFile(aside, disk, 0o600)
+		detail := fmt.Sprintf("The Caddyfile on disk was changed outside CMDdy. The changed file was kept as %s and the bootstrap Caddyfile was put back (Caddy's configuration is loaded from CMDdy, not from this file).", filepath.Base(aside))
+		if running {
+			detail += " The running Caddy was not affected."
 		}
 		_ = h.audit.LogSystem("caddyfile_restored", detail)
 		if h.notifier != nil {
@@ -99,63 +154,65 @@ func (h *Handler) EnsureCaddyfile() error {
 		}
 		log.Printf("caddyfile guard: %s", detail)
 	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(boot), 0o600)
+}
+
+// EnsureCaddyfile is the supervisor's pre-start hook: it runs before every start,
+// automatic restart and reload. It puts the bootstrap Caddyfile on disk and makes sure
+// the applied configuration exists and uses the current admin API address.
+func (h *Handler) EnsureCaddyfile() error {
+	cfGuardMu.Lock()
+	defer cfGuardMu.Unlock()
+	boot := h.generator.BootstrapCaddyfile()
+	h.migrateDiskCaddyfile(boot)
+	if err := h.writeBootstrap(boot, false); err != nil {
+		return fmt.Errorf("write bootstrap Caddyfile: %w", err)
+	}
+
+	applied, ok := h.appliedText()
+	if !ok {
+		// Nothing applied yet: build it from the current settings.
+		content, err := h.generator.Render()
+		if err != nil {
+			return fmt.Errorf("generate Caddyfile: %w", err)
+		}
+		h.recordApplied(content)
+		return nil
+	}
 
 	// The admin API address can change between runs (Unix socket on Linux): the applied
 	// configuration must use the current one, or CMDdy can't reach Caddy.
-	if cur, err := os.ReadFile(path); err == nil {
-		if patched, changed := caddyfile.PatchAdminLine(string(cur), h.generator.AdminLine()); changed {
-			if err := os.WriteFile(path, []byte(patched), 0o600); err != nil {
-				return fmt.Errorf("write Caddyfile: %w", err)
-			}
-			h.recordApplied(patched)
-			applied = []byte(patched)
-			log.Printf("caddyfile guard: admin API address updated to %s", strings.TrimSpace(h.generator.AdminLine()))
-		}
+	if patched, changed := caddyfile.PatchAdminLine(applied, h.generator.AdminLine()); changed {
+		h.recordApplied(patched)
+		applied = patched
+		log.Printf("caddyfile guard: admin API address updated to %s", strings.TrimSpace(h.generator.AdminLine()))
 	}
 
 	// Nothing pending: rebuild so Caddy starts from the current settings.
 	if !h.hasPendingChanges() {
 		content, err := h.generator.Render()
-		if err != nil || content == string(applied) {
+		if err != nil || content == applied {
 			return nil
 		}
 		if _, verr := h.supervisor.Validate(content); verr != nil {
 			log.Printf("caddyfile guard: rebuilt Caddyfile does not validate, keeping the applied one: %v", verr)
 			return nil
 		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			return fmt.Errorf("write Caddyfile: %w", err)
-		}
 		h.recordApplied(content)
 	}
 	return nil
 }
 
-// checkCaddyfileDrift runs from the background loop: it only puts the expected file back
-// (and reports it); it never rebuilds or touches the running Caddy.
+// checkCaddyfileDrift runs from the background loop: it only puts the bootstrap file back
+// (and reports it); it never touches the running Caddy.
 func (h *Handler) checkCaddyfileDrift() {
 	cfGuardMu.Lock()
 	defer cfGuardMu.Unlock()
-	path := h.generator.CaddyfilePath()
-	applied, aerr := os.ReadFile(h.appliedCopyPath())
-	if aerr != nil {
-		return
+	if _, err := os.Stat(h.generator.CaddyfilePath()); err != nil {
+		return // not started yet: the pre-start hook writes it
 	}
-	disk, derr := os.ReadFile(path)
-	if derr == nil && string(disk) == string(applied) {
-		return
-	}
-	detail := "The Caddyfile was deleted outside CMDdy; the last applied version was put back."
-	if derr == nil {
-		aside := fmt.Sprintf("%s.changed-%s", path, time.Now().Format("20060102-150405"))
-		_ = os.WriteFile(aside, disk, 0o600)
-		detail = fmt.Sprintf("The Caddyfile was changed outside CMDdy. The changed file was kept as %s and the last applied version was put back. The running Caddy was not affected.", filepath.Base(aside))
-	}
-	if err := os.WriteFile(path, applied, 0o600); err != nil {
-		return
-	}
-	_ = h.audit.LogSystem("caddyfile_restored", detail)
-	if h.notifier != nil {
-		h.notifier.Notify(notify.Event{Kind: models.NotifyConfigDrift, Key: "caddyfile_changed", Title: "Caddyfile changed outside CMDdy", Message: detail})
-	}
+	_ = h.writeBootstrap(h.generator.BootstrapCaddyfile(), true)
 }

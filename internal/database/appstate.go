@@ -54,3 +54,36 @@ func (db *DB) SnapshotKeep() int {
 
 // SetSnapshotKeep sets how many unpinned config snapshots are kept.
 func (db *DB) SetSnapshotKeep(n int) error { return db.SetState(StateSnapshotKeep, strconv.Itoa(n)) }
+
+// StateAppliedCaddyfile holds the Caddyfile Caddy runs, encrypted with the secrets key.
+// It lives only here (and in Caddy's memory): CMDdy loads it through the admin API.
+const StateAppliedCaddyfile = "applied_caddyfile"
+
+// AppliedCaddyfile returns the last applied Caddyfile; ok is false when none was applied yet.
+func (db *DB) AppliedCaddyfile() (content string, ok bool, err error) {
+	v, set, err := db.GetState(StateAppliedCaddyfile)
+	if err != nil || !set || v == "" {
+		return "", false, err
+	}
+	s, err := db.open(v)
+	if err != nil {
+		return "", false, err
+	}
+	return s, true, nil
+}
+
+// SetAppliedCaddyfile stores the Caddyfile Caddy runs.
+func (db *DB) SetAppliedCaddyfile(content string) error {
+	v, err := db.seal(content)
+	if err != nil {
+		return err
+	}
+	return db.SetState(StateAppliedCaddyfile, v)
+}
+
+// SealText encrypts text with the secrets key (for files that would otherwise hold
+// secrets in plain text, such as snapshot Caddyfiles).
+func (db *DB) SealText(s string) (string, error) { return db.seal(s) }
+
+// OpenText decrypts text sealed by SealText; plain text passes through unchanged.
+func (db *DB) OpenText(s string) (string, error) { return db.open(s) }

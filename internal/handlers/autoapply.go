@@ -12,11 +12,11 @@ import (
 
 // pageNeedsApply reports whether a shown down page is missing from the running Caddyfile.
 func (h *Handler) pageNeedsApply(id int64) bool {
-	data, err := os.ReadFile(h.generator.CaddyfilePath())
-	if err != nil {
+	data, ok := h.appliedText()
+	if !ok {
 		return false
 	}
-	return !strings.Contains(string(data), health.PageFile(id))
+	return !strings.Contains(data, health.PageFile(id))
 }
 
 // autoApplyForPage reloads Caddy when a down page (backend or sign-in) has to be shown but
@@ -76,29 +76,17 @@ func (h *Handler) autoApplyForPage(id int64) {
 func (h *Handler) applyDownPageOnly(id int64) (done bool, err error) {
 	h.applyMu.Lock()
 	defer h.applyMu.Unlock()
-	path := h.generator.CaddyfilePath()
-	prev, err := os.ReadFile(path)
-	if err != nil {
+	prev, ok := h.appliedText()
+	if !ok {
 		return false, nil
 	}
-	content, ok := h.generator.SpliceDownPage(string(prev), id)
-	if !ok || content == string(prev) {
+	content, ok := h.generator.SpliceDownPage(prev, id)
+	if !ok || content == prev {
 		return false, nil
 	}
-	cfGuardMu.Lock()
-	err = os.WriteFile(path, []byte(content), 0o600)
-	if err == nil {
-		h.recordApplied(content)
-	}
-	cfGuardMu.Unlock()
-	if err != nil {
-		return true, err
-	}
+	h.recordApplied(content)
 	if err := h.supervisor.ReloadContent(content); err != nil {
-		cfGuardMu.Lock()
-		_ = os.WriteFile(path, prev, 0o600)
-		h.recordApplied(string(prev))
-		cfGuardMu.Unlock()
+		h.recordApplied(prev)
 		return true, err
 	}
 	return true, nil

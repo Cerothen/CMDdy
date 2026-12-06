@@ -105,7 +105,7 @@ func New(db *database.DB, dataDir string, adminAPI ...string) *Generator {
 	return &Generator{db: db, dataDir: dataDir, adminAPI: api}
 }
 
-// CaddyfilePath returns the path of the generated Caddyfile.
+// CaddyfilePath returns the path of the bootstrap Caddyfile Caddy starts from.
 func (g *Generator) CaddyfilePath() string {
 	return filepath.Join(g.dataDir, "Caddyfile")
 }
@@ -246,19 +246,27 @@ func (g *Generator) renderBody(ctx *renderCtx) (string, error) {
 	return buf.String(), nil
 }
 
-// Generate builds the complete Caddyfile, writes it to <dataDir>/Caddyfile, and returns the content.
+// Generate builds the complete Caddyfile and returns it. It is never written to disk:
+// Caddy gets it through the admin API (see BootstrapCaddyfile).
 func (g *Generator) Generate() (string, error) {
-	content, err := g.Render()
-	if err != nil {
-		return "", err
+	return g.Render()
+}
+
+// BootstrapCaddyfile is the only Caddyfile written to disk (CaddyfilePath). Caddy starts
+// from it with just the admin API open; CMDdy then loads the real configuration through
+// the admin API, so the passwords and keys in it exist only in the database and in
+// Caddy's memory. persist_config off stops Caddy from saving loaded configs (autosave.json).
+func (g *Generator) BootstrapCaddyfile() string {
+	var b strings.Builder
+	b.WriteString("# Written by CMDdy. Caddy starts from this file only to open its admin API;\n")
+	b.WriteString("# CMDdy then loads the configuration through the admin API (it is kept in CMDdy's database).\n")
+	b.WriteString("{\n")
+	if l := g.AdminLine(); l != "" {
+		b.WriteString(l + "\n")
 	}
-	if err := os.MkdirAll(g.dataDir, 0o700); err != nil {
-		return "", fmt.Errorf("create data dir: %w", err)
-	}
-	if err := os.WriteFile(g.CaddyfilePath(), []byte(content), 0o600); err != nil {
-		return "", fmt.Errorf("write caddyfile: %w", err)
-	}
-	return content, nil
+	b.WriteString("\tpersist_config off\n")
+	b.WriteString("}\n")
+	return b.String()
 }
 
 // GenerateHostPreview generates the Caddyfile for a single host (used for preview and per-host export),
@@ -826,6 +834,8 @@ func (g *Generator) writeGlobalOptions(buf *strings.Builder, tc *models.TLSConfi
 	if l := g.AdminLine(); l != "" {
 		opts = append(opts, l)
 	}
+	// Configs come through the admin API: Caddy must not save them to disk (autosave.json).
+	opts = append(opts, "\tpersist_config off")
 
 	// Caddy's main HTTP / HTTPS ports, when they are not 80 and 443.
 	if hp, sp := g.mainPorts(gs); hp != "80" || sp != "443" {
