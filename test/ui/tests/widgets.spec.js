@@ -1,6 +1,6 @@
 // Dashboard glance widgets: host system statistics and the other compact views.
 const { test, expect } = require('@playwright/test');
-const { signIn, api, watchErrors } = require('./helpers');
+const { signIn, api, watchErrors, showWidgets } = require('./helpers');
 
 test('host system stats are served and the glance widgets render', async ({ page }) => {
   const errors = watchErrors(page);
@@ -31,7 +31,7 @@ test('host system stats are served and the glance widgets render', async ({ page
   // Auto-refresh sits next to Customize.
   await expect(page.locator('#dash-toolbar #dash-refresh')).toBeVisible();
   const ids = await page.locator('#dash-add option[value^="sys-"], #dash-add option[value^="g-"]').evaluateAll((os) => os.map((o) => o.value));
-  expect(ids.length).toBeGreaterThanOrEqual(17);
+  expect(ids.length).toBeGreaterThanOrEqual(16); // 18 glance widgets, 2 shown by default
   for (const id of ids) await page.selectOption('#dash-add', id);
   for (const id of ids) {
     await expect(grid.locator(`.dw[data-w="${id}"]`)).toBeVisible();
@@ -61,6 +61,7 @@ test('dashboard SSH tunnel log widget shows the tunnel log while a tunnel is set
   await signIn(page);
   await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
   await page.goto('/#/dashboard');
+  await showWidgets(page, ['tunnel-log']);
   const w = page.locator('#dash-grid .dw[data-w="tunnel-log"]');
   await expect(w).toBeVisible();
   await expect(w.locator('#dash-tunnel-log')).toContainText('tunnel-log-marker connected');

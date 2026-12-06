@@ -81,21 +81,25 @@ https_port: %d
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	var e *env
 	t.Cleanup(func() {
+		// The Caddyfile is not on disk: read it from CMDdy while it still runs.
+		cf := ""
+		if t.Failed() && e != nil {
+			cf = e.caddyfile()
+		}
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		logf.Close()
 		if t.Failed() {
 			b, _ := os.ReadFile(filepath.Join(tmp, "cmddy.log"))
 			t.Logf("cmddy log:\n%s", b)
-			if cf, err := os.ReadFile(filepath.Join(dataDir, "Caddyfile")); err == nil {
-				t.Logf("Caddyfile:\n%s", cf)
-			}
+			t.Logf("Caddyfile:\n%s", cf)
 		}
 	})
 
 	jar, _ := cookiejar.New(nil)
-	e := &env{t: t, ui: fmt.Sprintf("http://127.0.0.1:%d", uiPort), httpPort: httpPort,
+	e = &env{t: t, ui: fmt.Sprintf("http://127.0.0.1:%d", uiPort), httpPort: httpPort,
 		client: &http.Client{Jar: jar, Timeout: 30 * time.Second}, dataDir: dataDir}
 	e.backend = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "backend ok path=%s xff=%s", r.URL.Path, r.Header.Get("X-Forwarded-For"))
@@ -172,6 +176,12 @@ func (e *env) getJSON(path string, v any) {
 	e.t.Helper()
 	_, b := e.do(http.MethodGet, path, nil)
 	_ = json.Unmarshal(b, v)
+}
+
+// caddyfile returns the generated Caddyfile (CMDdy keeps it in the database, not on disk).
+func (e *env) caddyfile() string {
+	_, b := e.do(http.MethodGet, "/api/caddyfile/export", nil)
+	return string(b)
 }
 
 // apply reloads Caddy with the current configuration and fails the test if Caddy rejects it.
