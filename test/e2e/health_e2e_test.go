@@ -7,8 +7,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -104,8 +102,8 @@ func TestCaddyHealthAndForwardAuth(t *testing.T) {
 		"health": map[string]any{"mode": "http", "target": "/health", "interval_sec": 5, "timeout_sec": 2}})
 	e.apply()
 
-	cf, _ := os.ReadFile(filepath.Join(e.dataDir, "Caddyfile"))
-	if !strings.Contains(string(cf), "health_uri /healthz") || !strings.Contains(string(cf), "auth-"+fmt.Sprint(fa)) {
+	cf := e.caddyfile()
+	if !strings.Contains(cf, "health_uri /healthz") || !strings.Contains(cf, "auth-"+fmt.Sprint(fa)) {
 		t.Fatalf("generated configuration lacks the Caddy checks:\n%s", cf)
 	}
 	if code, _ := e.visit("hc.e2e.test", "/", nil); code != http.StatusUnauthorized {
