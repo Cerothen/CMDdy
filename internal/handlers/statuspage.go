@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -271,34 +271,140 @@ func (h *Handler) handleSaveStatusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in = in.Normalized()
-	if in.Hostname != "" && !hostnameRe.MatchString(in.Hostname) {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "status page hostname "+strconv.Quote(in.Hostname)+" is not a hostname like status.example.com")
-		return
-	}
-	if in.Hostname != "" {
-		if hosts, err := h.db.ListHosts(); err == nil {
-			for _, x := range hosts {
-				for _, n := range splitHostnames(x.Hostnames) {
-					if strings.EqualFold(n, in.Hostname) {
-						middleware.ErrorResponse(w, http.StatusBadRequest, "the host "+x.Name+" already uses "+in.Hostname)
-						return
-					}
-				}
-			}
-		}
-	}
 	if len(in.Title) > 200 || len(in.Intro) > 2000 {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "title or intro is too long")
 		return
 	}
+	old := h.db.GetStatusPageSettings()
+	in.HostID, in.Hostname = old.HostID, ""
 	in.HostIDs, in.Names = nil, nil // per-host choices live on the hosts now
 	if err := h.db.SaveStatusPageSettings(in); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := h.applyStatusEnabled(in.Enabled); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	h.writeStatusPage()
 	h.auditLog(r, "status_page", "Status page settings saved")
 	middleware.JSONResponse(w, http.StatusOK, h.db.GetStatusPageSettings())
+}
+
+// statusHost returns the host that publishes the status page, if it still exists.
+func (h *Handler) statusHost(sp models.StatusPageSettings) *models.Host {
+	if sp.HostID == 0 {
+		return nil
+	}
+	hst, err := h.db.GetHost(sp.HostID)
+	if err != nil || hst == nil || hst.Type != models.HostTypeStatus {
+		return nil
+	}
+	return hst
+}
+
+// applyStatusEnabled makes the status host follow the page's "enabled" switch: enabling
+// the page creates the host when there is none (with the old "publish on hostname" value
+// as its hostname, if any) or switches it on; disabling the page switches it off.
+func (h *Handler) applyStatusEnabled(on bool) error {
+	sp := h.db.GetStatusPageSettings()
+	hst := h.statusHost(sp)
+	if hst == nil {
+		if !on && sp.Hostname == "" {
+			if sp.HostID != 0 {
+				sp.HostID = 0
+				return h.db.SaveStatusPageSettings(sp)
+			}
+			return nil
+		}
+		id, err := h.createStatusHost(sp.Hostname, on)
+		if err != nil {
+			return err
+		}
+		sp.HostID, sp.Hostname = id, ""
+		return h.db.SaveStatusPageSettings(sp)
+	}
+	if hst.Enabled != on {
+		return h.db.SetHostEnabled(hst.ID, on)
+	}
+	return nil
+}
+
+// createStatusHost adds the host that serves the status page files.
+func (h *Handler) createStatusHost(hostname string, enabled bool) (int64, error) {
+	host := models.Host{Name: "Status Page", Hostnames: hostname, Type: models.HostTypeStatus, Enabled: enabled,
+		Port80: true, Port443: true, ForceHTTPS: true, DestScheme: "http", TLSMode: "global", ProxyHeaders: DefaultProxyHeaders(),
+		StatusPage: models.HostStatusPage{Include: "hide"}}
+	if err := h.normalizeEndpoints(&host); err != nil {
+		return 0, err
+	}
+	if err := normalizeHost(&host); err != nil {
+		return 0, err
+	}
+	if hosts, err := h.db.ListHosts(); err == nil {
+		for _, x := range hosts {
+			if x.SortOrder >= host.SortOrder {
+				host.SortOrder = x.SortOrder + 1
+			}
+		}
+	}
+	return h.db.CreateHost(&host)
+}
+
+// syncStatusFromHosts makes the page's "enabled" switch follow its status host after the
+// host was switched on or off or deleted on Sites & Routes.
+func (h *Handler) syncStatusFromHosts() {
+	sp := h.db.GetStatusPageSettings()
+	if sp.HostID == 0 {
+		return
+	}
+	hst := h.statusHost(sp)
+	switch {
+	case hst == nil:
+		sp.HostID, sp.Enabled = 0, false
+	case hst.Enabled != sp.Enabled:
+		sp.Enabled = hst.Enabled
+	default:
+		return
+	}
+	_ = h.db.SaveStatusPageSettings(sp)
+	h.writeStatusPage()
+}
+
+// migrateStatusHost turns the old "publish on hostname" setting into a status host, once.
+func (h *Handler) migrateStatusHost() {
+	sp := h.db.GetStatusPageSettings()
+	if sp.Hostname == "" || h.statusHost(sp) != nil {
+		return
+	}
+	if err := h.applyStatusEnabled(sp.Enabled); err != nil {
+		log.Printf("status page: creating its host: %v", err)
+	}
+}
+
+// PUT /api/hosts/{id}/status-page: a host's status page entry only (Status Page list).
+func (h *Handler) handleSaveHostStatusPage(w http.ResponseWriter, r *http.Request) {
+	id, err := h.parseID(r)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	if _, ok := h.loadHostForEdit(w, r, id); !ok {
+		return
+	}
+	var in models.HostStatusPage
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	in.Normalize()
+	if err := h.db.SetHostStatusPage(id, in); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.writeStatusPage()
+	h.auditLog(r, "status_page", fmt.Sprintf("Status page entry of host %d saved", id))
+	middleware.JSONResponse(w, http.StatusOK, in)
 }
 
 // GET /api/setup/dns?host=name (admin): what a hostname resolves to, for the setup guide.

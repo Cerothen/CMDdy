@@ -158,6 +158,9 @@ func (h *Handler) importBundle(r *http.Request, b *hostBundle) (*importResult, e
 	oldHostID := host.ID
 	host.ID = 0
 	host.Pending = true
+	if host.Type == models.HostTypeStatus {
+		return nil, fmt.Errorf("%s: the status page host isn't imported; enable Monitoring & Alerts > Status Page instead", host.Name)
+	}
 	if err := normalizeHost(&host); err != nil {
 		return nil, fmt.Errorf("%s: %w", host.Name, err)
 	}

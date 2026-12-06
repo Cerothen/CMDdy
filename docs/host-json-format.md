@@ -66,7 +66,7 @@ The response is `201 {"imported": [{"host": {...}, "warnings": ["..."]}]}`.
 |---|---|---|---|
 | `id` | int | — | Bundle-local only. Ignored for the host (but used by `custom_blocks[].host_id`, §11). Any number, e.g. `1`. |
 | `name` | string | — | **Required**, non-empty, single line. Display name. Renamed on conflict. |
-| `type` | string | `"reverse_proxy"` (if `""`) | `reverse_proxy`, `static`, `custom`, `l4`. Anything else is an error. |
+| `type` | string | `"reverse_proxy"` (if `""`) | `reverse_proxy`, `static`, `custom`, `l4`. Anything else is an error. `status` marks the status page host: it is exported but refused on import (enable Monitoring & Alerts > Status Page instead), and no other host can become one. |
 | `hostnames` | string | `""` | Domain names, one per line (commas accepted). E.g. `"app.example.com\nwww.app.example.com"`. `http://`/`https://` prefixes and trailing `/` are stripped when generating. Wildcards like `*.example.com` are allowed. Empty = the host binds to bare ports (`:80`, `:443`, …) and matches any name. Not used for `l4` (L4 uses SNI/matchers instead). |
 | `enabled` | bool | **false** | Set `true` to have it served. |
 | `pending` | bool | forced `true` | Ignored on import. |

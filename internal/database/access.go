@@ -209,18 +209,27 @@ func (db *DB) GetStatusPageSettings() models.StatusPageSettings {
 	return s.Normalized()
 }
 
-// SaveStatusPageSettings stores the status page settings. A changed hostname or on/off
-// switch changes the Caddyfile, so the configuration is marked pending.
+// SaveStatusPageSettings stores the status page settings. The page is published by its
+// status host, whose own changes mark it pending.
 func (db *DB) SaveStatusPageSettings(s models.StatusPageSettings) error {
-	old := db.GetStatusPageSettings()
 	s = s.Normalized()
-	if _, err := db.conn.Exec(`UPDATE global_settings SET status_page_settings = ? WHERE id = 1`, marshalJSON(s)); err != nil {
+	_, err := db.conn.Exec(`UPDATE global_settings SET status_page_settings = ? WHERE id = 1`, marshalJSON(s))
+	return err
+}
+
+// SetHostStatusPage stores a host's status page entry. The status page is a file CMDdy
+// rewrites, so this doesn't change the Caddyfile and doesn't mark the host pending.
+func (db *DB) SetHostStatusPage(id int64, sp models.HostStatusPage) error {
+	_, err := db.conn.Exec(`UPDATE hosts SET status_page_config = ? WHERE id = ?`, marshalJSON(sp), id)
+	return err
+}
+
+// SetHostEnabled switches a host on or off and marks it pending.
+func (db *DB) SetHostEnabled(id int64, on bool) error {
+	if _, err := db.conn.Exec(`UPDATE hosts SET enabled = ?, pending = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, on, id); err != nil {
 		return err
 	}
-	if (old.Enabled && old.Hostname != "") != (s.Enabled && s.Hostname != "") || old.Hostname != s.Hostname {
-		return db.SetPendingReload(true)
-	}
-	return nil
+	return db.SetPendingReload(true)
 }
 
 // MigrateStatusPageHosts moves the old global host list and public names of the status page

@@ -3710,7 +3710,7 @@
     host: true, host_value: '{host}', x_real_ip: true, x_forwarded_for: true, x_forwarded_proto: true,
     x_forwarded_host: true, x_forwarded_port: true, x_forwarded_prefix: true, forwarded: true,
   };
-  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)' };
+  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)', status: 'Status page' };
   const L4_MATCHER_LABELS = {
     any: 'Any (all traffic on the port)', tls: 'TLS (SNI / ALPN)', quic: 'QUIC (SNI / ALPN)', http: 'HTTP (Host header)',
     ssh: 'SSH', rdp: 'RDP', postgres: 'PostgreSQL', openvpn: 'OpenVPN', wireguard: 'WireGuard', dns: 'DNS',
@@ -4935,7 +4935,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>Display name</label>
                 <input type="text" id="h-name" value="${esc(h.name)}" required placeholder="My App"></div>
               <div class="form-group"><label>Host type</label>
-                <select id="h-type">
+                <select id="h-type" ${h.type === 'status' ? 'disabled' : ''}>
+                  ${h.type === 'status' ? opt('status', TYPE_LABELS.status, h.type) : ''}
                   ${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, h.type)}
                   ${opt('static', TYPE_LABELS.static, h.type)}
                   ${opt('custom', TYPE_LABELS.custom, h.type)}
@@ -4999,6 +5000,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <legend>Custom directives</legend>
             <div class="form-group"><label>Directives inside the site block</label>
               <textarea id="h-custom-config" class="code-input" rows="8" placeholder="respond &quot;Hello&quot; 200">${esc(h.type === 'custom' ? h.custom_config : '')}</textarea></div>
+          </fieldset>
+
+          <fieldset class="fieldset type-section" data-type="status">
+            <legend>Status Page</legend>
+            <p class="muted small">This host publishes the public status page (Monitoring &amp; Alerts &rarr; Status Page). Set its hostnames and listeners here; access control, threat blocking and monitoring work like on any host. Disabling this host disables the status page, and the other way round.</p>
           </fieldset>
 
           <fieldset class="fieldset type-section" data-type="l4">
@@ -7375,6 +7381,31 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Public status page ==========
+  // A host's entry on the status page (the only host settings edited from this page).
+  function statusEntryDialog(x, onSaved) {
+    const sp = x.status_page || {};
+    const ov = openOverlay(`Status Page Entry: ${esc(x.name)}`, `<form id="spe-form" autocomplete="off">
+        <div class="form-group"><label>Show on Status Page</label>
+          <select id="spe-include">${opt('', 'Status page default', sp.include || '')}${opt('show', 'Always show this host', sp.include)}${opt('hide', 'Never show this host', sp.include)}</select></div>
+        <div class="form-group"><label>Public Name ${infoHtml('Blank = host name')}</label>
+          <input type="text" id="spe-name" maxlength="100" value="${esc(sp.name || '')}" placeholder="${esc(x.name || '')}"></div>
+        <div class="form-group"><label>Public Description ${infoHtml('Optional, one line')}</label>
+          <input type="text" id="spe-desc" maxlength="200" value="${esc(sp.description || '')}" placeholder="e.g. Media streaming"></div>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" id="spe-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button></div></form>`);
+    ov.$('#spe-cancel').onclick = ov.close;
+    ov.el.querySelector('#spe-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const body = { include: ov.el.querySelector('#spe-include').value, name: ov.el.querySelector('#spe-name').value.trim(), description: ov.el.querySelector('#spe-desc').value.trim() };
+      try {
+        await API.put(`/api/hosts/${x.id}/status-page`, body);
+        Toast.show('Status page entry saved', 'success');
+        ov.close();
+        onSaved();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+  }
+
   async function loadStatusPagePane() {
     const wrap = document.getElementById('statuspage-pane');
     if (!wrap) return;
@@ -7383,15 +7414,20 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try {
       [sp, hosts, health] = await Promise.all([API.get('/api/settings/status-page'), API.get('/api/hosts'), API.get('/api/health').catch(() => ({}))]);
     } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
-    const httpHosts = (hosts || []).filter((x) => x.type !== 'l4');
+    const httpHosts = (hosts || []).filter((x) => x.type !== 'l4' && x.type !== 'status');
+    const statusHost = (hosts || []).find((x) => x.id === sp.host_id && x.type === 'status');
+    const statusNames = statusHost ? String(statusHost.hostnames || '').split(/[\r\n,]+/).map((t) => t.trim()).filter(Boolean) : [];
     const local = `${window.location.origin}/status`;
     wrap.innerHTML = `<div class="card">
       <div class="card-header"><div><h3>Public Status Page</h3>
         <p class="muted">A read-only page showing whether your services are up, under maintenance or having an outage, with uptime for the last 24 hours and 7 days. It shows only the names you choose: no hostnames, addresses or error details. CMDdy rewrites it every 30 seconds as a plain file, so Caddy can serve it on its own hostname without exposing CMDdy.</p></div></div>
-      <label class="toggle-label block"><input type="checkbox" id="sp-enabled" ${checked(sp.enabled)}> Enable Status Page</label>
+      <label class="toggle-label block"><input type="checkbox" id="sp-enabled" ${checked(sp.enabled)}> Enable Status Page ${infoHtml('Adds a status host to Sites & Routes, where its hostnames, access control, threat blocking and monitoring are set. Disabling either one disables the other.')}</label>
       <div class="form-row">
         <div class="form-group"><label>Title</label><input type="text" id="sp-title" value="${esc(sp.title)}" maxlength="200"></div>
-        <div class="form-group"><label>Publish on Hostname <button type="button" class="info-btn" data-info="Optional; Caddy serves it there after Apply" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="sp-hostname" value="${esc(sp.hostname || '')}" placeholder="status.example.com"></div>
+        <div class="form-group"><label>Status Host ${infoHtml('The Sites & Routes host that publishes the page')}</label>
+          <div class="btn-row">${statusHost
+            ? `<button type="button" class="btn btn-secondary" id="sp-host-edit">Edit Status Host</button> <span class="muted small">${statusNames.length ? statusNames.map((n) => `<span class="mono">${esc(n)}</span>`).join(', ') : 'no hostname yet'}${statusHost.enabled ? '' : ' (disabled)'}</span>`
+            : '<span class="muted small">Created when the status page is enabled and saved.</span>'}</div></div>
       </div>
       <div class="form-group"><label>Intro Text <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label><textarea id="sp-intro" rows="2" maxlength="2000">${esc(sp.intro || '')}</textarea></div>
       <label class="toggle-label block"><input type="checkbox" id="sp-uptime" ${checked(sp.show_uptime)}> Show Uptime Percentages</label>
@@ -7399,14 +7435,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <h4 class="sub-head">Services Shown</h4>
       <div class="form-group"><label>Hosts by Default</label>
         <select id="sp-default">${opt('all', 'Include all hosts (every enabled host with a health check)', sp.default_include)}${opt('none', 'Include none (only hosts set to show)', sp.default_include)}</select></div>
-      <p class="muted small">Each host can override this, and set its public name and description, in the host editor's Monitoring tab under <b>Status page</b>.</p>
+      <p class="muted small">Each host can override this and set its public name and description: click the host's name below.</p>
       <div class="table-wrap"><table class="sp-overview"><thead><tr><th>Host</th><th>On the page</th><th>Public name</th><th>Health check</th></tr></thead><tbody>
         ${httpHosts.map((x) => {
           const inc = (x.status_page || {}).include || '';
           const hasCheck = health && health[x.id] && health[x.id].state !== 'off';
           const shown = inc === 'show' || (inc === '' && sp.default_include !== 'none' && x.enabled && hasCheck);
           const why = inc === 'show' ? 'host setting' : inc === 'hide' ? 'host setting' : 'default';
-          return `<tr data-id="${x.id}"><td><button type="button" class="btn btn-link sp-edit" data-id="${x.id}" title="Open this host's Monitoring tab">${esc(x.name)}</button>${x.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
+          return `<tr data-id="${x.id}"><td>${x.can_edit === false ? esc(x.name) : `<button type="button" class="btn btn-link sp-edit" data-id="${x.id}" title="Edit this host's status page entry">${esc(x.name)}</button>`}${x.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
           <td>${shown ? '<span class="badge badge-accent">shown</span>' : '<span class="badge badge-muted">hidden</span>'} <span class="muted small">(${why})</span></td>
           <td>${esc((x.status_page || {}).name || '')}</td>
           <td class="small">${hasCheck ? esc(health[x.id].state) : '<span class="muted">off</span>'}</td></tr>`;
@@ -7414,24 +7450,25 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </tbody></table></div>
       <div class="form-actions"><button type="button" class="btn btn-primary" id="sp-save">Save status page</button>
         <a class="btn btn-secondary" href="/status" target="_blank" rel="noopener" id="sp-preview">Open preview</a></div>
-      <p class="muted small">Preview: <span class="mono">${esc(local)}</span> (also <span class="mono">/status.json</span>). ${sp.enabled && sp.hostname ? `Public address: <span class="mono">https://${esc(sp.hostname)}/</span>.` : 'Set a hostname to publish it through Caddy; point its DNS at this server (or the SSH tunnel\'s public server).'}</p>
+      <p class="muted small">Preview: <span class="mono">${esc(local)}</span> (also <span class="mono">/status.json</span>). ${sp.enabled && statusNames.length ? `Public address: <span class="mono">https://${esc(statusNames[0])}/</span>.` : 'Give the status host a hostname to publish it through Caddy; point its DNS at this server (or the SSH tunnel\'s public server).'}</p>
     </div>`;
     wrap.querySelectorAll('.sp-edit').forEach((b) => {
-      b.onclick = () => { const x = httpHosts.find((y) => y.id === Number(b.dataset.id)); if (x) openSiteModal(x, 'health'); };
+      b.onclick = () => { const x = httpHosts.find((y) => y.id === Number(b.dataset.id)); if (x) statusEntryDialog(x, loadStatusPagePane); };
     });
+    const hostEdit = document.getElementById('sp-host-edit');
+    if (hostEdit) hostEdit.onclick = () => openSiteModal(statusHost, 'general');
     document.getElementById('sp-save').onclick = async () => {
       const body = {
         enabled: document.getElementById('sp-enabled').checked,
         title: document.getElementById('sp-title').value.trim(),
         intro: document.getElementById('sp-intro').value.trim(),
-        hostname: document.getElementById('sp-hostname').value.trim(),
         show_uptime: document.getElementById('sp-uptime').checked,
         show_latency: document.getElementById('sp-latency').checked,
         default_include: document.getElementById('sp-default').value,
       };
       try {
-        await API.put('/api/settings/status-page', body);
-        Toast.show(body.hostname && body.enabled ? 'Status page saved. Apply to publish it on its hostname.' : 'Status page saved', 'success');
+        const saved = await API.put('/api/settings/status-page', body);
+        Toast.show(body.enabled && !statusHost && saved.host_id ? 'Status page saved. A status host was added to Sites & Routes: give it a hostname and apply.' : 'Status page saved', 'success');
         refreshTopbarStatus();
         loadStatusPagePane();
       } catch (e) { Toast.show(e.message, 'error'); }

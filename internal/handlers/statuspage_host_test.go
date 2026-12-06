@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Cerothen/CMDdy/internal/audit"
@@ -83,5 +84,65 @@ func TestStatusPageMigration(t *testing.T) {
 	}
 	if hb.StatusPage.Include != "" || hb.StatusPage.Name != "Beta" {
 		t.Errorf("host b: %+v", hb.StatusPage)
+	}
+}
+
+// Enabling the status page creates its host; the two switches follow each other.
+func TestStatusHostLinked(t *testing.T) {
+	h, db := statusTestHandler(t)
+	sp := models.DefaultStatusPageSettings()
+	sp.Hostname = "status.example.com" // old "publish on hostname" value
+	sp.Enabled = true
+	if err := db.SaveStatusPageSettings(sp); err != nil {
+		t.Fatal(err)
+	}
+	h.migrateStatusHost()
+	sp = db.GetStatusPageSettings()
+	hst := h.statusHost(sp)
+	if hst == nil || !hst.Enabled || hst.Hostnames != "status.example.com" || sp.Hostname != "" {
+		t.Fatalf("status host not created from the old hostname: %+v %+v", sp, hst)
+	}
+	out, err := h.generator.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "status.example.com") || !strings.Contains(out, "@cmddy_status_paths") {
+		t.Errorf("status host not rendered:\n%s", out)
+	}
+
+	// Disabling the page disables the host.
+	if err := h.applyStatusEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if x, _ := db.GetHost(hst.ID); x.Enabled {
+		t.Error("host still enabled after the page was disabled")
+	}
+	// Enabling the host on Sites & Routes enables the page.
+	if err := db.SetHostEnabled(hst.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	sp.Enabled = false
+	_ = db.SaveStatusPageSettings(sp)
+	h.syncStatusFromHosts()
+	if !db.GetStatusPageSettings().Enabled {
+		t.Error("page not enabled after its host was")
+	}
+	// Deleting the host disables the page and unlinks it.
+	if err := db.DeleteHost(hst.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.syncStatusFromHosts()
+	if s := db.GetStatusPageSettings(); s.Enabled || s.HostID != 0 {
+		t.Errorf("page after host delete: %+v", s)
+	}
+	// Enabling again creates a new host without a hostname, which isn't rendered yet.
+	if err := h.applyStatusEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if x := h.statusHost(db.GetStatusPageSettings()); x == nil || x.Hostnames != "" {
+		t.Fatalf("new status host: %+v", x)
+	}
+	if out, _ := h.generator.Render(); strings.Contains(out, "@cmddy_status_paths") {
+		t.Error("status host without a hostname was rendered")
 	}
 }

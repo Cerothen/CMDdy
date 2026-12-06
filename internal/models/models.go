@@ -80,7 +80,7 @@ type Host struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	Hostnames string `json:"hostnames"`
-	Type      string `json:"type"` // "reverse_proxy", "static", "custom", "l4"
+	Type      string `json:"type"` // "reverse_proxy", "static", "custom", "l4", "status"
 	Enabled   bool   `json:"enabled"`
 	Pending   bool   `json:"pending"`
 	Color     string `json:"color"`

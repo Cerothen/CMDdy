@@ -12,8 +12,14 @@ type StatusPageSettings struct {
 	Enabled bool   `json:"enabled"`
 	Title   string `json:"title"`
 	Intro   string `json:"intro"`
-	// Hostname: Caddy serves the page there (empty = only the preview in CMDdy).
-	Hostname string `json:"hostname"`
+	// HostID is the Sites & Routes host that publishes the page (type "status"). It is
+	// created when the page is enabled; its hostnames, access control, threat blocking
+	// and monitoring are edited like any host's. Enabling or disabling one does the same
+	// to the other.
+	HostID int64 `json:"host_id"`
+	// Hostname is the old "Publish on hostname" field. It becomes the status host's
+	// hostname once and then stays empty.
+	Hostname string `json:"hostname,omitempty"`
 	// DefaultInclude: hosts without their own choice are shown ("all") or left out ("none").
 	DefaultInclude string `json:"default_include"`
 	// HostIDs and Names are the old global host list and public names. They are moved onto
@@ -23,6 +29,9 @@ type StatusPageSettings struct {
 	ShowLatency bool              `json:"show_latency"`
 	ShowUptime  bool              `json:"show_uptime"`
 }
+
+// HostTypeStatus is the type of the host that serves the public status page.
+const HostTypeStatus = "status"
 
 // HostStatusPage is a host's own status page settings (host editor > Monitoring).
 type HostStatusPage struct {
