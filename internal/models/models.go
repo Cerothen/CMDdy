@@ -198,6 +198,8 @@ type Route struct {
 	// Health is the route's backend health check. Mode "" follows the host's check; a route
 	// whose upstreams are the host's is covered by the host's check and isn't checked again.
 	Health HostHealth `json:"health"`
+	// RequestLog is the route's request history choice (Mode "" follows the host).
+	RequestLog HostRequestLog `json:"request_log"`
 	// Disabled routes stay saved but are left out of the Caddyfile.
 	Disabled  bool      `json:"disabled"`
 	SortOrder int       `json:"sort_order"`
