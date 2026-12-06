@@ -8713,7 +8713,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-group"><label>Mode</label>
               <select id="gs-geoip-mode">${opt('', 'None (no global filter)', gs.geoip_mode || '')}${opt('whitelist', 'Only allow listed countries', gs.geoip_mode || '')}${opt('blacklist', 'Block listed countries', gs.geoip_mode || '')}</select></div>
             <div class="form-group"><label>Countries</label>${countryPickerHtml('gs-geoip-countries', gs.geoip_countries || '')}</div>
-          </div>` })}
+          </div>
+          <div class="form-group"><label for="ts-geo-resp">Blocked Clients Get <button type="button" class="info-btn" data-info="Applies to every host and route country filter, global or their own." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+            <select id="ts-geo-resp">${opt('403', '403 Forbidden', ts.geoip_response || '403')}${opt('abort', 'Connection closed', ts.geoip_response)}</select></div>` })}
           </fieldset>
         </div>
         </div>
@@ -8789,6 +8791,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       crowdsec_ignore_ips: document.getElementById('ts-cs-ignore').value.trim(),
       crowdsec_ban_duration: document.getElementById('ts-cs-dur').value,
       crowdsec_response: document.getElementById('ts-cs-resp').value,
+      geoip_response: document.getElementById('ts-geo-resp').value,
       maxmind_account_id: document.getElementById('ts-mm-id').value.trim(),
       maxmind_license_key: document.getElementById('ts-mm-key').value.trim(),
     });
