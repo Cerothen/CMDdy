@@ -14,12 +14,22 @@ test('host system stats are served and the glance widgets render', async ({ page
   await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
   await page.goto('/#/dashboard');
   const grid = page.locator('#dash-grid');
-  // Only "System at a glance" is shown by default; the others wait in Add widget.
+  // By default only Caddy, the host (glance and information) and backend health are shown.
   await expect(grid.locator('.dw[data-w="sys-glance"]')).toBeVisible();
+  await expect(grid.locator('.dw[data-w="sys-info"]')).toBeVisible();
+  await expect(grid.locator('.dw[data-w="health"]')).toBeVisible();
+  await expect(grid.locator('.dw[data-w="perf"]')).toBeHidden();
   await expect(page.locator('[data-g="sys-glance"] .gl-tile')).toHaveCount(4);
   await expect(grid.locator('.dw[data-w="sys-cpu"]')).toBeHidden();
 
   await page.click('#dash-edit');
+  // Add Widget lists alphabetical groups, each in alphabetical order.
+  const groups = await page.locator('#dash-add optgroup').evaluateAll((gs) => gs.map((g) => ({ label: g.label, items: [...g.querySelectorAll('option')].map((o) => o.textContent) })));
+  const sorted = (a) => [...a].sort((x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' }));
+  expect(groups.map((g) => g.label)).toEqual(sorted(groups.map((g) => g.label)));
+  for (const g of groups) expect(g.items).toEqual(sorted(g.items));
+  // Auto-refresh sits next to Customize.
+  await expect(page.locator('#dash-toolbar #dash-refresh')).toBeVisible();
   const ids = await page.locator('#dash-add option[value^="sys-"], #dash-add option[value^="g-"]').evaluateAll((os) => os.map((o) => o.value));
   expect(ids.length).toBeGreaterThanOrEqual(17);
   for (const id of ids) await page.selectOption('#dash-add', id);
