@@ -104,8 +104,10 @@ Per-host requests, error rate, bandwidth, response time, uptime and outages, kep
 ## Request history
 
 Every request with host, client IP, country, method, path, status, size, time, upstream, signed-in user and
-outcome (permitted, or blocked and by what). Search it, chart it, and export CSV or JSONL. It is kept in its own
-database with a retention period you choose. Hosts can opt out.
+outcome (permitted, or blocked and by what). Blocked requests also record how they were rejected, for example
+`fail2ban · connection closed` or `access list default · 403 Forbidden`; a closed connection is shown as a block,
+not a server error. Search it, chart it, and export CSV or JSONL. It is kept in its own database with a retention
+period you choose. Hosts, and "Inherit from host" routes, can choose what they record.
 
 ![Request history](screenshots/request-history.png)
 

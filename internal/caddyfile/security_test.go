@@ -83,7 +83,7 @@ func TestSecurityScenarioContent(t *testing.T) {
 		"https://a.example.com, https://b.example.com {",
 		"# Security tags: prod, media",
 		"@cmddy_fail2ban {\n\t\t\tfail2ban " + quoteIfNeeded(filepath.Join(tmp, "fail2ban", "host-1.ips")) + "\n\t\t\tnot remote_ip private_ranges 203.0.113.50\n\t\t}",
-		"log_append @cmddy_fail2ban cmddy_block fail2ban\n\t\tabort @cmddy_fail2ban\n",
+		"log_append @cmddy_fail2ban <cmddy_block fail2ban\n\t\tabort @cmddy_fail2ban\n",
 		"@cmddy_crowdsec not remote_ip 198.51.100.0/24\n\t\tlog_append @cmddy_crowdsec cmddy_crowdsec on\n\t\tcrowdsec @cmddy_crowdsec\n",
 		"@cmddy_ip_blocked remote_ip 10.0.0.0/8 192.168.0.0/16",
 		"fail2ban " + quoteIfNeeded(filepath.Join(tmp, "fail2ban", "host-2.ips")),

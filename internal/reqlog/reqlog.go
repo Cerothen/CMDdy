@@ -204,6 +204,22 @@ func classify(l *logLine, crowdsec bool) (string, string) {
 	return "permitted", ""
 }
 
+// rejection describes how a blocked request was answered: aborted connections are logged
+// with status 0, which is not a server error.
+func rejection(status int) string {
+	switch status {
+	case 0:
+		return "connection closed"
+	case 403:
+		return "403 Forbidden"
+	case 404:
+		return "404 Not Found"
+	case 429:
+		return "429 Too Many Requests"
+	}
+	return strconv.Itoa(status)
+}
+
 func redirectsAway(l *logLine) bool {
 	loc := ""
 	if v := l.RespHeaders["Location"]; len(v) > 0 {
@@ -251,6 +267,10 @@ func (s *Store) HandleLogLine(line string) {
 	if strings.Contains(t, `"cc_`) {
 		t = strings.ReplaceAll(t, `"cc_`, `"cmddy_`)
 	}
+	// A Caddy without early log_append ("<key") keeps the "<" in the field name.
+	if strings.Contains(t, `"<cmddy_`) {
+		t = strings.ReplaceAll(t, `"<cmddy_`, `"cmddy_`)
+	}
 	var l logLine
 	if json.Unmarshal([]byte(t), &l) != nil || !strings.HasPrefix(l.Logger, "http.log.access") {
 		return
@@ -294,6 +314,10 @@ func (s *Store) HandleLogLine(line string) {
 		return
 	}
 	cat, reason := classify(&l, crowdsec)
+	if strings.HasPrefix(cat, "blocked_") {
+		// Only rejected requests record how they were rejected.
+		reason += " · " + rejection(l.Status)
+	}
 	if !wants(cats, cat) {
 		return
 	}

@@ -219,8 +219,8 @@ func (g *Generator) writeAccessListRules(buf *strings.Builder, al *models.Access
 		block = "deny none"
 	}
 	buf.WriteString(indent + "@cmddy_acl_block vars " + v + " " + block + "\n")
-	buf.WriteString(indent + "log_append @cmddy_acl_block cmddy_block acl\n")
-	buf.WriteString(indent + "log_append @cmddy_acl_block cmddy_rule {vars.cmddy_acl_rule}\n")
+	buf.WriteString(indent + "log_append @cmddy_acl_block <cmddy_block acl\n")
+	buf.WriteString(indent + "log_append @cmddy_acl_block <cmddy_rule {vars.cmddy_acl_rule}\n")
 	buf.WriteString(indent + denyDirective(al.DenyAction, "@cmddy_acl_block") + "\n")
 }
 

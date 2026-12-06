@@ -43,8 +43,8 @@ func TestRecordClassifySearch(t *testing.T) {
 	if total != 8 {
 		t.Fatalf("total = %d, want 8", total)
 	}
-	want := []struct{ cat, reason string }{{"permitted", ""}, {"blocked_acl", "access list rule 2"}, {"blocked_acl", "access list default"},
-		{"blocked_ratelimit", "rate limit"}, {"auth", "forward_auth sign-in required"}, {"outage", "down page shown"}, {"server_error", ""}, {"blocked_fail2ban", "fail2ban"}}
+	want := []struct{ cat, reason string }{{"permitted", ""}, {"blocked_acl", "access list rule 2 · 403 Forbidden"}, {"blocked_acl", "access list default · 403 Forbidden"},
+		{"blocked_ratelimit", "rate limit · 429 Too Many Requests"}, {"auth", "forward_auth sign-in required"}, {"outage", "down page shown"}, {"server_error", ""}, {"blocked_fail2ban", "fail2ban · connection closed"}}
 	for i, w := range want {
 		if rows[i].Category != w.cat || rows[i].Reason != w.reason {
 			t.Errorf("row %d (%s): %s/%q, want %s/%q", i, rows[i].Path, rows[i].Category, rows[i].Reason, w.cat, w.reason)
@@ -153,5 +153,32 @@ func TestRouteRequestLog(t *testing.T) {
 	}
 	if total != 1 || rows[0].Path != "/route5" {
 		t.Fatalf("want only /route5 recorded, got %d rows: %+v", total, rows)
+	}
+}
+
+// TestEarlyBlockFields checks aborted requests tagged with early log_append ("<key" on a
+// Caddy that keeps the "<") are blocks, not server errors, and record how they ended.
+func TestEarlyBlockFields(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	set := models.DefaultRequestLogSettings()
+	st.Settings = func() models.RequestLogSettings { return set }
+	st.HostID = func(string) int64 { return 7 }
+	st.HandleLogLine(line(0, "/f2b", "192.0.2.9", `,"<cmddy_block":"fail2ban"`))
+	st.HandleLogLine(line(0, "/cs", "192.0.2.10", `,"cmddy_block":"crowdsec"`))
+	st.HandleLogLine(line(0, "/gone", "192.0.2.11", ``))
+	rows, _, err := st.Search(Filter{Sort: "ts"})
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("rows %d, %v", len(rows), err)
+	}
+	want := []struct{ cat, reason string }{{"blocked_fail2ban", "fail2ban · connection closed"},
+		{"blocked_crowdsec", "crowdsec · connection closed"}, {"server_error", ""}}
+	for i, w := range want {
+		if rows[i].Category != w.cat || rows[i].Reason != w.reason {
+			t.Errorf("row %d: %s/%q, want %s/%q", i, rows[i].Category, rows[i].Reason, w.cat, w.reason)
+		}
 	}
 }
