@@ -1852,7 +1852,6 @@
       ['basic_auth_group_id_ref', 'host', 'Basic auth group by name.'],
       ['access_list_id_ref', 'host', 'IP access list by name.'],
       ['security_policy_id_ref', 'host', 'caddy-security policy by name.'],
-      ['auth_bypass_paths', 'both', 'Paths that skip sign-in, one per line.'],
       ['lan_only', 'host', 'true to allow private network addresses only.'],
       ['ip_match_type / ip_match_not / ip_match_values', 'host', 'remote_ip or remote_ip_list, whether to invert, and the IPs/CIDRs or list file.'],
       ['geoip_mode / geoip_countries', 'host', 'allow or block, and ISO country codes (needs the GeoIP plugin).'],
@@ -3710,7 +3709,7 @@
     host: true, host_value: '{host}', x_real_ip: true, x_forwarded_for: true, x_forwarded_proto: true,
     x_forwarded_host: true, x_forwarded_port: true, x_forwarded_prefix: true, forwarded: true,
   };
-  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)', status: 'Status page' };
+  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)', status: 'Status page', inherit: 'Inherit from host' };
   const L4_MATCHER_LABELS = {
     any: 'Any (all traffic on the port)', tls: 'TLS (SNI / ALPN)', quic: 'QUIC (SNI / ALPN)', http: 'HTTP (Host header)',
     ssh: 'SSH', rdp: 'RDP', postgres: 'PostgreSQL', openvpn: 'OpenVPN', wireguard: 'WireGuard', dns: 'DNS',
@@ -5108,8 +5107,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-row">
                 <div class="form-group"><label>Authorization policy</label>
                   <select id="h-secpol">${opt('', 'Select a policy...', '')}${secPolicies.map((p) => opt(p.id, p.name, h.security_policy_id)).join('')}</select></div>
-                <div class="form-group"><label>Bypass paths (one per line)</label>
-                  <textarea id="h-sec-bypass" rows="2" class="lines-input code-input" placeholder="/public/*">${esc(toLines(h.auth_bypass_paths, true))}</textarea></div>
               </div>
               ${secPolicies.length === 0 ? '<p class="muted small">No policies yet. Add a portal and a policy under <a href="#/access/security">Access Control &rarr; caddy-security</a>.</p>' : ''}
             </div>
@@ -5117,8 +5114,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-row">
                 <div class="form-group"><label>Forward auth provider</label>
                   <select id="h-fa">${opt('', 'Select a provider...', '')}${faProviders.map((p) => opt(p.id, `${p.name} (${p.url})`, h.forward_auth_id)).join('')}</select></div>
-                <div class="form-group"><label>Bypass paths (one per line)</label>
-                  <textarea id="h-bypass" rows="2" class="lines-input code-input" placeholder="/api/*&#10;/health">${esc(toLines(h.auth_bypass_paths, true))}</textarea></div>
               </div>
               ${faProviders.length === 0 ? '<p class="muted small">No providers yet. Add one under <a href="#/access">Access Control</a>.</p>' : ''}
             </div>
@@ -5126,8 +5121,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-row">
                 <div class="form-group"><label>Basic auth group (reusable snippet)</label>
                   <select id="h-ba">${opt('', 'Select a group...', '')}${groups.map((g) => opt(g.id, `${g.name} (${g.source_type === 'file' ? g.file_name : (g.users || []).length + ' users'})`, h.basic_auth_group_id)).join('')}</select></div>
-                <div class="form-group"><label>Bypass paths (one per line)</label>
-                  <textarea id="h-ba-bypass" rows="2" class="lines-input code-input" placeholder="/health">${esc(toLines(h.auth_bypass_paths, true))}</textarea></div>
               </div>
               ${groups.length === 0 ? '<p class="muted small">No groups yet. Create one under <a href="#/access">Access Control</a>.</p>' : ''}
             </div>
@@ -5541,15 +5534,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       if (type !== 'l4') {
         if (mode === 'forward') {
           payload.forward_auth_id = idOrNull(v('#h-fa'));
-          payload.auth_bypass_paths = v('#h-bypass');
           if (!payload.forward_auth_id) { Toast.show('Pick a forward auth provider (Access Control tab)', 'error'); activate('access'); return; }
         } else if (mode === 'security') {
           payload.security_policy_id = idOrNull(v('#h-secpol'));
-          payload.auth_bypass_paths = v('#h-sec-bypass');
           if (!payload.security_policy_id) { Toast.show('Pick a caddy-security policy (Access Control tab)', 'error'); activate('access'); return; }
         } else if (mode === 'basic') {
           payload.basic_auth_group_id = idOrNull(v('#h-ba'));
-          payload.auth_bypass_paths = v('#h-ba-bypass');
           if (!payload.basic_auth_group_id) { Toast.show('Pick a basic auth group (Access Control tab)', 'error'); activate('access'); return; }
         }
         if (state.caps.geoip) {
@@ -5745,8 +5735,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <select id="${p}-ba">${opt('', 'Select a group...', '')}${(ctx.groups || []).map((g) => opt(g.id, g.name, a.basic_auth_group_id)).join('')}</select></div>
           <div class="form-group ${p}-auth-security"><label>Authorization policy</label>
             <select id="${p}-secpol">${opt('', 'Select a policy...', '')}${(ctx.secPolicies || []).map((x) => opt(x.id, x.name, a.security_policy_id)).join('')}</select></div>
-          <div class="form-group"><label>Bypass paths (one per line, full paths)</label>
-            <textarea id="${p}-bypass" rows="2" class="lines-input code-input" placeholder="/admin/health">${esc(toLines(a.auth_bypass_paths, true))}</textarea></div>
         </div>
       </fieldset>
       <fieldset class="fieldset" ${needsAttr('ratelimit', state.caps.ratelimit)}>
@@ -5827,7 +5815,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       forward_auth_id: m === 'forward' ? idOrNull(v(`#${p}-fa`)) : null,
       basic_auth_group_id: m === 'basic' ? idOrNull(v(`#${p}-ba`)) : null,
       security_policy_id: m === 'security' ? idOrNull(v(`#${p}-secpol`)) : null,
-      auth_bypass_paths: m === 'none' ? '' : v(`#${p}-bypass`),
+      auth_bypass_paths: m === 'none' ? '' : ((base || {}).auth_bypass_paths || ''),
       rate_limit: { mode: v(`#${p}-rl-mode`), zones: readZones(root, `${p}-rl-zones`) },
       fail2ban_enabled: q(`#${p}-fail2ban`).checked, fail2ban_file: v(`#${p}-fail2ban-file`),
       crowdsec_enabled: q(`#${p}-crowdsec`).checked,
@@ -5932,7 +5920,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-row">
               <div class="form-group"><label>Path matcher</label><input type="text" id="r-path" value="${esc(r.path_matcher)}" placeholder="/api/*"></div>
               <div class="form-group"><label>Route type</label>
-                <select id="r-type">${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, r.type)}${opt('static', TYPE_LABELS.static, r.type)}${opt('custom', 'Custom directives', r.type)}</select></div>
+                <select id="r-type">${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, r.type)}${opt('static', TYPE_LABELS.static, r.type)}${opt('custom', 'Custom directives', r.type)}${opt('inherit', 'Inherit from host', r.type)}</select></div>
             </div>
           </fieldset>
           <fieldset class="fieldset rt-section" data-type="reverse_proxy"><legend>Load balancer</legend>
@@ -5957,6 +5945,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <fieldset class="fieldset rt-section" data-type="custom"><legend>Target</legend>
             <div class="form-group"><label>Directives inside the handle block</label><textarea id="r-custom" class="code-input" rows="5">${esc(r.custom_config)}</textarea></div>
           </fieldset>
+          <p class="muted small rt-section" data-type="inherit">Requests on this path go to the host's own target, as without the route. Use the route to give this path its own access control, threat blocking or monitoring.</p>
         </div>
         <div class="tab-pane" data-pane="access">
           ${accessLocked ? '<div class="info-banner">You can view this route\'s access control, but changing it needs permission for the host\'s Access Control section.</div>' : ''}
@@ -5984,6 +5973,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <fieldset class="fieldset rt-section" data-type="reverse_proxy">${routeHealthHtml(r.health, host)}</fieldset>
           <p class="muted rt-section" data-type="static">Static file routes are served by Caddy itself, so they have no upstream to health-check.</p>
           <p class="muted rt-section" data-type="custom">Custom directive routes aren't health-checked; the host's check still applies.</p>
+          <p class="muted rt-section" data-type="inherit">This route uses the host's target, so the host's health check covers it.</p>
         </div>
         <div class="tab-pane" data-pane="notes">
           <fieldset class="fieldset"><legend>Notes</legend>
@@ -6044,6 +6034,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
         forward_auth_id: null, auth_bypass_paths: '', waf: readWAF(ov.el, 'rw'),
       };
+      if (payload.type === 'inherit') Object.assign(payload, { upstreams: [], dest_host: '', dest_port: '', strip_prefix: '', prepend_prefix: '', root_dir: '', custom_config: '' });
       try {
         if (own) payload.access = readRouteAccess(ov.el, 'ra', startAccess);
         else if (r.access) payload.access = r.access;

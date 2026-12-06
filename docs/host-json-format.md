@@ -137,7 +137,7 @@ Evaluated for every request **before** any route or target, in this order: fail2
 | `access_list_id` | int or null | null | Reference to an IP access list in `access_lists` (§10.3). `0`/negative = none. |
 | `rate_limit` | HostRateLimit | `{}` | `{ "mode": "", "zones": [] }`. `mode`: `""` = global default, `off`, `global` (global zones even if not applied to all), `custom` (only `zones`), `both`. Unknown mode → `""`. See zone format below. |
 | `forward_auth_id` | int or null | null | Reference to a provider in `forward_auth_providers` (§10.1). |
-| `auth_bypass_paths` | string | `""` | Paths that skip forward auth, one per line (commas/spaces also split), Caddy path syntax: `"/api/*\n/health"`. |
+| `auth_bypass_paths` | string | `""` | **Deprecated** (no longer in the UI; existing values were turned into `inherit` routes by schema v6). Still honoured if set through the API: paths that skip sign-in, one per line. Prefer an `inherit` route with `access_override` (§8.1, §8.4). |
 | `basic_auth_group_id` | int or null | null | Reference to a group in `basic_auth_groups` (§10.2). |
 | `security_policy_id` | int or null | null | caddy-security policy id **on the target server** (not in the bundle). Dropped with a warning if no such policy exists there. |
 
@@ -298,7 +298,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `root_dir`, `browse_enabled` | | | For `static` routes. |
 | `custom_config` | string | `""` | `custom` routes: raw Caddyfile directives inside the `handle`. `l4` routes with matcher `custom`: raw caddy-l4 matcher lines. |
 | `forward_auth_id` | int or null | null | Adds forward auth **inside this route**, in addition to whatever the host already enforces. Reference into `forward_auth_providers`. |
-| `auth_bypass_paths` | string | `""` | Paths that skip the route's `forward_auth_id`. |
+| `auth_bypass_paths` | string | `""` | **Deprecated**, not shown in the UI. Paths that skip the route's `forward_auth_id`. |
 | `health` | HostHealth | `{}` | Route backend check (`reverse_proxy` routes only). `mode: ""` = Inherit Parent: the route uses the host's check and gets no check of its own. Otherwise `http` (needs `target` as `health_uri`; Host header = the host's first domain), `http_passive`, `tcp`, `ping` or `off`. Same fields/limits as §4.6; `down_page` is ignored (the host's page covers routes). |
 | `waf` | WAFSettings | `{}` | Inherits the host's unless set (§4.7). |
 | `access_override` | bool | false | Use `access` instead of the host's access control for this route (§8.4). Ignored on disabled and `l4` routes. |
@@ -312,6 +312,7 @@ A route that fails validation is **skipped with a warning**; the host and other 
 * `reverse_proxy`: proxy to `upstreams`/`dest_*`.
 * `static`: `root * <root_dir>` + `file_server [browse]`.
 * `custom`: your Caddyfile directives (`custom_config`), e.g. `respond "OK" 200` or `redir https://example.com{uri} 301`.
+* `inherit` ("Inherit from host"): serves the host's own target (its upstreams, static files, custom block or status page), exactly as if the route weren't there. Use it to give a path its own `access`, `waf` or threat settings. Its target fields (`upstreams`, `dest_*`, `root_dir`, `custom_config`, prefixes) are ignored; leave them empty.
 
 ### 8.2 Multiple routes
 
@@ -336,7 +337,7 @@ Rules: `forward_auth_id` clears `security_policy_id` and `basic_auth_group_id`. 
 
 Typical uses:
 * **IP-restrict one path** on an otherwise open host: `access_override: true`, `access.ip_match_type: "remote_ip"`, `access.ip_match_values: "10.0.0.0/8"`.
-* **Make one path public** on a host behind sign-in: `access_override: true` with an empty `access` (or, simpler, add the path to the host's `auth_bypass_paths` if only forward auth needs skipping).
+* **Make one path public** on a host behind sign-in: a `type: "inherit"` route with `access_override: true` and an `access` without sign-in (copy the host's IP rules you still want). This replaces the old `auth_bypass_paths`.
 * **Different sign-in for one path**: `access_override: true`, `access.forward_auth_id: <other provider>`. Remember the override drops the host's IP rules too, so copy any you still want.
 
 On import, if an override references something that can't be mapped on the target server (a basic-auth group not created, an access list other than the host's, a caddy-security policy that doesn't exist there), the reference is removed **and the route is turned off** (`disabled: true`) with a warning, so it never ends up unprotected.

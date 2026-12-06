@@ -153,12 +153,17 @@ type Host struct {
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
+// RouteTypeInherit is a route that serves the host's own target.
+const RouteTypeInherit = "inherit"
+
 // Route represents a nested path route (or L4 route matcher) within a host.
 type Route struct {
-	ID              int64        `json:"id"`
-	HostID          int64        `json:"host_id"`
-	PathMatcher     string       `json:"path_matcher"`
-	Type            string       `json:"type"` // "reverse_proxy", "static", "custom", "l4"
+	ID          int64  `json:"id"`
+	HostID      int64  `json:"host_id"`
+	PathMatcher string `json:"path_matcher"`
+	// Type: "reverse_proxy", "static", "custom", "l4", or "inherit" (serves what the host
+	// serves; used to give a path its own access control, threat blocking or monitoring).
+	Type            string       `json:"type"`
 	DestScheme      string       `json:"dest_scheme"`
 	DestHost        string       `json:"dest_host"`
 	DestPort        string       `json:"dest_port"`

@@ -622,3 +622,49 @@ func TestSchemaHealthModes(t *testing.T) {
 		t.Errorf("global mode %q", gs.Mode)
 	}
 }
+
+// v6: a host's sign-in bypass paths become "inherit" routes without sign-in, ahead of its routes.
+func TestSchemaBypassPathsToInheritRoutes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "bypass.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fa, err := db.CreateForwardAuth(&models.ForwardAuthProvider{Name: "auth", URL: "http://auth:9091"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.CreateHost(&models.Host{Name: "app", Hostnames: "app.example.com", Type: "reverse_proxy", Enabled: true,
+		DestHost: "10.0.0.1", ForwardAuthID: &fa, AuthBypassPaths: "/api/*\n/health", LANOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateRoute(&models.Route{HostID: id, PathMatcher: "/old/*", Type: "reverse_proxy", DestHost: "10.0.0.2"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.conn.Exec(`PRAGMA user_version = 5`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h, _ := db.GetHost(id)
+	if h.AuthBypassPaths != "" || h.ForwardAuthID == nil || !h.Pending {
+		t.Fatalf("host after migration: bypass=%q fa=%v pending=%v", h.AuthBypassPaths, h.ForwardAuthID, h.Pending)
+	}
+	rs, err := db.ListRoutesByHost(id)
+	if err != nil || len(rs) != 3 {
+		t.Fatalf("routes %+v %v", rs, err)
+	}
+	for i, want := range []string{"/api/*", "/health"} {
+		r := rs[i]
+		if r.PathMatcher != want || r.Type != models.RouteTypeInherit || !r.AccessOverride || r.Access.ForwardAuthID != nil || !r.Access.LANOnly {
+			t.Errorf("route %d: %+v", i, r)
+		}
+	}
+	if rs[2].PathMatcher != "/old/*" {
+		t.Errorf("existing route not kept last: %+v", rs[2])
+	}
+}
