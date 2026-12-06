@@ -76,6 +76,9 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   await expect(w('supervisor').locator('.dw-tools')).toBeHidden();
   await page.click('#dash-edit');
   await expect(w('supervisor').locator('.dw-tools')).toBeVisible();
+  // The default dashboard shows Caddy, the host and backend health; add the others used below.
+  await expect(w('perf')).toBeHidden();
+  for (const id of ['perf', 'binary', 'logs']) await page.selectOption('#dash-add', id);
 
   await w('perf').locator('.dw-remove').click();
   await expect(w('perf')).toBeHidden();
