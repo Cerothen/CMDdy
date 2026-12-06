@@ -6036,7 +6036,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <p class="muted rt-section" data-type="static">Static file routes are served by Caddy itself, so they have no upstream to health-check.</p>
           <p class="muted rt-section" data-type="custom">Custom directive routes aren't health-checked; the host's check still applies.</p>
           <p class="muted rt-section" data-type="inherit">This route uses the host's target, so the host's health check covers it.</p>
-          <fieldset class="fieldset rt-section" data-type="inherit">
+          <fieldset class="fieldset">
             <legend>Request History</legend>
             <div class="form-group"><label for="r-rq-mode">Record Requests to This Route</label>
               <select id="r-rq-mode">
@@ -6108,7 +6108,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
         custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
         forward_auth_id: null, auth_bypass_paths: '', waf: readWAF(ov.el, 'rw'),
-        request_log: v('#r-type') === 'inherit' ? { mode: v('#r-rq-mode'), categories: readCats(ov.el, 'rrq') } : { mode: '', categories: [] },
+        request_log: { mode: v('#r-rq-mode'), categories: readCats(ov.el, 'rrq') },
       };
       if (payload.type === 'inherit') Object.assign(payload, { upstreams: [], dest_host: '', dest_port: '', strip_prefix: '', prepend_prefix: '', root_dir: '', custom_config: '' });
       try {
