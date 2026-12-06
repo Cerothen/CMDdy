@@ -11113,7 +11113,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const pluginsCell = (b) => {
       if (b.source === 'config') return '<span class="muted">as configured</span>';
       if (BIN_SOURCE[b.source]) return `<span class="badge badge-info">${BIN_SOURCE[b.source]}</span>`;
-      return b.plugins && b.plugins.length ? b.plugins.map((x) => `<span class="badge badge-muted">${esc(x)}</span>`).join(' ') : '<span class="muted">standard</span>';
+      return badgeList(b.plugins, { max: 3, cls: 'badge-muted', empty: '<span class="muted">standard</span>' });
     };
     const byName = new Map(rows.map((b) => [b.name, b]));
     wrap.innerHTML = `
@@ -11173,6 +11173,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         b.disabled = false;
       };
     });
+    // "+ N More" on a binary's plugins opens its details, which list them all.
+    wrap.querySelectorAll('.bin-row .badge-more').forEach((m) => {
+      m.onclick = (e) => { e.stopPropagation(); const d = m.closest('tr').querySelector('.bin-info'); if (d) d.click(); };
+    });
     wrap.querySelectorAll('.bin-info').forEach((b) => {
       b.onclick = () => {
         const r = byName.get(nameOf(b));
@@ -11180,7 +11184,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="kv-grid">
             <span>Path</span><span class="mono small wrap-any">${esc(r.path || '')}</span>
             <span>Source</span><span>${r.source === 'config' ? 'config.yaml caddy_bin' : (BIN_SOURCE[r.source] ? esc(BIN_SOURCE[r.source]) : 'built in the Build Center')}</span>
-            ${r.source === 'build' ? `<span>Plugins</span><span>${pluginsCell(r)}</span>` : ''}
+            ${r.source === 'build' ? `<span>Plugins</span><span>${badgeList(r.plugins, { max: 999, cls: 'badge-muted', empty: '<span class="muted">standard</span>' })}</span>` : ''}
             ${r.built_at ? `<span>Added</span><span>${esc(formatTime(r.built_at))}</span>` : ''}
             ${r.size ? `<span>Size</span><span>${formatBytes(r.size)}</span>` : ''}
             <span>In use</span><span>${inUse(r) ? 'yes' : 'no'}</span>
