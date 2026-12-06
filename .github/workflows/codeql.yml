@@ -37,6 +37,15 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
           output: sarif-results
+      # Findings also go to the job log (one line each): automation reads logs through
+      # the Actions API even where artifact downloads are blocked.
+      - name: List findings
+        if: always()
+        run: |
+          for f in sarif-results/*.sarif; do
+            [ -f "$f" ] || continue
+            jq -r '.runs[].results[] | "FINDING \(.ruleId) \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine) \(.message.text | gsub("\n"; " ") | .[0:200])"' "$f"
+          done
       # The SARIF is also kept as an artifact: automation without the security-events
       # scope can read the findings through the Actions API.
       - uses: actions/upload-artifact@v5
