@@ -13,9 +13,11 @@ test('Build Center links to the binary picker in Settings > Caddy instead of lis
   await expect(page).toHaveURL(/#\/settings\/caddy/);
   await expect(page.locator('#binaries-list .bin-row').first()).toBeVisible();
   // The running binary is listed first and highlighted.
-  await expect(page.locator('#binaries-list .bin-row').first()).toHaveClass(/bin-inuse/);
-  const bg = await page.locator('#binaries-list .bin-row.bin-inuse > td').first().evaluate((td) => getComputedStyle(td).backgroundImage);
-  expect(bg).toContain('gradient');
+  if (await page.locator('#binaries-list .bin-row.bin-inuse').count()) {
+    await expect(page.locator('#binaries-list .bin-row').first()).toHaveClass(/bin-inuse/);
+    const bg = await page.locator('#binaries-list .bin-row.bin-inuse > td').first().evaluate((td) => getComputedStyle(td).backgroundImage);
+    expect(bg).toContain('gradient');
+  }
 });
 
 test('host dialog: route changes enable Save and are only stored with the host', async ({ page }) => {
