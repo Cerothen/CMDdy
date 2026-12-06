@@ -354,6 +354,9 @@ type GlobalSettings struct {
 	// default from config.yaml, else 80 and 443). Hosts' "port 80 / 443" options use them.
 	HTTPPort  int `json:"http_port"`
 	HTTPSPort int `json:"https_port"`
+	// TrustedProxies are upstream proxies (IP / CIDR, or private_ranges; one per line) whose
+	// X-Forwarded-For Caddy believes, so the client IP is the visitor's, not the proxy's.
+	TrustedProxies string `json:"trusted_proxies"`
 }
 
 // WildcardCert is a *.domain certificate obtained via DNS-01 and shared by every host

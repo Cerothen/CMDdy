@@ -8497,6 +8497,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <p class="muted small">Public certificates from Let's Encrypt and ZeroSSL need the internet to reach Caddy on 80 or 443 (or the DNS-01 challenge). With other ports, forward 80 and 443 on your router or firewall to these ports.</p>
         </div>
         <div class="card">
+          <div class="card-header"><div><h3>Trusted Proxies</h3>
+            <p class="muted">Upstream proxies (a load balancer, Cloudflare, another reverse proxy) whose X-Forwarded-For header Caddy believes, so logs and client IP rules see the visitor's address. Changing them needs an apply.</p></div></div>
+          <div class="form-group"><label for="gs-trusted-proxies">Trusted Proxy Addresses <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges, one per line. private_ranges covers every LAN and loopback range." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+            <textarea id="gs-trusted-proxies" rows="3" class="lines-input code-input" placeholder="private_ranges&#10;203.0.113.0/24">${esc(gs.trusted_proxies || '')}</textarea>
+            <p class="muted small">Leave empty to trust no proxy. Only list proxies you control: anyone in these ranges can choose the client address Caddy sees.</p></div>
+        </div>
+        <div class="card">
           <div class="card-header"><div><h3>Applying Changes</h3></div></div>
           <label class="toggle-label block"><input type="checkbox" id="gs-review" ${checked(localStorage.getItem('cmddy_review_apply') !== '0')}> Review Changes Before Applying <button type="button" class="info-btn" data-info="Shows the changes and checks them with Caddy before they are applied." aria-label="More information" aria-expanded="false">&#9432;</button></label>
           <p class="muted small indent">Saved in this browser only. Turn it off to apply straight away.</p>
@@ -8866,6 +8873,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         auto_start_caddy: document.getElementById('gs-autostart').checked,
         http_port: Number(document.getElementById('gs-http-port').value) || 0,
         https_port: Number(document.getElementById('gs-https-port').value) || 0,
+        trusted_proxies: document.getElementById('gs-trusted-proxies').value.trim(),
         auto_restart_caddy: document.getElementById('gs-autorestart').checked,
         restart_max_attempts: Number(document.getElementById('gs-restart-max').value) || 0,
         restart_delay_seconds: 5,

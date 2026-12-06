@@ -19,6 +19,9 @@ which follows the operating system. The choice is saved to the user's account an
   it automatically if it crashes.
 - **Listening ports:** the main HTTP and HTTPS ports (80 and 443 by default). Each host can add its own
   [listeners](sites-and-hosts.md#listeners).
+- **Trusted proxies:** upstream proxies (IP addresses, CIDR ranges or `private_ranges`, one per line) whose
+  `X-Forwarded-For` Caddy believes (`trusted_proxies static`). Request history, logs and access lists set to use
+  the client IP then see the visitor's address instead of the proxy's.
 - **Applying changes:** show the changes and check them with Caddy before applying (recommended).
 
 ## Updates

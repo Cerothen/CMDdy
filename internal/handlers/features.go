@@ -459,6 +459,12 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	tp, err := validTrustedProxies(gs.TrustedProxies)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	gs.TrustedProxies = tp
 	if gs.RestartMaxAttempts < 0 || gs.RestartMaxAttempts > 100 {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "restart attempts must be between 0 (unlimited) and 100")
 		return
@@ -474,7 +480,7 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		gs.GeoIPDBPath != prev.GeoIPDBPath || gs.GeoIPMode != prev.GeoIPMode || gs.GeoIPCountries != prev.GeoIPCountries || gs.Fail2BanFile != prev.Fail2BanFile ||
 		gs.CrowdSecAPIURL != prev.CrowdSecAPIURL || gs.CrowdSecAPIKey != prev.CrowdSecAPIKey ||
 		gs.CrowdSecTickerInterval != prev.CrowdSecTickerInterval || gs.StorageDir != prev.StorageDir ||
-		gs.HTTPPort != prev.HTTPPort || gs.HTTPSPort != prev.HTTPSPort
+		gs.HTTPPort != prev.HTTPPort || gs.HTTPSPort != prev.HTTPSPort || gs.TrustedProxies != prev.TrustedProxies
 	for _, p := range []int{gs.HTTPPort, gs.HTTPSPort} {
 		if p < 0 || p > 65535 {
 			middleware.ErrorResponse(w, http.StatusBadRequest, "ports must be between 1 and 65535 (0 = default)")
