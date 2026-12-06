@@ -16,6 +16,7 @@ func TestAdminGetEveryRoute(t *testing.T) {
 	skip := map[string]bool{
 		"GET /api/caddy/logs/stream": true, // streams until the client leaves
 		"GET /api/stats/live":        true,
+		"GET /api/updates/releases":  true, // network: GitHub may rate-limit CI (403)
 	}
 	for _, r := range h.routes {
 		if r.Method != http.MethodGet || skip[r.Method+" "+r.Path] {
