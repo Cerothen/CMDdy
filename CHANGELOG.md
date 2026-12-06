@@ -7,7 +7,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
-## [2026.12.06.0633] - 2026-12-06
+## [2026.12.06.0649] - 2026-12-06
 
 ### Added
 - Status page linked to a "Status Page" host.
@@ -25,6 +25,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Fixed
 - WebSockets excluded from response times.
 - Row menus covered by the sticky actions column in the binaries table.
+- Playwright test dependency bumped to 1.55.1 (security).
 
 ### Removed
 - Bypass paths (migrated to Inherit-from-host routes).
