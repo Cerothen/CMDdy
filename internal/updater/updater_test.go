@@ -337,6 +337,19 @@ func TestPackageManagerAndAssets(t *testing.T) {
 	if _, ok := r.PackageAsset(PMDpkg, "arm64"); ok {
 		t.Error("no arm64 .deb in this release")
 	}
+	// OPNsense on FreeBSD 14 takes the FreeBSD 14 package; newer bases the default one.
+	r.Assets = append(r.Assets, Asset{Name: "cmddy-2026.12.01.0512-opnsense-fbsd14-amd64.pkg"})
+	old := freebsdMajor
+	defer func() { freebsdMajor = old }()
+	for major, want := range map[string]string{
+		"14": "cmddy-2026.12.01.0512-opnsense-fbsd14-amd64.pkg",
+		"15": "cmddy-2026.12.01.0512-opnsense-amd64.pkg",
+	} {
+		freebsdMajor = func() string { return major }
+		if a, ok := r.PackageAsset(PMPkg, "amd64"); !ok || a.Name != want {
+			t.Errorf("FreeBSD %s: pkg asset = %q, want %q", major, a.Name, want)
+		}
+	}
 }
 
 func TestPackageInfoPermission(t *testing.T) {

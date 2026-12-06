@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -58,8 +59,29 @@ func InstallCommand(pm, file string) []string {
 	return nil
 }
 
+// freebsdMajor is the running FreeBSD major version ("15"), or "" on other systems.
+var freebsdMajor = func() string {
+	if runtime.GOOS != "freebsd" {
+		return ""
+	}
+	out, err := exec.Command("uname", "-r").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.SplitN(strings.TrimSpace(string(out)), ".", 2)[0]
+}
+
 // PackageAsset returns the release package for package manager pm and goarch.
+// OPNsense packages are built for the current FreeBSD base (-opnsense-<arch>.pkg) and
+// for FreeBSD 14 (-opnsense-fbsd14-<arch>.pkg): pkg refuses a package for another ABI.
 func (r *Release) PackageAsset(pm, goarch string) (Asset, bool) {
+	if pm == PMPkg && freebsdMajor() == "14" {
+		for _, a := range r.Assets {
+			if strings.HasSuffix(a.Name, "-opnsense-fbsd14-"+goarch+".pkg") {
+				return a, true
+			}
+		}
+	}
 	alt := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[goarch]
 	for _, a := range r.Assets {
 		n := a.Name

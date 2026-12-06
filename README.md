@@ -343,7 +343,7 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 | Alpine Linux 3.17+ (OpenRC) | x86_64, aarch64 | `cmddy_<version>-r1_x86_64.apk` (built by `build.sh`) | Installed and removed in testing |
 | Docker / Podman | amd64, arm64 | `Dockerfile`, `packaging/docker/compose.yaml` | Image built and run in testing |
 | Flatpak (per-user desktop install) | x86_64, aarch64 | `packaging/flatpak/` (built by `build.sh` with flatpak-builder) | **Experimental**: manifest checked, not built in testing |
-| OPNsense (FreeBSD 14 based releases) | amd64 | `cmddy-opnsense-amd64.pkg` | **Experimental**: package format checked, not yet run on OPNsense |
+| OPNsense 26.7+ (FreeBSD 15) / 26.1 (FreeBSD 14) | amd64 | `cmddy-opnsense-amd64.pkg` / `cmddy-opnsense-fbsd14-amd64.pkg` | **Experimental**: package format checked, not yet run on OPNsense |
 | macOS 12 or newer | Apple silicon (arm64) | build from source | **Experimental**: not regularly tested |
 
 CMDdy has no runtime dependencies. The Build Center needs internet access the first time to download
@@ -578,6 +578,8 @@ to the log file.
 ```sh
 pkg add ./cmddy-opnsense-amd64.pkg
 ```
+
+On OPNsense 26.1 (FreeBSD 14) use `cmddy-opnsense-fbsd14-amd64.pkg` instead; `pkg` refuses a package built for another FreeBSD version.
 
 Run it as root on the firewall (console option 8 or SSH). Because OPNsense itself uses ports 80 and 443, the package
 sets Caddy's ports to **10080 (HTTP) and 10443 (HTTPS)** in `/usr/local/etc/cmddy/config.yaml`; change them later in
