@@ -1245,7 +1245,7 @@ func (g *Generator) renderHostBaseMarked(host *models.Host, gs *models.GlobalSet
 	buf.WriteString(pre.String())
 	for i := range routes {
 		pushSrc(&buf, routeLabel(hl, i, &routes[i]))
-		if err := g.writeRouteBlock(&buf, &routes[i], ri, ""); err != nil {
+		if err := g.writeRouteBlock(&buf, host, &routes[i], ri, ""); err != nil {
 			return "", err
 		}
 		popSrc(&buf)
@@ -1543,7 +1543,7 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 			pre = scoped(p, fmt.Sprintf("r%d", r.ID), true)
 		}
 		pushSrc(buf, routeLabel(hl, i, r))
-		if err := g.writeRouteBlock(buf, r, ri, waf+pre); err != nil {
+		if err := g.writeRouteBlock(buf, host, r, ri, waf+pre); err != nil {
 			return "", err
 		}
 		popSrc(buf)
@@ -1569,7 +1569,7 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 
 // writeRouteBlock writes one route as a handle block. pre (access rules) goes first
 // inside it; then the path is not stripped before them, so they see the full path.
-func (g *Generator) writeRouteBlock(buf *strings.Builder, route *models.Route, indent, pre string) error {
+func (g *Generator) writeRouteBlock(buf *strings.Builder, host *models.Host, route *models.Route, indent, pre string) error {
 	handleDirective := "handle"
 	matcher := strings.TrimSpace(route.PathMatcher)
 	strip := route.StripPrefix
@@ -1618,6 +1618,12 @@ func (g *Generator) writeRouteBlock(buf *strings.Builder, route *models.Route, i
 	case "custom":
 		if route.CustomConfig != "" {
 			writeIndentedBlock(buf, route.CustomConfig, in)
+		}
+	case models.RouteTypeInherit:
+		// Same target as the host: the route only exists for its own access control,
+		// threat blocking or monitoring.
+		if hasHostRootHandler(host) {
+			g.writeHostRootDirectives(buf, host, in)
 		}
 	}
 

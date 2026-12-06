@@ -613,6 +613,9 @@ func (h *Handler) simulate(host *models.Host, in simInput) ([]testStep, string) 
 	switch {
 	case rt != nil:
 		dest = routeDest(rt.Type, rt.DestScheme, rt.DestHost, rt.DestPort, rt.RootDir)
+		if rt.Type == models.RouteTypeInherit {
+			dest = "the host's target, " + routeDest(host.Type, host.DestScheme, host.DestHost, host.DestPort, host.RootDir)
+		}
 		add("Route "+rtMatch, "pass", "Handled by this route: "+dest, "Host editor → Routes")
 	case host.Type != "reverse_proxy" || host.DestHost != "":
 		dest = routeDest(host.Type, host.DestScheme, host.DestHost, host.DestPort, host.RootDir)
@@ -623,7 +626,7 @@ func (h *Handler) simulate(host *models.Host, in simInput) ([]testStep, string) 
 	}
 
 	// Backend health (now, or at the time of a recorded request)
-	proxied := (rt != nil && rt.Type == "reverse_proxy") || (rt == nil && host.Type == "reverse_proxy")
+	proxied := (rt != nil && rt.Type == "reverse_proxy") || ((rt == nil || rt.Type == models.RouteTypeInherit) && host.Type == "reverse_proxy")
 	if proxied {
 		state := h.healthAt(host, in.At)
 		when := "now"

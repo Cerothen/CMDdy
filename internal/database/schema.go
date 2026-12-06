@@ -27,7 +27,7 @@ import (
 )
 
 // SchemaVersion is the schema version this build creates and upgrades to.
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 // BackupsKept is how many pre-migration backups are kept next to the database.
 const BackupsKept = 5
@@ -54,6 +54,7 @@ var migrations = []migration{
 	{3, "user rename and delete cascades", migrateUserTriggers, false},
 	{4, "foreign keys for host links and custom blocks", migrateForeignKeys, true},
 	{5, "health check types per host kind", migrateHealthModes, false},
+	{6, "auth bypass paths become inherit routes", migrateBypassPaths, false},
 }
 
 // schemaState reports whether the database already had tables and its stored version.
@@ -479,6 +480,77 @@ func migrateHealthModes(ctx context.Context, tx *sql.Tx) error {
 			if err := fix("routes", "route", r.id, r.conf); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// migrateBypassPaths replaces each host's "bypass paths" (paths that skip sign-in) with
+// routes of type "inherit" at the top of the host's routes: they serve the host's target
+// with the host's access control minus the sign-in, which is what the bypass did.
+func migrateBypassPaths(ctx context.Context, tx *sql.Tx) error {
+	type hostRow struct {
+		id                         int64
+		bypass                     string
+		fa, ba                     sql.NullInt64
+		lan, ipNot, f2b, cs        bool
+		ipType, ipVals, geo, geoCC string
+		f2bFile, threat, rl        string
+		acl, pol                   sql.NullInt64
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, auth_bypass_paths, forward_auth_id, basic_auth_group_id, lan_only, ip_match_not,
+		fail2ban_enabled, crowdsec_enabled, ip_match_type, ip_match_values, geoip_mode, geoip_countries, fail2ban_file,
+		threat_config, ratelimit_config, access_list_id, security_policy_id FROM hosts WHERE TRIM(auth_bypass_paths) <> ''`)
+	if err != nil {
+		return err
+	}
+	var hosts []hostRow
+	for rows.Next() {
+		var h hostRow
+		if err := rows.Scan(&h.id, &h.bypass, &h.fa, &h.ba, &h.lan, &h.ipNot, &h.f2b, &h.cs, &h.ipType, &h.ipVals, &h.geo, &h.geoCC,
+			&h.f2bFile, &h.threat, &h.rl, &h.acl, &h.pol); err != nil {
+			rows.Close()
+			return err
+		}
+		hosts = append(hosts, h)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, h := range hosts {
+		paths := strings.Fields(strings.ReplaceAll(h.bypass, ",", " "))
+		if len(paths) > 0 && (h.fa.Valid || h.ba.Valid || h.pol.Valid) {
+			acc := map[string]any{
+				"forward_auth_id": nil, "auth_bypass_paths": "", "basic_auth_group_id": nil, "security_policy_id": nil,
+				"lan_only": h.lan, "ip_match_type": h.ipType, "ip_match_not": h.ipNot, "ip_match_values": h.ipVals,
+				"geoip_mode": h.geo, "geoip_countries": h.geoCC, "fail2ban_enabled": h.f2b, "fail2ban_file": h.f2bFile,
+				"crowdsec_enabled": h.cs, "access_list_id": nil,
+			}
+			if h.acl.Valid {
+				acc["access_list_id"] = h.acl.Int64
+			}
+			var threat, rl any
+			if json.Unmarshal([]byte(h.threat), &threat) == nil {
+				acc["threat"] = threat
+			}
+			if json.Unmarshal([]byte(h.rl), &rl) == nil {
+				acc["rate_limit"] = rl
+			}
+			accJSON, _ := json.Marshal(acc)
+			// Before the host's existing routes, in the order they were listed.
+			if _, err := tx.ExecContext(ctx, `UPDATE routes SET sort_order = sort_order + ? WHERE host_id = ?`, len(paths), h.id); err != nil {
+				return err
+			}
+			for i, p := range paths {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO routes (host_id, path_matcher, type, dest_scheme, sort_order, access_override, access, notes)
+					VALUES (?, ?, 'inherit', 'http', ?, 1, ?, ?)`, h.id, p, i, string(accJSON), "Was a sign-in bypass path of this host"); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE hosts SET auth_bypass_paths = '', pending = 1 WHERE id = ?`, h.id); err != nil {
+			return err
 		}
 	}
 	return nil
