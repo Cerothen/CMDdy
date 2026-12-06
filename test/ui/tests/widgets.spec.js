@@ -66,3 +66,35 @@ test('dashboard SSH tunnel log widget shows the tunnel log while a tunnel is set
   await expect(w.locator('#dash-tunnel-log')).toContainText('tunnel-log-marker connected');
   expect(errors).toEqual([]);
 });
+
+test('dashboard auto-refresh updates values in place without rebuilding widgets', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/dashboard');
+  await expect(page.locator('[data-g="sys-glance"] .gl-tile')).toHaveCount(4);
+  await expect(page.locator('#dash-status-detail .badge').first()).toBeVisible();
+  // Tag the current nodes, refresh every 2 seconds, and check the same nodes are still there.
+  await page.evaluate(() => {
+    document.querySelector('[data-g="sys-glance"] .gl-tile').cmddyTag = 1;
+    document.querySelector('#dash-status-detail .badge').cmddyTag = 1;
+  });
+  const orig = await page.inputValue('#dash-refresh');
+  await page.selectOption('#dash-refresh', '2000');
+  await page.waitForTimeout(4500);
+  const kept = await page.evaluate(() => [
+    document.querySelector('[data-g="sys-glance"] .gl-tile').cmddyTag,
+    document.querySelector('#dash-status-detail .badge').cmddyTag,
+  ]);
+  expect(kept).toEqual([1, 1]);
+  // The page-level helper keeps a morphed element's attributes in step with the new markup.
+  const morphed = await page.evaluate(() => {
+    const el = document.createElement('div');
+    el.innerHTML = '<p class="a">one</p><span>x</span>';
+    const p = el.firstChild;
+    el.morphHTML = '<p class="b">two</p>';
+    return [el.firstChild === p, p.className, p.textContent, el.childNodes.length];
+  });
+  expect(morphed).toEqual([true, 'b', 'two', 1]);
+  await page.selectOption('#dash-refresh', orig);
+  expect(errors).toEqual([]);
+});

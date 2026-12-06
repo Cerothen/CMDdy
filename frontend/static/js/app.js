@@ -336,6 +336,47 @@
     return `<time datetime="${d.toISOString()}" title="${esc(`${d.toLocaleString()} · ${d.toISOString()}`)}">${esc(text || d.toLocaleString())}</time>`;
   }
   // Up to `max` inline badges, then a "+ N More" badge that lists everything.
+  // In-place refresh: el.morphHTML = html updates el to match html, touching only the
+  // text, attributes and nodes that changed. Dashboard refreshes use it so numbers and
+  // charts change without rebuilding the widget (no flicker, lost scroll or open menus).
+  // Classes that enhanceTables adds, and a <details> element's open state, are kept.
+  const MORPH_KEEP_CLS = ['col-actions', 'has-actions', 'mono'];
+  function morphAttrs(o, n) {
+    for (const { name } of [...o.attributes]) {
+      if (!n.hasAttribute(name) && !(name === 'open' && o.tagName === 'DETAILS') && name !== 'class') o.removeAttribute(name);
+    }
+    for (const { name, value } of [...n.attributes]) {
+      if (name === 'open' && o.tagName === 'DETAILS') continue;
+      if (name !== 'class' && o.getAttribute(name) !== value) o.setAttribute(name, value);
+    }
+    const keep = MORPH_KEEP_CLS.filter((c) => o.classList.contains(c));
+    const cls = [...n.classList, ...keep.filter((c) => !n.classList.contains(c))].join(' ');
+    if ((o.getAttribute('class') || '') !== cls) { if (cls) o.setAttribute('class', cls); else o.removeAttribute('class'); }
+  }
+  function morphChildren(cur, next) {
+    const a = [...cur.childNodes];
+    const b = [...next.childNodes];
+    b.forEach((n, i) => {
+      const o = a[i];
+      if (!o) { cur.appendChild(n); return; }
+      if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName || (o.nodeType === 1 && o.id !== n.id)) { cur.replaceChild(n, o); return; }
+      if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+      morphAttrs(o, n);
+      morphChildren(o, n.tagName === 'TEMPLATE' ? n.content : n);
+    });
+    for (let i = a.length - 1; i >= b.length; i--) a[i].remove();
+  }
+  function morphHtml(el, html) {
+    if (!el) return;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    morphChildren(el, tpl.content);
+  }
+  Object.defineProperty(window.HTMLElement.prototype, 'morphHTML', {
+    configurable: true,
+    set(html) { morphHtml(this, String(html)); },
+    get() { return this.innerHTML; },
+  });
   function badgeList(items, { max = 4, cls = 'badge-tag', empty = '<span class="muted">–</span>' } = {}) {
     const list = (items || []).filter((x) => x !== null && x !== undefined && x !== '').map(String);
     if (!list.length) return empty;
@@ -1151,7 +1192,7 @@
     const rate = (n) => (n >= 100 ? Math.round(n).toLocaleString() : (Math.round(n * 10) / 10).toLocaleString());
     const bps = (n) => `${fmtBytes(Math.round(n))}/s`;
     if (last) {
-      tiles.innerHTML = last.up ? [
+      tiles.morphHTML = last.up ? [
         ['Requests/s', rate(last.rps)], ['In flight', formatNum(last.in_flight)], ['Connections', formatNum(last.conns)],
         ['Sent to clients', bps(last.tx_bps)], ['Received', bps(last.rx_bps)],
       ].map(([k, v]) => `<div class="stat-tile"><span class="muted small">${k}</span><strong>${esc(v)}</strong></div>`).join('')
@@ -1166,9 +1207,11 @@
     const draw = (boxId, id, series, fmt, title) => {
       const box = document.getElementById(boxId);
       if (!box) return;
-      box.innerHTML = timeChart(id, live.samples, 's', series, fmt, { height: 150, title });
+      box.morphHTML = timeChart(id, live.samples, 's', series, fmt, { height: 150, title });
       bindTimeChart(box, id, live.samples, 's', series, fmt);
       const svg = box.querySelector('svg');
+      if (svg.liveBound) return;
+      svg.liveBound = true;
       svg.addEventListener('mouseenter', () => { live.hover = true; });
       svg.addEventListener('mouseleave', () => { live.hover = false; renderLive(); });
     };
@@ -2791,10 +2834,9 @@
     if (!st) return;
     const detail = document.getElementById('dash-status-detail');
     if (detail) {
-      detail.innerHTML = st.running
+      detail.morphHTML = (st.running
         ? `<span class="badge badge-accent">Running</span> &nbsp; PID <strong>${esc(st.pid)}</strong> · Uptime <strong>${esc(st.uptime || '0s')}</strong> · <span class="mono small">${esc(st.caddy_bin || '')}</span>`
-        : `<span class="badge badge-danger">Stopped</span> &nbsp; Caddy is not running. <span class="mono small">${esc(st.caddy_bin || '')}</span>`;
-      detail.innerHTML += supervisorNote(st.supervisor);
+        : `<span class="badge badge-danger">Stopped</span> &nbsp; Caddy is not running. <span class="mono small">${esc(st.caddy_bin || '')}</span>`) + supervisorNote(st.supervisor);
     }
     const startBtn = document.getElementById('btn-caddy-start');
     const stopBtn = document.getElementById('btn-caddy-stop');
@@ -2803,7 +2845,7 @@
     const pend = document.getElementById('dash-pending');
     if (pend) {
       pend.classList.toggle('hidden', !st.pending_reload);
-      pend.innerHTML = `<strong>Changes not applied yet.</strong> ${st.pending_hosts ? `${st.pending_hosts} host(s) have edits that Caddy is not running.` : 'Global settings changed since the last apply.'} <a href="#/sites">Review in Sites &amp; Routes</a>`;
+      pend.morphHTML = `<strong>Changes not applied yet.</strong> ${st.pending_hosts ? `${st.pending_hosts} host(s) have edits that Caddy is not running.` : 'Global settings changed since the last apply.'} <a href="#/sites">Review in Sites &amp; Routes</a>`;
     }
   }
   // Binds Start / Apply / Stop; after() refreshes whatever page shows the card.
@@ -3236,7 +3278,7 @@
     const plugins = info && info.plugins && info.plugins.length
       ? info.plugins.map((p) => `<span class="badge badge-muted" title="${esc(p.modules.join('\n'))}">${esc(p.package.replace(/^github\.com\//, ''))} · ${p.modules.length}</span>`).join(' ')
       : (info ? '<span class="muted">Standard modules only</span>' : '<span class="muted">Not read yet</span>');
-    el.innerHTML = `<div class="kv-grid kv-wide">
+    el.morphHTML = `<div class="kv-grid kv-wide">
       <span>Executable</span><span class="mono">${esc(pi.binary)}${info && info.size ? ` <span class="muted small">(${formatBytes(info.size)}${info.modified ? ', modified ' + esc(formatTime(info.modified)) : ''})</span>` : ''}</span>
       <span>Version</span><span class="mono">${esc(info ? (info.version || '?') : (pi.info_pending ? 'reading...' : '–'))}</span>
       <span>Plugins</span><span>${plugins}</span>
@@ -3275,7 +3317,7 @@
     if (!grid) return;
     const sub = document.getElementById('perf-sub');
     if (!prof || !prof.available) {
-      grid.innerHTML = `<p class="muted">${esc((prof && prof.error) || 'Caddy is not running or its admin API is unreachable.')}</p>`;
+      grid.morphHTML = `<p class="muted">${esc((prof && prof.error) || 'Caddy is not running or its admin API is unreachable.')}</p>`;
       return;
     }
     const now = Date.now();
@@ -3308,7 +3350,7 @@
     const rpsEl = document.getElementById('metric-rps');
     if (rpsEl) rpsEl.textContent = Number.isFinite(point.rps) ? `${point.rps.toFixed(1)} req/s` : '– req/s';
 
-    grid.innerHTML = [
+    grid.morphHTML = [
       perfTile('CPU', Number.isFinite(last('cpuPct')) ? last('cpuPct').toFixed(1) + '%' : '–', `${(prof.cpu_seconds_total || 0).toFixed(1)} CPU-seconds total`, series('cpuPct')),
       perfTile('Requests / sec', Number.isFinite(last('rps')) ? last('rps').toFixed(1) : '–', 'All HTTP servers', series('rps')),
       perfTile('Avg latency', formatMs(last('latency')), 'Mean request duration', series('latency')),
@@ -3356,7 +3398,7 @@
     const tbody = document.getElementById('per-service-body');
     if (tbody) {
       const services = Object.entries(m.per_service || {});
-      tbody.innerHTML = services.length === 0
+      tbody.morphHTML = services.length === 0
         ? `<tr><td colspan="6" class="muted">${m.error ? esc(m.error) : 'No per-server metrics reported yet.'}</td></tr>`
         : services.map(([name, sm]) => `
           <tr><td class="mono">${esc(name)}</td><td>${formatNum(sm.requests)}</td><td>${formatNum(sm.connections)}</td>
@@ -3437,7 +3479,7 @@
   // Fills every visible glance widget from the data the dashboard already loaded.
   function renderGlanceWidgets() {
     if (state.currentRoute !== 'dashboard') return;
-    const fill = (id, fn) => { if (!glVisible(id)) return; const el = document.querySelector(`[data-g="${id}"]`); try { el.innerHTML = fn(); } catch (e) { el.innerHTML = `<p class="form-error small">${esc(e.message)}</p>`; } };
+    const fill = (id, fn) => { if (!glVisible(id)) return; const el = document.querySelector(`[data-g="${id}"]`); try { el.morphHTML = fn(); } catch (e) { el.morphHTML = `<p class="form-error small">${esc(e.message)}</p>`; } };
     const na = '<p class="muted small">Not available on this system.</p>';
     const d = state.sysInfo;
     const hist = state.sysHist || [];
@@ -3552,7 +3594,7 @@
     if (st && (st.pid !== state.binInfoPid || state.binInfoPending)) loadBinaryInfo(st.pid);
 
     const topEl = document.getElementById('dash-top-sites');
-    if (topEl) topEl.innerHTML = topSitesHtml(stats || [], 5);
+    if (topEl) topEl.morphHTML = topSitesHtml(stats || [], 5);
     state.dashStatus = st;
     state.dashSites = stats || [];
     loadDashThreats();
@@ -3570,7 +3612,7 @@
     renderGlanceWidgets();
     if (state.currentRoute !== 'dashboard' || !document.getElementById('dx-hosts')) return;
     const g = d.global || {};
-    const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+    const set = (id, html) => { const el = document.getElementById(id); if (el) el.morphHTML = html; };
     const c = g.caddy || {};
     set('dx-hosts', `${formatNum(c.hosts_enabled || 0)}<span class="stat-of"> / ${formatNum(c.hosts_total || 0)}</span>`);
     set('dx-hosts-sub', c.pending_hosts ? `enabled / total · ${formatNum(c.pending_hosts)} with changes not applied` : (c.pending_changes ? 'enabled / total · global changes not applied' : 'enabled / total · all applied'));
@@ -3596,12 +3638,12 @@
     loadDashTunnelLog(t);
     if (!t) return;
     const tel = document.getElementById('dash-tunnel');
-    if (!t.enabled) { tel.innerHTML = '<p class="muted">The tunnel is off. Turn it on in <a href="#/settings/tunnel">Settings &rarr; SSH tunnel</a> to publish your hosts through a public server without opening ports.</p>'; return; }
+    if (!t.enabled) { tel.morphHTML = '<p class="muted">The tunnel is off. Turn it on in <a href="#/settings/tunnel">Settings &rarr; SSH tunnel</a> to publish your hosts through a public server without opening ports.</p>'; return; }
     const stateBadge = t.state === 'connected' ? '<span class="badge badge-accent">Connected</span>'
       : (t.state === 'connecting' || t.state === 'retrying' || t.state === 'waiting_for_caddy' ? `<span class="badge badge-warning">${t.state === 'retrying' ? 'Reconnecting' : (t.state === 'waiting_for_caddy' ? 'Waiting for Caddy' : 'Connecting')}</span>` : `<span class="badge badge-danger">${esc(t.state === 'forwarding_refused' ? 'Forward refused' : (t.state === 'error' ? 'Error' : (t.state || 'Down')))}</span>`);
     const tile = (label, value, sub) => `<div class="stat-card"><div class="stat-label">${esc(label)}</div><div class="stat-value">${value}</div><div class="stat-sub">${sub}</div></div>`;
     set('dash-tunnel-sub', `${esc(t.client === 'system' ? 'System ssh client' : 'Built-in client')} to <span class="mono">${esc(t.remote || '')}</span>`);
-    tel.innerHTML = `<div class="stats-grid">
+    tel.morphHTML = `<div class="stats-grid">
       ${tile('State', stateBadge, t.uptime_sec ? `up ${esc(durText(t.uptime_sec))} · ${formatNum(t.reconnects || 0)} reconnects` : `${formatNum(t.reconnects || 0)} reconnects`)}
       ${tile('Round trip', t.probe_avg_ms ? esc(formatMs(t.probe_avg_ms)) : (t.keepalive_ms ? esc(formatMs(t.keepalive_ms)) : '–'), `${t.probe_p95_ms ? `p95 ${esc(formatMs(t.probe_p95_ms))} · ` : ''}${t.probe_loss_pct ? `${t.probe_loss_pct}% loss` : 'no loss'}${t.keepalive_ms ? ` · keep-alive ${esc(formatMs(t.keepalive_ms))}` : ''}`)}
       ${tile('Connections', formatNum(t.open_connections || 0), `open now · ${formatNum(t.connections_total || 0)} since connect`)}
@@ -3631,17 +3673,17 @@
     const el = document.getElementById('dash-health');
     if (!el) return;
     let d;
-    try { d = await API.get('/api/health/summary?hours=24'); } catch (e) { el.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    try { d = await API.get('/api/health/summary?hours=24'); } catch (e) { el.morphHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
     state.dashHealth = d;
     renderGlanceWidgets();
     if (!el.isConnected) return;
     const rows = (d.rows || []).slice();
-    if (!rows.length) { el.innerHTML = '<p class="muted">No backends are health-checked. Turn checks on in <a href="#/monitoring/health">Monitoring &rarr; Health checks</a> or in a host\'s Health tab.</p>'; return; }
+    if (!rows.length) { el.morphHTML = '<p class="muted">No backends are health-checked. Turn checks on in <a href="#/monitoring/health">Monitoring &rarr; Health checks</a> or in a host\'s Health tab.</p>'; return; }
     const rank = (r) => (r.status.state === 'down' ? 0 : (r.status.failures > 0 ? 1 : (r.status.state === 'unknown' ? 2 : 3)));
     rows.sort((a, b) => rank(a) - rank(b) || b.outages - a.outages || a.name.localeCompare(b.name));
     const down = rows.filter((r) => r.status.state === 'down').length;
     const up = rows.filter((r) => r.status.state === 'up').length;
-    el.innerHTML = `
+    el.morphHTML = `
       <div class="health-sum">
         <span class="health-sum-item"><span class="health-sum-num">${up}</span> up</span>
         <span class="health-sum-item ${down ? 'is-down' : ''}"><span class="health-sum-num">${down}</span> down</span>
@@ -9780,7 +9822,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const top = (f.top_ips || []).slice(0, 5);
     const scen = ((sum.crowdsec || {}).by_scenario || []).slice(0, 5);
     const list = (title, rows, empty) => `<div class="top-card"><h4>${esc(title)}</h4>${rows.length ? `<ul class="thr-ul">${rows.join('')}</ul>` : `<p class="muted small">${esc(empty)}</p>`}</div>`;
-    el.innerHTML = `
+    el.morphHTML = `
       <div class="stats-grid">${threatTilesHtml(sum)}</div>
       <div class="top-grid">
         ${list('Recent bans', (sum.recent_bans || []).slice(0, 5).map((b) => `<li><span class="mono">${esc(b.ip)}</span> <span class="muted small">${esc(b.host_id ? (b.host_name || names[b.host_id] || '') : 'all hosts')} · ${esc(relTime(b.created_at))}</span></li>`), 'No bans yet.')}
@@ -9896,18 +9938,25 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function bindTimeChart(root, id, buckets, res, series, fmt) {
     const wrap = root.querySelector(`#${id}`);
     if (!wrap) return;
+    // The data lives on the chart so a chart refreshed in place (morphHTML) keeps its
+    // listeners, bound once per element, and shows the latest values.
+    wrap.tcData = { buckets, res, series, fmt };
     const tip = wrap.querySelector('.ch-tip');
     const cross = wrap.querySelector('.ch-cross');
     const svg = wrap.querySelector('svg');
     const val = (s, b) => (s.value ? s.value(b) : b[s.key]);
     wrap.querySelectorAll('.ch-hit').forEach((r) => {
+      if (r.tcBound) return;
+      r.tcBound = true;
       r.addEventListener('mouseenter', () => {
-        const b = buckets[Number(r.dataset.i)];
+        const cur = wrap.tcData;
+        const b = cur.buckets[Number(r.dataset.i)];
+        if (!b) return;
         const x = Number(r.getAttribute('x')) + Number(r.getAttribute('width')) / 2;
         cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('visibility', 'visible');
-        tip.innerHTML = `<div class="ch-tip-t">${esc(bucketLabel(b.t, res, true))}</div>${series.map((s) => {
+        tip.innerHTML = `<div class="ch-tip-t">${esc(bucketLabel(b.t, cur.res, true))}</div>${cur.series.map((s) => {
           const v = val(s, b);
-          return `<div><i style="background:${s.color}"></i>${esc(s.label)} <strong>${v === null || v === undefined ? '–' : esc((s.fmt || fmt)(v))}</strong></div>`;
+          return `<div><i style="background:${s.color}"></i>${esc(s.label)} <strong>${v === null || v === undefined ? '–' : esc((s.fmt || cur.fmt)(v))}</strong></div>`;
         }).join('')}`;
         tip.classList.remove('hidden');
         const box = svg.getBoundingClientRect();
@@ -9915,6 +9964,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         tip.style.left = `${Math.min(Math.max(px + 12, 0), box.width - 190)}px`;
       });
     });
+    if (svg.tcBound) return;
+    svg.tcBound = true;
     svg.addEventListener('mouseleave', () => { tip.classList.add('hidden'); cross.setAttribute('visibility', 'hidden'); });
   }
 
