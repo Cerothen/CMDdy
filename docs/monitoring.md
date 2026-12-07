@@ -111,6 +111,18 @@ period you choose. Hosts and routes can choose what they record.
 
 ![Request history](screenshots/request-history.png)
 
+## Logs
+
+The **Logs** page has three tabs:
+
+- **Audit Log**: who changed what, sign-ins, key and Caddyfile exports (the old Audit Log page; `#/audit` still opens it).
+- **Caddy Logs**: the last 5,000 lines from Caddy and the supervisor, live.
+- **Tunnel Logs**: the SSH tunnel's own messages and the SSH client's output, live. The lines are also written to
+  `tunnel/tunnel.log` in the data folder (rotated to `tunnel.log.1` at 5 MB), so they survive a restart.
+
+Caddy and tunnel logs share the same view: filter by lowest level, type or text (`/regex/` works), pause
+**Live**, and **Download** what is shown.
+
 ## Statistics API
 
 Statistics are part of the CMDdy API at `/api/stats` (and `/api/stats/metrics` in **Prometheus** text

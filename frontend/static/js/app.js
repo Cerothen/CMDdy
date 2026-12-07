@@ -201,7 +201,7 @@
   // Which permission feature each page belongs to.
   const ROUTE_FEATURE = {
     dashboard: 'dashboard', sites: 'hosts', templates: 'hosts', access: 'access', threats: 'threats', tls: 'tls', certs: 'certs',
-    settings: 'settings', monitoring: 'settings', build: 'build', logs: 'logs', requests: 'requests', audit: 'audit',
+    settings: 'settings', monitoring: 'settings', build: 'build', logs: 'logs', requests: 'requests',
   };
   // featLevel returns none, view or edit for a feature, from the server's effective permissions.
   const featLevel = (f) => {
@@ -584,7 +584,7 @@
   // it holds row actions (sticky, opaque), addresses and hashes use a monospace font
   // (fingerprints get a copy button), and long tables get a search box in a toolbar.
   const MONO_RE = /^(?:\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?(?::\d{1,5})?|[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?:\/\d{1,3})?|(?:[0-9A-F]{2}:){15,}[0-9A-F]{2}|[0-9a-f]{40,64})$/i;
-  const TABLE_SKIP_ROUTES = ['sites', 'requests', 'audit', 'logs'];
+  const TABLE_SKIP_ROUTES = ['sites', 'requests', 'logs'];
   const pendingTables = new Set();
   function enhanceTables(root) {
     if (TABLE_SKIP_ROUTES.includes(state.currentRoute)) return;
@@ -2567,7 +2567,6 @@
     certs: 'Certificates & TLS',
     build: 'Build Center',
     users: 'Users & Permissions',
-    audit: 'Audit Log',
     help: 'Help',
   };
   const routeAliases = { 'forward-auth': 'access', plugins: 'build' };
@@ -2688,6 +2687,7 @@
     if (!f || featLevel(f) !== 'none') return true;
     if (route === 'threats' && hasFlag('unban')) return true;
     if (route === 'access' && hasFlag('basic_auth_inline')) return true;
+    if (route === 'logs' && featLevel('audit') !== 'none') return true;
     return false;
   }
 
@@ -2715,6 +2715,7 @@
     // Pages and settings tabs that moved into a category page.
     let moved = '';
     if (clean === 'tls') moved = 'certs/acme';
+    else if (clean === 'audit') moved = 'logs/audit';
     else if (clean === 'settings' && SETTINGS_TAB_HOME[state.subRoute]) moved = SETTINGS_TAB_HOME[state.subRoute];
     if (moved) {
       [clean, state.subRoute] = moved.split('/');
@@ -2756,7 +2757,6 @@
       case 'requests': renderRequests(); break;
       case 'build': renderPlugins(); break;
       case 'users': renderUsers(); break;
-      case 'audit': renderAudit(); break;
       case 'help': renderHelp(); break;
       case 'account': renderAccount(); break;
       case 'templates': renderTemplates(); break;
@@ -9342,9 +9342,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Logs page ==========
-  let logsPageES = null;
+  let logsPageStop = null;
   function closeLogsPageStream() {
-    if (logsPageES) { logsPageES.close(); logsPageES = null; }
+    if (logsPageStop) { logsPageStop(); logsPageStop = null; }
   }
   function parseLogLine(line) {
     const c = line.content || '';
@@ -9379,22 +9379,101 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return 'info';
   }
 
-  async function renderLogs() {
+  // The Logs page: Audit Log, Caddy Logs and Tunnel Logs tabs.
+  const LOG_TABS = [['audit', 'Audit Log', 'audit'], ['caddy', 'Caddy Logs', 'logs'], ['tunnel', 'Tunnel Logs', 'logs']];
+  function renderLogs() {
     const main = document.getElementById('main-content');
+    const tabs = LOG_TABS.filter((t) => featLevel(t[2]) !== 'none');
+    main.innerHTML = `<div class="tabs settings-tabs" id="logs-tabs">${tabs.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}<a class="cat-help" href="#/help/docs/monitoring.md#logs" title="Open the built-in help for this page">&#10067; Help</a></div>
+      <div id="logs-pane"></div>`;
+    const setTab = (k) => {
+      const tab = tabs.find((t) => t[0] === k) || tabs[0];
+      if (!tab) return;
+      closeLogsPageStream();
+      main.querySelectorAll('#logs-tabs .tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab[0]));
+      localStorage.setItem('cmddy_logs_tab', tab[0]);
+      if (window.location.hash !== `#/logs/${tab[0]}`) window.history.replaceState(null, '', `#/logs/${tab[0]}`);
+      const pane = document.getElementById('logs-pane');
+      pane.dataset.tab = tab[0];
+      if (tab[0] === 'audit') renderAudit(pane);
+      else if (tab[0] === 'tunnel') renderTunnelLogs(pane);
+      else renderCaddyLogs(pane);
+    };
+    main.querySelectorAll('#logs-tabs .tab-btn').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+    setTab(state.subRoute || localStorage.getItem('cmddy_logs_tab') || (tabs[0] && tabs[0][0]));
+  }
+
+  async function renderCaddyLogs(pane) {
     const hosts = await API.get('/api/hosts').catch(() => []);
+    if (!pane.isConnected || pane.dataset.tab !== 'caddy') return;
     const names = new Set();
     (hosts || []).forEach((h) => String(h.hostnames || '').split(/[\s,]+/).filter(Boolean).forEach((n) => names.add(n.replace(/^https?:\/\//, '').replace(/[:/].*$/, '').toLowerCase())));
-    main.innerHTML = `
+    logViewer(pane, {
+      title: 'Caddy Logs',
+      desc: 'The last 5,000 lines from Caddy and the supervisor, live. Filters apply as you type; Download saves what is shown.',
+      hosts: [...names].sort(),
+      kinds: [['', 'All'], ['noadmin', 'All but admin API chatter'], ['access', 'Access log (requests)'], ['caddy', 'Caddy messages'], ['supervisor', 'Supervisor']],
+      kind: 'noadmin',
+      file: 'caddy-logs',
+      load: async () => ((await API.get('/api/caddy/logs?last=5000')) || []).map(parseLogLine),
+      live: (push) => {
+        const es = new EventSource('/api/caddy/logs/stream');
+        es.onmessage = (evt) => { try { push([parseLogLine(JSON.parse(evt.data))]); } catch { /* skip */ } };
+        return () => es.close();
+      },
+    });
+  }
+
+  // parseTunnelLine turns a tunnel log line into the viewer's shape: lines the manager
+  // writes start with [tunnel]; the rest come from the SSH client.
+  function parseTunnelLine(l) {
+    const t = String(l.text || '');
+    let level = 'info';
+    if (/\b(error|failed|fatal|denied|refused|not allowed|unreachable)\b/i.test(t)) level = 'error';
+    else if (/\b(warn(ing)?|disconnected|reconnecting|above|timed? ?out|waiting)\b/i.test(t)) level = 'warn';
+    return { time: l.time, stream: 'tunnel', raw: t, level, logger: '', msg: t, host: '', kind: t.startsWith('[tunnel]') ? 'manager' : 'ssh' };
+  }
+  function renderTunnelLogs(pane) {
+    let last = '';
+    const fetchLines = async (q) => {
+      const r = await API.get(`/api/settings/tunnel/logs?${q}`);
+      const ls = (r && r.lines) || [];
+      if (ls.length) last = ls[ls.length - 1].time;
+      return ls.map(parseTunnelLine);
+    };
+    logViewer(pane, {
+      title: 'Tunnel Logs',
+      desc: 'The last 5,000 lines from the SSH tunnel, live. The log is kept in tunnel/tunnel.log in the data folder.',
+      kinds: [['', 'All'], ['manager', 'Tunnel manager'], ['ssh', 'SSH client']],
+      kind: '',
+      file: 'tunnel-logs',
+      load: () => fetchLines('last=5000'),
+      live: (push) => {
+        let busy = false;
+        const t = setInterval(async () => {
+          if (busy) return;
+          busy = true;
+          try { const add = await fetchLines(last ? `since=${encodeURIComponent(last)}&last=5000` : 'last=5000'); if (add.length) push(add); } catch { /* retry next tick */ }
+          busy = false;
+        }, 3000);
+        return () => clearInterval(t);
+      },
+    });
+  }
+
+  // logViewer draws a filterable, live log view (Caddy and tunnel logs share it).
+  async function logViewer(pane, o) {
+    pane.innerHTML = `
       <div class="card">
-        <div class="card-header"><div><h3>Caddy Logs</h3>
-          <p class="muted">The last 5,000 lines from Caddy and the supervisor, live. Filters apply as you type; Download saves what is shown.</p></div>
+        <div class="card-header"><div><h3>${esc(o.title)}</h3>
+          <p class="muted">${esc(o.desc)}</p></div>
           <div class="btn-row"><label class="toggle-label"><input type="checkbox" id="lg-live" checked> Live</label>
             <label class="toggle-label"><input type="checkbox" id="lg-scroll" checked> Auto-Scroll</label>
             <button type="button" id="lg-dl" class="btn btn-secondary btn-sm">Download</button></div></div>
         <div class="form-row logs-filters">
-          <div class="form-group"><label>Host</label><select id="lg-host" data-search>${opt('', 'All hosts', '')}${[...names].sort().map((n) => opt(n, n, '')).join('')}</select></div>
+          ${o.hosts ? `<div class="form-group"><label>Host</label><select id="lg-host" data-search>${opt('', 'All hosts', '')}${o.hosts.map((n) => opt(n, n, '')).join('')}</select></div>` : ''}
           <div class="form-group"><label>Lowest Level</label><select id="lg-level">${opt('debug', 'Everything', 'info')}${opt('info', 'Info and above', 'info')}${opt('warn', 'Warnings and errors', 'info')}${opt('error', 'Errors only', 'info')}</select></div>
-          <div class="form-group"><label>Type</label><select id="lg-kind">${opt('', 'All', 'noadmin')}${opt('noadmin', 'All but admin API chatter', 'noadmin')}${opt('access', 'Access log (requests)', 'noadmin')}${opt('caddy', 'Caddy messages', 'noadmin')}${opt('supervisor', 'Supervisor', 'noadmin')}</select></div>
+          <div class="form-group"><label>Type</label><select id="lg-kind">${o.kinds.map(([v, l]) => opt(v, l, o.kind)).join('')}</select></div>
           <div class="form-group lg-text"><label>Contains</label><input type="search" id="lg-text" placeholder="text, IP, path or /regex/"></div>
         </div>
         <p class="muted small" id="lg-count"></p>
@@ -9404,27 +9483,27 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const view = document.getElementById('lg-view');
     const $v = (id) => document.getElementById(id);
     const matcher = () => {
-      const host = $v('lg-host').value;
+      const host = $v('lg-host') ? $v('lg-host').value : '';
       const min = LEVEL_RANK[$v('lg-level').value] ?? 1;
       const kind = $v('lg-kind').value;
       const raw = $v('lg-text').value.trim();
       let re = null;
       if (/^\/.+\/[a-z]*$/.test(raw)) { try { const i = raw.lastIndexOf('/'); re = new RegExp(raw.slice(1, i), raw.slice(i + 1) || 'i'); } catch { re = null; } }
       const text = raw.toLowerCase();
-      return (o) => {
-        if (host && o.host !== host && !o.raw.includes(`"${host}`)) return false;
-        if ((LEVEL_RANK[o.level] ?? 1) < min) return false;
-        if (kind === 'noadmin' && o.kind === 'admin') return false;
-        if (kind && kind !== 'noadmin' && o.kind !== kind) return false;
-        if (re) return re.test(o.raw);
-        if (text && !o.raw.toLowerCase().includes(text) && !o.msg.toLowerCase().includes(text)) return false;
+      return (l) => {
+        if (host && l.host !== host && !l.raw.includes(`"${host}`)) return false;
+        if ((LEVEL_RANK[l.level] ?? 1) < min) return false;
+        if (kind === 'noadmin' && l.kind === 'admin') return false;
+        if (kind && kind !== 'noadmin' && l.kind !== kind) return false;
+        if (re) return re.test(l.raw);
+        if (text && !l.raw.toLowerCase().includes(text) && !l.msg.toLowerCase().includes(text)) return false;
         return true;
       };
     };
-    const rowHtml = (o) => {
-      const t = o.time ? new Date(o.time).toLocaleString() : '';
-      const lv = o.level === 'fatal' || o.level === 'panic' ? 'error' : o.level;
-      return `<div class="log-line log-lv-${esc(lv)}" title="${esc(o.raw)}"><span class="log-time">${esc(t)}</span><span class="log-level">${esc(o.level.toUpperCase())}</span>${o.host ? `<span class="log-host">${esc(o.host)}</span>` : ''}<span class="log-msg">${esc(o.logger ? `${o.logger}: ` : '')}${esc(o.msg)}</span></div>`;
+    const rowHtml = (l) => {
+      const t = l.time ? new Date(l.time).toLocaleString() : '';
+      const lv = l.level === 'fatal' || l.level === 'panic' ? 'error' : l.level;
+      return `<div class="log-line log-lv-${esc(lv)}" title="${esc(l.raw)}"><span class="log-time">${esc(t)}</span><span class="log-level">${esc(l.level.toUpperCase())}</span>${l.host ? `<span class="log-host">${esc(l.host)}</span>` : ''}<span class="log-msg">${esc(l.logger ? `${l.logger}: ` : '')}${esc(l.msg)}</span></div>`;
     };
     const redraw = () => {
       const m = matcher();
@@ -9433,30 +9512,30 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       $v('lg-count').textContent = `${formatNum(shown.length)} of ${formatNum(lines.length)} lines${shown.length > 2000 ? ' (showing the newest 2,000; Download has all)' : ''}`;
       if ($v('lg-scroll').checked) view.scrollTop = view.scrollHeight;
     };
-    ['lg-host', 'lg-level', 'lg-kind'].forEach((id) => { $v(id).onchange = redraw; });
+    ['lg-host', 'lg-level', 'lg-kind'].forEach((id) => { if ($v(id)) $v(id).onchange = redraw; });
     let tmr = null;
     $v('lg-text').oninput = () => { window.clearTimeout(tmr); tmr = setTimeout(redraw, 200); };
     $v('lg-dl').onclick = () => {
       const m = matcher();
-      const txt = lines.filter(m).map((o) => `${o.time || ''} ${o.stream} ${o.raw}`).join('\n');
+      const txt = lines.filter(m).map((l) => `${l.time || ''} ${l.stream} ${l.raw}`).join('\n');
       const url = URL.createObjectURL(new window.Blob([txt + '\n'], { type: 'text/plain' }));
-      const a = document.createElement('a'); a.href = url; a.download = `caddy-logs-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`;
+      const a = document.createElement('a'); a.href = url; a.download = `${o.file}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     };
-    try { lines = ((await API.get('/api/caddy/logs?last=5000')) || []).map(parseLogLine); } catch (e) { view.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+    try { lines = await o.load(); } catch (e) { view.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
+    if (!view.isConnected) return;
     redraw();
     const startLive = () => {
       closeLogsPageStream();
-      logsPageES = new EventSource('/api/caddy/logs/stream');
       let pending = [];
       let flushT = null;
-      logsPageES.onmessage = (evt) => {
-        try { pending.push(parseLogLine(JSON.parse(evt.data))); } catch { return; }
+      logsPageStop = o.live((batch) => {
+        pending.push(...batch);
         if (flushT) return;
         flushT = setTimeout(() => {
           flushT = null;
-          if (!view.isConnected) return;
+          if (!view.isConnected) { closeLogsPageStream(); return; }
           const m = matcher();
           lines.push(...pending);
           if (lines.length > 5000) lines = lines.slice(-5000);
@@ -9470,7 +9549,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           $v('lg-count').textContent = `${formatNum(lines.filter(m).length)} of ${formatNum(lines.length)} lines`;
           if ($v('lg-scroll').checked) view.scrollTop = view.scrollHeight;
         }, 300);
-      };
+      });
     };
     $v('lg-live').onchange = (e) => { if (e.target.checked) startLive(); else closeLogsPageStream(); };
     startLive();
@@ -11668,8 +11747,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Audit Log ==========
-  async function renderAudit() {
-    const main = document.getElementById('main-content');
+  function renderAudit(main) {
     main.innerHTML = `
       <div class="card">
         <div class="card-header">

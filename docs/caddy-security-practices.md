@@ -85,7 +85,7 @@ tab), one per line.
 | Be told about certificate problems and crashes | **Monitoring & Alerts → Notifications** |
 | Keep request logs long enough to investigate | **Monitoring & Alerts → Request history** retention |
 | Keep configuration history and backups | **Settings → History & backup** |
-| Review who changed what | **Audit Log** |
+| Review who changed what | **Logs** → **Audit Log** |
 
 ## Related
 
