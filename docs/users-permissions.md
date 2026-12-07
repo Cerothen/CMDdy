@@ -51,7 +51,7 @@ The **API reference** tab on My account lists every endpoint with examples; the 
 
 ## Audit log
 
-Every change, sign-in, failed sign-in, key export and Caddyfile export is recorded on the **Audit Log** page with
+Every change, sign-in, failed sign-in, key export and Caddyfile export is recorded on the **Audit Log** tab of the **Logs** page with
 the user and time.
 
 ## Related

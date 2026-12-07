@@ -65,7 +65,7 @@ This page describes how it protects itself and what you should do. For advice ab
 
 ## Audit
 
-The **Audit Log** records changes, sign-ins, key and Caddyfile exports, and user management.
+The **Audit Log** tab of the **Logs** page records changes, sign-ins, key and Caddyfile exports, and user management.
 
 ## What you should do
 
