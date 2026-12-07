@@ -140,6 +140,29 @@ func TestTemplateCustomCodeAdminOnly(t *testing.T) {
 	if code, body := call(ed, "PUT", path, strings.Replace(withCode, `"name":"T"`, `"name":"Renamed"`, 1)); code != http.StatusOK {
 		t.Errorf("editor rename with unchanged code: %d %s", code, body)
 	}
+	// Applying a saved template with custom code is allowed; values filled into the code
+	// must be plain tokens.
+	vt := `{"kind":"host","name":"V","variables":[{"name":"hostname","label":"Hostname","required":true}],` +
+		`"body":{"name":"v","hostnames":"{{hostname}}","type":"custom","custom_config":"respond \"{{first_hostname}}\""}}`
+	code, body = call(admin, "POST", "/api/templates", vt)
+	if code != http.StatusOK {
+		t.Fatalf("admin template with variable: %d %s", code, body)
+	}
+	_ = json.Unmarshal([]byte(body), &tpl)
+	apply := "/api/templates/" + itoa(tpl.ID) + "/apply"
+	if code, body := call(ed, "POST", apply, `{"values":{"hostname":"ok.example.com"}}`); code >= 300 {
+		t.Errorf("editor apply template with code: %d %s", code, body)
+	}
+	for _, v := range []string{`x.example.com"
+}
+evil.example.com {
+	respond pwned
+`, "{env.X}"} {
+		vb, _ := json.Marshal(map[string]any{"values": map[string]string{"hostname": v}})
+		if code, body := call(ed, "POST", apply, string(vb)); code < 300 {
+			t.Errorf("editor apply with value %q in code: %d %s", v, code, body)
+		}
+	}
 	imp := `{"format":"cmddy-templates","version":1,"templates":[` + withCode + `]}`
 	if code, body := call(ed, "POST", "/api/templates/import", imp); code == http.StatusOK && !strings.Contains(body, "only admins") {
 		t.Errorf("editor template import with code: %d %s", code, body)
