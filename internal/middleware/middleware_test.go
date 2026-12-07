@@ -33,3 +33,16 @@ func TestCrossSite(t *testing.T) {
 		}
 	}
 }
+
+// Security: API tokens (even admin-scoped ones) can't change anyone's sign-in factors.
+func TestTokenForbiddenPathCoversUserTwoFactor(t *testing.T) {
+	for p, want := range map[string]bool{
+		"/api/users/7/2fa": true, "/api/users/2fa": true, "/api/me/2fa/disable": true, "/api/tokens": true,
+		"/api/users/7": false, "/api/users": false, "/api/me": false, "/api/hosts": false,
+	} {
+		r := httptest.NewRequest("DELETE", p, nil)
+		if got := TokenForbiddenPath(r); got != want {
+			t.Errorf("%s: got %v, want %v", p, got, want)
+		}
+	}
+}
