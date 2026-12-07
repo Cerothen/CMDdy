@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/database"
+	"github.com/Cerothen/CMDdy/internal/logfile"
 	"github.com/Cerothen/CMDdy/internal/models"
 )
 
@@ -34,6 +35,7 @@ type LogBuffer struct {
 	lines []LogLine
 	max   int
 	subs  map[string]chan LogLine
+	file  *logfile.Writer // nil or off: lines stay in memory only
 }
 
 // Add appends a log line to the ring buffer and broadcasts it to all subscribers.
@@ -44,6 +46,7 @@ func (lb *LogBuffer) Add(stream, content string) {
 		Content: content,
 	}
 
+	lb.file.Write(line.Time, stream+" "+content)
 	lb.mu.Lock()
 	lb.lines = append(lb.lines, line)
 	if len(lb.lines) > lb.max {
@@ -362,10 +365,17 @@ func NewSupervisor(caddyBin, adminAPI, dataDir string, db *database.DB) *Supervi
 		logBuffer: &LogBuffer{
 			max:  5000,
 			subs: make(map[string]chan LogLine),
+			file: logfile.New(filepath.Join(dataDir, "logs", "caddy.log")),
 		},
 		statsTracker: NewSiteStatsTracker(),
 	}
 }
+
+// SetFileLog turns writing Caddy's log to logs/caddy.log in the data folder on or off.
+func (s *Supervisor) SetFileLog(on bool) { s.logBuffer.file.SetEnabled(on) }
+
+// LogPath is the file Caddy's log is written to when SetFileLog is on.
+func (s *Supervisor) LogPath() string { return s.logBuffer.file.Path }
 
 // SetConfigSource sets where the configuration Caddy runs comes from (the last applied
 // Caddyfile, kept in the database). Caddy starts from a bootstrap Caddyfile on disk that

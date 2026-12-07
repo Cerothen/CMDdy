@@ -4,10 +4,24 @@ import (
 	"os"
 	"runtime"
 	"testing"
+
+	"github.com/Cerothen/CMDdy/internal/logfile"
 )
+
+func TestLogFileOffByDefault(t *testing.T) {
+	m := New(t.TempDir())
+	m.logf("x")
+	if _, err := os.Stat(m.LogPath()); !os.IsNotExist(err) {
+		t.Fatalf("log file written while off: %v", err)
+	}
+	if got := m.ReadLog(5); len(got) != 1 || got[0].Text != "x" {
+		t.Fatalf("ReadLog from memory = %+v", got)
+	}
+}
 
 func TestLogWrittenToFile(t *testing.T) {
 	m := New(t.TempDir())
+	m.SetFileLog(true)
 	m.logf("[tunnel] one")
 	m.logf("two\nlines")
 	got := m.ReadLog(10)
@@ -28,8 +42,9 @@ func TestLogWrittenToFile(t *testing.T) {
 
 func TestLogFileRotates(t *testing.T) {
 	m := New(t.TempDir())
+	m.SetFileLog(true)
 	m.logf("old")
-	if err := os.Truncate(m.LogPath(), LogFileMax+1); err != nil {
+	if err := os.Truncate(m.LogPath(), logfile.Max+1); err != nil {
 		t.Fatal(err)
 	}
 	m.logf("new")
