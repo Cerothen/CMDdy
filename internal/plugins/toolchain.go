@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Cerothen/CMDdy/internal/safehttp"
 )
 
 // xcaddyModule is used with `go run` when no xcaddy executable can be found.
@@ -290,7 +292,7 @@ func parseToolchainVersion(v, suffix string) (goVer, bool) {
 func (m *Manager) provisionGo(log io.Writer) (string, error) {
 	base := goProxyBase()
 	suffix := runtime.GOOS + "-" + runtime.GOARCH
-	client := &http.Client{Timeout: 15 * time.Minute}
+	client := safehttp.Client(15 * time.Minute)
 
 	fmt.Fprintf(log, "Looking up the latest Go toolchain on %s ...\n", base)
 	resp, err := client.Get(base + "/golang.org/toolchain/@v/list")
