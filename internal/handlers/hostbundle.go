@@ -161,8 +161,11 @@ func (h *Handler) importBundle(r *http.Request, b *hostBundle) (*importResult, e
 	if host.Type == models.HostTypeStatus {
 		return nil, fmt.Errorf("%s: the status page host isn't imported; enable Monitoring & Alerts > Status Page instead", host.Name)
 	}
-	if err := firstErr(normalizeHost(&host), h.checkHostRefs(&host)); err != nil {
+	if err := firstErr(normalizeHost(&host), h.checkHostRefs(&host), h.importCodeErr(r, &host, b.Routes)); err != nil {
 		return nil, fmt.Errorf("%s: %w", host.Name, err)
+	}
+	if len(b.CustomBlocks) > 0 && !h.isAdminReq(r) {
+		return nil, fmt.Errorf("%s: %w", host.Name, errCodeAdminOnly)
 	}
 	if !h.canEditHost(r, &host) {
 		return nil, fmt.Errorf("%s: you cannot create hosts with security tag %q", host.Name, host.SecurityTag)

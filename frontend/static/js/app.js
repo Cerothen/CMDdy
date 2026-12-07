@@ -4627,7 +4627,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>
       <div class="l4-crit" data-for="custom">
         <div class="form-group"><label>Raw caddy-l4 matcher lines (inside the named matcher)</label>
-          <textarea id="${prefix}-l4-custom" class="code-input" rows="4" placeholder="ssh&#10;remote_ip 10.0.0.0/8">${esc(o.l4_matcher === 'custom' ? (o.custom_config || '') : '')}</textarea></div>
+          <textarea id="${prefix}-l4-custom" class="code-input" rows="4" placeholder="ssh&#10;remote_ip 10.0.0.0/8" ${isAdmin() ? '' : 'disabled'}>${esc(o.l4_matcher === 'custom' ? (o.custom_config || '') : '')}</textarea></div>
       </div>
       <p class="muted small l4-crit" data-for="any">Every connection on this host's listen ports is proxied. Put more specific hosts or routes first.</p>`;
   }
@@ -5058,7 +5058,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <fieldset class="fieldset type-section" data-type="custom">
             <legend>Custom directives</legend>
             <div class="form-group"><label>Directives inside the site block</label>
-              <textarea id="h-custom-config" class="code-input" rows="8" placeholder="respond &quot;Hello&quot; 200">${esc(h.type === 'custom' ? h.custom_config : '')}</textarea></div>
+              <textarea id="h-custom-config" class="code-input" rows="8" placeholder="respond &quot;Hello&quot; 200" ${isAdmin() ? '' : 'disabled'}>${esc(h.type === 'custom' ? h.custom_config : '')}</textarea>
+              ${isAdmin() ? '' : '<p class="muted small">Only admins can change custom code.</p>'}</div>
           </fieldset>
 
           <fieldset class="fieldset type-section" data-type="status">
@@ -6005,7 +6006,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             </div>
           </fieldset>
           <fieldset class="fieldset rt-section" data-type="custom"><legend>Target</legend>
-            <div class="form-group"><label>Directives inside the handle block</label><textarea id="r-custom" class="code-input" rows="5">${esc(r.custom_config)}</textarea></div>
+            <div class="form-group"><label>Directives inside the handle block</label><textarea id="r-custom" class="code-input" rows="5" ${isAdmin() ? '' : 'disabled'}>${esc(r.custom_config)}</textarea>
+              ${isAdmin() ? '' : '<p class="muted small">Only admins can change custom code.</p>'}</div>
           </fieldset>
           <p class="muted small rt-section" data-type="inherit">Requests on this path go to the host's own target, as without the route. Use the route to give this path its own access control, threat blocking or monitoring.</p>
         </div>
@@ -6217,6 +6219,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!wrap) return;
     const routeID = opts.routeID || null;
     const reload = () => loadHostLines(hostID, editable, false, opts);
+    editable = editable && isAdmin(); // custom code is admin-only
     const showSrc = localStorage.getItem('cmddy_line_src') === '1';
     try {
       const [lines, blocks] = await Promise.all([

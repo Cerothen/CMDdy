@@ -94,6 +94,9 @@ func (h *Handler) parseImport(w http.ResponseWriter, r *http.Request) (*importRe
 				p.Error = "route " + rt.PathMatcher + ": " + err.Error()
 			}
 		}
+		if err := h.importCodeErr(r, &c.Host, c.Routes); err != nil && p.Error == "" {
+			p.Error = err.Error()
+		}
 		out = append(out, p)
 	}
 	if warns == nil {

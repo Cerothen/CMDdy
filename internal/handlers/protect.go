@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/Cerothen/CMDdy/internal/models"
@@ -59,4 +61,29 @@ func (h *Handler) checkRouteRefs(rt *models.Route) error {
 		return err
 	}
 	return h.checkCode(rt.CustomConfig, rt.ProxyHeaders.Custom, rt.ProxyHeaders.CustomDown, rt.ProxyHeaders.HostValue)
+}
+
+// errCodeAdminOnly: raw Caddyfile code can do anything Caddy can (serve files, proxy
+// anywhere, bypass access control), so only admins may add or change it.
+var errCodeAdminOnly = errors.New("only admins can add or change custom Caddyfile code")
+
+// codeChangeErr refuses a non-admin's change to custom code; unchanged code is kept.
+func (h *Handler) codeChangeErr(r *http.Request, old, new string) error {
+	if strings.TrimSpace(old) == strings.TrimSpace(new) || h.isAdminReq(r) {
+		return nil
+	}
+	return errCodeAdminOnly
+}
+
+// importCodeErr refuses imported hosts and routes with custom code from non-admins.
+func (h *Handler) importCodeErr(r *http.Request, host *models.Host, routes []models.Route) error {
+	if err := h.codeChangeErr(r, "", host.CustomConfig); err != nil {
+		return err
+	}
+	for i := range routes {
+		if err := h.codeChangeErr(r, "", routes[i].CustomConfig); err != nil {
+			return fmt.Errorf("route %s: %w", routes[i].PathMatcher, err)
+		}
+	}
+	return nil
 }
