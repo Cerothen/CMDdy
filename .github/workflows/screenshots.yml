@@ -54,7 +54,7 @@ jobs:
           nohup "$RUNNER_TEMP/cmddy" --config "$RUNNER_TEMP/config.yaml" --datadir "$RUNNER_TEMP/data" > "$RUNNER_TEMP/cmddy.log" 2>&1 &
           for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:18443/ && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/cmddy.log"; exit 1
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         id: pw
         with:
           path: ~/.cache/ms-playwright
