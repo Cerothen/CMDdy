@@ -91,6 +91,12 @@ Nextcloud, generic OIDC and more) and **authorization policies** you attach to h
 Without the plugin, **+ Add portal** and **+ Add policy** are disabled. A host that is set to use a policy
 **fails closed** (403) if the plugin is missing, so it is never left open by accident.
 
+Like the status page, every portal gets a linked **Sign-in portal** host on **Sites & Routes**. It serves the
+portal's sign-in page, and it can be switched off or given TLS, access, monitoring and request history settings
+like any other host. Changing its first hostname changes the portal's hostname (and the other way round).
+It can't be deleted or duplicated there; removing the portal removes the host. If another host already uses
+the portal's hostname, no linked host is made: add `authenticate with cmddy_portal_<id>` to that host instead.
+
 **Official documentation:** [AuthCrunch / caddy-security documentation](https://docs.authcrunch.com/)
 (portals, identity stores, OAuth/OIDC providers and authorization policies) and the
 [caddy-security repository](https://github.com/greenpau/caddy-security).

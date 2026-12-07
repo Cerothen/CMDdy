@@ -522,6 +522,11 @@ func (g *Generator) writeSecurityPortalSites(buf *strings.Builder, sc models.Sec
 	ports := append([]models.SecurityPortal{}, sc.Portals...)
 	sort.Slice(ports, func(i, j int) bool { return ports[i].ID < ports[j].ID })
 	for _, p := range ports {
+		if p.HostID != 0 {
+			if h, err := g.db.GetHost(p.HostID); err == nil && h != nil && h.Type == models.HostTypePortal {
+				continue // served by its host on Sites & Routes (when that host is enabled)
+			}
+		}
 		hn := strings.ToLower(strings.TrimSpace(p.Hostname))
 		if hn == "" || strings.TrimSpace(p.SigningKey) == "" {
 			continue
@@ -534,6 +539,23 @@ func (g *Generator) writeSecurityPortalSites(buf *strings.Builder, sc models.Sec
 		used[hn] = true
 		fmt.Fprintf(buf, "# caddy-security sign-in portal %q\n", sanitizeComment(p.Name))
 		buf.WriteString(hn + " {\n\tlog\n\troute {\n\t\tauthenticate with " + SecurityPortalName(p.ID) + "\n\t}\n}\n\n")
+	}
+}
+
+// writePortalHost serves the sign-in portal linked to a portal host.
+func (g *Generator) writePortalHost(buf *strings.Builder, host *models.Host, indent string) {
+	p := g.db.GetSecurityConfig().PortalOfHost(host.ID)
+	switch {
+	case p == nil:
+		buf.WriteString(indent + "respond \"This sign-in portal no longer exists.\" 404\n")
+	case !g.feat().Security:
+		g.noteMissing("security", hostLabel(host))
+		buf.WriteString(indent + "respond \"Sign-in is unavailable (caddy-security is not in this Caddy build)\" 503\n")
+	case strings.TrimSpace(p.SigningKey) == "":
+		buf.WriteString(indent + "respond \"This sign-in portal has no signing key.\" 503\n")
+	default:
+		fmt.Fprintf(buf, "%s# caddy-security sign-in portal %q\n", indent, sanitizeComment(p.Name))
+		buf.WriteString(indent + "route {\n" + indent + "\tauthenticate with " + SecurityPortalName(p.ID) + "\n" + indent + "}\n")
 	}
 }
 

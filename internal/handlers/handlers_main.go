@@ -122,6 +122,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		log.Printf("moving status page hosts onto the hosts: %v", err)
 	}
 	h.migrateStatusHost()
+	h.migratePortalHosts()
 	go h.sealSnapshots()
 	_ = db.RecordAppliedHosts(true)
 	h.setupTunnel()
@@ -1256,7 +1257,7 @@ func normalizeHost(host *models.Host) error {
 		host.RequestLog.Mode = ""
 	}
 	switch host.Type {
-	case "reverse_proxy", "static", "custom", "l4", models.HostTypeStatus:
+	case "reverse_proxy", "static", "custom", "l4", models.HostTypeStatus, models.HostTypePortal:
 	case "":
 		host.Type = "reverse_proxy"
 	default:
@@ -1350,6 +1351,10 @@ func (h *Handler) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "the status page host is created by enabling Monitoring & Alerts > Status Page")
 		return
 	}
+	if host.Type == models.HostTypePortal {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "a sign-in portal's host is created by adding the portal under Access Control > Sign-in portals")
+		return
+	}
 	if !h.canEditHost(r, &host) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you cannot create hosts with this security tag")
 		return
@@ -1424,8 +1429,8 @@ func (h *Handler) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 		updated.Upstreams = nil
 	}
 	updated.ID = id
-	if (existing.Type == models.HostTypeStatus) != (updated.Type == models.HostTypeStatus) {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "the status page host keeps its type; other hosts can't become one")
+	if (existing.Type != updated.Type) && (models.LinkedHostType(existing.Type) || models.LinkedHostType(updated.Type)) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "status page and sign-in portal hosts keep their type; other hosts can't become one")
 		return
 	}
 	if err := h.normalizeEndpoints(&updated); err != nil {
@@ -1462,6 +1467,9 @@ func (h *Handler) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 	if updated.Type == models.HostTypeStatus {
 		h.syncStatusFromHosts()
 	}
+	if updated.Type == models.HostTypePortal {
+		h.syncPortalFromHost(&updated)
+	}
 	saved, _ := h.db.GetHost(id)
 	if saved == nil {
 		saved = &updated
@@ -1477,6 +1485,10 @@ func (h *Handler) handleDeleteHost(w http.ResponseWriter, r *http.Request) {
 	}
 	host, ok := h.loadHostSection(w, r, id, "*")
 	if !ok {
+		return
+	}
+	if host.Type == models.HostTypePortal {
+		middleware.ErrorResponse(w, http.StatusBadRequest, errPortalHostDelete.Error())
 		return
 	}
 	if err := h.db.DeleteHost(id); err != nil {
@@ -1518,6 +1530,11 @@ func (h *Handler) handleRevertHost(w http.ResponseWriter, r *http.Request) {
 	if host.Type == models.HostTypeStatus {
 		h.syncStatusFromHosts()
 	}
+	if host.Type == models.HostTypePortal {
+		if hh, err := h.db.GetHost(host.ID); err == nil && hh != nil {
+			h.syncPortalFromHost(hh)
+		}
+	}
 	h.auditLog(r, "host_revert", fmt.Sprintf("Reverted unapplied changes of host %s", host.Name))
 	middleware.JSONResponse(w, http.StatusOK, reverted)
 }
@@ -1532,8 +1549,8 @@ func (h *Handler) handleDuplicateHost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if src.Type == models.HostTypeStatus {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "the status page host can't be duplicated")
+	if models.LinkedHostType(src.Type) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "status page and sign-in portal hosts can't be duplicated")
 		return
 	}
 	cp := *src
