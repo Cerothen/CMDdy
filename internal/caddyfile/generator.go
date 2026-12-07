@@ -1609,6 +1609,9 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 
 // routeMatcher is the matcher a route's handle block uses ("" = everything).
 func routeMatcher(route *models.Route) string {
+	if route.PathRegex && strings.TrimSpace(route.PathMatcher) != "" {
+		return fmt.Sprintf("@cmddy_rt_%d", route.ID)
+	}
 	matcher := strings.TrimSpace(route.PathMatcher)
 	if strip := route.StripPrefix; strip != "" && matcher == "" {
 		matcher = strings.TrimRight(strip, "/") + "*"
@@ -1660,6 +1663,10 @@ func (g *Generator) writeRouteBlock(buf *strings.Builder, host *models.Host, rou
 		strip = ""
 	}
 
+	if route.PathRegex && strings.TrimSpace(route.PathMatcher) != "" {
+		// A regular expression needs a named matcher (handle takes only path patterns inline).
+		fmt.Fprintf(buf, "%s%s path_regexp %s\n", indent, matcher, quoteIfNeeded(strings.TrimSpace(route.PathMatcher)))
+	}
 	buf.WriteString(indent)
 	if matcher != "" {
 		buf.WriteString(fmt.Sprintf("%s %s {\n", handleDirective, matcher))

@@ -34,3 +34,23 @@ func TestRouteLogTagBeforeHostAccessRules(t *testing.T) {
 }
 
 func itoaT(n int64) string { return strconv.FormatInt(n, 10) }
+
+// A route can match the path with a regular expression (a named path_regexp matcher).
+func TestRouteRegexMatcher(t *testing.T) {
+	g, _ := protectGen(t, "http://localhost:2019")
+	hid, err := g.db.CreateHost(&models.Host{Name: "R", Hostnames: "r.example.com", Type: "reverse_proxy", Enabled: true,
+		Port443: true, DestHost: "10.0.0.1", DestPort: "80"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := g.db.CreateRoute(&models.Route{HostID: hid, PathMatcher: `^/api/v[0-9]+/`, PathRegex: true, Type: "reverse_proxy",
+		DestHost: "10.0.0.2", DestPort: "80"})
+	out, err := g.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := itoaT(id)
+	if !strings.Contains(out, "@cmddy_rt_"+n+" path_regexp ^/api/v[0-9]+/\n") || !strings.Contains(out, "handle @cmddy_rt_"+n+" {") {
+		t.Fatalf("regex route not rendered as a named matcher:\n%s", out)
+	}
+}

@@ -34,6 +34,28 @@ The path uses Caddy's path matcher syntax:
 Each route becomes a `handle` (or `handle_path` when the prefix is stripped) block in the generated Caddyfile.
 Routes are written before the host's main handler, in list order.
 
+### Regular expressions
+
+Turn on **Regular Expression** under the path matcher to match the path with one regular expression instead
+of the patterns above. It is off by default. The expression uses Go's RE2 syntax (Caddy's `path_regexp`
+matcher) and is tested against the request path only, without the query string.
+
+| Expression | Matches |
+| --- | --- |
+| `^/api/v[0-9]+/` | `/api/v1/...`, `/api/v2/...` but not `/api/beta/` |
+| `^/_matrix/(federation\|key)/` | Matrix federation and key requests |
+| `\.(jpg\|png\|webp)$` | paths ending in one of those extensions |
+| `^/(?i)admin` | `/admin`, `/Admin`, `/ADMIN...` (case-insensitive) |
+
+Notes:
+
+- Without `^` and `$` the expression matches anywhere in the path: `admin` also matches `/foo/admin-tools`.
+- RE2 has no look-ahead, look-behind or back-references.
+- The route is written as a named matcher, for example `@cmddy_rt_12 path_regexp ^/api/v[0-9]+/` followed by
+  `handle @cmddy_rt_12 { ... }`.
+- **Strip prefix** removes a fixed prefix as usual; it isn't taken from the expression.
+- The request tester (Simulate a request) uses the same expression to pick the route.
+
 ## Inheriting from the host
 
 A route inherits its host's **Access Control** and **Threat Blocking** unless you give it its own. Choose

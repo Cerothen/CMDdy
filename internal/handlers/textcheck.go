@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -151,7 +152,7 @@ func validateRouteText(r *models.Route) error {
 		singleToken("health check target", r.Health.Target),
 		singleLine("health check expected text", r.Health.ExpectBody),
 		singleToken("health check expected status", r.Health.ExpectStatus),
-		tokensOf("path", r.PathMatcher),
+		pathMatcherText(r),
 		singleToken("target host", r.DestHost),
 		singleToken("target port", r.DestPort),
 		singleToken("strip prefix", r.StripPrefix),
@@ -197,6 +198,27 @@ func validateRouteText(r *models.Route) error {
 		if strings.HasPrefix(strings.TrimSpace(r.PathMatcher), "@") {
 			return fmt.Errorf("a route with its own access control needs a path, not a named matcher")
 		}
+	}
+	return nil
+}
+
+// pathMatcherText checks a route's path: path patterns, or one regular expression.
+func pathMatcherText(r *models.Route) error {
+	if r.Type == "l4" {
+		r.PathRegex = false
+	}
+	if !r.PathRegex {
+		return tokensOf("path", r.PathMatcher)
+	}
+	re := strings.TrimSpace(r.PathMatcher)
+	if re == "" {
+		return fmt.Errorf("enter the regular expression the path must match")
+	}
+	if err := singleLine("path regular expression", re); err != nil {
+		return err
+	}
+	if _, err := regexp.Compile(re); err != nil {
+		return fmt.Errorf("path regular expression: %v", err)
 	}
 	return nil
 }
