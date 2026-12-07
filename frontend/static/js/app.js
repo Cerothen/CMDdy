@@ -7082,7 +7082,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <div class="form-row">
           <div class="form-group"><label>${isNew ? 'Password' : 'New password'} <span class="muted small">(8+ characters${isNew ? '' : '; blank keeps the current one'})</span></label><input type="password" id="su-pass" autocomplete="new-password" ${isNew ? 'required minlength="8"' : ''}></div>
-          <div class="form-group"><label>Roles <button type="button" class="info-btn" data-info="Space separated" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="su-roles" class="mono" value="${esc(u ? u.roles.join(' ') : 'authp/user')}">
+          <div class="form-group"><label>Roles <button type="button" class="info-btn" data-info="One per line" aria-label="More information" aria-expanded="false">&#9432;</button></label><textarea id="su-roles" rows="3" class="lines-input code-input" placeholder="authp/user">${esc(u ? u.roles.join('\n') : 'authp/user')}</textarea>
             <p class="muted small">authp/admin can manage the portal; policies allow authp/admin and authp/user by default.</p></div>
         </div>
         <div class="modal-footer"><button type="button" class="btn btn-secondary" id="su-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Create account' : 'Save account'}</button></div>
@@ -7180,7 +7180,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Name</label><input type="text" id="spol-name" value="${esc(p.name)}" required placeholder="Family"></div>
           <div class="form-group"><label>Portal <button type="button" class="info-btn" data-info="Where visitors sign in." aria-label="More information" aria-expanded="false">&#9432;</button></label><select id="spol-portal" data-search>${portals.map((x) => opt(x.id, `${x.name} (${x.hostname})`, p.portal_id)).join('')}</select></div>
         </div>
-        <div class="form-group"><label>Allowed Roles <button type="button" class="info-btn" data-info="Space separated" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="spol-roles" class="mono" value="${esc(p.allow_roles || '')}" placeholder="authp/admin authp/user"></div>
+        <div class="form-group"><label>Allowed Roles <button type="button" class="info-btn" data-info="One per line" aria-label="More information" aria-expanded="false">&#9432;</button></label><textarea id="spol-roles" rows="3" class="lines-input code-input" placeholder="authp/admin&#10;authp/user">${esc(toLines(p.allow_roles, true))}</textarea></div>
         <label class="toggle-label block"><input type="checkbox" id="spol-bearer" ${checked(p.validate_bearer)}> Accept Bearer Tokens <button type="button" class="info-btn" data-info="Also accept tokens in the Authorization: Bearer header, for apps and scripts." aria-label="More information" aria-expanded="false">&#9432;</button></label>
         <label class="toggle-label block"><input type="checkbox" id="spol-inject" ${checked(p.inject_headers)}> Pass Signed-In User to Backend <button type="button" class="info-btn" data-info="Adds the X-Token-User-Name, X-Token-User-Email and X-Token-User-Roles headers." aria-label="More information" aria-expanded="false">&#9432;</button></label>
         <details ${p.extra ? 'open' : ''}><summary>Extra policy lines</summary><textarea id="spol-extra" class="code-input" rows="3" placeholder="acl rule {&#10;  comment allow guests&#10;  match role guest&#10;  allow&#10;}">${esc(p.extra || '')}</textarea></details>
@@ -7189,7 +7189,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     ov.$('#spol-cancel').onclick = ov.close;
     ov.$('#spol-form').onsubmit = async (e) => {
       e.preventDefault();
-      const out = { ...p, name: ov.$('#spol-name').value.trim(), portal_id: Number(ov.$('#spol-portal').value), allow_roles: ov.$('#spol-roles').value.trim(),
+      const out = { ...p, name: ov.$('#spol-name').value.trim(), portal_id: Number(ov.$('#spol-portal').value), allow_roles: ov.$('#spol-roles').value.split(/[\s,]+/).filter(Boolean).join(' '),
         validate_bearer: ov.$('#spol-bearer').checked, inject_headers: ov.$('#spol-inject').checked, extra: ov.$('#spol-extra').value };
       if (await onSave(out)) ov.close();
     };
