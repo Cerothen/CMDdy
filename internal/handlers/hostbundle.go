@@ -161,7 +161,7 @@ func (h *Handler) importBundle(r *http.Request, b *hostBundle) (*importResult, e
 	if host.Type == models.HostTypeStatus {
 		return nil, fmt.Errorf("%s: the status page host isn't imported; enable Monitoring & Alerts > Status Page instead", host.Name)
 	}
-	if err := normalizeHost(&host); err != nil {
+	if err := firstErr(normalizeHost(&host), h.checkHostRefs(&host)); err != nil {
 		return nil, fmt.Errorf("%s: %w", host.Name, err)
 	}
 	if !h.canEditHost(r, &host) {
@@ -431,7 +431,7 @@ func (h *Handler) importBundle(r *http.Request, b *hostBundle) (*importResult, e
 				res.Warnings = append(res.Warnings, fmt.Sprintf("route %s was turned off: its own %s is not on this server; check its Access Control tab", rt.PathMatcher, lost))
 			}
 		}
-		if err := firstErr(validateRouteText(&rt), normalizeRouteAccess(&rt)); err != nil {
+		if err := firstErr(validateRouteText(&rt), h.checkRouteRefs(&rt), normalizeRouteAccess(&rt)); err != nil {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("route %s was not imported: %v", rt.PathMatcher, err))
 			continue
 		}
