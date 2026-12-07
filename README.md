@@ -676,7 +676,7 @@ the same categories, so a setting is in the same place globally and per host.
 | **Settings** | Caddy, HTTPS & unknown hosts, SSH tunnel, Web UI, Single sign-on, History & backup | Caddy process and ports, HTTPS upgrade, unknown-host page, the tunnel, the web interface certificate, SSO, configuration history and full backups |
 | **Build Center** | | Build Caddy with plugins, switch between builds |
 | **Users** | | Users, groups, roles and per-area permissions (admins) |
-| **Requests**, **Logs**, **Audit Log** | | Request history, live Caddy logs, the audit trail |
+| **Requests**, **Logs** | | Request history; the audit trail, live Caddy logs and tunnel logs |
 | **Help** | | The built-in documentation viewer (the files in [docs](docs/index.md)) |
 | **My account** (lock icon) | Sign-in security, API tokens, API reference | Two-factor sign-in, passkeys, language, personal API tokens and the REST API reference |
 

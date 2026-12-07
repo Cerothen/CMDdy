@@ -82,7 +82,7 @@ Passkeys need the web interface opened by a hostname over HTTPS, not by an IP ad
 
 ## Where are the logs?
 
-The **Logs** page shows the last 5,000 Caddy and supervisor lines live. On Linux also `journalctl -u cmddy`.
+The **Caddy Logs** tab of the **Logs** page shows the last 5,000 Caddy and supervisor lines live; **Tunnel Logs** shows the SSH tunnel. On Linux also `journalctl -u cmddy`.
 
 ## Related
 

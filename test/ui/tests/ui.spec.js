@@ -677,3 +677,20 @@ test('a row menu on Sites & Routes stays open across background refreshes', asyn
   await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('logs page has Audit, Caddy and Tunnel tabs; #/audit opens the audit tab', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/audit');
+  await expect(page).toHaveURL(/#\/logs\/audit$/);
+  const tabs = page.locator('#logs-tabs .tab-btn');
+  await expect(tabs).toHaveText(['Audit Log', 'Caddy Logs', 'Tunnel Logs']);
+  await expect(page.locator('#audit-body')).toBeVisible();
+  await page.click('#logs-tabs .tab-btn[data-tab=tunnel]');
+  await expect(page.locator('#logs-pane h3')).toHaveText('Tunnel Logs');
+  await expect(page.locator('#lg-count')).not.toBeEmpty();
+  await page.click('#logs-tabs .tab-btn[data-tab=caddy]');
+  await expect(page.locator('#logs-pane h3')).toHaveText('Caddy Logs');
+  await expect(page.locator('a.nav-link[data-route=audit]')).toHaveCount(0);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
