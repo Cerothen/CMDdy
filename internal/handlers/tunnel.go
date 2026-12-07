@@ -113,6 +113,32 @@ func toTunnelBucket(b hoststats.Bucket) tunnelBucket {
 	return tb
 }
 
+// handleTunnelLogs returns the last lines of the tunnel's log file (?last=N, at most
+// 5000), or only those after ?since=<RFC3339 time>.
+func (h *Handler) handleTunnelLogs(w http.ResponseWriter, r *http.Request) {
+	n := 1000
+	if v, err := strconv.Atoi(r.URL.Query().Get("last")); err == nil && v > 0 {
+		n = min(v, 5000)
+	}
+	lines := h.tunnel.ReadLog(n)
+	if v := r.URL.Query().Get("since"); v != "" {
+		since, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			middleware.ErrorResponse(w, http.StatusBadRequest, "invalid since")
+			return
+		}
+		i := 0
+		for i < len(lines) && !lines[i].Time.After(since) {
+			i++
+		}
+		lines = lines[i:]
+	}
+	if lines == nil {
+		lines = []tunnel.LogLine{}
+	}
+	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{"lines": lines})
+}
+
 // handleTunnelHistory returns the tunnel's long-term history: traffic, connections,
 // round trips and connected time, for the whole tunnel or one forwarded port.
 func (h *Handler) handleTunnelHistory(w http.ResponseWriter, r *http.Request) {
