@@ -3767,6 +3767,35 @@
     regexp: 'Regex byte matching', custom: 'Custom matcher (raw caddy-l4)',
   };
 
+  // hostConflicts maps a host id to the names of the other enabled HTTP hosts that claim one
+  // of its hostnames on a shared port (Caddy can't load two site blocks for the same address).
+  function hostConflicts(hosts) {
+    const owners = new Map();
+    (hosts || []).filter((h) => h.enabled && h.type !== 'l4').forEach((h) => {
+      const names = String(h.hostnames || '').split(/[\s,]+/).filter(Boolean).map((n) => n.replace(/^https?:\/\//i, '').replace(/[/].*$/, '').replace(/:\d+$/, '').toLowerCase());
+      const ports = hostPorts(h).map((p) => String(p).replace(/^[a-z+]+:/i, '').replace(/^:/, ''));
+      (names.length ? names : ['']).forEach((n) => ports.forEach((p) => {
+        const k = `${n}|${p}`;
+        if (!owners.has(k)) owners.set(k, new Set());
+        owners.get(k).add(h);
+      }));
+    });
+    const out = new Map();
+    owners.forEach((set) => {
+      if (set.size < 2) return;
+      set.forEach((h) => {
+        if (!out.has(h.id)) out.set(h.id, new Set());
+        set.forEach((o) => { if (o !== h) out.get(h.id).add(o.name); });
+      });
+    });
+    return out;
+  }
+  function conflictBadge(names) {
+    if (!names || !names.size) return '';
+    const tip = `Conflicts with ${[...names].join(', ')}: they use the same hostname on the same port.`;
+    return ` <span class="badge badge-danger host-conflict" title="${esc(tip)}" aria-label="${esc(tip)}" tabindex="0">CONFLICT</span>`;
+  }
+
   function hostPorts(h) {
     const ports = [];
     const mp = mainPorts();
@@ -4176,6 +4205,7 @@
     };
     // Group heads fold their hosts away (remembered per group, like fold cards).
     const groupHead = (g, title, sub) => `<div class="site-group-head" data-group="${g}"><button type="button" class="group-fold" aria-expanded="true"><span class="fold-chev" aria-hidden="true">&#9662;</span> <strong>${title}</strong> <span class="badge badge-muted group-count"></span></button> ${sub}</div>`;
+    const conflicts = hostConflicts(hosts);
     const cardHtml = (h, idx, live) => {
       const head = !grouped || (idx > 0 && isL4Host(hosts[idx - 1]) === isL4Host(h)) ? '' : (isL4Host(h)
         ? groupHead('l4', 'Layer 4 (TCP/UDP)', '<span class="muted small">Matched first on every port they share with HTTP sites; unmatched connections continue to the HTTP(S) hosts below.</span>')
@@ -4186,7 +4216,7 @@
              data-search="${esc(search)}" data-feats="${esc(hostFeatureKeys(h).join(' '))}" style="${h.color ? `--host-color:${esc(h.color)}` : ''}" ${h.can_edit ? 'draggable="true"' : ''}>
           ${h.can_edit ? `<input type="checkbox" class="bulk-sel" data-id="${h.id}" title="Select for bulk actions" ${live ? checked(state.selectedHosts.has(h.id)) : ''}><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>` : '<span class="drag-spacer"></span>'}
           <div class="site-info">
-            <div class="site-title"><span class="order-num">${idx + 1}</span><span class="site-name">${esc(h.name)}</span>${hostBadges(h, show)}<span class="site-live-health">${live ? liveHealth(h) : ''}</span></div>
+            <div class="site-title"><span class="order-num">${idx + 1}</span><span class="site-name">${esc(h.name)}</span>${conflictBadge(conflicts.get(h.id))}${hostBadges(h, show)}<span class="site-live-health">${live ? liveHealth(h) : ''}</span></div>
             <div class="site-meta">
               <span class="mono site-hosts">${h.type !== 'l4' && h.hostnames ? String(h.hostnames).split(/[\s,]+/).filter(Boolean).map((n) => (n.includes('*') ? esc(n) : siteLinkHtml({ ...h, hostnames: n }, esc(n)))).join(', ') : esc(h.hostnames || (h.type === 'l4' ? '(any)' : ':80'))}</span>
               ${show.ports ? `<span class="site-ports">Ports: ${esc(hostPorts(h).join(', ') || 'default')}</span>` : ''}
