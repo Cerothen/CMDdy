@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -307,6 +308,9 @@ func (h *Handler) handleSaveTemplate(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if req.FromHostID != 0 || req.FromRouteID != 0 {
+		prevCode = templateCode(t.Body) // copied from a saved host or route, not written here
+	}
 	if err := h.codeChangeErr(r, prevCode, templateCode(t.Body)); err != nil {
 		middleware.ErrorResponse(w, http.StatusForbidden, err.Error())
 		return
@@ -501,11 +505,32 @@ func (h *Handler) handleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "the template body is not valid JSON")
 		return
 	}
+	if !h.isAdminReq(r) {
+		if err := templateValuesErr(t.Body, values); err != nil {
+			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	body = fillTemplate(body, values)
 	var missing []string
 	refsToIDs(body, h.loadRefs(), &missing)
 	m, _ := body.(map[string]interface{})
 	stripState(m)
+	// The custom code this template brings, as filled in: allowed for this apply only.
+	allowedCode := map[string]bool{}
+	if filled, err := json.Marshal(m); err == nil {
+		var b struct {
+			CustomConfig string `json:"custom_config"`
+			Routes       []struct {
+				CustomConfig string `json:"custom_config"`
+			} `json:"routes"`
+		}
+		_ = json.Unmarshal(filled, &b)
+		allowedCode[strings.TrimSpace(b.CustomConfig)] = true
+		for _, rt := range b.Routes {
+			allowedCode[strings.TrimSpace(rt.CustomConfig)] = true
+		}
+	}
 	var routes []interface{}
 	if t.Kind == "host" {
 		routes, _ = m["routes"].([]interface{})
@@ -516,7 +541,7 @@ func (h *Handler) handleApplyTemplate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		r2 := r.Clone(r.Context())
+		r2 := r.Clone(context.WithValue(r.Context(), templateCodeKey{}, allowedCode))
 		r2.Method = http.MethodPost
 		r2.URL.Path = path
 		r2.Body = io.NopCloser(bytes.NewReader(b))

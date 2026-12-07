@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/Cerothen/CMDdy/internal/models"
@@ -73,7 +74,30 @@ func (h *Handler) codeChangeErr(r *http.Request, old, new string) error {
 	if strings.TrimSpace(old) == strings.TrimSpace(new) || h.isAdminReq(r) {
 		return nil
 	}
+	// Applying a saved template: its code (filled with checked values) may be used as is.
+	if ok, _ := r.Context().Value(templateCodeKey{}).(map[string]bool); ok[strings.TrimSpace(new)] {
+		return nil
+	}
 	return errCodeAdminOnly
+}
+
+// templateCodeKey marks a request made while applying a template; the value is the set
+// of custom code texts the template carries.
+type templateCodeKey struct{}
+
+// safeCodeValue limits what a non-admin may fill into a template's custom code: one
+// token without quotes, braces, spaces or escapes, so it can't add directives.
+var safeCodeValue = regexp.MustCompile(`^[A-Za-z0-9._:/*@+=,~%-]*$`)
+
+// templateValuesErr checks the values a non-admin fills into a template's custom code.
+func templateValuesErr(body []byte, values map[string]string) error {
+	code := templateCode(body)
+	for name, v := range values {
+		if strings.Contains(code, "{{"+name+"}}") && !safeCodeValue.MatchString(v) {
+			return fmt.Errorf("%s is used in this template's custom code, so it may only contain letters, digits and . _ : / * @ + = , ~ %% -", name)
+		}
+	}
+	return nil
 }
 
 // importCodeErr refuses imported hosts and routes with custom code from non-admins.
