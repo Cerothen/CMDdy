@@ -59,6 +59,8 @@ func buildScenario(t *testing.T) (*database.DB, *Generator, string) {
 	_, _ = db.CreateRoute(&models.Route{HostID: app, PathMatcher: "/api/*", Type: "reverse_proxy", DestScheme: "https", DestHost: "10.0.0.5", DestPort: "8443",
 		ProxyHeaders: models.ProxyHeaders{TLSInsecureSkipVerify: true, XForwardedPref: true}, StripPrefix: "/api", SortOrder: 0})
 	_, _ = db.CreateRoute(&models.Route{HostID: app, PathMatcher: "/static/*", Type: "static", RootDir: "C:/My Sites/static", BrowseEnabled: true, SortOrder: 1})
+	_, _ = db.CreateRoute(&models.Route{HostID: app, PathMatcher: `^/_matrix/(federation|key)/v[0-9]+/.*$`, PathRegex: true, Type: "reverse_proxy",
+		DestHost: "10.0.0.6", DestPort: "8008", RequestLog: models.HostRequestLog{Mode: "off"}, SortOrder: 2})
 
 	mk(models.Host{Name: "Media", Hostnames: "media.example.com", Type: "reverse_proxy", CustomPorts: "8443", ForceHTTPS: true,
 		DestHost: "192.168.1.10", DestPort: "8096", TLSMode: "internal", TLSProtocols: "tls1.3",

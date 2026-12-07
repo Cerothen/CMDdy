@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -259,6 +260,12 @@ func (h *Handler) matchRoute(host *models.Host, path string) (*models.Route, str
 			m = strings.TrimRight(rt.StripPrefix, "/") + "*"
 		}
 		if m == "" {
+			continue
+		}
+		if rt.PathRegex {
+			if re, err := regexp.Compile(m); err == nil && re.MatchString(path) {
+				return rt, m
+			}
 			continue
 		}
 		if ok, _ := pathMatches(path, splitTokens(m)); ok {

@@ -284,6 +284,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `id` | int | — | Bundle-local; used only by `custom_blocks[].route_id`. Reset on import. |
 | `host_id` | int | — | Ignored (set to the new host). |
 | `path_matcher` | string | `""` | Caddy path matcher(s), space/comma separated tokens, e.g. `/api/*`, `/grafana /grafana/*`, `*.php`. May be a named matcher like `@websockets` defined in host custom code (not allowed with `access_override`). Empty + `strip_prefix` → matcher becomes `<strip_prefix>*`. Empty and no prefix → matches everything. |
+| `path_regex` | bool | `false` | `path_matcher` is one regular expression (RE2, Caddy's `path_regexp`) matched against the path, e.g. `^/api/v[0-9]+/`. Must compile; ignored for L4 routes. See [Routes](routes.md#regular-expressions). |
 | `type` | string | **must set** | `reverse_proxy`, `static`, `custom` (HTTP hosts); `l4` (L4 hosts). An empty type renders an empty handler — always set it. |
 | `disabled` | bool | false | Kept but left out of the Caddyfile. |
 | `sort_order` | int | 0 | Evaluation order (ascending). Give each route a distinct increasing value. |

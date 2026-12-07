@@ -5968,7 +5968,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="general">
           <fieldset class="fieldset"><legend>Match</legend>
             <div class="form-row">
-              <div class="form-group"><label>Path matcher</label><input type="text" id="r-path" value="${esc(r.path_matcher)}" placeholder="/api/*"></div>
+              <div class="form-group"><label>Path matcher</label><input type="text" id="r-path" value="${esc(r.path_matcher)}" placeholder="${r.path_regex ? '^/api/v[0-9]+/' : '/api/*'}">
+                <label class="toggle-label" title="Match the path with one regular expression (RE2 syntax, as Caddy's path_regexp) instead of path patterns"><input type="checkbox" id="r-path-regex" ${checked(r.path_regex)}> Regular Expression</label></div>
               <div class="form-group"><label>Route type</label>
                 <select id="r-type">${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, r.type)}${opt('static', TYPE_LABELS.static, r.type)}${opt('custom', 'Custom directives', r.type)}${opt('inherit', 'Inherit from host', r.type)}</select></div>
             </div>
@@ -6092,7 +6093,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         }
       }
       const payload = {
-        path_matcher: v('#r-path'), type: v('#r-type'), ...rUps.read(), load_balance: readLB(ov.el, 'rl'), health: rHealth,
+        path_matcher: v('#r-path'), path_regex: Boolean($('#r-path-regex')?.checked), type: v('#r-type'), ...rUps.read(), load_balance: readLB(ov.el, 'rl'), health: rHealth,
         strip_prefix: v('#r-strip'), prepend_prefix: v('#r-prepend'), websocket: Boolean($('#r-websocket')?.checked),
         proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
         custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
