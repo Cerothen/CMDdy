@@ -110,3 +110,20 @@ test('host list: one button clears the text and feature filters', async ({ page 
   await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('hosts sharing a hostname on a port get a CONFLICT badge naming the others', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const stamp = Date.now();
+  const hn = `dup-${stamp}.example.com`;
+  const a = (await api(page, 'POST', '/api/hosts', { name: `dup-a-${stamp}`, hostnames: hn, type: 'reverse_proxy', enabled: true, dest_host: '127.0.0.1', dest_port: '80' })).data.id;
+  const b = (await api(page, 'POST', '/api/hosts', { name: `dup-b-${stamp}`, hostnames: hn, type: 'reverse_proxy', enabled: true, dest_host: '127.0.0.1', dest_port: '81' })).data.id;
+  await page.goto('/#/sites');
+  const badge = (id) => page.locator(`.site-card[data-id="${id}"] .host-conflict`);
+  await expect(badge(a)).toHaveText('CONFLICT');
+  await expect(badge(a)).toHaveAttribute('title', new RegExp(`dup-b-${stamp}`));
+  await expect(badge(b)).toHaveAttribute('title', new RegExp(`dup-a-${stamp}`));
+  await api(page, 'DELETE', `/api/hosts/${a}`);
+  await api(page, 'DELETE', `/api/hosts/${b}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
