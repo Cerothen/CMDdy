@@ -6795,7 +6795,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   function openAccessListModal(list, onSaved) {
     const isNew = !list;
-    const a = list ? JSON.parse(JSON.stringify(list)) : { name: '', description: '', rules: [{ action: 'allow', type: 'lan', value: '', comment: '' }], default_action: 'deny', deny_action: '403', use_client_ip: false };
+    const a = list ? JSON.parse(JSON.stringify(list)) : { name: '', description: '', rules: [{ action: 'allow', type: 'lan', value: '', comment: '' }], default_action: 'deny', deny_action: '403', use_client_ip: true };
     const ov = openOverlay(isNew ? 'Add IP access list' : `Edit IP access list: ${esc(a.name)}`, `
       <form id="acl-form">
         <div class="form-row">
