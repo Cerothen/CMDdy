@@ -1281,6 +1281,7 @@ func (g *Generator) renderHostBaseMarked(host *models.Host, gs *models.GlobalSet
 	pushSrc(&buf, "CMDdy (keeps this host's rules in the listed order)")
 	buf.WriteString(in + "route {\n")
 	popSrc(&buf)
+	g.writeRouteLogTags(&buf, routes, ri)
 	buf.WriteString(pre.String())
 	for i := range routes {
 		pushSrc(&buf, routeLabel(hl, i, &routes[i]))
@@ -1606,15 +1607,54 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 	return buf.String(), nil
 }
 
+// routeMatcher is the matcher a route's handle block uses ("" = everything).
+func routeMatcher(route *models.Route) string {
+	matcher := strings.TrimSpace(route.PathMatcher)
+	if strip := route.StripPrefix; strip != "" && matcher == "" {
+		matcher = strings.TrimRight(strip, "/") + "*"
+	}
+	return matcher
+}
+
+// writeRouteLogTags tags requests for routes with their own request history choice
+// before the host's access rules run, so requests those rules reject (GeoIP, IP rules,
+// rate limits...) follow the route's choice too. Written last route first: for a path
+// several routes match, the first route's tag is the last one set, as in routing.
+func (g *Generator) writeRouteLogTags(buf *strings.Builder, routes []models.Route, indent string) {
+	var lines []string
+	for i := range routes {
+		rt := &routes[i]
+		if rt.RequestLog.Mode == "" || rt.ID <= 0 || rt.Disabled || rt.Type == "l4" {
+			continue
+		}
+		m := routeMatcher(rt)
+		var out string
+		switch {
+		case m == "":
+			out = fmt.Sprintf("%slog_append <cmddy_route %d\n", indent, rt.ID)
+		case strings.HasPrefix(m, "@"):
+			out = fmt.Sprintf("%slog_append %s <cmddy_route %d\n", indent, m, rt.ID)
+		default:
+			out = fmt.Sprintf("%s@cmddy_rl_%d path %s\n%slog_append @cmddy_rl_%d <cmddy_route %d\n", indent, rt.ID, m, indent, rt.ID, rt.ID)
+		}
+		lines = append([]string{out}, lines...)
+	}
+	if len(lines) == 0 {
+		return
+	}
+	pushSrc(buf, "CMDdy (request history choices of this host's routes)")
+	for _, l := range lines {
+		buf.WriteString(l)
+	}
+	popSrc(buf)
+}
+
 // writeRouteBlock writes one route as a handle block. pre (access rules) goes first
 // inside it; then the path is not stripped before them, so they see the full path.
 func (g *Generator) writeRouteBlock(buf *strings.Builder, host *models.Host, route *models.Route, indent, pre string) error {
 	handleDirective := "handle"
-	matcher := strings.TrimSpace(route.PathMatcher)
+	matcher := routeMatcher(route)
 	strip := route.StripPrefix
-	if strip != "" && matcher == "" {
-		matcher = strings.TrimRight(strip, "/") + "*"
-	}
 	if pre == "" && strip != "" && (matcher == strings.TrimRight(strip, "/")+"*" || matcher == strings.TrimRight(strip, "/")+"/*") {
 		handleDirective = "handle_path"
 		strip = ""
