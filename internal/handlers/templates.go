@@ -279,15 +279,18 @@ func (h *Handler) handleSaveTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := req.Template
+	prevCode := ""
 	if id, err := h.parseID(r); err == nil {
 		if id < 0 {
 			middleware.ErrorResponse(w, http.StatusBadRequest, "built-in templates can't be changed; save a copy")
 			return
 		}
-		if _, err := h.db.GetTemplate(id); err != nil {
+		old, err := h.db.GetTemplate(id)
+		if err != nil {
 			middleware.ErrorResponse(w, http.StatusNotFound, "template not found")
 			return
 		}
+		prevCode = templateCode(old.Body)
 		t.ID = id
 	} else {
 		t.ID = 0
@@ -302,6 +305,10 @@ func (h *Handler) handleSaveTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := validTemplate(&t); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.codeChangeErr(r, prevCode, templateCode(t.Body)); err != nil {
+		middleware.ErrorResponse(w, http.StatusForbidden, err.Error())
 		return
 	}
 	if err := h.db.SaveTemplate(&t); err != nil {
@@ -634,7 +641,7 @@ func (h *Handler) handleImportTemplates(w http.ResponseWriter, r *http.Request) 
 	var problems []string
 	for _, t := range f.Templates {
 		t.ID, t.BuiltIn = 0, false
-		if err := validTemplate(&t); err != nil {
+		if err := firstErr(validTemplate(&t), h.codeChangeErr(r, "", templateCode(t.Body))); err != nil {
 			problems = append(problems, fmt.Sprintf("%q: %v", t.Name, err))
 			continue
 		}

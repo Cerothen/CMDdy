@@ -105,3 +105,43 @@ func TestCustomCodeAndPluginsAdminOnly(t *testing.T) {
 		t.Errorf("editor import of custom code not flagged: %s", body)
 	}
 }
+
+// Security: editors can't create, import or change templates that carry custom code
+// (an admin applying one would put the editor's code into Caddy).
+func TestTemplateCustomCodeAdminOnly(t *testing.T) {
+	h, mux := routeTestServer(t)
+	if _, err := h.db.CreateUser("ed", mustHash(t, "pw2"), "editor"); err != nil {
+		t.Fatal(err)
+	}
+	admin := login(t, mux, "superadmin", "secret123")
+	ed := login(t, mux, "ed", "pw2")
+	call := func(ck *http.Cookie, method, path, body string) (int, string) {
+		rec := doJSON(mux, method, path, body, ck, nil)
+		return rec.Code, rec.Body.String()
+	}
+	withCode := `{"kind":"host","name":"T","body":{"name":"t","hostnames":"t.example.com","type":"custom","custom_config":"respond \"hi\""}}`
+	noCode := `{"kind":"host","name":"P","body":{"name":"p","hostnames":"p.example.com","type":"reverse_proxy","dest_host":"10.0.0.1","dest_port":"80","routes":[{"path_matcher":"/a/*","type":"reverse_proxy","dest_host":"10.0.0.2","dest_port":"80"}]}}`
+	if code, body := call(ed, "POST", "/api/templates", withCode); code != http.StatusForbidden {
+		t.Errorf("editor template with code: %d %s", code, body)
+	}
+	if code, body := call(ed, "POST", "/api/templates", noCode); code != http.StatusOK {
+		t.Errorf("editor template without code: %d %s", code, body)
+	}
+	code, body := call(admin, "POST", "/api/templates", withCode)
+	if code != http.StatusOK {
+		t.Fatalf("admin template: %d %s", code, body)
+	}
+	var tpl struct{ ID int64 }
+	_ = json.Unmarshal([]byte(body), &tpl)
+	path := "/api/templates/" + itoa(tpl.ID)
+	if code, body := call(ed, "PUT", path, strings.Replace(withCode, `\"hi\"`, `\"pwned\"`, 1)); code != http.StatusForbidden {
+		t.Errorf("editor changed template code: %d %s", code, body)
+	}
+	if code, body := call(ed, "PUT", path, strings.Replace(withCode, `"name":"T"`, `"name":"Renamed"`, 1)); code != http.StatusOK {
+		t.Errorf("editor rename with unchanged code: %d %s", code, body)
+	}
+	imp := `{"format":"cmddy-templates","version":1,"templates":[` + withCode + `]}`
+	if code, body := call(ed, "POST", "/api/templates/import", imp); code == http.StatusOK && !strings.Contains(body, "only admins") {
+		t.Errorf("editor template import with code: %d %s", code, body)
+	}
+}
