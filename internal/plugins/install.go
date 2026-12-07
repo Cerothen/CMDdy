@@ -3,10 +3,12 @@ package plugins
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"debug/buildinfo"
 	"debug/elf"
 	"debug/macho"
 	"debug/pe"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -177,7 +179,8 @@ func (m *Manager) InstallBinary(src io.Reader, source string) (BuiltBinary, stri
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName) // no-op after the rename
-	n, err := io.Copy(tmp, io.LimitReader(src, MaxBinarySize+1))
+	sum := sha256.New()
+	n, err := io.Copy(io.MultiWriter(tmp, sum), io.LimitReader(src, MaxBinarySize+1))
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
@@ -206,7 +209,7 @@ func (m *Manager) InstallBinary(src io.Reader, source string) (BuiltBinary, stri
 	if err := os.Rename(tmpName, target); err != nil {
 		return BuiltBinary{}, "", err
 	}
-	return BuiltBinary{Name: name, Path: target, Size: n, BuiltAt: at, Plugins: []string{}, Source: source}, version, nil
+	return BuiltBinary{Name: name, Path: target, Size: n, BuiltAt: at, Plugins: []string{}, Source: source, SHA256: hex.EncodeToString(sum.Sum(nil))}, version, nil
 }
 
 // officialURL is the download API URL of a standard Caddy for this OS and CPU.
