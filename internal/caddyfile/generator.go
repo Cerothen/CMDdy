@@ -29,6 +29,8 @@ type Generator struct {
 	defHTTP  int
 	defHTTPS int
 	missing  missingCollector
+	// protected: more paths sites may not serve (see protect.go).
+	protected []string
 }
 
 // ConfigLine represents a single line in the rendered host Caddyfile preview,
@@ -2206,6 +2208,12 @@ func defaultUpstreamPort(scheme string) string {
 }
 
 func (g *Generator) writeStaticSite(buf *strings.Builder, rootDir string, browse bool, indent string) {
+	// Without a safe full path Caddy would serve its working folder (inside the data
+	// folder, with the certificate keys) or a folder chosen relative to it.
+	if err := g.CheckSiteFolder(rootDir); err != nil {
+		buf.WriteString(indent + "respond \"This site's folder is not set or not allowed.\" 403\n")
+		return
+	}
 	if rootDir != "" {
 		buf.WriteString(fmt.Sprintf("%sroot * %s\n", indent, quoteIfNeeded(filepath.ToSlash(rootDir))))
 	}

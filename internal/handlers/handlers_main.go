@@ -102,6 +102,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		threat:     threat.NewEngine(db, gen.DataDir()),
 	}
 	sup.AddLineHook(h.threat.HandleLogLine)
+	gen.AddProtectedPath(db.Path(), db.KeyPath())
 	h.issuance = certs.NewIssuanceLog()
 	sup.AddLineHook(h.issuance.HandleLogLine)
 	h.waf = waflog.New(1000, caddyfile.WAFMarkerRuleID, caddyfile.WAFMarkerPrefix)
@@ -158,7 +159,10 @@ func (h *Handler) StartThreatEngine() {
 }
 
 // SetConfigFile records which config.yaml is in use (included in full backups).
-func (h *Handler) SetConfigFile(p string) { h.configFile = p }
+func (h *Handler) SetConfigFile(p string) {
+	h.configFile = p
+	h.generator.AddProtectedPath(p)
+}
 
 // Shutdown writes buffered statistics.
 func (h *Handler) Shutdown() {
@@ -1324,7 +1328,7 @@ func (h *Handler) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := normalizeHost(&host); err != nil {
+	if err := firstErr(normalizeHost(&host), h.checkHostRefs(&host)); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -1414,7 +1418,7 @@ func (h *Handler) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := normalizeHost(&updated); err != nil {
+	if err := firstErr(normalizeHost(&updated), h.checkHostRefs(&updated)); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -1725,7 +1729,7 @@ func (h *Handler) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	route.HostID = hostID
-	if err := validateRouteText(&route); err != nil {
+	if err := firstErr(validateRouteText(&route), h.checkRouteRefs(&route)); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -1832,7 +1836,7 @@ func (h *Handler) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	updated.ID = existing.ID
 	updated.HostID = existing.HostID // routes cannot be moved between hosts
-	if err := validateRouteText(&updated); err != nil {
+	if err := firstErr(validateRouteText(&updated), h.checkRouteRefs(&updated)); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -1915,6 +1919,9 @@ func (h *Handler) checkCustomBlock(hostID int64, routeID *int64, idx int, conten
 	}
 	if err := caddyfile.CheckSnippet(content); err != nil {
 		return fmt.Errorf("custom code: %v", err)
+	}
+	if err := h.checkCode(content); err != nil {
+		return err
 	}
 	if routeID != nil {
 		rt, err := h.db.GetRoute(*routeID)

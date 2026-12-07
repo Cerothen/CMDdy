@@ -85,12 +85,12 @@ func (h *Handler) parseImport(w http.ResponseWriter, r *http.Request) (*importRe
 			}
 		}
 		test := c.Host
-		if err := normalizeHost(&test); err != nil {
+		if err := firstErr(normalizeHost(&test), h.checkHostRefs(&test)); err != nil {
 			p.Error = err.Error()
 		}
 		for i := range c.Routes {
 			rt := c.Routes[i]
-			if err := validateRouteText(&rt); err != nil && p.Error == "" {
+			if err := firstErr(validateRouteText(&rt), h.checkRouteRefs(&rt)); err != nil && p.Error == "" {
 				p.Error = "route " + rt.PathMatcher + ": " + err.Error()
 			}
 		}
@@ -168,7 +168,7 @@ func (h *Handler) handleImportApply(w http.ResponseWriter, r *http.Request) {
 			skipped = append(skipped, host.Name+": "+err.Error())
 			continue
 		}
-		if err := normalizeHost(&host); err != nil {
+		if err := firstErr(normalizeHost(&host), h.checkHostRefs(&host)); err != nil {
 			skipped = append(skipped, host.Name+": "+err.Error())
 			continue
 		}

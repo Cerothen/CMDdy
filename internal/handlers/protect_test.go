@@ -1,0 +1,64 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Security: the API refuses hosts, routes and custom code that would publish CMDdy's data
+// folder or proxy to Caddy's admin API, and still accepts ordinary ones.
+func TestAPIRefusesDataDirAndAdminAPI(t *testing.T) {
+	h, mux := routeTestServer(t)
+	admin := login(t, mux, "superadmin", "secret123")
+	data := filepath.ToSlash(h.dataDir)
+	js := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	post := func(path string, body any) (int, string) {
+		rec := doJSON(mux, "POST", path, js(body), admin, nil)
+		return rec.Code, rec.Body.String()
+	}
+	host := func(extra map[string]any) map[string]any {
+		m := map[string]any{"name": "t", "hostnames": "t" + itoa(int64(len(extra)*7+len(js(extra)))) + ".example.com", "type": "reverse_proxy",
+			"dest_host": "10.0.0.2", "dest_port": "80", "enabled": true}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	bad := []map[string]any{
+		{"type": "static", "root_dir": data},
+		{"type": "static", "root_dir": "", "browse_enabled": true},
+		{"type": "static", "root_dir": ".."},
+		{"type": "static", "root_dir": "/"},
+		{"dest_host": "unix/" + data + "/caddy/admin.sock", "dest_port": ""},
+		{"dest_host": "127.0.0.1", "dest_port": "1"}, // the test server's admin API port
+		{"type": "custom", "custom_config": "root * " + data + "\nfile_server browse"},
+		{"proxy_headers": map[string]any{"custom_down": "X-Leak {file." + data + "/secret.key}"}},
+	}
+	for _, b := range bad {
+		if code, body := post("/api/hosts", host(b)); code != http.StatusBadRequest {
+			t.Errorf("host %v: got %d %s, want 400", b, code, body)
+		}
+	}
+	code, body := post("/api/hosts", host(map[string]any{"type": "static", "root_dir": "/srv/www"}))
+	if code != http.StatusCreated {
+		t.Fatalf("ordinary static host: %d %s", code, body)
+	}
+	var created struct{ ID int64 }
+	_ = json.Unmarshal([]byte(body), &created)
+	id := itoa(created.ID)
+	for _, rt := range []map[string]any{
+		{"path_matcher": "/a/*", "type": "static", "root_dir": data + "/caddy"},
+		{"path_matcher": "/b/*", "type": "reverse_proxy", "dest_host": "localhost", "dest_port": "1"},
+	} {
+		if code, body := post("/api/hosts/"+id+"/routes", rt); code != http.StatusBadRequest {
+			t.Errorf("route %v: got %d %s, want 400", rt, code, body)
+		}
+	}
+	if code, body := post("/api/custom-blocks", map[string]any{"host_id": created.ID, "line_index": 1,
+		"content": `respond "{file.../secret.key}"`}); code != http.StatusBadRequest || !strings.Contains(body, "file") {
+		t.Errorf("custom block reading a key: got %d %s", code, body)
+	}
+}

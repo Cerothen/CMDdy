@@ -459,6 +459,11 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Both reach Caddy as text it fills placeholders into, so {file.*} could read a key.
+	if err := h.checkCode(gs.UnknownHostRedirectURL, gs.UnknownHostHTML); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	tp, err := validTrustedProxies(gs.TrustedProxies)
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
