@@ -3759,7 +3759,7 @@
     host: true, host_value: '{host}', x_real_ip: true, x_forwarded_for: true, x_forwarded_proto: true,
     x_forwarded_host: true, x_forwarded_port: true, x_forwarded_prefix: true, forwarded: true,
   };
-  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)', status: 'Status page', inherit: 'Inherit from host' };
+  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)', status: 'Status page', portal: 'Sign-in portal', inherit: 'Inherit from host' };
   const L4_MATCHER_LABELS = {
     any: 'Any (all traffic on the port)', tls: 'TLS (SNI / ALPN)', quic: 'QUIC (SNI / ALPN)', http: 'HTTP (Host header)',
     ssh: 'SSH', rdp: 'RDP', postgres: 'PostgreSQL', openvpn: 'OpenVPN', wireguard: 'WireGuard', dns: 'DNS',
@@ -4982,8 +4982,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>Display name</label>
                 <input type="text" id="h-name" value="${esc(h.name)}" required placeholder="My App"></div>
               <div class="form-group"><label>Host type</label>
-                <select id="h-type" ${h.type === 'status' ? 'disabled' : ''}>
-                  ${h.type === 'status' ? opt('status', TYPE_LABELS.status, h.type) : ''}
+                <select id="h-type" ${h.type === 'status' || h.type === 'portal' ? 'disabled' : ''}>
+                  ${h.type === 'status' || h.type === 'portal' ? opt(h.type, TYPE_LABELS[h.type], h.type) : ''}
                   ${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, h.type)}
                   ${opt('static', TYPE_LABELS.static, h.type)}
                   ${opt('custom', TYPE_LABELS.custom, h.type)}
@@ -6959,7 +6959,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       ${tabPluginBanners(['security'])}
       <div class="card" ${needsAttr('security', ok)}>
         <div class="card-header"><div><h3>Sign-In Portals ${needsBadge('security', ok)}</h3>
-          <p class="muted">A portal is the sign-in page, served on its own hostname (for example <span class="mono">auth.example.com</span>). Users sign in with local accounts or an identity provider (OIDC / OAuth: Google, GitHub, Entra ID, Keycloak, Authentik, Pocket ID...). Make sure the portal's hostname points at this Caddy.</p></div>
+          <p class="muted">A portal is the sign-in page, served on its own hostname (for example <span class="mono">auth.example.com</span>). Users sign in with local accounts or an identity provider (OIDC / OAuth: Google, GitHub, Entra ID, Keycloak, Authentik, Pocket ID...). Make sure the portal's hostname points at this Caddy. Each portal also gets a linked host on Sites &amp; Routes, where it can be switched off or given TLS, access and monitoring settings.</p></div>
           ${admin ? `<button class="btn btn-primary btn-sm" id="sec-add-portal" ${ok ? '' : `disabled ${needsAttr('security', false)}`}>+ Add portal</button>` : ''}</div>
         ${cfg.portals.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Hostname</th><th>Sign-in with</th><th>Cookie domain</th><th>Session</th><th></th></tr></thead><tbody>
           ${cfg.portals.map((p) => `<tr><td><strong>${esc(p.name)}</strong></td><td class="mono">${esc(p.hostname)}</td>

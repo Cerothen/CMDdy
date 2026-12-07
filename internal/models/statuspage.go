@@ -33,6 +33,14 @@ type StatusPageSettings struct {
 // HostTypeStatus is the type of the host that serves the public status page.
 const HostTypeStatus = "status"
 
+// HostTypePortal is the type of a host that serves a caddy-security sign-in portal
+// (created and kept in step by Access Control > Sign-in portals).
+const HostTypePortal = "portal"
+
+// LinkedHostType reports whether a host type is created and owned by another feature
+// (status page, sign-in portal): such hosts keep their type and can't be made by hand.
+func LinkedHostType(t string) bool { return t == HostTypeStatus || t == HostTypePortal }
+
 // HostStatusPage is a host's own status page settings (host editor > Monitoring).
 type HostStatusPage struct {
 	// Include: "" follows the status page default, "show" always lists the host, "hide" never does.

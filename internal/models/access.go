@@ -186,6 +186,19 @@ type SecurityPortal struct {
 	AdminEmails      string        `json:"admin_emails"` // these get authp/admin
 	Providers        []SecurityIdP `json:"providers"`
 	Extra            string        `json:"extra"`
+	// HostID is the host on Sites & Routes that serves this portal (0 = none; the portal
+	// is then served on its own if its hostname is free).
+	HostID int64 `json:"host_id"`
+}
+
+// PortalOfHost finds the portal a host serves.
+func (c SecurityConfig) PortalOfHost(hostID int64) *SecurityPortal {
+	for i := range c.Portals {
+		if hostID != 0 && c.Portals[i].HostID == hostID {
+			return &c.Portals[i]
+		}
+	}
+	return nil
 }
 
 // SecurityPolicy is an authorization policy hosts can be protected with.

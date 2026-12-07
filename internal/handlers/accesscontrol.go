@@ -554,6 +554,7 @@ func (h *Handler) handleSaveSecurity(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	h.linkPortalHosts(&in, old)
 	if err := h.db.SaveSecurityConfig(in); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
