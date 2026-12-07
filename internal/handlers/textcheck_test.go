@@ -6,6 +6,21 @@ import (
 	"github.com/Cerothen/CMDdy/internal/models"
 )
 
+// A regex path must compile and stay on one line; L4 routes never use one.
+func TestRoutePathRegexValidation(t *testing.T) {
+	for re, ok := range map[string]bool{`^/api/v[0-9]+/`: true, `^/a(b`: false, "": false, "^/a\n}": false} {
+		r := models.Route{Type: "reverse_proxy", PathMatcher: re, PathRegex: true, DestHost: "10.0.0.1", DestPort: "80"}
+		if err := validateRouteText(&r); (err == nil) != ok {
+			t.Errorf("regex %q: err %v", re, err)
+		}
+	}
+	r := models.Route{Type: "l4", PathRegex: true}
+	_ = pathMatcherText(&r)
+	if r.PathRegex {
+		t.Error("L4 route kept path_regex")
+	}
+}
+
 // Security: fields that reach the Caddyfile reject values that could split a token or
 // close a block, including Unicode spaces Caddy splits on.
 func TestValidateHostTextRejectsBreakouts(t *testing.T) {

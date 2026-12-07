@@ -161,6 +161,9 @@ type Route struct {
 	ID          int64  `json:"id"`
 	HostID      int64  `json:"host_id"`
 	PathMatcher string `json:"path_matcher"`
+	// PathRegex: PathMatcher is one regular expression (Caddy's path_regexp, RE2 syntax)
+	// matched against the request path instead of path patterns.
+	PathRegex bool `json:"path_regex"`
 	// Type: "reverse_proxy", "static", "custom", "l4", or "inherit" (serves what the host
 	// serves; used to give a path its own access control, threat blocking or monitoring).
 	Type            string       `json:"type"`
