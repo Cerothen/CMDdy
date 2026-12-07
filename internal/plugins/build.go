@@ -31,6 +31,8 @@ type BuiltBinary struct {
 	BuiltAt time.Time `json:"built_at"`
 	Plugins []string  `json:"plugins"` // short plugin names taken from the file name
 	Source  string    `json:"source"`  // build, upload or official
+	// SHA256 of an uploaded or downloaded file, to compare with a published checksum.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 var (

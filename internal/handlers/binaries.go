@@ -264,7 +264,7 @@ func (h *Handler) handleEnsurePlugins(w http.ResponseWriter, r *http.Request) {
 // installedBinary answers an upload or download: the new binary, and whether it was put
 // in use straight away (when no usable Caddy existed, e.g. during setup).
 func (h *Handler) installedBinary(w http.ResponseWriter, r *http.Request, b plugins.BuiltBinary, version, how string) {
-	h.auditLog(r, "caddy_binary_add", fmt.Sprintf("Added Caddy binary %s (%s, %s)", b.Name, how, version))
+	h.auditLog(r, "caddy_binary_add", fmt.Sprintf("Added Caddy binary %s (%s, %s, SHA-256 %s)", b.Name, how, version, b.SHA256))
 	activated := h.activateBuild(plugins.BuildResult{Name: b.Name, Path: b.Path})
 	middleware.JSONResponse(w, http.StatusCreated, map[string]any{
 		"binary": b, "version": version, "activated": activated, "running": h.supervisor.Status().Running,

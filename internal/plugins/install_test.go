@@ -2,6 +2,8 @@ package plugins
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -66,6 +68,10 @@ func TestInstallBinary(t *testing.T) {
 	b, ver, err := m.InstallBinary(f, SourceUpload)
 	if err != nil {
 		t.Fatalf("install: %v", err)
+	}
+	raw, _ := os.ReadFile(bin)
+	if want := sha256.Sum256(raw); b.SHA256 != hex.EncodeToString(want[:]) {
+		t.Fatalf("sha256 %q, want %x", b.SHA256, want)
 	}
 	if !strings.HasPrefix(b.Name, "caddy_upload_") || !strings.HasPrefix(ver, "v2.") {
 		t.Fatalf("installed %+v %q", b, ver)
