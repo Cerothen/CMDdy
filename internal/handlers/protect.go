@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -86,4 +87,29 @@ func (h *Handler) importCodeErr(r *http.Request, host *models.Host, routes []mod
 		}
 	}
 	return nil
+}
+
+// templateCode collects the custom code in a template body (the host's and its routes',
+// or the route's), so a change to it can be told apart from other edits.
+func templateCode(body []byte) string {
+	var b struct {
+		CustomConfig string `json:"custom_config"`
+		Routes       []struct {
+			CustomConfig string `json:"custom_config"`
+		} `json:"routes"`
+	}
+	_ = json.Unmarshal(body, &b)
+	var parts []string
+	for _, c := range append([]string{b.CustomConfig}, func() []string {
+		out := make([]string, 0, len(b.Routes))
+		for _, rt := range b.Routes {
+			out = append(out, rt.CustomConfig)
+		}
+		return out
+	}()...) {
+		if c = strings.TrimSpace(c); c != "" {
+			parts = append(parts, c)
+		}
+	}
+	return strings.Join(parts, "\n\x00\n")
 }
