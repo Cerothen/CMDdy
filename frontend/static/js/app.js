@@ -4016,6 +4016,7 @@
             <p class="muted">Caddy applies hosts in this order. Drag a card (or use the arrows) to change it.</p>
           </div>
           <div class="btn-row">
+            <a class="cat-help" href="#/help/docs/sites-and-hosts.md" title="Help: Sites &amp; Routes">&#10067; Help</a>
             <input type="search" id="sites-filter" class="input-sm" placeholder="Filter hosts...">
             <div class="menu-wrap feat-filter"><button type="button" class="btn btn-secondary btn-sm menu-btn" id="sites-feat-btn" aria-haspopup="true" aria-expanded="false" aria-controls="sites-feat" title="Show only hosts with all the checked features (on the host or one of its routes)">Features &#9662;</button>
               <div class="menu-pop hidden" id="sites-feat">${[['routes', 'Has routes']].concat(Object.entries(HOST_FEATURES)).map(([k, l]) => `<label class="menu-check"><input type="checkbox" value="${k}" ${checked(state.siteFeatFilter.has(k))}> ${esc(l)}</label>`).join('')}</div></div>
