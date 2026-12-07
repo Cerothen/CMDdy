@@ -73,7 +73,8 @@ func TokenForbiddenPath(r *http.Request) bool {
 		return false
 	}
 	return strings.HasPrefix(p, "/api/me/") || strings.HasPrefix(p, "/api/tokens") || p == "/api/logout" ||
-		strings.HasPrefix(p, "/api/users/2fa") || strings.HasPrefix(p, "/api/settings/sso")
+		strings.HasPrefix(p, "/api/users/2fa") || strings.HasPrefix(p, "/api/settings/sso") ||
+		(strings.HasPrefix(p, "/api/users/") && strings.HasSuffix(strings.TrimSuffix(p, "/"), "/2fa"))
 }
 
 // ClientIP is the TCP peer address of the request (no forwarding headers).
