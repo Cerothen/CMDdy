@@ -7,6 +7,28 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.07.0755] - 2026-12-07
+
+### Added
+- Regular expression path matching for routes.
+- Tabbed Logs page (Audit Log, Caddy Logs, Tunnel Logs); optional Caddy and tunnel log files (off by default).
+- GitHub link on the Help home page.
+- Linked Sites & Routes hosts for sign-in portals; CONFLICT badge for hosts sharing an address.
+- Help link on Sites & Routes.
+
+### Changed
+- Caddy admin API on a Unix socket on every supported OS.
+- Custom code, templates with code and plugin installs are admin-only.
+- SHA-256 logged for Caddy binaries; no HTTPS→HTTP download redirects.
+- Apply hidden when nothing differs; tighter sidebar; Top sites card removed.
+- One role per line in security dialogs; new IP lists match client_ip by default.
+
+### Fixed
+- Sites could expose the data folder or Caddy's admin API.
+- API tokens could reset another user's 2FA.
+- Route "Record Requests: Off" ignored for blocked requests.
+- Windows protected-path checks for driveless paths and unix//C:/ sockets.
+
 ## [2026.12.06.2039] - 2026-12-06
 
 ### Added
