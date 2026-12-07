@@ -4012,16 +4012,6 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h3>Top sites</h3>
-            <p class="muted">Top 3 by requests, bandwidth, errors and latency since CMDdy started.</p>
-          </div>
-        </div>
-        <div id="sites-top" class="top-grid"><p class="muted">Loading...</p></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
             <h3>Configured hosts</h3>
             <p class="muted">Caddy applies hosts in this order. Drag a card (or use the arrows) to change it.</p>
           </div>
@@ -4148,9 +4138,6 @@
     // Layer 4 hosts always see connections before the HTTP(S) hosts, so they are listed
     // (and ordered) as a group of their own above them.
     hosts = sortHostGroups(hosts || []);
-
-    const topEl = document.getElementById('sites-top');
-    if (topEl) topEl.innerHTML = topSitesHtml(hosts.filter((h) => h.stats).map((h) => h.stats), 3);
 
     const pendingCount = hosts.filter((h) => h.pending).length;
     const banner = document.getElementById('sites-pending');
