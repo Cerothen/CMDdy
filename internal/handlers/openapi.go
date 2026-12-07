@@ -26,6 +26,7 @@ var apiSummaries = map[string]string{
 	"POST /api/caddy/reload":             "Generate the Caddyfile from the current settings and apply it (graceful reload).",
 	"POST /api/caddy/validate":           "Check the generated Caddyfile with Caddy without applying it.",
 	"GET /api/caddy/logs/stream":         "Caddy's log as a server-sent event stream.",
+	"GET /api/settings/tunnel/logs":      "The tunnel's log (kept in <data>/tunnel/tunnel.log): ?last=N lines, ?since=RFC3339 for newer lines only.",
 	"GET /api/caddyfile/export":          "The complete generated Caddyfile.",
 	"GET /api/caddyfile/diff":            "Differences between the generated and the applied Caddyfile.",
 	"GET /api/hosts":                     "List hosts (sites) you may see.",
