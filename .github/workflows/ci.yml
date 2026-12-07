@@ -55,7 +55,7 @@ jobs:
         env:
           CMDDY_TEST_CADDY_REQUIRED: "1"
         if: runner.os == 'Linux'
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: runner.os == 'Linux'
         with:
           name: coverage
@@ -196,7 +196,7 @@ jobs:
         run: |
           find test/ui/test-results -name error-context.md -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \; || true
           cat "$RUNNER_TEMP/cmddy.log"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report

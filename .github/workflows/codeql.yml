@@ -48,7 +48,7 @@ jobs:
           done
       # The SARIF is also kept as an artifact: automation without the security-events
       # scope can read the findings through the Actions API.
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: codeql-sarif-${{ matrix.language }}
           path: sarif-results
