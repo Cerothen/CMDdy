@@ -10,7 +10,7 @@ Caddy. The **Build Center** does that for you with the standard Caddy tooling:
 
 1. In **Plugin modules (xcaddy)**, tick the plugins you want from the quick picks. Each shows whether the
    running Caddy already has it.
-2. To add any other plugin, enter its **Go module path** (for example `github.com/caddy-dns/cloudflare`) and
+2. To add any other plugin (admins only: its code runs when Caddy is built), enter its **Go module path** (for example `github.com/caddy-dns/cloudflare`) and
    optionally a **version**, then **Add module**.
 3. Press **Build Caddy**. Progress shows in the build notification (on every page); **Show log** opens the
    live build log, where **Cancel build** stops it.

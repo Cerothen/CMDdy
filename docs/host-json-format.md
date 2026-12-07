@@ -101,9 +101,9 @@ Address rules (from `siteAddresses`): with hostnames and TLS on, `port_443` → 
 | `strip_prefix` | string | `""` | reverse_proxy | Single token, e.g. `/app`. Emits `uri strip_prefix`. |
 | `prepend_prefix` | string | `""` | reverse_proxy | Single token. Emits `rewrite * /prefix{uri}` (a leading `/` is added). |
 | `proxy_headers` | ProxyHeaders | all false | reverse_proxy | See §6. **Set it explicitly** — omitted means no forwarding headers. |
-| `root_dir` | string | `""` | static | Folder to serve (`root * <dir>`), single line. |
+| `root_dir` | string | `""` | static | Folder to serve (`root * <dir>`), single line. A full path; it may not be, contain or lie inside CMDdy's data folder. |
 | `browse_enabled` | bool | false | static | `file_server browse` (directory listing). |
-| `custom_config` | string | `""` | custom, l4 | `custom`: raw Caddyfile directives placed inside the site block (multi-line, must have balanced braces). `l4` with `l4_matcher: "custom"`: raw caddy-l4 matcher lines. |
+| `custom_config` | string | `""` | custom, l4 | `custom`: raw Caddyfile directives placed inside the site block (multi-line, must have balanced braces). `l4` with `l4_matcher: "custom"`: raw caddy-l4 matcher lines. Only admins may set or change it; an import from a non-admin that carries it is refused. |
 
 ### 4.4 TLS
 
@@ -296,7 +296,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `prepend_prefix` | string | `""` | As host. |
 | `proxy_headers` | ProxyHeaders | all false | As host (§6). Set explicitly. |
 | `root_dir`, `browse_enabled` | | | For `static` routes. |
-| `custom_config` | string | `""` | `custom` routes: raw Caddyfile directives inside the `handle`. `l4` routes with matcher `custom`: raw caddy-l4 matcher lines. |
+| `custom_config` | string | `""` | `custom` routes: raw Caddyfile directives inside the `handle`. `l4` routes with matcher `custom`: raw caddy-l4 matcher lines. Admin-only, as for hosts. |
 | `forward_auth_id` | int or null | null | Adds forward auth **inside this route**, in addition to whatever the host already enforces. Reference into `forward_auth_providers`. |
 | `auth_bypass_paths` | string | `""` | **Deprecated**, not shown in the UI. Paths that skip the route's `forward_auth_id`. |
 | `health` | HostHealth | `{}` | Route backend check (`reverse_proxy` routes only). `mode: ""` = Inherit Parent: the route uses the host's check and gets no check of its own. Otherwise `http` (needs `target` as `health_uri`; Host header = the host's first domain), `http_passive`, `tcp`, `ping` or `off`. Same fields/limits as §4.6; `down_page` is ignored (the host's page covers routes). |

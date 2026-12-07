@@ -292,10 +292,10 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("DELETE /api/routes/{id}", h.anyEditMw(h.handleDeleteRoute))
 
 	// Custom blocks
-	mux.Handle("POST /api/custom-blocks", h.anyEditMw(h.handleCreateCustomBlock))
+	mux.Handle("POST /api/custom-blocks", adminMw(h.handleCreateCustomBlock))
 	mux.Handle("GET /api/routes/{id}/lines", authed(h.handleRouteLines))
-	mux.Handle("PUT /api/custom-blocks/{id}", h.anyEditMw(h.handleUpdateCustomBlock))
-	mux.Handle("DELETE /api/custom-blocks/{id}", h.anyEditMw(h.handleDeleteCustomBlock))
+	mux.Handle("PUT /api/custom-blocks/{id}", adminMw(h.handleUpdateCustomBlock))
+	mux.Handle("DELETE /api/custom-blocks/{id}", adminMw(h.handleDeleteCustomBlock))
 
 	// Forward Auth providers
 	mux.Handle("GET /api/forward-auth", authed(h.handleListForwardAuth))
@@ -434,7 +434,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 
 	// Plugins
 	mux.Handle("GET /api/plugins", authed(h.handleListPlugins))
-	mux.Handle("POST /api/plugins", editorMw(h.handleAddPlugin))
+	mux.Handle("POST /api/plugins", adminMw(h.handleAddPlugin))
 	mux.Handle("DELETE /api/plugins/{id}", editorMw(h.handleDeletePlugin))
 	mux.Handle("GET /api/plugins/modules", authed(h.handleListModules))
 	mux.Handle("GET /api/plugins/geoip-support", authed(h.handleGeoIPSupport))
@@ -1332,6 +1332,10 @@ func (h *Handler) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := h.codeChangeErr(r, "", host.CustomConfig); err != nil {
+		middleware.ErrorResponse(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if host.Type == models.HostTypeStatus {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "the status page host is created by enabling Monitoring & Alerts > Status Page")
 		return
@@ -1420,6 +1424,10 @@ func (h *Handler) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := firstErr(normalizeHost(&updated), h.checkHostRefs(&updated)); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.codeChangeErr(r, existing.CustomConfig, updated.CustomConfig); err != nil {
+		middleware.ErrorResponse(w, http.StatusForbidden, err.Error())
 		return
 	}
 	if secs := h.auth.HostSections(h.session(r), existing.SecurityTag); len(secs) > 0 {
@@ -1741,6 +1749,10 @@ func (h *Handler) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := h.codeChangeErr(r, "", route.CustomConfig); err != nil {
+		middleware.ErrorResponse(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if !h.hasHostSection(r, host, "access") && (route.AccessOverride || len(route.CustomConfig) > 0 || route.OwnWAF()) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you do not have permission to change the access control or custom code of this host's routes")
 		return
@@ -1846,6 +1858,10 @@ func (h *Handler) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := updated.WAF.Validate(false); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.codeChangeErr(r, existing.CustomConfig, updated.CustomConfig); err != nil {
+		middleware.ErrorResponse(w, http.StatusForbidden, err.Error())
 		return
 	}
 	if host, err := h.db.GetHost(existing.HostID); err == nil && !h.hasHostSection(r, host, "access") {
