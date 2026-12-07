@@ -326,7 +326,7 @@ workflow exercises it on every change; "limited tests" means some unit tests but
   single templates, a selection or the whole library as JSON.
 - **12 languages:** English, Français, Deutsch, Italiano, Español, Nederlands, Polski, Русский, 中文, 日本語,
   한국어 and हिन्दी. The language follows the browser and can be changed on the sign-in page or My account.
-- **Caddy admin API on a Unix socket** (Linux), so other local users and processes can't reconfigure Caddy.
+- **Caddy admin API on a Unix socket** (Linux, macOS, BSD, Windows 10 1803+), so other local users and processes can't reconfigure Caddy.
 
 ---
 
@@ -766,7 +766,7 @@ Lookup order: `--config`, then `<datadir>/config.yaml`, then `config.yaml` next 
 | `tls_cert_file` / `tls_key_file` | empty | Use this PEM certificate and key for the web interface instead of the local CA (reloaded when changed). |
 | `http_port` / `https_port` | `80` / `443` | Caddy's default main ports. Settings → Caddy → Listening ports overrides them. |
 | `caddy_bin` | `caddy` | Caddy executable. If it doesn't exist and no build is selected, only the Build Center is shown. |
-| `caddy_admin_api` | Linux: `unix/<datadir>/caddy/admin.sock`; others: `http://localhost:2019` | Caddy's admin API. On Linux it is a Unix socket only CMDdy's user can open, so other local users and processes can't reconfigure Caddy. Set an address to use TCP instead. |
+| `caddy_admin_api` | `unix/<datadir>/caddy/admin.sock` (`http://localhost:2019` where the system has no Unix sockets, e.g. Windows before 10 1803) | Caddy's admin API. It is a Unix socket only CMDdy's user can open, so other local users and processes can't reconfigure Caddy. Set an address to use TCP instead. |
 | `db_path` | `<datadir>/cmddy.db` | Main SQLite database. A database from an earlier build is renamed to this on the first start. |
 | `requests_db_path` | `<datadir>/requests.db` | Request history database. |
 | `go_bin`, `xcaddy_bin` | `go`, `xcaddy` | Build tools (searched, or downloaded if missing). |
@@ -800,7 +800,7 @@ Back this folder up. It contains private keys, password hashes and API secrets.
 | --- | --- | --- |
 | 8443/tcp | this machine | CMDdy web interface (HTTPS; plain HTTP is redirected) |
 | 80, 443/tcp (+443/udp for HTTP/3) | this machine | Caddy, serving your sites (Settings → Caddy → Listening ports; 10080/10443 on OPNsense) |
-| 2019/tcp | localhost only | Caddy admin API, never forwarded (a Unix socket instead of a port on Linux) |
+| 2019/tcp | localhost only | Caddy admin API, never forwarded (a Unix socket instead of a port wherever the system supports it) |
 | 37583/tcp | SSH server, loopback only | Tunnel health check (configurable) |
 
 ---

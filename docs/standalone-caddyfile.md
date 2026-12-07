@@ -62,7 +62,7 @@ name) for the new machine:
 
 | What | In the Caddyfile | What to do |
 | --- | --- | --- |
-| Admin API | `admin unix/…/caddy/admin.sock` (Linux) | Remove the line or set your own address |
+| Admin API | `admin unix/…/caddy/admin.sock` | Remove the line or set your own address |
 | Certificate storage | `storage file_system …/caddy/data/caddy` | Point it to Caddy's storage on the new machine, or remove it to use the default |
 | Basic auth files | `import …/*.basicauth` or inline hashes | Copy the files, or keep the inline hashes |
 | fail2ban ban files | `…/fail2ban/…` | Copy them, or keep them up to date with your own fail2ban |
