@@ -216,3 +216,35 @@ func (h *Handler) checkCaddyfileDrift() {
 	}
 	_ = h.writeBootstrap(h.generator.BootstrapCaddyfile(), true)
 }
+
+// reconcilePending clears the "changes pending" flags when the configuration a fresh
+// render produces is exactly the one Caddy runs: an edit was undone, or only changed
+// something that doesn't reach the Caddyfile. There is then nothing to apply. It
+// renders at most every few seconds; the result is whether changes are still pending.
+func (h *Handler) reconcilePending() bool {
+	if !h.hasPendingChanges() {
+		return false
+	}
+	h.pendingMu.Lock()
+	defer h.pendingMu.Unlock()
+	ver := h.appliedVersion()
+	if h.pendingLast && ver == h.pendingVer && time.Since(h.pendingAt) < 3*time.Second {
+		return true
+	}
+	h.pendingAt, h.pendingVer = time.Now(), ver
+	h.pendingLast = true
+	applied, ok := h.appliedText()
+	if !ok {
+		return true
+	}
+	rendered, err := h.generator.Render()
+	if err != nil || rendered != applied {
+		return true
+	}
+	if err := h.db.ClearAllPending(); err != nil {
+		return true
+	}
+	_ = h.db.RecordAppliedHosts(false)
+	h.pendingLast = false
+	return false
+}
