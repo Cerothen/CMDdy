@@ -2704,7 +2704,7 @@ func adminSocket(api string) string {
 	default:
 		return ""
 	}
-	return filepath.FromSlash(p)
+	return filepath.FromSlash(socketPath(p))
 }
 
 // AdminLine is the global "admin" option for the configured admin API address.
