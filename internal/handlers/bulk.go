@@ -176,7 +176,7 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 		case "health":
 			applyHealthFields(&upd.Health, *in.Health, in.HealthFields)
 		}
-		if err := normalizeHost(&upd); err != nil {
+		if err := firstErr(normalizeHost(&upd), h.checkHostRefs(&upd)); err != nil {
 			res.Error = err.Error()
 			results = append(results, res)
 			continue
