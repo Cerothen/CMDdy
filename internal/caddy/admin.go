@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -11,13 +12,16 @@ import (
 // AdminSocket returns the Unix socket path of an admin API address written as
 // "unix//path" (Caddy's form) or "unix:/path", or "" for an HTTP address.
 func AdminSocket(api string) string {
+	var p string
 	switch {
-	case strings.HasPrefix(api, "unix//"):
-		return strings.TrimPrefix(api, "unix/")
+	case strings.HasPrefix(api, "unix/"):
+		p = strings.TrimPrefix(api, "unix/") // unix//path, or unix/C:/path on Windows
 	case strings.HasPrefix(api, "unix:"):
-		return strings.TrimPrefix(api, "unix:")
+		p = strings.TrimPrefix(api, "unix:")
+	default:
+		return ""
 	}
-	return ""
+	return filepath.FromSlash(p)
 }
 
 // AdminBase is the base URL requests to the admin API use.

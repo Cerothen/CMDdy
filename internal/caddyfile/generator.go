@@ -2688,13 +2688,16 @@ func (g *Generator) writeStatusFiles(buf *strings.Builder, indent string) {
 
 // adminSocket mirrors caddy.AdminSocket (no import cycle).
 func adminSocket(api string) string {
+	var p string
 	switch {
-	case strings.HasPrefix(api, "unix//"):
-		return strings.TrimPrefix(api, "unix/")
+	case strings.HasPrefix(api, "unix/"):
+		p = strings.TrimPrefix(api, "unix/") // unix//path, or unix/C:/path on Windows
 	case strings.HasPrefix(api, "unix:"):
-		return strings.TrimPrefix(api, "unix:")
+		p = strings.TrimPrefix(api, "unix:")
+	default:
+		return ""
 	}
-	return ""
+	return filepath.FromSlash(p)
 }
 
 // AdminLine is the global "admin" option for the configured admin API address.

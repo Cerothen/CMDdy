@@ -11,7 +11,7 @@ proxy: every byte of your visitors' traffic is handled by Caddy. This page expla
  │              CMDdy               │ ─────────────────────────────────► data/bin/caddy-…
  │  web UI · API · database (SQLite)│
  │  Caddyfile generator             │ ── loads config via admin API (not written to disk)
- │  supervisor · health · stats     │ ── caddy validate / reload (admin API, Unix socket on Linux)
+ │  supervisor · health · stats     │ ── caddy validate / reload (admin API on a Unix socket)
  └──────────────────────────────────┘
                  │ starts, restarts, reads logs and metrics
                  ▼
@@ -69,7 +69,7 @@ The supervisor owns the Caddy process:
 
 - starts Caddy when CMDdy starts, and restarts it after a crash with back-off;
 - validates every Caddyfile before use (`caddy validate`) and rolls back if Caddy rejects a reload;
-- talks to Caddy's admin API, which on Linux is a Unix socket only the CMDdy account can open;
+- talks to Caddy's admin API, which is a Unix socket only the CMDdy account can open;
 - reads Caddy's logs (Logs page, request history, the fail2ban engine) and metrics (dashboard, statistics);
 - guards the Caddyfile: if another program edits it, the change is saved aside, the expected file is restored,
   and you are notified.

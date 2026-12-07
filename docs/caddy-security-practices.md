@@ -28,7 +28,7 @@ Caddy gets certificates automatically and redirects HTTP to HTTPS by default. Ke
 | Keep admin panels off the internet | Host → **Access Control → LAN only**, or an [IP access list](access-control.md#ip-access-lists) |
 | Put a sign-in in front of apps without their own | Host → **Access Control →** forward auth, basic auth or caddy-security |
 | Protect only the sensitive part of an app | A [route](routes.md) for `/admin/*` with its own access control |
-| Never publish Caddy's admin API | CMDdy keeps it on a Unix socket (Linux) or localhost; don't change `caddy_admin_api` to a public address |
+| Never publish Caddy's admin API | CMDdy keeps it on a Unix socket (localhost on systems without them); don't change `caddy_admin_api` to a public address |
 | Don't publish CMDdy's own interface openly | See [CMDdy's own security](security.md#what-you-should-do) |
 
 ## Know who is really connecting
