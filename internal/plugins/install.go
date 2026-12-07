@@ -17,6 +17,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/Cerothen/CMDdy/internal/safehttp"
 )
 
 // CaddyModule is the Go module every Caddy executable is built from.
@@ -225,7 +227,7 @@ func (m *Manager) DownloadOfficial(ctx context.Context) (BuiltBinary, string, er
 	if err != nil {
 		return BuiltBinary{}, "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := safehttp.Client(10 * time.Minute).Do(req)
 	if err != nil {
 		return BuiltBinary{}, "", fmt.Errorf("download Caddy: %w", err)
 	}

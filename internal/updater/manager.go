@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/safehttp"
 )
 
 // Status is what the Updates tab shows.
@@ -80,7 +81,7 @@ func (m *Manager) client() *http.Client {
 	if m.Client != nil {
 		return m.Client
 	}
-	return &http.Client{Timeout: 10 * time.Minute}
+	return safehttp.Client(10 * time.Minute)
 }
 
 // Status returns the current state.

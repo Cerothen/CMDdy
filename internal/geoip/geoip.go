@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Cerothen/CMDdy/internal/safehttp"
 )
 
 // Sources of country databases in MaxMind's MMDB format.
@@ -24,7 +26,7 @@ const (
 var (
 	DBIPURL    = "https://download.db-ip.com/free/dbip-country-lite-%s.mmdb.gz"
 	MaxMindURL = "https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz"
-	client     = &http.Client{Timeout: 5 * time.Minute}
+	client     = safehttp.Client(5 * time.Minute)
 )
 
 // Result describes a downloaded database.
