@@ -8,12 +8,12 @@ import (
 	"io/fs"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -525,14 +525,12 @@ func uiTLSFor(cfg *config.Config, dataDir string) *webtls.Manager {
 	return m
 }
 
-// adminAPIFor picks Caddy's admin API address. On Linux the default (an HTTP port on
-// localhost that any local user or process could use to reconfigure Caddy) becomes a
-// Unix socket inside the data directory that only CMDdy's account can open. Any other
-// value in config.yaml is kept as it is.
+// adminAPIFor picks Caddy's admin API address. The default (an HTTP port on localhost
+// that any local user or process could use to reconfigure Caddy) becomes a Unix socket
+// inside the data directory that only CMDdy's account can open, on every system that has
+// them (Linux, macOS, the BSDs, Windows 10 1803 and later). Any other value in
+// config.yaml is kept as it is.
 func adminAPIFor(configured, dataDir string) string {
-	if runtime.GOOS != "linux" {
-		return configured
-	}
 	c := strings.TrimRight(strings.TrimSpace(configured), "/")
 	if c != "" && c != "http://localhost:2019" {
 		return configured
@@ -546,7 +544,26 @@ func adminAPIFor(configured, dataDir string) string {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "http://localhost:2019"
 	}
-	return "unix/" + sock
+	if !unixSocketsWork(dir) {
+		log.Printf("this system can't use a Unix socket for Caddy's admin API; using http://localhost:2019")
+		return "http://localhost:2019"
+	}
+	// Caddy's form: unix//path on Unix, unix/C:/path on Windows.
+	return "unix/" + filepath.ToSlash(sock)
+}
+
+// unixSocketsWork reports whether a Unix socket can be opened in dir (older Windows
+// versions have none).
+func unixSocketsWork(dir string) bool {
+	p := filepath.Join(dir, fmt.Sprintf(".probe-%d.sock", os.Getpid()))
+	_ = os.Remove(p)
+	l, err := net.Listen("unix", p)
+	if err != nil {
+		return false
+	}
+	_ = l.Close()
+	_ = os.Remove(p)
+	return true
 }
 
 // serveHelpFile serves the embedded help documents: the READMEs, CHANGES.md and docs/.

@@ -8,7 +8,7 @@ This page describes how it protects itself and what you should do. For advice ab
 
 - **CMDdy does not handle visitor traffic.** It is a Caddyfile generator and supervisor, not a proxy, so a bug
   in CMDdy's web interface is not reachable by your sites' visitors unless you publish the interface itself.
-- **Caddy's admin API is locked down.** On Linux it is a Unix socket only CMDdy's account can open, so other
+- **Caddy's admin API is locked down.** It is a Unix socket only CMDdy's account can open, so other
   local users and processes cannot reconfigure Caddy. On other systems it listens on localhost only.
 - **Every change is validated.** Caddy checks each new Caddyfile before it is used, and a rejected file is rolled
   back, so a mistake cannot take your sites down.
@@ -52,7 +52,7 @@ This page describes how it protects itself and what you should do. For advice ab
   encrypted values cannot be read and must be entered again. Full backups include it.
 - Caddy needs the real values, so the generated Caddyfile still contains them. It is never written to disk:
   CMDdy keeps it in the database (encrypted like the other secrets) and loads it into Caddy through the admin API
-  (a Unix socket on Linux). The `Caddyfile` in the data folder is only a bootstrap that opens the admin API, and
+  (a Unix socket). The `Caddyfile` in the data folder is only a bootstrap that opens the admin API, and
   every config sets `persist_config off`, so Caddy doesn't save it either (`autosave.json`). Validation passes it
   to Caddy on standard input (on Windows through a temporary file that is removed right away). Snapshot
   Caddyfiles in `history/` are encrypted too.

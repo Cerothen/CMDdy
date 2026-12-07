@@ -3,11 +3,12 @@ package main
 import (
 	"net/http/httptest"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/Cerothen/CMDdy/internal/config"
+
+	"github.com/Cerothen/CMDdy/internal/caddy"
 )
 
 // Security: the help endpoint must only serve the embedded docs, never other files.
@@ -45,16 +46,19 @@ func TestAdminAPIFor(t *testing.T) {
 		t.Errorf("custom address changed: %q", got)
 	}
 	got := adminAPIFor("http://localhost:2019/", dir)
-	if runtime.GOOS == "linux" {
-		if got != "unix/"+filepath.Join(dir, "caddy", "admin.sock") {
-			t.Errorf("default on linux = %q, want unix socket", got)
+	if unixSocketsWork(t.TempDir()) {
+		if got != "unix/"+filepath.ToSlash(filepath.Join(dir, "caddy", "admin.sock")) {
+			t.Errorf("default = %q, want unix socket", got)
 		}
-		long := filepath.Join(dir, strings.Repeat("d", 120))
-		if got := adminAPIFor("", long); got != "http://localhost:2019" {
-			t.Errorf("long path = %q", got)
+		if s := caddy.AdminSocket(got); s != filepath.Join(dir, "caddy", "admin.sock") {
+			t.Errorf("socket path read back as %q", s)
 		}
-	} else if got != "http://localhost:2019/" {
-		t.Errorf("default off linux = %q", got)
+	} else if got != "http://localhost:2019" {
+		t.Errorf("default without unix sockets = %q", got)
+	}
+	long := filepath.Join(dir, strings.Repeat("d", 120))
+	if got := adminAPIFor("", long); got != "http://localhost:2019" {
+		t.Errorf("long path = %q", got)
 	}
 }
 
