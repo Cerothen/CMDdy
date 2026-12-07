@@ -354,7 +354,7 @@ type GlobalSettings struct {
 	RestartMaxAttempts  int    `json:"restart_max_attempts"` // consecutive attempts before giving up (0 = unlimited)
 	RestartDelaySeconds int    `json:"restart_delay_seconds"`
 	CaddyLogFile        bool   `json:"caddy_log_file"` // also write Caddy's log to logs/caddy.log in the data folder
-	CaddyBinary         string `json:"caddy_binary"` // build in <data>/bin to use; "" = caddy_bin from config.yaml
+	CaddyBinary         string `json:"caddy_binary"`   // build in <data>/bin to use; "" = caddy_bin from config.yaml
 	PendingReload       bool   `json:"pending_reload"`
 	// HTTPPort / HTTPSPort are Caddy's main ports for plain HTTP and HTTPS (0 = the
 	// default from config.yaml, else 80 and 443). Hosts' "port 80 / 443" options use them.

@@ -55,11 +55,22 @@ func isAbsPath(p string) bool {
 	return strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) || driveRe.MatchString(p)
 }
 
+var slashDriveRe = regexp.MustCompile(`^[/\\][A-Za-z]:[/\\]`)
+
+// socketPath drops the slash in front of a Windows drive ("unix//C:/x" gives "/C:/x").
+func socketPath(p string) string {
+	if slashDriveRe.MatchString(p) {
+		return p[1:]
+	}
+	return p
+}
+
 // canonPath cleans a path, resolves symlinks where it exists, and uses forward slashes
 // (lower case on Windows and macOS, whose file systems ignore case).
 func canonPath(p string) string {
 	p = filepath.Clean(filepath.FromSlash(p))
-	if !isAbsPath(filepath.ToSlash(p)) {
+	// On Windows a path like \x has no drive: Abs puts it on the current drive.
+	if !filepath.IsAbs(p) && (runtime.GOOS == "windows" || !isAbsPath(filepath.ToSlash(p))) {
 		if abs, err := filepath.Abs(p); err == nil {
 			p = abs
 		}
@@ -99,8 +110,17 @@ func (g *Generator) protectedHit(p string) string {
 		return ""
 	}
 	cp := canonPath(p)
+	// On Windows a path without a drive (\x) is on whichever drive Caddy starts on, so
+	// compare it with the protected paths on every drive.
+	noDrive := runtime.GOOS == "windows" && !driveRe.MatchString(p) && !strings.HasPrefix(p, `\\\\`) && !strings.HasPrefix(p, "//")
+	strip := func(x string) string {
+		if noDrive && len(x) >= 2 && x[1] == ':' {
+			return x[2:]
+		}
+		return x
+	}
 	for _, pp := range g.protectedPaths() {
-		if overlaps(cp, canonPath(pp)) {
+		if overlaps(strip(cp), strip(canonPath(pp))) {
 			return pp
 		}
 	}
@@ -172,7 +192,7 @@ func (g *Generator) CheckUpstream(hostport, defPort string) error {
 	}
 	low := strings.ToLower(v)
 	if strings.HasPrefix(low, "unix/") || strings.HasPrefix(low, "unix:") || strings.HasPrefix(low, "unix+h2c/") {
-		p := v[strings.IndexAny(v, "/:")+1:]
+		p := socketPath(v[strings.IndexAny(v, "/:")+1:])
 		if hit := g.protectedHit(p); hit != "" || !isAbsPath(p) {
 			return fmt.Errorf("upstream %q is a socket in CMDdy's data folder (Caddy's admin API); it can't be proxied", hostport)
 		}
