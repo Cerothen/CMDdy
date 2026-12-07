@@ -40,30 +40,35 @@ import (
 
 // Handler holds all application dependencies.
 type Handler struct {
-	certw      certWatch          // certificate reload and expiry watcher
-	blocklists *blocklist.Cache   // downloaded IP lists used by access lists
-	issuance   *certs.IssuanceLog // Caddy's certificate errors per name (from its log)
-	waf        *waflog.Log        // recent firewall events (from Coraza's log lines)
-	uiTLS      *webtls.Manager    // web UI certificate (nil = plain HTTP)
-	live       liveHub
-	routes     []apiRoute // registered API routes (for /api/openapi.json)
-	db         *database.DB
-	auth       *auth.AuthService
-	supervisor *caddy.Supervisor
-	metrics    *caddy.MetricsCollector
-	profiler   *caddy.ProfilingCollector
-	generator  *caddyfile.Generator
-	plugins    *plugins.Manager
-	audit      *audit.Logger
-	dataDir    string
-	yamlBin    string // caddy_bin from config.yaml
-	threat     *threat.Engine
-	history    *hoststats.Recorder
-	health     *health.Monitor
-	notifier   *notify.Notifier
-	bans       banDigest
-	maint      maintState
-	configFile string // config.yaml in use, for backups
+	// reconcilePending's last answer (renders at most every few seconds).
+	pendingMu   sync.Mutex
+	pendingAt   time.Time
+	pendingLast bool
+	pendingVer  uint64
+	certw       certWatch          // certificate reload and expiry watcher
+	blocklists  *blocklist.Cache   // downloaded IP lists used by access lists
+	issuance    *certs.IssuanceLog // Caddy's certificate errors per name (from its log)
+	waf         *waflog.Log        // recent firewall events (from Coraza's log lines)
+	uiTLS       *webtls.Manager    // web UI certificate (nil = plain HTTP)
+	live        liveHub
+	routes      []apiRoute // registered API routes (for /api/openapi.json)
+	db          *database.DB
+	auth        *auth.AuthService
+	supervisor  *caddy.Supervisor
+	metrics     *caddy.MetricsCollector
+	profiler    *caddy.ProfilingCollector
+	generator   *caddyfile.Generator
+	plugins     *plugins.Manager
+	audit       *audit.Logger
+	dataDir     string
+	yamlBin     string // caddy_bin from config.yaml
+	threat      *threat.Engine
+	history     *hoststats.Recorder
+	health      *health.Monitor
+	notifier    *notify.Notifier
+	bans        banDigest
+	maint       maintState
+	configFile  string // config.yaml in use, for backups
 	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
 	// wipes the data directory after shutting down, then starts again.
 	resetPending atomic.Bool
@@ -647,6 +652,7 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 	st := h.supervisor.Status()
+	h.reconcilePending()
 	pendingHosts := 0
 	if hosts, err := h.db.ListHosts(); err == nil {
 		for i := range hosts {
