@@ -4,6 +4,8 @@ Welcome to the CMDdy help. These pages explain what CMDdy is, how it is built, a
 They open in the **Help** page inside CMDdy, and they also read correctly on GitHub or in any Markdown viewer,
 because every link between them is a relative link.
 
+CMDdy's source code, releases and issue tracker are on GitHub: [github.com/Cerothen/CMDdy](https://github.com/Cerothen/CMDdy).
+
 ## What CMDdy is (and what it is not)
 
 > **Note:** CMDdy is **not** a web server and **not** a reverse proxy. It never handles your visitors'
