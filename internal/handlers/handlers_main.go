@@ -125,6 +125,9 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	go h.sealSnapshots()
 	_ = db.RecordAppliedHosts(true)
 	h.setupTunnel()
+	if gs, err := db.GetGlobalSettings(); err == nil {
+		sup.SetFileLog(gs.CaddyLogFile)
+	}
 	h.setupUpdater()
 	gen.SetFeatures(func() (caddyfile.Features, bool) {
 		mods, err := plug.ListModules()

@@ -7696,6 +7696,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <label class="toggle-label block"><input type="radio" name="tn-client" value="system" ${s.client === 'system' ? 'checked' : ''}> System SSH <button type="button" class="info-btn" data-info="OpenSSH, or plink.exe on Windows. Visitors appear as 127.0.0.1." aria-label="More information" aria-expanded="false">&#9432;</button></label></div>
         <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass Visitor IPs to Caddy</label>
         <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>
+        <label class="toggle-label block"><input type="checkbox" id="tn-logfile" ${checked(s.log_to_file)}> Write the Tunnel Log to a File</label>
+        <p class="muted small indent">Also keeps the tunnel's log in tunnel/tunnel.log in the data folder (rotated at 5 MB), so it survives a restart.</p>
         </fieldset>
         <fieldset class="fieldset"><legend>Authentication</legend>
         <div class="form-group"><label>Authentication Method</label>
@@ -7805,7 +7807,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         try {
           await API.put('/api/settings/tunnel', {
             enabled: wrap.querySelector('#tn-enabled').checked, host: v('#tn-host').trim(), port: Number(v('#tn-port')) || 22, user: v('#tn-user').trim(),
-            client: (wrap.querySelector('input[name="tn-client"]:checked') || {}).value || 'builtin', pass_client_ip: wrap.querySelector('#tn-passip').checked,
+            client: (wrap.querySelector('input[name="tn-client"]:checked') || {}).value || 'builtin', pass_client_ip: wrap.querySelector('#tn-passip').checked, log_to_file: wrap.querySelector('#tn-logfile').checked,
             auth: (wrap.querySelector('input[name="tn-auth"]:checked') || {}).value || 'key', key_file: v('#tn-keyfile').trim(), key_text: v('#tn-keytext'),
             password: v('#tn-password'), host_key: s.host_key || '', forwards, keepalive_sec: Number(v('#tn-ka')) || 15, cipher: v('#tn-cipher') || 'auto', latency_alert_ms: Math.max(0, Number(v('#tn-lat-alert')) || 0), retry_sec: Number(v('#tn-retry')) || 5,
             probe: wrap.querySelector('#tn-probe').checked, probe_sec: Number(v('#tn-probe-sec')) || 30, check_port: Number(v('#tn-check-port')) || 37583, probe_failures: Number(v('#tn-probe-fail')) || 3,
@@ -8492,6 +8494,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               ${durField('gs-restart-delay', gs.restart_delay_seconds || 5, { min: 1, max: 600, placeholder: '5s' })}</div>
           </div>
           <p class="muted small gs-restart-opts">Each further attempt waits a little longer (up to 6× the delay). The count resets once Caddy has run for 2 minutes, and when you start Caddy by hand.</p>
+          <label class="toggle-label block"><input type="checkbox" id="gs-logfile" ${checked(gs.caddy_log_file)}> Write Caddy's Log to a File</label>
+          <p class="muted small indent">Also keeps Caddy's log in logs/caddy.log in the data folder (rotated at 5 MB), so it survives a restart.</p>
         </div>
         <div class="card">
           <div class="card-header"><div><h3>Listening Ports</h3>
@@ -8886,6 +8890,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         https_port: Number(document.getElementById('gs-https-port').value) || 0,
         trusted_proxies: document.getElementById('gs-trusted-proxies').value.trim(),
         auto_restart_caddy: document.getElementById('gs-autorestart').checked,
+        caddy_log_file: document.getElementById('gs-logfile').checked,
         restart_max_attempts: Number(document.getElementById('gs-restart-max').value) || 0,
         restart_delay_seconds: 5,
       };
@@ -9443,7 +9448,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     logViewer(pane, {
       title: 'Tunnel Logs',
-      desc: 'The last 5,000 lines from the SSH tunnel, live. The log is kept in tunnel/tunnel.log in the data folder.',
+      desc: 'The SSH tunnel\'s log, live. Turn on Write the Tunnel Log to a File in the tunnel settings to keep more than the last 300 lines across restarts.',
       kinds: [['', 'All'], ['manager', 'Tunnel manager'], ['ssh', 'SSH client']],
       kind: '',
       file: 'tunnel-logs',

@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Cerothen/CMDdy/internal/logfile"
 	"github.com/Cerothen/CMDdy/internal/models"
 )
 
@@ -109,8 +110,9 @@ type Status struct {
 // Manager supervises the tunnel.
 type Manager struct {
 	DataDir   string
-	SSHPath   string // config.yaml ssh_bin (empty = search)
-	PlinkPath string // config.yaml plink_bin (empty = <data>/plink.exe or PATH)
+	file      *logfile.Writer // nil or off: the log stays in memory only
+	SSHPath   string          // config.yaml ssh_bin (empty = search)
+	PlinkPath string          // config.yaml plink_bin (empty = <data>/plink.exe or PATH)
 	Settings  func() models.TunnelSettings
 	// SaveHostKey stores the server's fingerprint the first time plink sees it.
 	SaveHostKey func(fp string)
@@ -158,7 +160,7 @@ func (m *Manager) logf(format string, a ...any) {
 func (m *Manager) addLogLocked(text string) {
 	l := LogLine{Time: time.Now(), Text: text}
 	m.st.Logs = append(m.st.Logs, l)
-	m.writeLogLocked(l)
+	m.file.Write(l.Time, l.Text)
 	if len(m.st.Logs) > 300 {
 		m.st.Logs = m.st.Logs[len(m.st.Logs)-300:]
 	}
