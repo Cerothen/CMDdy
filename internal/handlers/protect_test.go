@@ -62,3 +62,46 @@ func TestAPIRefusesDataDirAndAdminAPI(t *testing.T) {
 		t.Errorf("custom block reading a key: got %d %s", code, body)
 	}
 }
+
+// Security: raw Caddyfile code and new Build Center plugins are admin-only; an editor
+// can still change other fields of a host whose code an admin wrote.
+func TestCustomCodeAndPluginsAdminOnly(t *testing.T) {
+	h, mux := routeTestServer(t)
+	if _, err := h.db.CreateUser("ed", mustHash(t, "pw2"), "editor"); err != nil {
+		t.Fatal(err)
+	}
+	admin := login(t, mux, "superadmin", "secret123")
+	ed := login(t, mux, "ed", "pw2")
+	call := func(ck *http.Cookie, method, path, body string) (int, string) {
+		rec := doJSON(mux, method, path, body, ck, nil)
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := call(ed, "POST", "/api/hosts", `{"name":"c","hostnames":"c.example.com","type":"custom","custom_config":"respond \"hi\""}`); code != http.StatusForbidden {
+		t.Errorf("editor custom host: %d %s", code, body)
+	}
+	code, body := call(admin, "POST", "/api/hosts", `{"name":"c","hostnames":"c.example.com","type":"custom","custom_config":"respond \"hi\""}`)
+	if code != http.StatusCreated {
+		t.Fatalf("admin custom host: %d %s", code, body)
+	}
+	var hst struct{ ID int64 }
+	_ = json.Unmarshal([]byte(body), &hst)
+	id := itoa(hst.ID)
+	if code, body := call(ed, "PUT", "/api/hosts/"+id, `{"name":"c","hostnames":"c.example.com","type":"custom","custom_config":"respond \"pwned\""}`); code != http.StatusForbidden {
+		t.Errorf("editor changed custom code: %d %s", code, body)
+	}
+	if code, body := call(ed, "PUT", "/api/hosts/"+id, `{"name":"renamed","hostnames":"c.example.com","type":"custom","custom_config":"respond \"hi\""}`); code != http.StatusOK {
+		t.Errorf("editor rename with unchanged code: %d %s", code, body)
+	}
+	if code, body := call(ed, "POST", "/api/hosts/"+id+"/routes", `{"path_matcher":"/x/*","type":"custom","custom_config":"respond \"x\""}`); code != http.StatusForbidden {
+		t.Errorf("editor route code: %d %s", code, body)
+	}
+	if code, body := call(ed, "POST", "/api/custom-blocks", `{"host_id":`+id+`,"line_index":1,"content":"respond \"x\""}`); code != http.StatusForbidden {
+		t.Errorf("editor custom block: %d %s", code, body)
+	}
+	if code, body := call(ed, "POST", "/api/plugins", `{"module_path":"github.com/example/plugin"}`); code != http.StatusForbidden {
+		t.Errorf("editor plugin add: %d %s", code, body)
+	}
+	if code, body := call(ed, "POST", "/api/import/preview", `{"kind":"caddyfile","content":"d.example.com {\n\trespond \"x\"\n}\n"}`); code == http.StatusOK && !strings.Contains(body, "only admins") {
+		t.Errorf("editor import of custom code not flagged: %s", body)
+	}
+}
