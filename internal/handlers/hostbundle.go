@@ -161,6 +161,9 @@ func (h *Handler) importBundle(r *http.Request, b *hostBundle) (*importResult, e
 	if host.Type == models.HostTypeStatus {
 		return nil, fmt.Errorf("%s: the status page host isn't imported; enable Monitoring & Alerts > Status Page instead", host.Name)
 	}
+	if host.Type == models.HostTypePortal {
+		return nil, fmt.Errorf("%s: sign-in portal hosts aren't imported; add the portal under Access Control instead", host.Name)
+	}
 	if err := firstErr(normalizeHost(&host), h.checkHostRefs(&host), h.importCodeErr(r, &host, b.Routes)); err != nil {
 		return nil, fmt.Errorf("%s: %w", host.Name, err)
 	}

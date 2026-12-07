@@ -144,7 +144,7 @@ func (g *Generator) loadCtx() (*renderCtx, error) {
 	})
 	ctx := &renderCtx{tls: tc, gs: gs, groups: map[int64]*models.BasicAuthGroup{}, bareUsed: map[string]bool{}}
 	for _, h := range enabled {
-		if h.Type == models.HostTypeStatus && len(siteNames(&h)) == 0 {
+		if models.LinkedHostType(h.Type) && len(siteNames(&h)) == 0 {
 			continue // no hostname yet: it would otherwise answer every request on its ports
 		}
 		if h.Type == "l4" {
@@ -1437,7 +1437,7 @@ func hasHostRootHandler(host *models.Host) bool {
 		return host.RootDir != "" || host.BrowseEnabled
 	case "custom":
 		return strings.TrimSpace(host.CustomConfig) != ""
-	case models.HostTypeStatus:
+	case models.HostTypeStatus, models.HostTypePortal:
 		return true
 	}
 	return false
@@ -1456,6 +1456,8 @@ func (g *Generator) writeHostRootDirectives(buf *strings.Builder, host *models.H
 		}
 	case models.HostTypeStatus:
 		g.writeStatusFiles(buf, indent)
+	case models.HostTypePortal:
+		g.writePortalHost(buf, host, indent)
 	}
 }
 

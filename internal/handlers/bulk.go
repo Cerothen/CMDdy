@@ -140,7 +140,9 @@ func (h *Handler) handleBulkHosts(w http.ResponseWriter, r *http.Request) {
 			results = append(results, res)
 			continue
 		case "delete":
-			if err := h.db.DeleteHost(id); err != nil {
+			if host.Type == models.HostTypePortal {
+				res.Error = errPortalHostDelete.Error()
+			} else if err := h.db.DeleteHost(id); err != nil {
 				res.Error = err.Error()
 			} else {
 				changed++
