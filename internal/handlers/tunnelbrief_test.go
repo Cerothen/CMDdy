@@ -26,3 +26,19 @@ func TestTunnelLogsEndpoint(t *testing.T) {
 		t.Fatalf("bad since: %d", code)
 	}
 }
+
+// Both log-file settings are off by default and saved when turned on.
+func TestLogFileSettingsDefaultOff(t *testing.T) {
+	mux, c := round20Server(t)
+	_, b := call20(t, mux, c, "GET", "/api/settings", "")
+	if !strings.Contains(string(b), `"caddy_log_file":false`) {
+		t.Fatalf("settings: %s", b)
+	}
+	if code, b := call20(t, mux, c, "PUT", "/api/settings", `{"caddy_log_file":true}`); code != http.StatusOK || !strings.Contains(string(b), `"caddy_log_file":true`) {
+		t.Fatalf("save: %d %s", code, b)
+	}
+	_, b = call20(t, mux, c, "GET", "/api/settings/tunnel", "")
+	if !strings.Contains(string(b), `"log_to_file":false`) {
+		t.Fatalf("tunnel: %s", b)
+	}
+}

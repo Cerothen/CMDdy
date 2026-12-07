@@ -48,6 +48,8 @@ type TunnelSettings struct {
 	// PassClientIP sends Caddy a PROXY protocol header with the visitor's address (built-in
 	// client only), so Caddy sees the real client IP instead of 127.0.0.1.
 	PassClientIP bool `json:"pass_client_ip"`
+	// LogToFile also writes the tunnel's log to tunnel/tunnel.log in the data folder.
+	LogToFile bool `json:"log_to_file"`
 }
 
 // PassesClientIP reports whether visitors' addresses reach Caddy through the tunnel.

@@ -506,8 +506,9 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds",
-		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds))
+	h.supervisor.SetFileLog(gs.CaddyLogFile)
+	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds log_file=%v",
+		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyLogFile))
 	saved, _ := h.db.GetGlobalSettings()
 	middleware.JSONResponse(w, http.StatusOK, maskSettings(saved))
 }
