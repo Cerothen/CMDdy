@@ -405,6 +405,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/settings/tunnel", authed(h.handleGetTunnel))
 	mux.Handle("GET /api/settings/tunnel/status", authed(h.handleTunnelStatus))
 	mux.Handle("GET /api/settings/tunnel/history", authed(h.handleTunnelHistory))
+	mux.Handle("GET /api/settings/tunnel/logs", authed(h.handleTunnelLogs))
 	mux.Handle("PUT /api/settings/tunnel", adminMw(h.handleSaveTunnel))
 	mux.Handle("POST /api/settings/tunnel/restart", adminMw(h.handleRestartTunnel))
 	mux.Handle("POST /api/settings/tunnel/enabled", adminMw(h.handleTunnelEnabled))

@@ -156,7 +156,9 @@ func (m *Manager) logf(format string, a ...any) {
 }
 
 func (m *Manager) addLogLocked(text string) {
-	m.st.Logs = append(m.st.Logs, LogLine{Time: time.Now(), Text: text})
+	l := LogLine{Time: time.Now(), Text: text}
+	m.st.Logs = append(m.st.Logs, l)
+	m.writeLogLocked(l)
 	if len(m.st.Logs) > 300 {
 		m.st.Logs = m.st.Logs[len(m.st.Logs)-300:]
 	}
