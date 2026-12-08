@@ -137,27 +137,18 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Settings > Caddy shows the supervisor on top, folded live logs second and a Caddy stats dialog', async ({ page }) => {
+test('Settings > Caddy shows the supervisor on top, no live logs, and a Caddy stats dialog', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await page.goto('/#/settings/caddy');
   const top = page.locator('#settings-supervisor-card');
   await expect(top).toBeVisible();
   await expect(top.locator('#dash-status-detail')).not.toHaveText('Checking status...');
-  const logs = page.locator('#settings-caddy-bottom #dash-logs-card');
-  await expect(logs).toBeVisible();
   const yTop = (await top.boundingBox()).y;
   const yForm = (await page.locator('#settings-form').boundingBox()).y;
-  const yLogs = (await logs.boundingBox()).y;
-  expect(yTop).toBeLessThan(yLogs);
-  expect(yLogs).toBeLessThan(yForm);
-  // The log card is a thin title bar, closed until clicked.
-  expect(await logs.evaluate((el) => el.open)).toBe(false);
-  await expect(page.locator('#log-viewer')).toBeHidden();
-  expect((await logs.boundingBox()).height).toBeLessThan(60);
-  await logs.locator('summary').click();
-  await expect(page.locator('#log-viewer')).toBeVisible();
-  await expect.poll(() => page.locator('#log-viewer .log-line').count(), { timeout: 20000 }).toBeGreaterThan(0);
+  expect(yTop).toBeLessThan(yForm);
+  // Live logs are on the Logs page now.
+  await expect(page.locator('#dash-logs-card')).toHaveCount(0);
 
   await page.click('#btn-caddy-stats');
   const dlg = page.locator('.modal-card', { hasText: 'Caddy stats' });

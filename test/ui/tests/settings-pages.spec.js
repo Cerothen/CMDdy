@@ -21,3 +21,19 @@ test('settings are split into Server Settings and CMDdy Settings; old links move
   }
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Settings > Caddy: HTTPS Upgrade is in Listening Ports and every card uses titled sections', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  const pane = page.locator('.tab-pane[data-pane="caddy"]');
+  const ports = pane.locator('.card', { has: page.locator('h3', { hasText: 'Listening Ports' }) });
+  await expect(ports.locator('legend', { hasText: 'HTTPS Upgrade' })).toBeVisible();
+  await expect(ports.locator('#gs-force-https')).toBeVisible();
+  // Every option sits in a boxed section (Card > Section > Option).
+  const loose = await pane.locator('.card').evaluateAll((cards) => cards.flatMap((c) => [...c.querySelectorAll('input, select, textarea')]
+    .filter((el) => !el.closest('fieldset.fieldset') && el.type !== 'hidden').map((el) => el.id || el.name)));
+  expect(loose).toEqual([]);
+  await expect(page.locator('#settings-caddy-bottom')).toHaveCount(0);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

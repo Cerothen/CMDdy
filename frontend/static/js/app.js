@@ -2875,22 +2875,17 @@
     });
     on('btn-setup-guide', openSetupWizard);
   }
-  // logsCardHtml is the Live Caddy logs card; fold makes it a thin title bar that opens on click.
-  function logsCardHtml({ fold = false } = {}) {
-    const controls = `<div class="checkbox-row">
+  // logsCardHtml is the Live Caddy logs card (dashboard widget).
+  function logsCardHtml() {
+    return `<div class="card" id="dash-logs-card">
+        <div class="card-header">
+          <h3>Live Caddy Logs</h3>
+          <div class="checkbox-row">
             <label class="toggle-label"><input type="checkbox" id="chk-log-stream" ${checked(state.logStreaming)}> Live Stream</label>
             <label class="toggle-label"><input type="checkbox" id="chk-log-scroll" ${checked(state.logAutoScroll)}> Auto-Scroll</label>
             <label class="toggle-label"><input type="checkbox" id="chk-log-access" ${checked(state.hideAccessLogs)}> Hide Access &amp; Admin API Logs</label>
             <button type="button" id="btn-clear-logs" class="btn btn-secondary btn-sm">Clear</button>
-          </div>`;
-    if (fold) {
-      return `<details class="card log-fold" id="dash-logs-card"><summary><h3>Live Caddy Logs</h3></summary>
-        <div class="log-fold-body">${controls}<div id="log-viewer" class="log-viewer"></div></div></details>`;
-    }
-    return `<div class="card" id="dash-logs-card">
-        <div class="card-header">
-          <h3>Live Caddy Logs</h3>
-          ${controls}
+          </div>
         </div>
         <div id="log-viewer" class="log-viewer"></div>
       </div>`;
@@ -8458,15 +8453,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Global Settings ==========
-  // Settings > Caddy shows the dashboard's Caddy Supervisor card on top and a folded Live Caddy logs card second.
+  // Settings > Caddy shows the dashboard's Caddy Supervisor card on top.
   function showSettingsCaddyCards(on) {
     const top = document.getElementById('settings-caddy-top');
-    const bottom = document.getElementById('settings-caddy-bottom');
-    if (!top || !bottom) return;
+    if (!top) return;
     top.classList.toggle('hidden', !on);
-    bottom.classList.toggle('hidden', !on);
     clearInterval(state.settingsCaddyTimer);
-    if (!on) { if (state.currentRoute !== 'dashboard') closeLogStream(); return; }
+    if (!on) return;
     const poll = async () => {
       if (!top.isConnected) { clearInterval(state.settingsCaddyTimer); return; }
       renderSupervisorStatus(await API.get('/api/status').catch(() => null));
@@ -8476,7 +8469,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       bindSupervisorCard(poll);
       document.getElementById('btn-caddy-stats').onclick = openCaddyStats;
     }
-    bindLogsCard();
     poll();
     state.settingsCaddyTimer = setInterval(() => { if (!document.hidden) poll(); }, 5000);
   }
@@ -8510,7 +8502,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     main.innerHTML = `
       <div class="tabs settings-tabs" id="settings-tabs">${SET_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
       <div id="settings-caddy-top" class="hidden">${supervisorCardHtml({ id: 'settings-supervisor-card', stats: true })}</div>
-      <div id="settings-caddy-bottom" class="hidden">${logsCardHtml({ fold: true })}</div>
       <form id="settings-form"><fieldset ${editable ? '' : 'disabled'} class="plain-fieldset">
         <div class="tab-pane" data-pane="caddy">
         <div class="card">
@@ -8518,52 +8509,47 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <p class="muted">These take effect immediately and don't need an apply.</p></div>
             ${isAdmin() ? `<div class="btn-row"><button type="button" id="gs-bin-upload" class="btn btn-secondary btn-sm" title="Use your own Caddy executable (checked before it is kept)">Upload Caddy...</button>
               <button type="button" id="gs-bin-download" class="btn btn-secondary btn-sm" title="Download a standard Caddy for ${esc(bins.target || 'this system')} from caddyserver.com">Download official Caddy</button></div>` : ''}</div>
-          <h4 class="sub-head" id="gs-binaries">Caddy Binary</h4>
-          <div id="binaries-list"><p class="muted">Loading...</p></div>
-          <label class="toggle-label block"><input type="checkbox" id="gs-autostart" ${checked(gs.auto_start_caddy)}> Start Caddy with CMDdy</label>
-          <p class="muted small indent">Runs the last applied configuration, so unapplied edits stay pending.</p>
-          <label class="toggle-label block"><input type="checkbox" id="gs-autorestart" ${checked(gs.auto_restart_caddy)}> Restart Caddy on Crash</label>
-          <div class="form-row gs-restart-opts">
-            <div class="form-group"><label>Restart Attempts <button type="button" class="info-btn" data-info="Before giving up. 0 = unlimited." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-              <input type="number" id="gs-restart-max" min="0" max="100" value="${esc(gs.restart_max_attempts ?? 5)}"></div>
-            <div class="form-group"><label>Delay Before the First Restart</label>
-              ${durField('gs-restart-delay', gs.restart_delay_seconds || 5, { min: 1, max: 600, placeholder: '5s' })}</div>
-          </div>
-          <p class="muted small gs-restart-opts">Each further attempt waits a little longer (up to 6× the delay). The count resets once Caddy has run for 2 minutes, and when you start Caddy by hand.</p>
-          <label class="toggle-label block"><input type="checkbox" id="gs-logfile" ${checked(gs.caddy_log_file)}> Write Caddy's Log to a File</label>
-          <p class="muted small indent">Also keeps Caddy's log in logs/caddy.log in the data folder (rotated at 5 MB), so it survives a restart.</p>
+          <fieldset class="fieldset" id="gs-binaries"><legend>Caddy Binary</legend>
+            <div id="binaries-list"><p class="muted">Loading...</p></div></fieldset>
+          ${sectionHtml({ title: 'Start & Restart', body: `
+            <label class="toggle-label block"><input type="checkbox" id="gs-autostart" ${checked(gs.auto_start_caddy)}> Start Caddy with CMDdy${infoHtml('Runs the last applied configuration, so unapplied edits stay pending.')}</label>
+            <label class="toggle-label block"><input type="checkbox" id="gs-autorestart" ${checked(gs.auto_restart_caddy)}> Restart Caddy on Crash${infoHtml('Each further attempt waits a little longer (up to 6× the delay). The count resets once Caddy has run for 2 minutes, and when you start Caddy by hand.')}</label>
+            <div class="form-row gs-restart-opts">
+              <div class="form-group"><label for="gs-restart-max">Restart Attempts${infoHtml('Before giving up. 0 = unlimited.')}</label>
+                <input type="number" id="gs-restart-max" min="0" max="100" step="1" value="${esc(gs.restart_max_attempts ?? 5)}"></div>
+              <div class="form-group"><label>Delay Before the First Restart</label>
+                ${durField('gs-restart-delay', gs.restart_delay_seconds || 5, { min: 1, max: 600, placeholder: '5s' })}</div>
+            </div>` })}
+          ${sectionHtml({ title: 'Logging', body: `
+            <label class="toggle-label block"><input type="checkbox" id="gs-logfile" ${checked(gs.caddy_log_file)}> Write Caddy's Log to a File${infoHtml('Also keeps Caddy\'s log in logs/caddy.log in the data folder (rotated at 5 MB), so it survives a restart. Read it on the Logs page.')}</label>` })}
         </div>
         <div class="card">
           <div class="card-header"><div><h3>Listening Ports</h3>
-            <p class="muted">The ports Caddy serves hosts on. Hosts' HTTP and HTTPS port checkboxes use these. Leave empty for the default. Changing them needs an apply.</p></div></div>
-          <div class="form-row">
-            <div class="form-group"><label for="gs-http-port">HTTP Port</label>
-              <input type="number" id="gs-http-port" min="1" max="65535" value="${gs.http_port || ''}" placeholder="${mainPorts().defHttp}"></div>
-            <div class="form-group"><label for="gs-https-port">HTTPS Port</label>
-              <input type="number" id="gs-https-port" min="1" max="65535" value="${gs.https_port || ''}" placeholder="${mainPorts().defHttps}"></div>
-          </div>
-          <p class="muted small">Public certificates from Let's Encrypt and ZeroSSL need the internet to reach Caddy on 80 or 443 (or the DNS-01 challenge). With other ports, forward 80 and 443 on your router or firewall to these ports.</p>
+            <p class="muted">The ports Caddy serves hosts on and how plain HTTP is handled. Changing them needs an apply.</p></div></div>
+          ${sectionHtml({ title: 'Ports', info: 'Hosts\' HTTP and HTTPS port checkboxes use these. Leave empty for the default. Public certificates from Let\'s Encrypt and ZeroSSL need the internet to reach Caddy on 80 or 443 (or the DNS-01 challenge); with other ports, forward 80 and 443 on your router or firewall to these ports.', body: `
+            <div class="form-row">
+              <div class="form-group"><label for="gs-http-port">HTTP Port</label>
+                <input type="number" id="gs-http-port" min="1" max="65535" step="1" value="${gs.http_port || ''}" placeholder="${mainPorts().defHttp}"></div>
+              <div class="form-group"><label for="gs-https-port">HTTPS Port</label>
+                <input type="number" id="gs-https-port" min="1" max="65535" step="1" value="${gs.https_port || ''}" placeholder="${mainPorts().defHttps}"></div>
+            </div>` })}
+          ${sectionHtml({ title: 'HTTPS Upgrade', body: `
+            <label class="toggle-label block"><input type="checkbox" id="gs-force-https" ${checked(gs.global_force_https)}> Force HTTPS for Every Host${infoHtml(`Every HTTP(S) host redirects HTTP requests to HTTPS, overriding the per-host setting. Hosts with TLS turned off are left on HTTP. Port ${mainPorts().http} redirects to ${mainPorts().https}; custom ports redirect to HTTPS on the same port.`)}</label>` })}
         </div>
         <div class="card">
           <div class="card-header"><div><h3>Trusted Proxies</h3>
             <p class="muted">Upstream proxies (a load balancer, Cloudflare, another reverse proxy) whose X-Forwarded-For header Caddy believes, so logs and client IP rules see the visitor's address. Changing them needs an apply.</p></div></div>
-          <div class="form-group"><label for="gs-trusted-proxies">Trusted Addresses <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges, one per line. private_ranges covers every LAN and loopback range." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-            <textarea id="gs-trusted-proxies" rows="3" class="lines-input code-input" placeholder="private_ranges&#10;203.0.113.0/24">${esc(gs.trusted_proxies || '')}</textarea>
-            <p class="muted small">Leave empty to trust no proxy. Only list proxies you control: anyone in these ranges can choose the client address Caddy sees.</p></div>
+          ${sectionHtml({ title: 'Trusted Addresses', info: 'IP addresses or CIDR ranges, one per line. private_ranges covers every LAN and loopback range. Leave empty to trust no proxy. Only list proxies you control: anyone in these ranges can choose the client address Caddy sees.', body: `
+            <div class="form-group"><label for="gs-trusted-proxies">Addresses</label>
+              <textarea id="gs-trusted-proxies" rows="3" class="lines-input code-input" placeholder="private_ranges&#10;203.0.113.0/24">${esc(gs.trusted_proxies || '')}</textarea></div>` })}
         </div>
         <div class="card">
           <div class="card-header"><div><h3>Applying Changes</h3></div></div>
-          <label class="toggle-label block"><input type="checkbox" id="gs-review" ${checked(localStorage.getItem('cmddy_review_apply') !== '0')}> Review Changes Before Applying <button type="button" class="info-btn" data-info="Shows the changes and checks them with Caddy before they are applied." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-          <p class="muted small indent">Saved in this browser only. Turn it off to apply straight away.</p>
+          ${sectionHtml({ title: 'Review', body: `
+            <label class="toggle-label block"><input type="checkbox" id="gs-review" ${checked(localStorage.getItem('cmddy_review_apply') !== '0')}> Review Changes Before Applying${infoHtml('Shows the changes and checks them with Caddy before they are applied. Saved in this browser only; turn it off to apply straight away.')}</label>` })}
         </div>
         </div>
         <div class="tab-pane" data-pane="errors">
-
-        <div class="card">
-          <div class="card-header"><div><h3>HTTPS Upgrade</h3></div></div>
-          <label class="toggle-label block"><input type="checkbox" id="gs-force-https" ${checked(gs.global_force_https)}> Force HTTPS for Every Host <button type="button" class="info-btn" data-info="Every HTTP(S) host redirects HTTP requests to HTTPS." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-          <p class="muted small indent">Overrides the per-host setting. Hosts with TLS turned off are left on HTTP. Port ${mainPorts().http} redirects to ${mainPorts().https}; custom ports redirect to HTTPS on the same port.</p>
-        </div>
 
         <div class="card">
           <div class="card-header"><div><h3>Unknown Hosts</h3>
