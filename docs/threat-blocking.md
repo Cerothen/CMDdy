@@ -32,6 +32,24 @@ Hosts can override the rules. An **external ban file** written by the classic fa
 The fail2ban tab lists active bans with the time left, unban and manual ban buttons, ban history, and addresses
 close to a ban.
 
+### Scanner detection
+
+The same engine also bans **scanners**, on every HTTP host (with or without fail2ban turned on) and on requests
+to unknown hostnames. A scanner ban covers every fail2ban host, uses the fail2ban whitelist and response, and
+shows a **scanner** badge in the ban list. Within the **counting window** (default 5 minutes) a client is banned
+(default 1 day, doubled for repeat offenders) after:
+
+- **Probe requests** (default 3): requests for paths no visitor asks for, such as `/.env`, `/.git/config`,
+  `phpinfo.php` or cloud key files. They count whatever the response, so apps that answer 200 for every path are
+  covered. The list is editable (`*` is a wildcard; case and query strings are ignored).
+- **Missing paths** (default 30): different paths answered 404; browser filler requests (favicon, manifest)
+  don't count.
+- **Unknown host requests** (default 5): requests to hostnames, bare IPs or ports that no host serves. These only
+  reach Caddy's log when **Unknown Hosts** is set to something other than Caddy Default. Raw TCP port scans never
+  reach Caddy; block those with a firewall.
+
+Set a threshold to 0 to turn that check off.
+
 **Official documentation:** [caddy-fail2ban](https://github.com/Javex/caddy-fail2ban) (the Caddy matcher that
 reads the ban file) and [fail2ban](https://github.com/fail2ban/fail2ban) (the classic daemon, for an external
 ban file).
