@@ -13,7 +13,7 @@ password. The password is printed **once** in the terminal or service log; only 
 
 Open the web interface at `https://<this machine>:8443`. The certificate comes from CMDdy's own local CA, so
 your browser warns the first time. You can trust the CA later from
-**Settings → Web UI** (see [Application settings](settings.md#web-ui)).
+**CMDdy Settings → Web UI** (see [Application settings](settings.md#web-ui)).
 
 Forgot the password? Run `cmddy --hash-password 'new-password'`, paste the hash into `password_hash` in
 `config.yaml`, and restart CMDdy.

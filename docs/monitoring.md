@@ -146,6 +146,11 @@ serves the page and can use access control, threat blocking and monitoring like 
 Host** on the Status page opens it. Disabling the page disables the host, and disabling or deleting the host
 disables the page.
 
+The Status page tab is split into **Publishing**, **Content**, **Appearance** and **Services shown**. Content adds
+an optional footer and the last-updated line; Appearance sets the theme (dark, light or the visitor's system),
+an accent colour, a logo, how often an open page reloads itself, and custom CSS. **Preview** (top right) shows the
+page with the unsaved settings and live data.
+
 ## Related
 
 - [Sites and hosts](sites-and-hosts.md) · [Troubleshooting](troubleshooting.md)

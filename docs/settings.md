@@ -1,7 +1,13 @@
 # Application settings
 
-The **Settings** page holds what applies to the whole installation. Its tabs are **Caddy**, **Updates**,
-**HTTPS & unknown hosts**, **SSH tunnel**, **Web UI**, **Single sign-on** and **History & backup**. Settings that
+Two sidebar pages hold what applies to the whole installation:
+
+- **Server Settings** (`#/settings`): Caddy itself, how it is reached and what refused or unmatched requests
+  get. Tabs **Caddy**, **SSH tunnel** and **Unknown hosts & error pages**.
+- **CMDdy Settings** (`#/cmddy`): CMDdy's own options. Tabs **Updates**, **Web UI**, **Single sign-on** and
+  **History & backup**.
+
+Old links to `#/settings/<tab>` still open the right tab. Settings that
 belong to a feature (fail2ban, health checks, notifications…) live on that feature's page instead, so each
 setting has one home. Every tab is split into titled sections, and sections that need a plugin say so in
 their title.
@@ -18,11 +24,14 @@ which follows the operating system. The choice is saved to the user's account an
 - **Caddy process:** start, stop, restart and reload Caddy; start Caddy automatically when CMDdy starts; restart
   it automatically if it crashes.
 - **Listening ports:** the main HTTP and HTTPS ports (80 and 443 by default). Each host can add its own
-  [listeners](sites-and-hosts.md#listeners).
+  [listeners](sites-and-hosts.md#listeners). **HTTPS upgrade** here forces every HTTP(S) host to redirect HTTP
+  to HTTPS.
 - **Trusted proxies:** upstream proxies (IP addresses, CIDR ranges or `private_ranges`, one per line) whose
   `X-Forwarded-For` Caddy believes (`trusted_proxies static`). Request history, logs and access lists set to use
   the client IP then see the visitor's address instead of the proxy's.
 - **Applying changes:** show the changes and check them with Caddy before applying (recommended).
+
+Caddy's live log is on the **Logs** page (and the Live Caddy Logs dashboard widget).
 
 ## Updates
 
@@ -56,11 +65,21 @@ Administrators only. CMDdy checks the releases of [github.com/Cerothen/CMDdy](ht
 - Flatpak, containers (pull the new image) and folders CMDdy's account can't write to are only notified, with
   how to update them. Development builds (`dev`) never see a release as newer.
 
-## HTTPS & unknown hosts
+## Unknown hosts & error pages
 
-- **HTTPS upgrade:** force every HTTP(S) host to upgrade from HTTP to HTTPS.
-- **Unknown hosts:** what a request for a name you have not configured gets: Caddy's default, 404, a redirect, no
-  response, or your own HTML.
+Each page has a **Response** dropdown and a **Preview** button (top right of its card) that shows it with sample
+values. The pages are global: every host uses them.
+
+- **Unknown hosts:** what a request for a name you have not configured gets: Caddy's default, a plain 404, the
+  built-in page, your own HTML, a redirect, or no response. It also answers names under a wildcard certificate
+  that no host uses.
+- **401, 403, 404 and 429:** what CMDdy's refusals send: sign-in required (401), blocked by IP rules, LAN-only,
+  access lists, country filters or threat blocking (403), missing files and "hide as 404" rules (404), and rate
+  limits (429). Choose Caddy's plain text, the built-in page (title and message), your own HTML or a redirect.
+  Responses set to close the connection stay that way.
+- **Page variables:** titles, messages and HTML can use `{{host}}`, `{{path}}`, `{{uri}}`, `{{method}}`,
+  `{{client_ip}}`, `{{time}}`, `{{status}}`, `{{status_text}}`, `{{title}}` and `{{message}}`. Caddy fills them
+  in for each request, HTML-escaped. Anything else in the page is sent as written.
 
 ## SSH tunnel
 
@@ -74,6 +93,9 @@ For servers without a public IP. CMDdy signs in to a server that has one and ask
   explains how to fix it if not.
 - **Health check through the tunnel:** a round-trip echo through a loopback-only port on the server (37583 by
   default) and a check that Caddy answers.
+- **Status at a glance:** the SSH Tunnel card shows a status light, the SSH client's process ID and a
+  **Tunnel stats** button (status and history). The tunnel's log is on the **Logs** page; the SSH Tunnel
+  dashboard widgets show the same live.
 
 The server needs `AllowTcpForwarding yes` and `GatewayPorts clientspecified` in `sshd_config`. See
 [SSH tunnel: remote server setup](../README.md#ssh-tunnel-remote-server-setup).

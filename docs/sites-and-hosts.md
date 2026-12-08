@@ -71,7 +71,7 @@ keep long connections open through a reload.
 
 ## Unknown hostnames
 
-**Settings → HTTPS & unknown hosts** decides what a request for a name you have not configured gets: Caddy's
+**Server Settings → Unknown hosts & error pages** decides what a request for a name you have not configured gets: Caddy's
 default, a 404, a redirect, no response at all, or your own HTML page.
 
 ## Pending changes and Apply
