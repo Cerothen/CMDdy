@@ -17,7 +17,7 @@ func TestErrorPagesAPI(t *testing.T) {
 		t.Fatalf("save: %d %s", code, b)
 	}
 	for _, bad := range []string{
-		`{"pages":[{"code":"500","mode":"page"}]}`,
+		`{"pages":[{"code":"418","mode":"page"}]}`,
 		`{"pages":[{"code":"403","mode":"bogus"}]}`,
 		`{"pages":[{"code":"401","mode":"redirect","redirect_url":"javascript:alert(1)"}]}`,
 		`{"pages":[{"code":"404","mode":"html","html":"{file.secret.key}"}]}`,

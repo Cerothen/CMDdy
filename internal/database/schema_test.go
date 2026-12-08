@@ -704,7 +704,7 @@ func TestErrorPagesMigration(t *testing.T) {
 	if h, _ := db.GetHost(id); !h.Pending {
 		t.Error("host not marked pending")
 	}
-	if err := db.SaveErrorPages([]models.ErrorPage{{Code: "500", Mode: "page"}}); err == nil {
+	if err := db.SaveErrorPages([]models.ErrorPage{{Code: "418", Mode: "page"}}); err == nil {
 		t.Error("unknown code accepted")
 	}
 }
