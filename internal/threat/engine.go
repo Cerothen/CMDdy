@@ -53,6 +53,7 @@ type Engine struct {
 	failCount map[int64]int // failures counted per host since start
 	events    []Event
 	written   map[string]string // ban file -> content last written
+	scans     map[string]*scanTrack
 	started   time.Time
 
 	// OnBan is called (in its own goroutine) after a ban is recorded.
@@ -62,7 +63,7 @@ type Engine struct {
 // NewEngine creates an engine; call Run to start its maintenance loop.
 func NewEngine(db *database.DB, dataDir string) *Engine {
 	return &Engine{db: db, dataDir: dataDir, failures: map[failKey][]time.Time{}, blocked: map[int64]int{},
-		failCount: map[int64]int{}, written: map[string]string{}, started: time.Now()}
+		failCount: map[int64]int{}, written: map[string]string{}, scans: map[string]*scanTrack{}, started: time.Now()}
 }
 
 // Run refreshes state, expires bans and keeps ban files current until stop is closed.
@@ -78,6 +79,9 @@ func (e *Engine) Run(stop <-chan struct{}) {
 			return
 		case <-t.C:
 			e.Refresh()
+			e.mu.Lock()
+			e.pruneScansLocked(time.Now(), false)
+			e.mu.Unlock()
 		case <-prune.C:
 			e.db.PruneBans(time.Now().AddDate(0, 0, -90))
 		}
@@ -311,21 +315,45 @@ func (e *Engine) HandleLogLine(line string) {
 		e.Refresh()
 		e.mu.Lock()
 	}
-	h := e.hostFor(hostOnly(entry.Request.Host))
-	if h == nil || !h.Fail2BanEnabled || !e.settings.EngineEnabled {
+	if !e.settings.EngineEnabled {
 		e.mu.Unlock()
 		return
 	}
-	if e.bannedLocked(ip, h.ID, now) {
-		e.blocked[h.ID]++
+	h := e.hostFor(hostOnly(entry.Request.Host))
+	var hostID int64
+	hostIgnore := ""
+	if h != nil {
+		hostID, hostIgnore = h.ID, h.Threat.IgnoreIPs
+	}
+	if e.bannedLocked(ip, hostID, now) {
+		if h != nil && h.Fail2BanEnabled {
+			e.blocked[h.ID]++
+		}
+		e.mu.Unlock()
+		return
+	}
+	if Ignored(ip, e.settings.IgnoreLAN, e.settings.IgnoreIPs, hostIgnore) {
+		e.mu.Unlock()
+		return
+	}
+	// Scanner detection looks at every host, also ones without fail2ban and unknown names.
+	if why := e.scanLocked(ip, h != nil, strings.ToLower(entry.Request.Host), entry.Request.URI, entry.Status, now); why != "" {
+		delete(e.scans, ip)
+		settings := e.settings
+		e.mu.Unlock()
+		where := "an unknown hostname"
+		if h != nil {
+			where = h.Name
+		}
+		dur := e.banDuration(ip, settings.Scanner.BanTime, settings, now)
+		_, _ = e.Ban(ip, 0, fmt.Sprintf("Scanner: %s on %s", why, where), "scanner", dur, 0)
+		return
+	}
+	if h == nil || !h.Fail2BanEnabled {
 		e.mu.Unlock()
 		return
 	}
 	pol := PolicyFor(h, e.settings)
-	if Ignored(ip, e.settings.IgnoreLAN, e.settings.IgnoreIPs, h.Threat.IgnoreIPs) {
-		e.mu.Unlock()
-		return
-	}
 	reason := ""
 	switch {
 	case pol.Paths != "" && pathMatches(pol.Paths, entry.Request.URI):
@@ -359,20 +387,7 @@ func (e *Engine) HandleLogLine(line string) {
 	settings := e.settings
 	e.mu.Unlock()
 
-	dur := time.Duration(pol.BanTime) * time.Second
-	if pol.BanTime > 0 && settings.MaxBanTime > pol.BanTime {
-		// Repeat offenders (banned in the last 30 days) get twice the previous ban.
-		prev := e.db.PreviousBanCount(ip, now.AddDate(0, 0, -30))
-		for i := 0; i < prev && dur < time.Duration(settings.MaxBanTime)*time.Second; i++ {
-			dur *= 2
-		}
-		if max := time.Duration(settings.MaxBanTime) * time.Second; dur > max {
-			dur = max
-		}
-	}
-	if pol.BanTime == 0 {
-		dur = 0
-	}
+	dur := e.banDuration(ip, pol.BanTime, settings, now)
 	detail := fmt.Sprintf("%d failures in %s on %s (last: %s)", len(list), (time.Duration(pol.FindTime) * time.Second).String(), h.Name, reason)
 	_, _ = e.Ban(ip, scope, detail, "auto", dur, len(list))
 }
@@ -413,6 +428,7 @@ func (e *Engine) Unban(ip string, hostID int64, by string) (int64, error) {
 			delete(e.failures, k)
 		}
 	}
+	delete(e.scans, ip)
 	e.mu.Unlock()
 	e.addEvent(Event{Time: time.Now(), Kind: "unban", IP: ip, HostID: hostID, Detail: "by " + by})
 	e.Refresh()

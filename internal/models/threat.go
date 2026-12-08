@@ -26,6 +26,8 @@ type ThreatSettings struct {
 	MaxBanTime    int       `json:"max_ban_time"` // seconds; repeat offenders get double the previous ban up to this (0 = no increase)
 	// Fail2BanResponse is what a banned client gets: "abort" (close the connection, default) or "403".
 	Fail2BanResponse string `json:"fail2ban_response"`
+	// Scanner bans clients that probe for secrets or sweep paths and hostnames.
+	Scanner ScannerPolicy `json:"scanner"`
 
 	CrowdSecMachineID       string `json:"crowdsec_machine_id"`       // watcher login for managing decisions
 	CrowdSecMachinePassword string `json:"crowdsec_machine_password"` // masked in API responses
@@ -40,9 +42,56 @@ type ThreatSettings struct {
 	MaxMindLicenseKey string `json:"maxmind_license_key"` // masked in API responses
 }
 
+// ScannerPolicy is the scanner detection of the built-in ban engine. It watches every HTTP
+// host (and unknown hostnames) and bans offenders on every fail2ban host. A threshold of 0
+// turns that check off.
+type ScannerPolicy struct {
+	Enabled      bool   `json:"enabled"`
+	Window       int    `json:"window"`        // seconds
+	ProbeHits    int    `json:"probe_hits"`    // requests to probe paths before a ban
+	ProbePaths   string `json:"probe_paths"`   // one per line, * wildcard
+	NotFound     int    `json:"not_found"`     // distinct paths answered 404 before a ban
+	UnknownHosts int    `json:"unknown_hosts"` // requests to hostnames, IPs or ports no host serves
+	BanTime      int    `json:"ban_time"`      // seconds; 0 = permanent
+}
+
+// DefaultProbePaths are paths no real visitor asks for: secrets, VCS folders and debug pages.
+const DefaultProbePaths = `*/.env*
+*/.git/*
+*/.svn/*
+*/.hg/*
+*/.aws/*
+*/.ssh/*
+*/.config/gcloud/*
+*/.ds_store
+*/.htpasswd
+*/.vscode/sftp.json
+*/wp-config.php.*
+*phpinfo*
+*/info.php
+*/vendor/phpunit/*
+*application_default_credentials.json
+*/service-account.json
+*/gcp-key.json
+*/firebase-adminsdk*.json
+*/etc/passwd`
+
+// DefaultScannerPolicy: 3 probe requests, 30 missing paths or 5 unknown-host requests in
+// 5 minutes ban for a day.
+func DefaultScannerPolicy() ScannerPolicy {
+	return ScannerPolicy{Enabled: true, Window: 300, ProbeHits: 3, ProbePaths: DefaultProbePaths, NotFound: 30, UnknownHosts: 5, BanTime: 86400}
+}
+
 // DefaultThreatSettings is used when nothing has been saved yet.
 func DefaultThreatSettings() ThreatSettings {
-	return ThreatSettings{EngineEnabled: true, Policy: DefaultBanPolicy(), BanScope: "all", IgnoreLAN: true, CrowdSecBanDuration: "4h"}
+	return ThreatSettings{EngineEnabled: true, Policy: DefaultBanPolicy(), BanScope: "all", IgnoreLAN: true, CrowdSecBanDuration: "4h",
+		Scanner: DefaultScannerPolicy()}
+}
+
+// LogsUnknownHosts reports whether requests to unknown hostnames must be logged so the ban
+// engine can count them.
+func (ts ThreatSettings) LogsUnknownHosts() bool {
+	return ts.EngineEnabled && ts.Scanner.Enabled && ts.Scanner.UnknownHosts > 0
 }
 
 // BlockResponse normalises a block response setting to "403" or "abort"; anything else is def.
@@ -69,7 +118,7 @@ type Ban struct {
 	HostID     int64      `json:"host_id"` // 0 = every host with fail2ban enabled
 	HostName   string     `json:"host_name,omitempty"`
 	Reason     string     `json:"reason"`
-	Source     string     `json:"source"` // auto, manual
+	Source     string     `json:"source"` // auto, scanner, manual
 	Failures   int        `json:"failures"`
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  *time.Time `json:"expires_at"` // nil = permanent
