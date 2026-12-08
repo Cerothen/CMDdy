@@ -13,7 +13,7 @@ import (
 
 // Security: the help endpoint must only serve the embedded docs, never other files.
 func TestServeHelpFile(t *testing.T) {
-	ok := []string{"README.md", "README-linux.md", "CHANGES.md", "docs/index.md", "docs/screenshots/login.png"}
+	ok := []string{"README.md", "README-linux.md", "CHANGELOG.md", "docs/index.md", "docs/screenshots/login.png"}
 	for _, p := range ok {
 		w := httptest.NewRecorder()
 		serveHelpFile(w, httptest.NewRequest("GET", "/help-files/"+p, nil))

@@ -2,8 +2,7 @@
 
 All notable changes to CMDdy are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
-date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Semantic Versioning](https://semver.org/)). Development notes from before this file are in
-[CHANGES.md](CHANGES.md).
+date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Semantic Versioning](https://semver.org/)).
 
 ## [Unreleased]
 

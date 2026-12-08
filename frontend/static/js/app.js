@@ -11828,7 +11828,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // ========== Bootstrapping ==========
 
   // ========== Help: markdown viewer ==========
-  // Documents come from /help-files/ (README.md, CHANGES.md and docs/). Links between
+  // Documents come from /help-files/ (README.md, CHANGELOG.md and docs/). Links between
   // them stay inside the viewer, so every document has its own address:
   // #/help/docs/getting-started.md#a-heading.
   const HELP_HOME = 'docs/index.md';

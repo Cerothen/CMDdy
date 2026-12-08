@@ -38,7 +38,7 @@ var frontendFS embed.FS
 
 // helpFS holds the help documents shown in the UI's Help page (and readable on GitHub).
 //
-//go:embed README.md README-linux.md CHANGES.md docs
+//go:embed README.md README-linux.md CHANGELOG.md docs
 var helpFS embed.FS
 
 var version = "dev"
@@ -566,10 +566,10 @@ func unixSocketsWork(dir string) bool {
 	return true
 }
 
-// serveHelpFile serves the embedded help documents: the READMEs, CHANGES.md and docs/.
+// serveHelpFile serves the embedded help documents: the READMEs, CHANGELOG.md and docs/.
 func serveHelpFile(w http.ResponseWriter, r *http.Request) {
 	name := path.Clean(strings.TrimPrefix(r.URL.Path, "/help-files/"))
-	allowed := name == "README.md" || name == "README-linux.md" || name == "CHANGES.md" || strings.HasPrefix(name, "docs/")
+	allowed := name == "README.md" || name == "README-linux.md" || name == "CHANGELOG.md" || strings.HasPrefix(name, "docs/")
 	if !allowed || strings.Contains(name, "..") {
 		http.NotFound(w, r)
 		return

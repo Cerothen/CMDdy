@@ -718,7 +718,7 @@ code generator).
    `pacman` and `apk` upgrades keep the config and data and restart the service.)
 2. Stop CMDdy, replace the executable (keep the `data` folder), and start it again.
 3. The database upgrades itself on start. Changes only add columns and never remove data.
-4. Read `CHANGES.md`. Some updates ask for one **Apply** to bring the running Caddy configuration up to date.
+4. Read `CHANGELOG.md`. Some updates ask for one **Apply** to bring the running Caddy configuration up to date.
 
 ---
 
