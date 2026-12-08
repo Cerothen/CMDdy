@@ -164,3 +164,39 @@ func TestGeoIPResponse(t *testing.T) {
 		t.Errorf("GeoIP response abort not written:\n%s", out)
 	}
 }
+
+// TestUnknownHostLogForScanner checks that the unknown-host catch-all is logged only while
+// the ban engine counts requests to unknown hostnames.
+func TestUnknownHostLogForScanner(t *testing.T) {
+	block := func(ts models.ThreatSettings) string {
+		tmp := t.TempDir()
+		db, err := database.New(filepath.Join(tmp, "test.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		if err := db.SaveGlobalSettings(&models.GlobalSettings{UnknownHostAction: "444"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SaveThreatSettings(ts, false); err != nil {
+			t.Fatal(err)
+		}
+		out, err := New(db, tmp, "http://localhost:2019").Render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := strings.Index(out, "# Global fallback for requests to unknown hostnames")
+		if i < 0 {
+			t.Fatalf("no catch-all:\n%s", out)
+		}
+		return out[i:]
+	}
+	if b := block(models.DefaultThreatSettings()); !strings.Contains(b, "\tlog\n\t# 444-style") {
+		t.Errorf("catch-all not logged:\n%s", b)
+	}
+	off := models.DefaultThreatSettings()
+	off.Scanner.UnknownHosts = 0
+	if b := block(off); strings.Contains(b, "\tlog\n") {
+		t.Errorf("catch-all logged with the unknown-host check off:\n%s", b)
+	}
+}

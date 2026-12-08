@@ -2543,6 +2543,10 @@ func (g *Generator) writeUnknownHostBlock(buf *strings.Builder, gs *models.Globa
 
 	buf.WriteString("# Global fallback for requests to unknown hostnames\n")
 	buf.WriteString(strings.Join(addrs, ", ") + " {\n")
+	if gs.Threat.LogsUnknownHosts() {
+		buf.WriteString("\t# Access log so fail2ban scanner detection sees requests to unknown hostnames\n")
+		buf.WriteString("\tlog\n")
+	}
 	switch gs.UnknownHostAction {
 	case "redirect":
 		if gs.UnknownHostRedirectURL != "" {

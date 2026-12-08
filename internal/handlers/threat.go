@@ -110,6 +110,26 @@ func validPolicy(p *models.BanPolicy) error {
 	return nil
 }
 
+// validScanner normalises the scanner detection options.
+func validScanner(sc *models.ScannerPolicy) error {
+	if sc.Window < 10 || sc.Window > 86400 {
+		return fmt.Errorf("the scanner counting window must be between 10 seconds and 1 day")
+	}
+	for _, n := range []*int{&sc.ProbeHits, &sc.NotFound, &sc.UnknownHosts} {
+		if *n < 0 || *n > 10000 {
+			return fmt.Errorf("scanner thresholds must be between 0 (off) and 10000")
+		}
+	}
+	if sc.BanTime < 0 {
+		sc.BanTime = 0
+	}
+	sc.ProbePaths = strings.Join(models.SplitList(sc.ProbePaths), "\n")
+	if sc.Enabled && (sc.ProbeHits == 0 || sc.ProbePaths == "") && sc.NotFound == 0 && sc.UnknownHosts == 0 {
+		return fmt.Errorf("scanner detection is on but every check is off: set at least one threshold")
+	}
+	return nil
+}
+
 func (h *Handler) handleGetThreatSettings(w http.ResponseWriter, r *http.Request) {
 	ts, _ := h.threatSettings()
 	middleware.JSONResponse(w, http.StatusOK, maskThreat(ts))
@@ -144,6 +164,10 @@ func (h *Handler) handleSaveThreatSettings(w http.ResponseWriter, r *http.Reques
 	if ts.BanScope != "host" {
 		ts.BanScope = "all"
 	}
+	if err = validScanner(&ts.Scanner); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if ts.MaxBanTime < 0 {
 		ts.MaxBanTime = 0
 	}
@@ -163,7 +187,8 @@ func (h *Handler) handleSaveThreatSettings(w http.ResponseWriter, r *http.Reques
 	// Whitelists and the engine switch are written into the Caddyfile.
 	caddyfileChanged := ts.IgnoreIPs != prev.IgnoreIPs || ts.IgnoreLAN != prev.IgnoreLAN ||
 		ts.CrowdSecIgnoreIPs != prev.CrowdSecIgnoreIPs || ts.EngineEnabled != prev.EngineEnabled ||
-		ts.Fail2BanResponse != prev.Fail2BanResponse || ts.CrowdSecResponse != prev.CrowdSecResponse
+		ts.Fail2BanResponse != prev.Fail2BanResponse || ts.CrowdSecResponse != prev.CrowdSecResponse ||
+		ts.LogsUnknownHosts() != prev.LogsUnknownHosts()
 	if err := h.db.SaveThreatSettings(ts, caddyfileChanged); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
