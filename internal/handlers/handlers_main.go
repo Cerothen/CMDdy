@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Cerothen/CMDdy/internal/blocklist"
 	"io"
 	"log"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/Cerothen/CMDdy/internal/audit"
 	"github.com/Cerothen/CMDdy/internal/auth"
+	"github.com/Cerothen/CMDdy/internal/blocklist"
 	"github.com/Cerothen/CMDdy/internal/caddy"
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/certs"
