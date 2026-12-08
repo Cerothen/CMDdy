@@ -31,8 +31,17 @@ func (h *Handler) runErrorSpikeChecks(stop <-chan struct{}) {
 			return
 		case <-t.C:
 		}
-		s := h.db.GetNotifySettings().Normalized()
-		if !s.Events[models.NotifyErrorSpike] {
+		// Detect with the loosest thresholds; each channel's own are checked by Match.
+		minErrors, minPercent := 0, 0
+		for _, c := range h.notifier.Wants(models.NotifyErrorSpike) {
+			if minErrors == 0 || c.When.SpikeErrors < minErrors {
+				minErrors = c.When.SpikeErrors
+			}
+			if minPercent == 0 || c.When.SpikePercent < minPercent {
+				minPercent = c.When.SpikePercent
+			}
+		}
+		if minErrors == 0 {
 			continue
 		}
 		hosts, err := h.db.ListHosts()
@@ -55,15 +64,16 @@ func (h *Handler) runErrorSpikeChecks(stop <-chan struct{}) {
 				hist[st.HostID] = list[len(list)-1:]
 				continue
 			}
-			if spikeHit(errs, reqs, s.SpikeErrors, s.SpikePercent) {
+			if spikeHit(errs, reqs, minErrors, minPercent) {
 				if !active[st.HostID] {
 					active[st.HostID] = true
 					h.notifier.Notify(notify.Event{Kind: models.NotifyErrorSpike, Key: fmt.Sprintf("spike:%d", st.HostID),
+						Match: func(w models.NotifyWhen) bool { return spikeHit(errs, reqs, w.SpikeErrors, w.SpikePercent) },
 						Title: "Server errors on " + st.HostName,
 						Message: fmt.Sprintf("%s answered %d of %d requests with a server error (5xx) in the last %d minutes.",
 							st.HostName, int(errs), int(reqs), int(last.at.Sub(first.at).Round(time.Minute).Minutes()))})
 				}
-			} else if errs == 0 || !spikeHit(errs*2, reqs, s.SpikeErrors, s.SpikePercent) {
+			} else if errs == 0 || !spikeHit(errs*2, reqs, minErrors, minPercent) {
 				// Clearly over (below half the threshold): the next spike notifies again.
 				active[st.HostID] = false
 			}

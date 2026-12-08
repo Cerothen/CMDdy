@@ -90,13 +90,32 @@ func TestSnapshotRestore(t *testing.T) {
 }
 
 func TestNotifyMasking(t *testing.T) {
-	stored := models.NotifySettings{Channels: []models.NotifyChannel{{ID: "a", Type: "email", Password: "pw", Token: ""}, {ID: "b", Type: "ntfy", Token: "tok"}}}
-	m := maskNotify(stored)
-	if m.Channels[0].Password != secretMask || m.Channels[1].Token != secretMask || stored.Channels[0].Password != "pw" {
-		t.Fatal("mask")
+	stored := models.NotifyChannel{ID: "a", Provider: "email", Config: map[string]string{"host": "smtp", "password": "pw"}}
+	m := maskChannel(stored)
+	if m.Config["password"] != secretMask || m.Config["host"] != "smtp" || stored.Config["password"] != "pw" {
+		t.Fatalf("mask %+v", m)
 	}
-	back := unmaskNotify(m, stored)
-	if back.Channels[0].Password != "pw" || back.Channels[1].Token != "tok" {
+	back := unmaskChannel(m, stored)
+	if back.Config["password"] != "pw" {
 		t.Fatalf("unmask %+v", back)
+	}
+	// A mask left after switching provider is not filled from the other provider.
+	other := models.NotifyChannel{ID: "a", Provider: "ntfy", Config: map[string]string{"token": secretMask}}
+	if got := unmaskChannel(other, stored); got.Config["token"] != "" {
+		t.Fatalf("cross-provider unmask %+v", got)
+	}
+}
+
+func TestNotifyWhenPatch(t *testing.T) {
+	days := 30
+	p := notifyWhenPatch{Events: map[string]bool{models.NotifyNewBan: true, models.NotifyBackendUp: false}, CertDays: &days}
+	w := models.DefaultNotifyWhen()
+	w.RepeatSeconds = 60
+	got := p.apply(w)
+	if !got.Wants(models.NotifyNewBan) || got.Wants(models.NotifyBackendUp) || !got.Wants(models.NotifyBackendDown) {
+		t.Fatalf("events %v", got.Events)
+	}
+	if got.CertDays != 30 || got.RepeatSeconds != 60 || got.SpikeErrors != w.SpikeErrors {
+		t.Fatalf("thresholds %+v", got)
 	}
 }

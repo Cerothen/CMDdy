@@ -311,13 +311,15 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	}
 	defer db.Close()
 
-	// Daily upkeep: expired sign-ins and audit entries older than a year.
+	// Daily upkeep: expired sign-ins, audit entries older than a year and sent
+	// notifications older than their retention.
 	go func() {
 		for {
 			_ = db.CleanExpiredSessions()
 			if n, err := db.PruneAuditLogs(time.Now().Add(-database.AuditRetention)); err == nil && n > 0 {
 				log.Printf("pruned %d audit log entries older than %s", n, database.AuditRetention)
 			}
+			_, _ = db.PruneNotifyHistory(time.Now().AddDate(0, 0, -db.NotifyHistoryDays()))
 			time.Sleep(24 * time.Hour)
 		}
 	}()

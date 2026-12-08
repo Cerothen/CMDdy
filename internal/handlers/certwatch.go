@@ -292,8 +292,11 @@ func storageCertPath(storage, id string) string {
 
 // notifyCertExpiry warns about certificates in use that are close to expiring.
 func (h *Handler) notifyCertExpiry(seen []certInUse) {
-	s := h.db.GetNotifySettings()
-	if !s.Events[models.NotifyCertExpiry] {
+	days := 0
+	for _, ch := range h.notifier.Wants(models.NotifyCertExpiry) {
+		days = max(days, ch.When.CertDays)
+	}
+	if days == 0 {
 		return
 	}
 	tc, _ := h.db.GetTLSConfig()
@@ -302,7 +305,7 @@ func (h *Handler) notifyCertExpiry(seen []certInUse) {
 	for _, e := range seen {
 		c := e.Cert
 		left := c.NotAfter.Sub(now)
-		if left > expiryThreshold(c, s.CertDays, ratio) {
+		if left > expiryThreshold(c, days, ratio) {
 			continue
 		}
 		if e.AutoRenews && isLocalCA(c) {
@@ -318,7 +321,8 @@ func (h *Handler) notifyCertExpiry(seen []certInUse) {
 		if c.NotAfter.Sub(c.NotBefore) < 15*24*time.Hour {
 			bucket = int(left.Hours() / 6) // short-lived: repeat more often
 		}
-		ev := notify.Event{Kind: models.NotifyCertExpiry, Key: "cert:" + fingerprint(c) + ":" + strconv.Itoa(bucket)}
+		ev := notify.Event{Kind: models.NotifyCertExpiry, Key: "cert:" + fingerprint(c) + ":" + strconv.Itoa(bucket),
+			Match: func(w models.NotifyWhen) bool { return left <= expiryThreshold(c, w.CertDays, ratio) }}
 		why := "Caddy should already have renewed it, so renewal is failing: check the Caddy log (Logs page) for ACME errors, " +
 			"that the hostnames still point at this server (or the DNS-01 credentials are valid), and that Caddy is running."
 		if st, ok := h.issuanceFor(e.Hostnames); ok && st.Failing() {
@@ -458,7 +462,7 @@ func (h *Handler) certsInUseView() map[string]any {
 	seen, missing, at := h.certw.lastSeen, h.certw.missing, h.certw.lastRun
 	h.certw.mu.Unlock()
 	status := h.supervisor.Status()
-	days := h.db.GetNotifySettings().CertDays
+	days := h.notifyCertDays()
 	out := []certInUseView{}
 	tc, _ := h.db.GetTLSConfig()
 	ratio := tc.RenewRatio()

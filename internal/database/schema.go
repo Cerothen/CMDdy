@@ -27,7 +27,7 @@ import (
 )
 
 // SchemaVersion is the schema version this build creates and upgrades to.
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 // BackupsKept is how many pre-migration backups are kept next to the database.
 const BackupsKept = 5
@@ -56,6 +56,7 @@ var migrations = []migration{
 	{5, "health check types per host kind", migrateHealthModes, false},
 	{6, "auth bypass paths become inherit routes", migrateBypassPaths, false},
 	{7, "error pages", migrateErrorPages, false},
+	{8, "notification channels and history tables", migrateNotifyChannels, false},
 }
 
 // schemaState reports whether the database already had tables and its stored version.
@@ -129,7 +130,8 @@ func (db *DB) upgradeSchema(from int, quiet bool) error {
 		log.Printf("database schema v%d is newer than this version of CMDdy knows (v%d); a newer CMDdy was used with this database", from, SchemaVersion)
 		return nil
 	}
-	ctx := context.Background()
+	// Migrations that read sealed settings find the database (and its key) in ctx.
+	ctx := context.WithValue(context.Background(), dbCtxKey{}, db)
 	c, err := db.conn.Conn(ctx)
 	if err != nil {
 		return err

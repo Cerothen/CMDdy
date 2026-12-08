@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/caddy"
@@ -16,16 +16,9 @@ import (
 	"github.com/Cerothen/CMDdy/internal/notify"
 )
 
-// banDigest batches new-ban notifications.
-type banDigest struct {
-	mu      sync.Mutex
-	pending []models.Ban
-	timer   *time.Timer
-}
-
 // wireNotifications connects the health monitor, ban engine and supervisor to the notifier.
 func (h *Handler) wireNotifications(sup *caddy.Supervisor) {
-	h.notifier = notify.New(h.db.GetNotifySettings)
+	h.notifier = notify.New(h.db)
 	h.health.OnTransition = func(t health.Transition) {
 		if t.ID > 0 && h.inMaintenance(t.ID) {
 			return // planned downtime: no backend alerts
@@ -97,164 +90,235 @@ func roundDur(d time.Duration) string {
 	return strings.TrimSuffix(d.Round(time.Minute).String(), "0s")
 }
 
+// queueBanNotice adds a ban to each channel's new-ban digest.
 func (h *Handler) queueBanNotice(b models.Ban) {
-	s := h.db.GetNotifySettings()
-	if !s.Events[models.NotifyNewBan] {
+	if len(h.notifier.Wants(models.NotifyNewBan)) == 0 {
 		return
 	}
-	h.bans.mu.Lock()
-	defer h.bans.mu.Unlock()
-	h.bans.pending = append(h.bans.pending, b)
-	if h.bans.timer != nil {
-		return
+	scope := "all hosts"
+	if b.HostID > 0 {
+		scope = fmt.Sprintf("host %d", b.HostID)
+		if ho, err := h.db.GetHost(b.HostID); err == nil && ho != nil {
+			scope = ho.Name
+		}
 	}
-	h.bans.timer = time.AfterFunc(time.Duration(s.BanDigestSeconds)*time.Second, h.flushBanNotice)
+	until := "permanently"
+	if b.ExpiresAt != nil {
+		until = "for " + roundDur(b.ExpiresAt.Sub(b.CreatedAt))
+	}
+	h.notifier.Notify(notify.Event{Kind: models.NotifyNewBan, Title: "New ban",
+		Digest: fmt.Sprintf("%s banned on %s %s (%s)", b.IP, scope, until, b.Reason)})
 }
 
-func (h *Handler) flushBanNotice() {
-	h.bans.mu.Lock()
-	list := h.bans.pending
-	h.bans.pending = nil
-	h.bans.timer = nil
-	h.bans.mu.Unlock()
-	if len(list) == 0 {
-		return
+// notifyCertDays is the longest certificate warning of the channels that want one
+// (14 days when none do), so the certificate list flags what any channel warns about.
+func (h *Handler) notifyCertDays() int {
+	days := 0
+	for _, c := range h.notifier.Wants(models.NotifyCertExpiry) {
+		days = max(days, c.When.CertDays)
 	}
-	names := map[int64]string{}
-	if hosts, err := h.db.ListHosts(); err == nil {
-		for _, ho := range hosts {
-			names[ho.ID] = ho.Name
-		}
+	if days == 0 {
+		days = models.DefaultNotifyWhen().CertDays
 	}
-	var b strings.Builder
-	for i, ban := range list {
-		if i == 20 {
-			fmt.Fprintf(&b, "...and %d more\n", len(list)-20)
-			break
-		}
-		scope := "all hosts"
-		if ban.HostID > 0 {
-			scope = names[ban.HostID]
-		}
-		until := "permanently"
-		if ban.ExpiresAt != nil {
-			until = "for " + roundDur(ban.ExpiresAt.Sub(ban.CreatedAt))
-		}
-		fmt.Fprintf(&b, "%s banned on %s %s (%s)\n", ban.IP, scope, until, ban.Reason)
-	}
-	title := fmt.Sprintf("%d new ban", len(list))
-	if len(list) != 1 {
-		title += "s"
-	}
-	h.notifier.Notify(notify.Event{Kind: models.NotifyNewBan, Key: fmt.Sprintf("ban:%d", time.Now().UnixNano()),
-		Title: title, Message: strings.TrimSpace(b.String())})
+	return days
 }
 
-// runCertExpiryChecks warns about certificates close to expiry, twice a day.
 // ---------- API ----------
 
-func maskNotify(s models.NotifySettings) models.NotifySettings {
-	out := s
-	out.Channels = make([]models.NotifyChannel, len(s.Channels))
-	for i, c := range s.Channels {
-		if c.Password != "" {
-			c.Password = secretMask
-		}
-		if c.Token != "" {
-			c.Token = secretMask
-		}
-		out.Channels[i] = c
+// maskChannel replaces secret provider fields with the mask.
+func maskChannel(c models.NotifyChannel) models.NotifyChannel {
+	p := notify.ProviderByKey(c.Provider)
+	cfg := make(map[string]string, len(c.Config))
+	for k, v := range c.Config {
+		cfg[k] = v
 	}
-	return out
+	if p != nil {
+		for _, f := range p.Fields {
+			if f.Secret() && cfg[f.Key] != "" {
+				cfg[f.Key] = secretMask
+			}
+		}
+	}
+	c.Config = cfg
+	return c
 }
 
-// unmask puts stored secrets back where the client sent the mask.
-func unmaskNotify(in, stored models.NotifySettings) models.NotifySettings {
-	byID := map[string]models.NotifyChannel{}
-	for _, c := range stored.Channels {
-		byID[c.ID] = c
-	}
-	for i := range in.Channels {
-		c := &in.Channels[i]
-		old := byID[c.ID]
-		if c.Password == secretMask {
-			c.Password = old.Password
+// unmaskChannel puts stored secrets back where the client sent the mask. A mask
+// left on a channel that changed provider (or is new) is cleared.
+func unmaskChannel(in, stored models.NotifyChannel) models.NotifyChannel {
+	for k, v := range in.Config {
+		if v != secretMask {
+			continue
 		}
-		if c.Token == secretMask {
-			c.Token = old.Token
+		if stored.Provider == in.Provider {
+			in.Config[k] = stored.Config[k]
+		} else {
+			in.Config[k] = ""
 		}
 	}
 	return in
 }
 
 func (h *Handler) handleGetNotify(w http.ResponseWriter, r *http.Request) {
-	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{
-		"settings": maskNotify(h.db.GetNotifySettings()),
-		"kinds":    models.NotifyEventKinds,
-		"recent":   h.notifier.Recent(),
-	})
-}
-
-func validateNotify(s models.NotifySettings) error {
-	seen := map[string]bool{}
-	for i, c := range s.Channels {
-		if c.ID == "" {
-			s.Channels[i].ID = fmt.Sprintf("ch%d", time.Now().UnixNano()+int64(i))
-		}
-		if seen[s.Channels[i].ID] {
-			return fmt.Errorf("duplicate channel id %q", c.ID)
-		}
-		seen[s.Channels[i].ID] = true
-		if strings.TrimSpace(c.Name) == "" {
-			s.Channels[i].Name = c.Type
-		}
-		switch c.Type {
-		case "webhook", "discord", "ntfy":
-			if !strings.HasPrefix(c.URL, "http://") && !strings.HasPrefix(c.URL, "https://") {
-				return fmt.Errorf("%s: URL must start with http:// or https://", s.Channels[i].Name)
-			}
-		case "email":
-			if c.SMTPHost == "" || c.From == "" || c.To == "" {
-				return fmt.Errorf("%s: SMTP server, from and to are required", s.Channels[i].Name)
-			}
-		default:
-			return fmt.Errorf("unknown channel type %q", c.Type)
-		}
-	}
-	return nil
-}
-
-func (h *Handler) handleSaveNotify(w http.ResponseWriter, r *http.Request) {
-	var in models.NotifySettings
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid JSON")
-		return
-	}
-	in = in.Normalized()
-	if err := validateNotify(in); err != nil {
-		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	in = unmaskNotify(in, h.db.GetNotifySettings())
-	if err := h.db.SaveNotifySettings(in); err != nil {
+	list, err := h.db.ListNotifyChannels()
+	if err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	h.auditLog(r, "notify_settings", fmt.Sprintf("Notification settings saved (%d channels)", len(in.Channels)))
-	middleware.JSONResponse(w, http.StatusOK, maskNotify(h.db.GetNotifySettings()))
+	for i := range list {
+		list[i] = maskChannel(list[i])
+	}
+	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{
+		"channels":     list,
+		"kinds":        models.NotifyEventKinds,
+		"providers":    notify.Providers(),
+		"colours":      models.NotifyColours,
+		"defaults":     models.DefaultNotifyWhen(),
+		"history_days": h.db.NotifyHistoryDays(),
+	})
+}
+
+// readChannel decodes a channel, restores masked secrets and validates it.
+func (h *Handler) readChannel(r *http.Request, id string) (models.NotifyChannel, error) {
+	var c models.NotifyChannel
+	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+		return c, fmt.Errorf("invalid JSON")
+	}
+	if id != "" {
+		c.ID = id
+	}
+	c = c.Normalized()
+	if c.ID != "" {
+		if stored, err := h.db.GetNotifyChannel(c.ID); err == nil {
+			c = unmaskChannel(c, stored)
+		} else {
+			c = unmaskChannel(c, models.NotifyChannel{})
+		}
+	}
+	if err := notify.Validate(&c); err != nil {
+		return c, err
+	}
+	return c, nil
+}
+
+func (h *Handler) handleCreateNotifyChannel(w http.ResponseWriter, r *http.Request) {
+	c, err := h.readChannel(r, "")
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	c.ID = ""
+	saved, err := h.db.SaveNotifyChannel(c)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.auditLog(r, "notify_channel", "Notification channel added: "+saved.Name)
+	middleware.JSONResponse(w, http.StatusOK, maskChannel(saved))
+}
+
+func (h *Handler) handleUpdateNotifyChannel(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := h.db.GetNotifyChannel(id); err != nil {
+		middleware.ErrorResponse(w, http.StatusNotFound, "notification channel not found")
+		return
+	}
+	c, err := h.readChannel(r, id)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	saved, err := h.db.SaveNotifyChannel(c)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.auditLog(r, "notify_channel", "Notification channel saved: "+saved.Name)
+	middleware.JSONResponse(w, http.StatusOK, maskChannel(saved))
+}
+
+func (h *Handler) handleDeleteNotifyChannel(w http.ResponseWriter, r *http.Request) {
+	c, err := h.db.GetNotifyChannel(r.PathValue("id"))
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusNotFound, "notification channel not found")
+		return
+	}
+	if err := h.db.DeleteNotifyChannel(c.ID); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.auditLog(r, "notify_channel", "Notification channel deleted: "+c.Name)
+	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// notifyWhenPatch changes "when to notify" on several channels; nil / absent = no change.
+type notifyWhenPatch struct {
+	IDs              []string        `json:"ids"`
+	Events           map[string]bool `json:"events"`
+	CertDays         *int            `json:"cert_days"`
+	RepeatSeconds    *int            `json:"repeat_seconds"`
+	BanDigestSeconds *int            `json:"ban_digest_seconds"`
+	SpikeErrors      *int            `json:"spike_errors"`
+	SpikePercent     *int            `json:"spike_percent"`
+}
+
+func (p notifyWhenPatch) apply(w models.NotifyWhen) models.NotifyWhen {
+	on := map[string]bool{}
+	for _, k := range w.Events {
+		on[k] = true
+	}
+	for k, v := range p.Events {
+		on[k] = v
+	}
+	w.Events = []string{}
+	for _, k := range models.NotifyEventKinds {
+		if on[k] {
+			w.Events = append(w.Events, k)
+		}
+	}
+	for _, f := range []struct {
+		v   *int
+		dst *int
+	}{{p.CertDays, &w.CertDays}, {p.RepeatSeconds, &w.RepeatSeconds}, {p.BanDigestSeconds, &w.BanDigestSeconds},
+		{p.SpikeErrors, &w.SpikeErrors}, {p.SpikePercent, &w.SpikePercent}} {
+		if f.v != nil {
+			*f.dst = *f.v
+		}
+	}
+	return w.Normalized()
+}
+
+func (h *Handler) handleBulkNotifyWhen(w http.ResponseWriter, r *http.Request) {
+	var p notifyWhenPatch
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if len(p.IDs) == 0 {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "no channels selected")
+		return
+	}
+	n := 0
+	for _, id := range p.IDs {
+		c, err := h.db.GetNotifyChannel(id)
+		if err != nil {
+			continue
+		}
+		c.When = p.apply(c.When)
+		if _, err := h.db.SaveNotifyChannel(c); err != nil {
+			middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		n++
+	}
+	h.auditLog(r, "notify_channel", fmt.Sprintf("When to notify changed on %d channels", n))
+	middleware.JSONResponse(w, http.StatusOK, map[string]int{"updated": n})
 }
 
 // handleTestNotify sends a test message to one channel (as sent by the form, unsaved edits included).
 func (h *Handler) handleTestNotify(w http.ResponseWriter, r *http.Request) {
-	var c models.NotifyChannel
-	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid JSON")
-		return
-	}
-	stored := h.db.GetNotifySettings()
-	tmp := unmaskNotify(models.NotifySettings{Channels: []models.NotifyChannel{c}}, stored).Normalized()
-	c = tmp.Channels[0]
-	if err := validateNotify(tmp); err != nil {
+	c, err := h.readChannel(r, "")
+	if err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -262,9 +326,48 @@ func (h *Handler) handleTestNotify(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ev := notify.Event{Kind: "test", Title: "CMDdy test notification",
 		Message: "If you can read this, the " + c.Name + " channel works."}
-	if err := h.notifier.Send(ctx, c, ev); err != nil {
+	err = h.notifier.Send(ctx, c, ev)
+	rec := models.NotifyHistory{ChannelID: c.ID, Kind: ev.Kind, Title: ev.Title, Message: ev.Message}
+	if err != nil {
+		rec.Error = err.Error()
+	}
+	_ = h.db.AddNotifyHistory(rec)
+	if err != nil {
 		middleware.ErrorResponse(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "sent"})
+}
+
+func (h *Handler) handleNotifyHistory(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	const per = 25
+	list, total, err := h.db.NotifyHistory(q.Get("channel"), per, (page-1)*per)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	middleware.JSONResponse(w, http.StatusOK, map[string]any{"items": list, "total": total, "page": page,
+		"pages": max(1, (total+per-1)/per)})
+}
+
+func (h *Handler) handleNotifyRetention(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Days int `json:"days"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if err := h.db.SetNotifyHistoryDays(in.Days); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	go func() { _, _ = h.db.PruneNotifyHistory(time.Now().AddDate(0, 0, -in.Days)) }()
+	h.auditLog(r, "notify_settings", fmt.Sprintf("Notification history kept for %d days", in.Days))
+	middleware.JSONResponse(w, http.StatusOK, map[string]int{"days": in.Days})
 }

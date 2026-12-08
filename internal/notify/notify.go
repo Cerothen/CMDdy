@@ -1,22 +1,23 @@
 // Package notify sends alerts (backend down/up, certificate expiry, bans, Caddy crashes)
-// to webhooks, ntfy, Discord and email.
+// through the providers of github.com/nikoksr/notify, one channel at a time, each with
+// its own "when to notify" settings.
 package notify
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
+	netmail "net/mail"
 	"net/smtp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	nlib "github.com/nikoksr/notify"
 
 	"github.com/Cerothen/CMDdy/internal/models"
 )
@@ -28,59 +29,54 @@ type Event struct {
 	Message string    `json:"message"`
 	Key     string    `json:"key"` // dedup key (kind + host / cert); empty = Kind
 	Time    time.Time `json:"time"`
+	// Match, when set, decides per channel whether its thresholds are met.
+	Match func(models.NotifyWhen) bool `json:"-"`
+	// Digest, when set, is one line collected per channel and sent as a summary
+	// after the channel's digest time (new bans).
+	Digest string `json:"-"`
 }
 
-// Sent is a record of a delivered (or failed) notification.
-type Sent struct {
-	Time    time.Time `json:"time"`
-	Kind    string    `json:"kind"`
-	Title   string    `json:"title"`
-	Channel string    `json:"channel"`
-	Error   string    `json:"error,omitempty"`
+// Store reads channels and records what was sent.
+type Store interface {
+	NotifyChannels() []models.NotifyChannel
+	AddNotifyHistory(models.NotifyHistory) error
 }
 
-// Notifier delivers events according to the current settings.
+// Notifier delivers events to the channels that want them.
 type Notifier struct {
-	settings func() models.NotifySettings
-	client   *http.Client
+	store  Store
+	client *http.Client
 
-	mu     sync.Mutex
-	last   map[string]time.Time
-	recent []Sent
+	mu      sync.Mutex
+	last    map[string]time.Time // channel ID + "\x00" + key
+	digests map[string]*digest   // channel ID + "\x00" + kind
 }
 
-// New creates a notifier; settings is called for every event so changes apply at once.
-func New(settings func() models.NotifySettings) *Notifier {
-	return &Notifier{settings: settings, client: &http.Client{Timeout: 15 * time.Second}, last: map[string]time.Time{}}
+type digest struct {
+	lines []string
+	timer *time.Timer
 }
 
-// Recent returns the latest deliveries, newest first.
-func (n *Notifier) Recent() []Sent {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	out := make([]Sent, len(n.recent))
-	for i := range n.recent {
-		out[i] = n.recent[len(n.recent)-1-i]
+// New creates a notifier; channels are read for every event so changes apply at once.
+func New(store Store) *Notifier {
+	return &Notifier{store: store, client: &http.Client{Timeout: 15 * time.Second},
+		last: map[string]time.Time{}, digests: map[string]*digest{}}
+}
+
+// Wants returns the enabled channels that receive kind.
+func (n *Notifier) Wants(kind string) []models.NotifyChannel {
+	var out []models.NotifyChannel
+	for _, c := range n.store.NotifyChannels() {
+		if c.Enabled && c.When.Wants(kind) {
+			out = append(out, c)
+		}
 	}
 	return out
 }
 
-func (n *Notifier) record(s Sent) {
-	n.mu.Lock()
-	n.recent = append(n.recent, s)
-	if len(n.recent) > 50 {
-		n.recent = n.recent[len(n.recent)-50:]
-	}
-	n.mu.Unlock()
-}
-
-// Notify sends ev to every enabled channel that wants it, unless the event kind is
-// switched off or the same key was sent within the repeat window. It does not block.
+// Notify sends ev to every enabled channel that wants it, unless the same key was sent
+// to that channel within its repeat window. It does not block.
 func (n *Notifier) Notify(ev Event) {
-	s := n.settings().Normalized()
-	if !s.Events[ev.Kind] {
-		return
-	}
 	if ev.Time.IsZero() {
 		ev.Time = time.Now()
 	}
@@ -88,46 +84,115 @@ func (n *Notifier) Notify(ev Event) {
 	if key == "" {
 		key = ev.Kind
 	}
-	n.mu.Lock()
-	if t, ok := n.last[key]; ok && s.RepeatSeconds > 0 && ev.Time.Sub(t) < time.Duration(s.RepeatSeconds)*time.Second {
-		n.mu.Unlock()
-		return
-	}
-	n.last[key] = ev.Time
-	n.mu.Unlock()
-	for _, c := range s.Channels {
-		if !c.Enabled || !wants(c, ev.Kind) {
+	for _, c := range n.Wants(ev.Kind) {
+		if ev.Match != nil && !ev.Match(c.When) {
 			continue
 		}
-		go func(c models.NotifyChannel) {
-			err := n.Send(context.Background(), c, ev)
-			rec := Sent{Time: time.Now(), Kind: ev.Kind, Title: ev.Title, Channel: c.Name}
-			if err != nil {
-				rec.Error = err.Error()
-				log.Printf("notify %s: %v", c.Name, err)
-			}
-			n.record(rec)
-		}(c)
+		if ev.Digest != "" {
+			n.queueDigest(c, ev)
+			continue
+		}
+		if !n.claim(c, key, ev.Time) {
+			continue
+		}
+		go n.deliver(c, ev)
 	}
 }
 
-// Forget clears the repeat window for key, so the next event with it is sent.
-func (n *Notifier) Forget(key string) {
+// claim reports whether key may be sent to c now, and records it.
+func (n *Notifier) claim(c models.NotifyChannel, key string, t time.Time) bool {
 	n.mu.Lock()
-	delete(n.last, key)
-	n.mu.Unlock()
-}
-
-func wants(c models.NotifyChannel, kind string) bool {
-	if len(c.Events) == 0 {
-		return true
+	defer n.mu.Unlock()
+	k := c.ID + "\x00" + key
+	if last, ok := n.last[k]; ok && c.When.RepeatSeconds > 0 && t.Sub(last) < time.Duration(c.When.RepeatSeconds)*time.Second {
+		return false
 	}
-	for _, k := range c.Events {
-		if k == kind {
-			return true
+	if len(n.last) > 10000 { // keys are per host / certificate; drop stale ones
+		for k2, v := range n.last {
+			if t.Sub(v) > 7*24*time.Hour {
+				delete(n.last, k2)
+			}
 		}
 	}
-	return false
+	n.last[k] = t
+	return true
+}
+
+// Forget clears the repeat window for key on every channel, so the next event with it is sent.
+func (n *Notifier) Forget(key string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for k := range n.last {
+		if strings.HasSuffix(k, "\x00"+key) {
+			delete(n.last, k)
+		}
+	}
+}
+
+func (n *Notifier) queueDigest(c models.NotifyChannel, ev Event) {
+	k := c.ID + "\x00" + ev.Kind
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	d := n.digests[k]
+	if d == nil {
+		d = &digest{}
+		n.digests[k] = d
+	}
+	d.lines = append(d.lines, ev.Digest)
+	if d.timer == nil {
+		id, kind := c.ID, ev.Kind
+		d.timer = time.AfterFunc(time.Duration(c.When.BanDigestSeconds)*time.Second, func() { n.flushDigest(id, kind) })
+	}
+}
+
+func (n *Notifier) flushDigest(channelID, kind string) {
+	k := channelID + "\x00" + kind
+	n.mu.Lock()
+	d := n.digests[k]
+	delete(n.digests, k)
+	n.mu.Unlock()
+	if d == nil || len(d.lines) == 0 {
+		return
+	}
+	for _, c := range n.Wants(kind) {
+		if c.ID != channelID {
+			continue
+		}
+		var b strings.Builder
+		for i, l := range d.lines {
+			if i == 20 {
+				fmt.Fprintf(&b, "...and %d more\n", len(d.lines)-20)
+				break
+			}
+			b.WriteString(l + "\n")
+		}
+		go n.deliver(c, Event{Kind: kind, Title: digestTitle(kind, len(d.lines)), Message: strings.TrimSpace(b.String()), Time: time.Now()})
+	}
+}
+
+func digestTitle(kind string, n int) string {
+	what := "notification"
+	if kind == models.NotifyNewBan {
+		what = "new ban"
+	}
+	if n != 1 {
+		what += "s"
+	}
+	return fmt.Sprintf("%d %s", n, what)
+}
+
+func (n *Notifier) deliver(c models.NotifyChannel, ev Event) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	err := n.Send(ctx, c, ev)
+	rec := models.NotifyHistory{ChannelID: c.ID, Time: time.Now(), Kind: ev.Kind, Title: ev.Title, Message: ev.Message}
+	if err != nil {
+		rec.Error = err.Error()
+		log.Printf("notify %s: %v", c.Name, err)
+	}
+	if err := n.store.AddNotifyHistory(rec); err != nil {
+		log.Printf("notify history: %v", err)
+	}
 }
 
 // Send delivers ev to one channel synchronously.
@@ -135,136 +200,56 @@ func (n *Notifier) Send(ctx context.Context, c models.NotifyChannel, ev Event) e
 	if ev.Time.IsZero() {
 		ev.Time = time.Now()
 	}
-	switch c.Type {
-	case "webhook":
-		body, _ := json.Marshal(map[string]interface{}{"kind": ev.Kind, "title": ev.Title, "message": ev.Message,
-			"time": ev.Time.UTC().Format(time.RFC3339), "source": "cmddy"})
-		return n.post(ctx, c.URL, "application/json", body, func(r *http.Request) {
-			if c.Token != "" {
-				r.Header.Set("Authorization", c.Token)
-			}
-		})
-	case "discord":
-		color := 0x338ced
-		switch {
-		case strings.HasSuffix(ev.Kind, "_down"), ev.Kind == models.NotifyCaddyCrash, ev.Kind == models.NotifyApplyFailed:
-			color = 0xdc3c3d
-		case strings.HasSuffix(ev.Kind, "_up"):
-			color = 0x0aac23
-		case ev.Kind == models.NotifyCertExpiry, ev.Kind == models.NotifyNewBan:
-			color = 0xf18a59
-		}
-		body, _ := json.Marshal(map[string]interface{}{"username": "CMDdy", "embeds": []map[string]interface{}{{
-			"title": ev.Title, "description": ev.Message, "color": color, "timestamp": ev.Time.UTC().Format(time.RFC3339)}}})
-		return n.post(ctx, c.URL, "application/json", body, nil)
-	case "ntfy":
-		prio := "default"
-		tags := "information_source"
-		switch {
-		case strings.HasSuffix(ev.Kind, "_down"), ev.Kind == models.NotifyCaddyCrash:
-			prio, tags = "high", "rotating_light"
-		case strings.HasSuffix(ev.Kind, "_up"):
-			tags = "white_check_mark"
-		case ev.Kind == models.NotifyCertExpiry:
-			tags = "warning"
-		case ev.Kind == models.NotifyNewBan:
-			prio, tags = "low", "no_entry"
-		}
-		return n.post(ctx, c.URL, "text/plain; charset=utf-8", []byte(ev.Message), func(r *http.Request) {
-			r.Header.Set("Title", headerSafe(ev.Title))
-			r.Header.Set("Priority", prio)
-			r.Header.Set("Tags", tags)
-			if c.Token != "" {
-				if strings.Contains(c.Token, " ") {
-					r.Header.Set("Authorization", c.Token)
-				} else {
-					r.Header.Set("Authorization", "Bearer "+c.Token)
-				}
-			}
-		})
-	case "email":
-		return sendMail(ctx, c, ev)
+	p := providers[c.Provider]
+	if p == nil {
+		return fmt.Errorf("unknown provider %q", c.Provider)
 	}
-	return fmt.Errorf("unknown channel type %q", c.Type)
-}
-
-func headerSafe(s string) string {
-	s = strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
-	// ntfy accepts UTF-8 titles, but Go's header writer is fine with them too.
-	return s
-}
-
-func (n *Notifier) post(ctx context.Context, url, ctype string, body []byte, mod func(*http.Request)) error {
-	if url == "" {
-		return fmt.Errorf("no URL set")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	svc, err := p.build(ctx, c.Config, ev, n.client)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", ctype)
-	if mod != nil {
-		mod(req)
-	}
-	resp, err := n.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
-		return fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(b)))
+	if err := nlib.NewWithServices(svc).Send(ctx, ev.Title, ev.Message); err != nil {
+		// The library prefixes "send notification" and joins with new lines.
+		msg := strings.TrimSpace(strings.TrimPrefix(err.Error(), nlib.ErrSendNotification.Error()))
+		return errors.New(strings.ReplaceAll(msg, "\n", "; "))
 	}
 	return nil
 }
 
-func sendMail(ctx context.Context, c models.NotifyChannel, ev Event) error {
-	if c.SMTPHost == "" || c.From == "" || c.To == "" {
-		return fmt.Errorf("SMTP server, from and to addresses are required")
-	}
-	var to []string
-	for _, a := range strings.Split(c.To, ",") {
-		if a = strings.TrimSpace(a); a != "" {
-			to = append(to, a)
-		}
-	}
-	addr := net.JoinHostPort(c.SMTPHost, strconv.Itoa(c.SMTPPort))
-	d := net.Dialer{Timeout: 15 * time.Second}
-	var conn net.Conn
-	var err error
-	tlsCfg := &tls.Config{ServerName: c.SMTPHost, MinVersion: tls.VersionTLS12}
-	if c.Security == "tls" {
-		conn, err = tls.DialWithDialer(&d, "tcp", addr, tlsCfg)
-	} else {
-		conn, err = d.DialContext(ctx, "tcp", addr)
-	}
+// smtpTLS sends mail over implicit TLS (usually port 465), which the notify mail
+// service does not offer.
+type smtpTLS struct {
+	host, port, user, pass, from string
+	to                           []string
+}
+
+func (m *smtpTLS) Send(ctx context.Context, subject, message string) error {
+	addr := net.JoinHostPort(m.host, m.port)
+	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 15 * time.Second}, Config: &tls.Config{ServerName: m.host, MinVersion: tls.VersionTLS12}}
+	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return err
 	}
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-	cl, err := smtp.NewClient(conn, c.SMTPHost)
+	cl, err := smtp.NewClient(conn, m.host)
 	if err != nil {
 		conn.Close()
 		return err
 	}
 	defer cl.Close()
-	if c.Security == "starttls" {
-		if ok, _ := cl.Extension("STARTTLS"); !ok {
-			return fmt.Errorf("server does not offer STARTTLS")
-		}
-		if err := cl.StartTLS(tlsCfg); err != nil {
+	if m.user != "" {
+		if err := cl.Auth(smtp.PlainAuth("", m.user, m.pass, m.host)); err != nil {
 			return err
 		}
 	}
-	if c.Username != "" {
-		if err := cl.Auth(smtp.PlainAuth("", c.Username, c.Password, c.SMTPHost)); err != nil {
-			return err
-		}
+	from := m.from
+	if a, err := netmail.ParseAddress(m.from); err == nil {
+		from = a.Address
 	}
-	if err := cl.Mail(c.From); err != nil {
+	if err := cl.Mail(from); err != nil {
 		return err
 	}
-	for _, a := range to {
+	for _, a := range m.to {
 		if err := cl.Rcpt(a); err != nil {
 			return err
 		}
@@ -273,9 +258,10 @@ func sendMail(ctx context.Context, c models.NotifyChannel, ev Event) error {
 	if err != nil {
 		return err
 	}
-	msg := "From: " + c.From + "\r\nTo: " + strings.Join(to, ", ") + "\r\nSubject: " + headerSafe(ev.Title) +
-		"\r\nDate: " + ev.Time.Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
-		strings.ReplaceAll(ev.Message, "\n", "\r\n") + "\r\n\r\n-- \r\nCMDdy\r\n"
+	clean := strings.NewReplacer("\r", " ", "\n", " ")
+	msg := "From: " + clean.Replace(m.from) + "\r\nTo: " + clean.Replace(strings.Join(m.to, ", ")) + "\r\nSubject: " + clean.Replace(subject) +
+		"\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
+		strings.ReplaceAll(message, "\n", "\r\n") + "\r\n"
 	if _, err := w.Write([]byte(msg)); err != nil {
 		return err
 	}

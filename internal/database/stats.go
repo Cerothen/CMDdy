@@ -262,23 +262,6 @@ func (db *DB) SaveHealthSettings(s models.HealthSettings) error {
 	return err
 }
 
-// GetNotifySettings returns the notification settings.
-func (db *DB) GetNotifySettings() models.NotifySettings {
-	s := models.DefaultNotifySettings()
-	db.getJSONSetting("notify_settings", &s)
-	return s.Normalized()
-}
-
-// SaveNotifySettings stores the notification settings.
-func (db *DB) SaveNotifySettings(s models.NotifySettings) error {
-	sealed, err := db.sealJSON(s.Normalized())
-	if err != nil {
-		return err
-	}
-	_, err = db.conn.Exec(`UPDATE global_settings SET notify_settings = ? WHERE id = 1`, sealed)
-	return err
-}
-
 // ---------- health events ----------
 
 // AddHealthEvent records an up/down transition.

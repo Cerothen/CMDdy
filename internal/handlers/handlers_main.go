@@ -66,7 +66,6 @@ type Handler struct {
 	history     *hoststats.Recorder
 	health      *health.Monitor
 	notifier    *notify.Notifier
-	bans        banDigest
 	maint       maintState
 	configFile  string // config.yaml in use, for backups
 	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
@@ -419,8 +418,13 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/settings/tunnel/enabled", adminMw(h.handleTunnelEnabled))
 	mux.Handle("POST /api/settings/tunnel/forget-hostkey", adminMw(h.handleForgetTunnelHostKey))
 	mux.Handle("GET /api/notify", authed(h.handleGetNotify))
-	mux.Handle("PUT /api/notify", editorMw(h.handleSaveNotify))
+	mux.Handle("POST /api/notify/channels", editorMw(h.handleCreateNotifyChannel))
+	mux.Handle("PUT /api/notify/channels/{id}", editorMw(h.handleUpdateNotifyChannel))
+	mux.Handle("DELETE /api/notify/channels/{id}", editorMw(h.handleDeleteNotifyChannel))
+	mux.Handle("POST /api/notify/channels/when", editorMw(h.handleBulkNotifyWhen))
 	mux.Handle("POST /api/notify/test", editorMw(h.handleTestNotify))
+	mux.Handle("GET /api/notify/history", authed(h.handleNotifyHistory))
+	mux.Handle("PUT /api/notify/retention", editorMw(h.handleNotifyRetention))
 	mux.Handle("GET /api/geoip/status", authed(h.handleGeoIPStatus))
 	mux.Handle("POST /api/geoip/download", editorMw(h.handleGeoIPDownload))
 	mux.Handle("POST /api/hosts/import", h.anyEditMw(h.handleHostImport))

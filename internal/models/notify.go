@@ -1,6 +1,10 @@
 package models
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+	"time"
+)
 
 // Notification event kinds.
 const (
@@ -23,37 +27,22 @@ const (
 var NotifyEventKinds = []string{NotifyBackendDown, NotifyBackendUp, NotifyAuthDown, NotifyAuthUp,
 	NotifyCertExpiry, NotifyErrorSpike, NotifyNewBan, NotifyCaddyCrash, NotifyApplyFailed, NotifyConfigDrift, NotifyTunnel, NotifyMaintenance, NotifyUpdate}
 
-// NotifyChannel is one place notifications are sent to.
-type NotifyChannel struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Type    string `json:"type"` // webhook, ntfy, discord, email
-	Enabled bool   `json:"enabled"`
-	// webhook / discord / ntfy: the URL (ntfy: server + topic, e.g. https://ntfy.sh/my-topic)
-	URL string `json:"url"`
-	// webhook: optional Authorization header value; ntfy: access token
-	Token string `json:"token"`
-	// email
-	SMTPHost string `json:"smtp_host"`
-	SMTPPort int    `json:"smtp_port"`
-	Security string `json:"security"` // starttls, tls, none
-	Username string `json:"username"`
-	Password string `json:"password"`
-	From     string `json:"from"`
-	To       string `json:"to"` // comma separated
-	// Events limits the channel to these kinds; empty = all enabled events.
-	Events []string `json:"events"`
-}
+// DefaultNotifyEvents are the events a new channel is sent.
+var DefaultNotifyEvents = []string{NotifyBackendDown, NotifyBackendUp, NotifyAuthDown, NotifyAuthUp, NotifyCertExpiry,
+	NotifyErrorSpike, NotifyCaddyCrash, NotifyConfigDrift, NotifyTunnel, NotifyUpdate}
 
-// NotifySettings configures notifications.
-type NotifySettings struct {
-	Channels []NotifyChannel `json:"channels"`
-	Events   map[string]bool `json:"events"`
+// DefaultNotifyHistoryDays is how long sent notifications are kept by default.
+const DefaultNotifyHistoryDays = 30
+
+// NotifyWhen is when a channel is sent a notification.
+type NotifyWhen struct {
+	// Events are the event kinds the channel receives.
+	Events []string `json:"events"`
 	// CertDays warns this many days before a certificate expires.
 	CertDays int `json:"cert_days"`
 	// RepeatSeconds suppresses repeats of the same event (same host / cert) within this time.
 	RepeatSeconds int `json:"repeat_seconds"`
-	// BanDigest sends at most one "new bans" message per this many seconds, summarising them.
+	// BanDigestSeconds collects new bans for this long and sends them as one message.
 	BanDigestSeconds int `json:"ban_digest_seconds"`
 	// SpikeErrors / SpikePercent: a host's server errors (5xx) in the last 5 minutes
 	// that count as a spike: at least SpikeErrors and at least SpikePercent of its requests.
@@ -61,71 +50,184 @@ type NotifySettings struct {
 	SpikePercent int `json:"spike_percent"`
 }
 
-// DefaultNotifySettings returns the defaults: no channels, the important events on.
-func DefaultNotifySettings() NotifySettings {
-	return NotifySettings{
-		Channels: []NotifyChannel{},
-		Events: map[string]bool{NotifyBackendDown: true, NotifyBackendUp: true, NotifyAuthDown: true, NotifyAuthUp: true,
-			NotifyCertExpiry: true, NotifyNewBan: false, NotifyCaddyCrash: true, NotifyApplyFailed: false, NotifyConfigDrift: true, NotifyTunnel: true, NotifyErrorSpike: true, NotifyMaintenance: false, NotifyUpdate: true},
-		SpikeErrors:      20,
-		SpikePercent:     10,
-		CertDays:         14,
-		RepeatSeconds:    900,
-		BanDigestSeconds: 300,
-	}
+// DefaultNotifyWhen returns the defaults for a new channel.
+func DefaultNotifyWhen() NotifyWhen {
+	return NotifyWhen{Events: append([]string(nil), DefaultNotifyEvents...), CertDays: 14, RepeatSeconds: 900,
+		BanDigestSeconds: 300, SpikeErrors: 20, SpikePercent: 10}
 }
 
-// Normalized fills in defaults.
-func (s NotifySettings) Normalized() NotifySettings {
-	d := DefaultNotifySettings()
-	if s.Channels == nil {
-		s.Channels = []NotifyChannel{}
-	}
-	if s.Events == nil {
-		s.Events = d.Events
-	}
+// Normalized fills in defaults and drops unknown events.
+func (w NotifyWhen) Normalized() NotifyWhen {
+	d := DefaultNotifyWhen()
+	known := map[string]bool{}
 	for _, k := range NotifyEventKinds {
-		if _, ok := s.Events[k]; !ok {
-			s.Events[k] = d.Events[k]
+		known[k] = true
+	}
+	seen := map[string]bool{}
+	ev := []string{}
+	for _, k := range w.Events {
+		if known[k] && !seen[k] {
+			seen[k] = true
+			ev = append(ev, k)
 		}
 	}
-	if s.CertDays <= 0 {
-		s.CertDays = d.CertDays
+	w.Events = ev
+	if w.CertDays <= 0 || w.CertDays > 365 {
+		w.CertDays = d.CertDays
 	}
-	if s.RepeatSeconds < 0 {
-		s.RepeatSeconds = 0
+	if w.RepeatSeconds < 0 {
+		w.RepeatSeconds = 0
 	}
-	if s.SpikeErrors <= 0 {
-		s.SpikeErrors = d.SpikeErrors
+	if w.BanDigestSeconds < 10 {
+		w.BanDigestSeconds = d.BanDigestSeconds
 	}
-	if s.SpikePercent <= 0 || s.SpikePercent > 100 {
-		s.SpikePercent = d.SpikePercent
+	if w.SpikeErrors <= 0 {
+		w.SpikeErrors = d.SpikeErrors
 	}
-	if s.BanDigestSeconds <= 0 {
-		s.BanDigestSeconds = d.BanDigestSeconds
+	if w.SpikePercent <= 0 || w.SpikePercent > 100 {
+		w.SpikePercent = d.SpikePercent
 	}
-	for i := range s.Channels {
-		c := &s.Channels[i]
-		c.Type = strings.ToLower(strings.TrimSpace(c.Type))
-		c.URL = strings.TrimSpace(c.URL)
-		if c.Type == "email" {
-			if c.Security == "" {
-				c.Security = "starttls"
+	return w
+}
+
+// Wants reports whether the event kind is turned on.
+func (w NotifyWhen) Wants(kind string) bool {
+	for _, k := range w.Events {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// NotifyChannel is one place notifications are sent to: a provider and its settings.
+type NotifyChannel struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Provider string `json:"provider"`
+	Enabled  bool   `json:"enabled"`
+	// Config holds the provider's fields (see notify.Providers); stored sealed.
+	Config map[string]string `json:"config"`
+	Notes  string            `json:"notes"`
+	// Colour is a theme colour name (accent, info, warning, danger, pending, muted).
+	Colour string     `json:"colour"`
+	When   NotifyWhen `json:"when"`
+	// LastSent / LastError describe the newest history entry (read only).
+	LastSent  *time.Time `json:"last_sent,omitempty"`
+	LastError string     `json:"last_error,omitempty"`
+}
+
+// NotifyColours are the colours a channel can be tagged with.
+var NotifyColours = []string{"", "accent", "info", "warning", "danger", "pending", "muted"}
+
+// Normalized trims fields and fills in defaults.
+func (c NotifyChannel) Normalized() NotifyChannel {
+	c.Name = strings.TrimSpace(c.Name)
+	c.Provider = strings.ToLower(strings.TrimSpace(c.Provider))
+	if c.Config == nil {
+		c.Config = map[string]string{}
+	}
+	ok := false
+	for _, k := range NotifyColours {
+		ok = ok || k == c.Colour
+	}
+	if !ok {
+		c.Colour = ""
+	}
+	c.When = c.When.Normalized()
+	return c
+}
+
+// NotifyHistory is one delivered (or failed) notification.
+type NotifyHistory struct {
+	ID        int64     `json:"id"`
+	ChannelID string    `json:"channel_id"`
+	Channel   string    `json:"channel,omitempty"`
+	Time      time.Time `json:"time"`
+	Kind      string    `json:"kind"`
+	Title     string    `json:"title"`
+	Message   string    `json:"message"`
+	Error     string    `json:"error,omitempty"`
+}
+
+// LegacyNotifySettings is the notification settings blob kept in global_settings
+// before channels moved to their own tables (schema v8).
+type LegacyNotifySettings struct {
+	Channels         []LegacyNotifyChannel `json:"channels"`
+	Events           map[string]bool       `json:"events"`
+	CertDays         int                   `json:"cert_days"`
+	RepeatSeconds    int                   `json:"repeat_seconds"`
+	BanDigestSeconds int                   `json:"ban_digest_seconds"`
+	SpikeErrors      int                   `json:"spike_errors"`
+	SpikePercent     int                   `json:"spike_percent"`
+}
+
+// LegacyNotifyChannel is a channel in LegacyNotifySettings.
+type LegacyNotifyChannel struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Type     string   `json:"type"` // webhook, ntfy, discord, email
+	Enabled  bool     `json:"enabled"`
+	URL      string   `json:"url"`
+	Token    string   `json:"token"`
+	SMTPHost string   `json:"smtp_host"`
+	SMTPPort int      `json:"smtp_port"`
+	Security string   `json:"security"`
+	Username string   `json:"username"`
+	Password string   `json:"password"`
+	From     string   `json:"from"`
+	To       string   `json:"to"`
+	Events   []string `json:"events"`
+}
+
+// Channel converts a legacy channel to the provider form; events left empty took
+// every event turned on globally.
+func (s LegacyNotifySettings) Channel(lc LegacyNotifyChannel) NotifyChannel {
+	when := NotifyWhen{CertDays: s.CertDays, RepeatSeconds: s.RepeatSeconds, BanDigestSeconds: s.BanDigestSeconds,
+		SpikeErrors: s.SpikeErrors, SpikePercent: s.SpikePercent}
+	if s.Events == nil {
+		s.Events = map[string]bool{}
+		for _, k := range DefaultNotifyEvents {
+			s.Events[k] = true
+		}
+	}
+	if len(lc.Events) > 0 {
+		for _, k := range lc.Events {
+			if s.Events[k] {
+				when.Events = append(when.Events, k)
 			}
-			if c.SMTPPort == 0 {
-				switch c.Security {
-				case "tls":
-					c.SMTPPort = 465
-				case "none":
-					c.SMTPPort = 25
-				default:
-					c.SMTPPort = 587
-				}
+		}
+	} else {
+		for _, k := range NotifyEventKinds {
+			if s.Events[k] {
+				when.Events = append(when.Events, k)
 			}
 		}
-		if c.Events == nil {
-			c.Events = []string{}
-		}
 	}
-	return s
+	c := NotifyChannel{ID: lc.ID, Name: lc.Name, Enabled: lc.Enabled, When: when, Config: map[string]string{}}
+	switch strings.ToLower(lc.Type) {
+	case "webhook":
+		c.Provider = "webhook"
+		c.Config["url"], c.Config["authorization"] = lc.URL, lc.Token
+	case "ntfy":
+		c.Provider = "ntfy"
+		c.Config["url"], c.Config["token"] = lc.URL, lc.Token
+	case "discord":
+		c.Provider = "discord_webhook"
+		c.Config["url"] = lc.URL
+	case "email":
+		c.Provider = "email"
+		port := ""
+		if lc.SMTPPort > 0 {
+			port = strconv.Itoa(lc.SMTPPort)
+		}
+		c.Config = map[string]string{"host": lc.SMTPHost, "port": port, "security": lc.Security, "username": lc.Username,
+			"password": lc.Password, "from": lc.From, "to": lc.To}
+	default:
+		c.Provider = strings.ToLower(lc.Type)
+	}
+	if c.Name == "" {
+		c.Name = c.Provider
+	}
+	return c.Normalized()
 }
