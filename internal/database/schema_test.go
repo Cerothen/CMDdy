@@ -691,7 +691,7 @@ func TestErrorPagesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if baks, _ := filepath.Glob(path + ".pre-v7-*.bak"); len(baks) != 1 {
+	if baks, _ := filepath.Glob(fmt.Sprintf("%s.pre-v%d-*.bak", path, SchemaVersion)); len(baks) != 1 {
 		t.Errorf("backups %v", baks)
 	}
 	if err := db.SaveErrorPages([]models.ErrorPage{{Code: "403", Mode: "page", Title: "No"}}); err != nil {
