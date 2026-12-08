@@ -34,3 +34,15 @@ func TestErrorPagesAPI(t *testing.T) {
 		t.Errorf("unknown hosts page mode: %d", code)
 	}
 }
+
+func TestStatusPagePreviewUsesPostedSettings(t *testing.T) {
+	mux, c := round20Server(t)
+	code, b := call20(t, mux, c, "POST", "/api/settings/status-page/preview", `{"title":"Preview Me","theme":"light","footer":"Call us"}`)
+	if code != http.StatusOK || !strings.Contains(string(b), "Preview Me") || !strings.Contains(string(b), "Call us") || !strings.Contains(string(b), "color-scheme:light") {
+		t.Fatalf("preview: %d %s", code, b)
+	}
+	// Nothing is saved.
+	if _, b := call20(t, mux, c, "GET", "/api/settings/status-page", ""); strings.Contains(string(b), "Preview Me") {
+		t.Error("preview saved the settings")
+	}
+}

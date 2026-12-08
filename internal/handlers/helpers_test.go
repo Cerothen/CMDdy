@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Cerothen/CMDdy/internal/models"
 )
 
 func TestTesterMatchers(t *testing.T) {
@@ -99,5 +101,28 @@ func TestStatusPageEscapes(t *testing.T) {
 	}
 	if empty := renderStatusHTML(statusDoc{Title: "S", Overall: "up"}); !strings.Contains(empty, "No services") {
 		t.Error("empty list text missing")
+	}
+}
+
+// The status page's appearance settings: theme, accent, logo, footer, refresh and custom
+// CSS, with every admin text kept inside its element.
+func TestStatusPageAppearance(t *testing.T) {
+	x := `<script>alert(1)</script>`
+	look := models.StatusPageSettings{Theme: "light", AccentColor: "#AA00cc", LogoURL: `javascript:alert(1)`, Footer: x,
+		RefreshSec: 5, CustomCSS: `h1{color:red}</style><script>alert(1)</script>`}
+	out := renderStatusHTML(statusDoc{Title: "S", Overall: "up", Updated: time.Now(), Look: look})
+	for _, want := range []string{"color-scheme:light;", "--accent:#aa00cc", `content="15"`, "refreshes every 15 seconds", `h1{color:red}\3c /style>`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(out, "javascript:") || strings.Count(out, "<script>") != 1 || strings.Contains(out, "</style><script>") {
+		t.Fatalf("unsafe output:\n%s", out)
+	}
+	look = models.StatusPageSettings{Theme: "auto", LogoURL: "https://example.com/logo.png", HideUpdated: true, RefreshSec: 0}
+	out = renderStatusHTML(statusDoc{Title: "S", Overall: "up", Updated: time.Now(), Look: look})
+	if !strings.Contains(out, "prefers-color-scheme:dark") || !strings.Contains(out, `<img class="logo" src="https://example.com/logo.png"`) ||
+		strings.Contains(out, "http-equiv") || strings.Contains(out, "Updated ") {
+		t.Errorf("auto theme, logo, no refresh, hidden update line:\n%s", out)
 	}
 }

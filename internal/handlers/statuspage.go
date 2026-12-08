@@ -40,12 +40,14 @@ type statusDoc struct {
 	ShowUp    bool          `json:"-"`
 	Overview  string        `json:"overview"`
 	Generated string        `json:"-"`
+	// Look holds the appearance settings (theme, accent, logo, footer, refresh, CSS).
+	Look models.StatusPageSettings `json:"-"`
 }
 
 // buildStatus collects the public status. Only names and states go out: no hostnames,
 // addresses or errors.
 func (h *Handler) buildStatus(sp models.StatusPageSettings) statusDoc {
-	doc := statusDoc{Title: sp.Title, Intro: sp.Intro, Updated: time.Now().UTC(), ShowLat: sp.ShowLatency, ShowUp: sp.ShowUptime, Services: []statusEntry{}}
+	doc := statusDoc{Title: sp.Title, Intro: sp.Intro, Updated: time.Now().UTC(), ShowLat: sp.ShowLatency, ShowUp: sp.ShowUptime, Services: []statusEntry{}, Look: sp}
 	hosts, _ := h.db.ListHosts()
 	all := h.health.All()
 	now := time.Now()
@@ -181,21 +183,78 @@ func renderStatusHTML(d statusDoc) string {
 	if d.Intro != "" {
 		intro = `<p class="intro">` + html.EscapeString(d.Intro) + `</p>`
 	}
-	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60"><meta name="robots" content="noindex">
+	look := d.Look.Normalized()
+	refresh, every := "", "never refreshes"
+	if look.RefreshSec > 0 {
+		refresh = fmt.Sprintf(`<meta http-equiv="refresh" content="%d">`, look.RefreshSec)
+		every = "refreshes every " + humanSeconds(look.RefreshSec)
+	}
+	logo := ""
+	if look.LogoURL != "" {
+		logo = `<img class="logo" src="` + html.EscapeString(look.LogoURL) + `" alt="">`
+	}
+	footer := ""
+	if look.Footer != "" {
+		footer = `<p class="note">` + html.EscapeString(look.Footer) + `</p>`
+	}
+	if !look.HideUpdated {
+		footer += `<p>Updated <span class="t" data-t="` + d.Updated.Format(time.RFC3339) + `">` + d.Updated.Format("2006-01-02 15:04 UTC") + `</span> · ` + every + `</p>`
+	}
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` + refresh + `<meta name="robots" content="noindex">
 <title>` + html.EscapeString(d.Title) + `</title>
-<style>body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f1318;color:#e6e9ee}
-main{max-width:720px;margin:0 auto;padding:48px 20px}h1{font-size:1.6rem;margin:0 0 8px}.intro{color:#a8b0bb;margin:0 0 24px;white-space:pre-line}
+<style>` + statusThemeCSS(look) + `
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+main{max-width:720px;margin:0 auto;padding:48px 20px}h1{font-size:1.6rem;margin:0 0 8px;border-left:4px solid var(--accent);padding-left:12px}.intro{color:var(--muted);margin:0 0 24px;white-space:pre-line}
+a{color:var(--accent)}.logo{display:block;max-height:56px;max-width:240px;margin:0 0 18px}
 .banner{border-radius:10px;padding:16px 20px;font-weight:600;margin:20px 0;color:#fff}
-ul{list-style:none;padding:0;margin:0;border:1px solid #262d36;border-radius:10px;overflow:hidden}
-li{display:flex;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid #262d36}li:first-child{border-top:0}
-.dot{width:10px;height:10px;border-radius:50%;flex:none}.nm{display:flex;flex-direction:column}.n{font-weight:600}.d{color:#8a94a3;font-size:.8rem}.x{color:#8a94a3;font-size:.85rem;flex:1}.s{font-size:.9rem;font-weight:600}
-.empty{color:#8a94a3}footer{color:#6b7480;font-size:.8rem;margin-top:16px}</style></head>
-<body><main><h1>` + html.EscapeString(d.Title) + `</h1>` + intro + `
+ul{list-style:none;padding:0;margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+li{display:flex;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid var(--line)}li:first-child{border-top:0}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}.nm{display:flex;flex-direction:column}.n{font-weight:600}.d{color:var(--muted);font-size:.8rem}.x{color:var(--muted);font-size:.85rem;flex:1}.s{font-size:.9rem;font-weight:600}
+.empty{color:var(--muted)}footer{color:var(--faint);font-size:.8rem;margin-top:16px}footer p{margin:4px 0}footer .note{white-space:pre-line;color:var(--muted)}
+` + safeCSS(look.CustomCSS) + `</style></head>
+<body><main>` + logo + `<h1>` + html.EscapeString(d.Title) + `</h1>` + intro + `
 <div class="banner" style="background:` + statusColors[d.Overall] + `">` + html.EscapeString(d.Overview) + `</div>
 <ul>` + rows.String() + `</ul>
-<footer>Updated <span class="t" data-t="` + d.Updated.Format(time.RFC3339) + `">` + d.Updated.Format("2006-01-02 15:04 UTC") + `</span> · refreshes every minute</footer></main>
+<footer>` + footer + `</footer></main>
 <script>document.querySelectorAll('.t').forEach(function(e){var d=new Date(e.getAttribute('data-t'));if(!isNaN(d))e.textContent=d.toLocaleString();});</script>
 </body></html>`
+}
+
+const statusDarkCSS = `--bg:#0f1318;--card:#141920;--text:#e6e9ee;--muted:#a8b0bb;--faint:#6b7480;--line:#262d36`
+const statusLightCSS = `--bg:#f5f6f8;--card:#fff;--text:#1d2430;--muted:#5d6878;--faint:#7a8494;--line:#dfe3e8`
+
+// statusThemeCSS sets the colour variables for the chosen theme.
+func statusThemeCSS(s models.StatusPageSettings) string {
+	accent := "--accent:" + s.AccentColor
+	switch s.Theme {
+	case "light":
+		return `:root{color-scheme:light;` + statusLightCSS + `;` + accent + `}`
+	case "auto":
+		return `:root{color-scheme:light dark;` + statusLightCSS + `;` + accent + `}@media (prefers-color-scheme:dark){:root{` + statusDarkCSS + `}}`
+	}
+	return `:root{color-scheme:dark;` + statusDarkCSS + `;` + accent + `}`
+}
+
+// safeCSS keeps the custom CSS inside the style element: "<" becomes its CSS escape.
+func safeCSS(css string) string {
+	return strings.ReplaceAll(css, "<", `\3c `)
+}
+
+func humanSeconds(n int) string {
+	switch {
+	case n%3600 == 0:
+		return plural2(n/3600, "hour")
+	case n%60 == 0:
+		return plural2(n/60, "minute")
+	}
+	return plural2(n, "second")
+}
+
+func plural2(n int, unit string) string {
+	if n == 1 {
+		return unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
 }
 
 // writeStatusPage refreshes data/status/index.html and status.json.
@@ -264,6 +323,18 @@ func (h *Handler) handleGetStatusPage(w http.ResponseWriter, r *http.Request) {
 	middleware.JSONResponse(w, http.StatusOK, h.db.GetStatusPageSettings())
 }
 
+// handleStatusPagePreview renders the page with the posted (unsaved) settings.
+func (h *Handler) handleStatusPagePreview(w http.ResponseWriter, r *http.Request) {
+	var in models.StatusPageSettings
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	in = in.Normalized()
+	doc := h.buildStatus(in)
+	middleware.JSONResponse(w, http.StatusOK, map[string]string{"html": renderStatusHTML(doc)})
+}
+
 func (h *Handler) handleSaveStatusPage(w http.ResponseWriter, r *http.Request) {
 	var in models.StatusPageSettings
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
@@ -271,8 +342,8 @@ func (h *Handler) handleSaveStatusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in = in.Normalized()
-	if len(in.Title) > 200 || len(in.Intro) > 2000 {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "title or intro is too long")
+	if len(in.Title) > 200 || len(in.Intro) > 2000 || len(in.Footer) > 1000 || len(in.CustomCSS) > 32<<10 || len(in.LogoURL) > 2000 {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "title, intro, footer, logo address or custom CSS is too long")
 		return
 	}
 	old := h.db.GetStatusPageSettings()

@@ -7515,25 +7515,37 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const statusHost = (hosts || []).find((x) => x.id === sp.host_id && x.type === 'status');
     const statusNames = statusHost ? String(statusHost.hostnames || '').split(/[\r\n,]+/).map((t) => t.trim()).filter(Boolean) : [];
     const local = `${window.location.origin}/status`;
-    wrap.innerHTML = `<div class="card">
+    wrap.innerHTML = `<div class="card" id="sp-card">
       <div class="card-header"><div><h3>Public Status Page</h3>
-        <p class="muted">A read-only page showing whether your services are up, under maintenance or having an outage, with uptime for the last 24 hours and 7 days. It shows only the names you choose: no hostnames, addresses or error details. CMDdy rewrites it every 30 seconds as a plain file, so Caddy can serve it on its own hostname without exposing CMDdy.</p></div></div>
-      <label class="toggle-label block"><input type="checkbox" id="sp-enabled" ${checked(sp.enabled)}> Enable Status Page ${infoHtml('Adds a status host to Sites & Routes, where its hostnames, access control, threat blocking and monitoring are set. Disabling either one disables the other.')}</label>
-      <div class="form-row">
-        <div class="form-group"><label>Title</label><input type="text" id="sp-title" value="${esc(sp.title)}" maxlength="200"></div>
+        <p class="muted">A read-only page showing whether your services are up, under maintenance or having an outage. It shows only the names you choose: no hostnames, addresses or error details.</p></div>
+        <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="sp-preview" title="Show the page with the settings below, before saving">Preview</button></div></div>
+      ${sectionHtml({ title: 'Publishing', info: 'CMDdy rewrites the page every 30 seconds as a plain file, so Caddy can serve it on its own hostname without exposing CMDdy.', body: `
+        <label class="toggle-label block"><input type="checkbox" id="sp-enabled" ${checked(sp.enabled)}> Enable Status Page ${infoHtml('Adds a status host to Sites & Routes, where its hostnames, access control, threat blocking and monitoring are set. Disabling either one disables the other.')}</label>
         <div class="form-group"><label>Status Host ${infoHtml('The Sites & Routes host that publishes the page')}</label>
           <div class="btn-row">${statusHost
             ? `<button type="button" class="btn btn-secondary" id="sp-host-edit">Edit Status Host</button> <span class="muted small">${statusNames.length ? statusNames.map((n) => `<span class="mono">${esc(n)}</span>`).join(', ') : 'no hostname yet'}${statusHost.enabled ? '' : ' (disabled)'}</span>`
             : '<span class="muted small">Created when the status page is enabled and saved.</span>'}</div></div>
-      </div>
-      <div class="form-group"><label>Intro Text <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label><textarea id="sp-intro" rows="2" maxlength="2000">${esc(sp.intro || '')}</textarea></div>
-      <label class="toggle-label block"><input type="checkbox" id="sp-uptime" ${checked(sp.show_uptime)}> Show Uptime Percentages</label>
-      <label class="toggle-label block"><input type="checkbox" id="sp-latency" ${checked(sp.show_latency)}> Show Response Times</label>
-      <h4 class="sub-head">Services Shown</h4>
-      <div class="form-group"><label>Hosts by Default</label>
-        <select id="sp-default">${opt('all', 'Include all hosts (every enabled host with a health check)', sp.default_include)}${opt('none', 'Include none (only hosts set to show)', sp.default_include)}</select></div>
-      <p class="muted small">Each host can override this and set its public name and description: click the host's name below.</p>
-      <div class="table-wrap"><table class="sp-overview"><thead><tr><th>Host</th><th>On the page</th><th>Public name</th><th>Health check</th></tr></thead><tbody>
+        <p class="muted small">Also served by CMDdy at <a class="mono" href="/status" target="_blank" rel="noopener">${esc(local)}</a> (and <span class="mono">/status.json</span>). ${sp.enabled && statusNames.length ? `Public address: <span class="mono">https://${esc(statusNames[0])}/</span>.` : 'Give the status host a hostname to publish it through Caddy; point its DNS at this server (or the SSH tunnel\'s public server).'}</p>` })}
+      ${sectionHtml({ title: 'Content', body: `
+        <div class="form-group"><label for="sp-title">Title</label><input type="text" id="sp-title" value="${esc(sp.title)}" maxlength="200" required></div>
+        <div class="form-group"><label for="sp-intro">Intro Text ${infoHtml('Optional. Shown under the title.')}</label><textarea id="sp-intro" rows="2" maxlength="2000">${esc(sp.intro || '')}</textarea></div>
+        <div class="form-group"><label for="sp-footer">Footer Text ${infoHtml('Optional. Shown under the list, for example a contact address.')}</label><textarea id="sp-footer" rows="2" maxlength="1000">${esc(sp.footer || '')}</textarea></div>
+        <label class="toggle-label block"><input type="checkbox" id="sp-uptime" ${checked(sp.show_uptime)}> Show Uptime Percentages</label>
+        <label class="toggle-label block"><input type="checkbox" id="sp-latency" ${checked(sp.show_latency)}> Show Response Times</label>
+        <label class="toggle-label block"><input type="checkbox" id="sp-updated" ${checked(!sp.hide_updated)}> Show Last Updated Time</label>` })}
+      ${sectionHtml({ title: 'Appearance', body: `<div class="form-row">
+          <div class="form-group"><label for="sp-theme">Theme</label><select id="sp-theme">${opt('dark', 'Dark', sp.theme || 'dark')}${opt('light', 'Light', sp.theme || 'dark')}${opt('auto', 'Follow the visitor\'s system', sp.theme || 'dark')}</select></div>
+          <div class="form-group"><label for="sp-accent">Accent Colour ${infoHtml('The bar beside the title and the colour of links.')}</label><input type="color" id="sp-accent" value="${esc(sp.accent_color || '')}"></div>
+          <div class="form-group"><label for="sp-refresh">Reload Every ${infoHtml('How often an open page reloads itself (15 s to 1 h). Empty or 0 = never.')}</label>${durField('sp-refresh', sp.refresh_sec ?? 60, { min: 0, max: 3600 })}</div>
+        </div>
+        <div class="form-group"><label for="sp-logo">Logo URL ${infoHtml('An image shown above the title: an https:// address, or a path the status host serves.')}</label>
+          <input type="text" id="sp-logo" class="mono" value="${esc(sp.logo_url || '')}" placeholder="https://example.com/logo.svg" maxlength="2000"></div>
+        <div class="form-group"><label for="sp-css">Custom CSS ${infoHtml('Added after the built-in styles. Colours are CSS variables: --bg, --card, --text, --muted, --line and --accent.')}</label>
+          <textarea id="sp-css" rows="4" class="code-input" maxlength="32768" spellcheck="false" placeholder="h1 { letter-spacing: .02em; }">${esc(sp.custom_css || '')}</textarea></div>` })}
+      ${sectionHtml({ title: 'Services Shown', info: 'Each host can override the default and set its public name and description: click the host\'s name below.', body: `
+        <div class="form-group"><label for="sp-default">Hosts by Default</label>
+          <select id="sp-default">${opt('all', 'Include all hosts (every enabled host with a health check)', sp.default_include)}${opt('none', 'Include none (only hosts set to show)', sp.default_include)}</select></div>
+        <div class="table-wrap"><table class="sp-overview"><thead><tr><th>Host</th><th>On the Page</th><th>Public Name</th><th>Health Check</th></tr></thead><tbody>
         ${httpHosts.map((x) => {
           const inc = (x.status_page || {}).include || '';
           const hasCheck = health && health[x.id] && health[x.id].state !== 'off';
@@ -7544,25 +7556,38 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <td>${esc((x.status_page || {}).name || '')}</td>
           <td class="small">${hasCheck ? esc(health[x.id].state) : '<span class="muted">off</span>'}</td></tr>`;
         }).join('')}
-      </tbody></table></div>
-      <div class="form-actions"><button type="button" class="btn btn-primary" id="sp-save">Save status page</button>
-        <a class="btn btn-secondary" href="/status" target="_blank" rel="noopener" id="sp-preview">Open preview</a></div>
-      <p class="muted small">Preview: <span class="mono">${esc(local)}</span> (also <span class="mono">/status.json</span>). ${sp.enabled && statusNames.length ? `Public address: <span class="mono">https://${esc(statusNames[0])}/</span>.` : 'Give the status host a hostname to publish it through Caddy; point its DNS at this server (or the SSH tunnel\'s public server).'}</p>
+        </tbody></table></div>` })}
+      <div class="form-actions"><button type="button" class="btn btn-primary" id="sp-save">Save status page</button></div>
     </div>`;
+    bindDurInputs(wrap);
+    const readStatusForm = () => ({
+      enabled: document.getElementById('sp-enabled').checked,
+      title: document.getElementById('sp-title').value.trim(),
+      intro: document.getElementById('sp-intro').value.trim(),
+      footer: document.getElementById('sp-footer').value.trim(),
+      show_uptime: document.getElementById('sp-uptime').checked,
+      show_latency: document.getElementById('sp-latency').checked,
+      hide_updated: !document.getElementById('sp-updated').checked,
+      default_include: document.getElementById('sp-default').value,
+      theme: document.getElementById('sp-theme').value,
+      accent_color: document.getElementById('sp-accent').value,
+      refresh_sec: readDur(wrap, 'sp-refresh'),
+      logo_url: document.getElementById('sp-logo').value.trim(),
+      custom_css: document.getElementById('sp-css').value,
+    });
+    document.getElementById('sp-preview').onclick = async () => {
+      let r;
+      try { r = await API.post('/api/settings/status-page/preview', readStatusForm()); } catch (e) { Toast.show(e.message, 'error'); return; }
+      openOverlay('Preview: Status Page', `<iframe class="ep-frame" sandbox="" title="Status page preview" srcdoc="${esc(r.html || '')}"></iframe>
+        <p class="muted small">Live data with the settings above; nothing is saved.</p>`, { xl: true });
+    };
     wrap.querySelectorAll('.sp-edit').forEach((b) => {
       b.onclick = () => { const x = httpHosts.find((y) => y.id === Number(b.dataset.id)); if (x) statusEntryDialog(x, loadStatusPagePane); };
     });
     const hostEdit = document.getElementById('sp-host-edit');
     if (hostEdit) hostEdit.onclick = () => openSiteModal(statusHost, 'general');
     document.getElementById('sp-save').onclick = async () => {
-      const body = {
-        enabled: document.getElementById('sp-enabled').checked,
-        title: document.getElementById('sp-title').value.trim(),
-        intro: document.getElementById('sp-intro').value.trim(),
-        show_uptime: document.getElementById('sp-uptime').checked,
-        show_latency: document.getElementById('sp-latency').checked,
-        default_include: document.getElementById('sp-default').value,
-      };
+      const body = readStatusForm();
       try {
         const saved = await API.put('/api/settings/status-page', body);
         Toast.show(body.enabled && !statusHost && saved.host_id ? 'Status page saved. A status host was added to Sites & Routes: give it a hostname and apply.' : 'Status page saved', 'success');
@@ -8487,7 +8512,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       ${sectionHtml({ title: 'Custom HTML', cls: 'ep-show-html', info: 'A complete HTML document. Variables such as {{host}} are filled in per request and HTML-escaped.', body: `<div class="form-group">
         <label for="${ids.html}">HTML</label><textarea id="${ids.html}" class="code-input ep-html" rows="8" spellcheck="false" placeholder="<!doctype html><h1>{{status}} {{title}}</h1>">${esc(ids.htmlValue ?? p.html ?? '')}</textarea></div>` })}
       ${sectionHtml({ title: 'Redirect', cls: 'ep-show-redirect', body: `<div class="form-group">
-        <label for="${ids.url}">Redirect Destination${infoHtml('Visitors get a 302 redirect to this address.')}</label><input type="url" id="${ids.url}" class="ep-url mono" value="${esc(ids.urlValue ?? p.redirect_url ?? '')}" placeholder="https://example.com"></div>` })}`;
+        <label for="${ids.url}">Redirect Destination${infoHtml('Visitors get a 302 redirect to this address.')}</label><input type="text" id="${ids.url}" class="ep-url mono" value="${esc(ids.urlValue ?? p.redirect_url ?? '')}" placeholder="https://example.com"></div>` })}`;
   }
   function errorPagesHtml(gs, eps) {
     const pages = Object.fromEntries(((eps && eps.pages) || []).map((p) => [p.code, p]));
@@ -12130,6 +12155,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { sel: '#tls-email, #su-email, #wz-email, input[type="email"]', strip: /\s/g, v: ['isEmail'], msg: 'Enter an email address' },
     { sel: '#fa-url, #gs-cs-url, #gs-redirect-url, #sso-public, #fa-login, input[type="url"]', strip: /\s/g, v: ['isURL'], opts: { isURL: URL_HTTP },
       msg: 'Enter a full URL starting with http:// or https://' },
+    { sel: '#sp-logo, .ep-url', strip: /\s/g, v: ['isURL'], opts: { isURL: URL_HTTP }, alt: [/^\/\S*$/],
+      msg: 'Enter an http:// or https:// address, or a path starting with /' },
     { sel: '#sp-host, #sp-cookie', strip: /\s/g, v: ['isFQDN'], opts: { isFQDN: FQDN_LOOSE }, alt: [/^\.[\w.-]+$/], msg: 'Enter a host name, e.g. auth.example.com' },
     { sel: '#sp-admins', list: 'lines', v: ['isEmail'], msg: 'Not an email address: "{item}"' },
     { sel: '#ts-mm-id', strip: /[^0-9]/g, v: ['isInt'], opts: { isInt: { min: 1 } }, msg: 'Enter the numeric MaxMind account ID' },

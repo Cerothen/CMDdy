@@ -2,6 +2,7 @@ package models
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -28,7 +29,20 @@ type StatusPageSettings struct {
 	Names       map[string]string `json:"names,omitempty"`
 	ShowLatency bool              `json:"show_latency"`
 	ShowUptime  bool              `json:"show_uptime"`
+	// Appearance and extra content.
+	Theme       string `json:"theme"`        // dark (default), light, auto (the visitor's system)
+	AccentColor string `json:"accent_color"` // #rrggbb: title bar and links
+	LogoURL     string `json:"logo_url"`     // image above the title (http(s) URL or /path)
+	Footer      string `json:"footer"`       // text under the list
+	HideUpdated bool   `json:"hide_updated"` // hide "Updated ... refreshes every minute"
+	RefreshSec  int    `json:"refresh_sec"`  // how often the page reloads itself; 0 = never
+	CustomCSS   string `json:"custom_css"`   // extra CSS after the built-in styles
 }
+
+// StatusAccentDefault is the default accent colour of the status page.
+const StatusAccentDefault = "#3b82f6"
+
+var hexColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // HostTypeStatus is the type of the host that serves the public status page.
 const HostTypeStatus = "status"
@@ -80,7 +94,8 @@ func (h HostStatusPage) Shown(defaultInclude string) bool {
 
 // DefaultStatusPageSettings returns the defaults.
 func DefaultStatusPageSettings() StatusPageSettings {
-	return StatusPageSettings{Title: "Service status", DefaultInclude: "all", ShowUptime: true, ShowLatency: false}
+	return StatusPageSettings{Title: "Service status", DefaultInclude: "all", ShowUptime: true, ShowLatency: false,
+		Theme: "dark", AccentColor: StatusAccentDefault, RefreshSec: 60}
 }
 
 // Normalized fills in defaults.
@@ -92,6 +107,26 @@ func (s StatusPageSettings) Normalized() StatusPageSettings {
 	s.Hostname = strings.ToLower(strings.TrimSpace(s.Hostname))
 	if s.DefaultInclude != "none" {
 		s.DefaultInclude = "all"
+	}
+	if s.Theme != "auto" && s.Theme != "light" {
+		s.Theme = "dark"
+	}
+	if !hexColorRe.MatchString(s.AccentColor) {
+		s.AccentColor = StatusAccentDefault
+	}
+	s.AccentColor = strings.ToLower(s.AccentColor)
+	s.LogoURL = strings.TrimSpace(s.LogoURL)
+	if s.LogoURL != "" && !strings.HasPrefix(s.LogoURL, "https://") && !strings.HasPrefix(s.LogoURL, "http://") && !strings.HasPrefix(s.LogoURL, "/") {
+		s.LogoURL = ""
+	}
+	s.Footer = strings.TrimSpace(s.Footer)
+	switch {
+	case s.RefreshSec < 0:
+		s.RefreshSec = 0
+	case s.RefreshSec > 0 && s.RefreshSec < 15:
+		s.RefreshSec = 15
+	case s.RefreshSec > 3600:
+		s.RefreshSec = 3600
 	}
 	return s
 }

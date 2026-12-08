@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { signIn, watchErrors } = require('./helpers');
+const { signIn, watchErrors, api } = require('./helpers');
 
 // Server Settings / CMDdy Settings split, the Caddy and SSH Tunnel tabs, error pages and the status page.
 
@@ -64,11 +64,35 @@ test('Unknown Hosts & Error Pages: dropdowns, per-mode fields, preview and save'
   await page.selectOption('#gs-unknown', 'none');
   await page.locator('#settings-form button[type=submit]').click();
   await expect.poll(async () => {
-    const r = await page.evaluate(() => fetch('/api/settings/error-pages').then((x) => x.json()));
+    const r = (await api(page, 'GET', '/api/settings/error-pages')).data;
     return r.pages.find((p) => p.code === '403');
   }).toMatchObject({ mode: 'page', title: 'Blocked at {{host}}' });
   // Put it back for other tests.
   await page.selectOption('#ep-403-mode', 'default');
   await page.locator('#settings-form button[type=submit]').click();
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('Monitoring > Status Page: Card > Section > Option layout, appearance settings and preview', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/monitoring/status');
+  const card = page.locator('#sp-card');
+  await expect(card.locator('.card-header #sp-preview')).toBeVisible();
+  expect(await card.locator('legend').allTextContents()).toEqual(expect.arrayContaining(['Publishing', 'Content', 'Appearance', 'Services Shown']));
+  const loose = await card.evaluate((c) => [...c.querySelectorAll('input, select, textarea')]
+    .filter((el) => !el.closest('fieldset.fieldset') && el.type !== 'hidden').map((el) => el.id));
+  expect(loose).toEqual([]);
+  await page.selectOption('#sp-theme', 'light');
+  await page.fill('#sp-footer', 'Contact ops@example.com');
+  await page.click('#sp-preview');
+  const frame = page.frameLocator('.modal-card .ep-frame');
+  await expect(frame.locator('footer')).toContainText('Contact ops@example.com');
+  await page.keyboard.press('Escape');
+  await page.click('#sp-save');
+  await expect.poll(async () => (await api(page, 'GET', '/api/settings/status-page')).data)
+    .toMatchObject({ theme: 'light', footer: 'Contact ops@example.com' });
+  const cur = (await api(page, 'GET', '/api/settings/status-page')).data;
+  await api(page, 'PUT', '/api/settings/status-page', { ...cur, theme: 'dark', footer: '' });
   expect(errors, errors.join('\n')).toEqual([]);
 });
