@@ -8468,6 +8468,91 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     state.settingsCaddyTimer = setInterval(() => { if (!document.hidden) poll(); }, 5000);
   }
 
+  // ========== Unknown hosts & error pages (Server Settings tab) ==========
+  // One card per page, each with a mode dropdown and a Preview button. The pages are global:
+  // every host's refusals (and names no host matches) use them.
+  const ERROR_PAGE_INFO = {
+    401: ['401 Unauthorized', 'Sign-in required: basic auth and sign-in rules without valid credentials.'],
+    403: ['403 Forbidden', 'Refused by IP rules, LAN-only, access lists, country filters or threat blocking set to answer 403.'],
+    404: ['404 Not Found', 'Missing files on static sites, and access rules set to hide the site as 404.'],
+    429: ['429 Too Many Requests', 'Rate limits (Access Control > Rate Limits).'],
+  };
+  const ERROR_PAGE_MODES = [['default', 'Caddy default (plain text)'], ['page', 'Built-in page'], ['html', 'Custom HTML'], ['redirect', 'Redirect']];
+  const UNKNOWN_HOST_MODES = [['none', 'Caddy default (empty response)'], ['404', '404 Not Found (plain text)'], ['page', 'Built-in page'], ['html', 'Custom HTML'],
+    ['redirect', 'Redirect to a custom destination'], ['444', 'No response (close the connection)']];
+  function errorPageSections(p, ids) {
+    return `${sectionHtml({ title: 'Page', cls: 'ep-show-page ep-show-html', info: 'Title and message of the built-in page; {{title}} and {{message}} in custom HTML. Both can use the page variables.', body: `<div class="form-row">
+        <div class="form-group"><label for="${ids.title}">Title</label><input type="text" id="${ids.title}" class="ep-title" maxlength="200" value="${esc(p.title || '')}"></div>
+        <div class="form-group"><label for="${ids.msg}">Message</label><input type="text" id="${ids.msg}" class="ep-msg" maxlength="2000" value="${esc(p.message || '')}"></div></div>` })}
+      ${sectionHtml({ title: 'Custom HTML', cls: 'ep-show-html', info: 'A complete HTML document. Variables such as {{host}} are filled in per request and HTML-escaped.', body: `<div class="form-group">
+        <label for="${ids.html}">HTML</label><textarea id="${ids.html}" class="code-input ep-html" rows="8" spellcheck="false" placeholder="<!doctype html><h1>{{status}} {{title}}</h1>">${esc(ids.htmlValue ?? p.html ?? '')}</textarea></div>` })}
+      ${sectionHtml({ title: 'Redirect', cls: 'ep-show-redirect', body: `<div class="form-group">
+        <label for="${ids.url}">Redirect Destination${infoHtml('Visitors get a 302 redirect to this address.')}</label><input type="url" id="${ids.url}" class="ep-url mono" value="${esc(ids.urlValue ?? p.redirect_url ?? '')}" placeholder="https://example.com"></div>` })}`;
+  }
+  function errorPagesHtml(gs, eps) {
+    const pages = Object.fromEntries(((eps && eps.pages) || []).map((p) => [p.code, p]));
+    const action = gs.unknown_host_action || 'none';
+    const previewBtn = '<div class="btn-row"><button type="button" class="btn btn-secondary btn-sm ep-preview">Preview</button></div>';
+    const unknown = `<div class="card ep-card" id="ep-card-unknown" data-code="unknown">
+        <div class="card-header"><div><h3>Unknown Hosts</h3><p class="muted">What clients get when they request a hostname that no host matches.</p></div>${previewBtn}</div>
+        ${sectionHtml({ title: 'Response', info: 'Applies to plain HTTP on every port Caddy serves, and to names under a wildcard certificate that no host uses. Other HTTPS names have no certificate, so clients see a TLS error before any response.', body: `<div class="form-group">
+          <label for="gs-unknown">Response</label><select id="gs-unknown" class="ep-mode">${UNKNOWN_HOST_MODES.map(([k, l]) => opt(k, l, action)).join('')}</select></div>` })}
+        ${errorPageSections(pages.unknown || {}, { title: 'ep-unknown-title', msg: 'ep-unknown-msg', html: 'gs-html', url: 'gs-redirect-url', htmlValue: gs.unknown_host_html || '', urlValue: gs.unknown_host_redirect_url || '' })}
+      </div>`;
+    const codes = Object.keys(ERROR_PAGE_INFO).map((code) => {
+      const p = pages[code] || {};
+      const [title, sub] = ERROR_PAGE_INFO[code];
+      return `<div class="card ep-card" id="ep-card-${code}" data-code="${code}">
+        <div class="card-header"><div><h3>${esc(title)}</h3><p class="muted">${esc(sub)}</p></div>${previewBtn}</div>
+        ${sectionHtml({ title: 'Response', body: `<div class="form-group"><label for="ep-${code}-mode">Response</label>
+          <select id="ep-${code}-mode" class="ep-mode">${ERROR_PAGE_MODES.map(([k, l]) => opt(k, l, p.mode || 'default')).join('')}</select></div>` })}
+        ${errorPageSections(p, { title: `ep-${code}-title`, msg: `ep-${code}-msg`, html: `ep-${code}-html`, url: `ep-${code}-url` })}
+      </div>`;
+    }).join('');
+    const vars = `<div class="card" id="ep-vars-card">
+        <div class="card-header"><div><h3>Page Variables</h3><p class="muted">Use these in titles, messages and custom HTML. Caddy fills them in for each request, HTML-escaped.</p></div></div>
+        <div class="table-wrap"><table class="data-table compact" data-nofilter><thead><tr><th>Variable</th><th>Meaning</th><th>Example</th></tr></thead><tbody>
+          ${((eps && eps.vars) || []).map((v) => `<tr><td class="mono">{{${esc(v.name)}}} ${copyHtml(`{{${v.name}}}`, 'Copy variable')}</td><td>${esc(v.desc)}</td><td class="mono">${esc(v.sample)}</td></tr>`).join('')}
+        </tbody></table></div></div>`;
+    return unknown + codes + vars;
+  }
+  // readErrorPage reads one card; unknown hosts keep their mode, HTML and redirect in the global settings.
+  function readErrorPage(card) {
+    const v = (sel) => (card.querySelector(sel) || {}).value || '';
+    const code = card.dataset.code;
+    const unknown = code === 'unknown';
+    return { code, mode: unknown ? 'default' : v('.ep-mode'), title: v('.ep-title').trim(), message: v('.ep-msg').trim(),
+      html: unknown ? '' : v('.ep-html'), redirect_url: unknown ? '' : v('.ep-url').trim() };
+  }
+  function readErrorPages(root) { return [...root.querySelectorAll('.ep-card')].map(readErrorPage); }
+  function bindErrorPages(root) {
+    root.querySelectorAll('.ep-card').forEach((card) => {
+      const sel = card.querySelector('.ep-mode');
+      const pv = card.querySelector('.ep-preview');
+      const sync = () => {
+        const m = sel.value;
+        card.querySelectorAll('.ep-show-page, .ep-show-html, .ep-show-redirect').forEach((el) => {
+          const on = (m === 'page' && el.classList.contains('ep-show-page')) || (m === 'html' && el.classList.contains('ep-show-html'))
+            || (m === 'redirect' && el.classList.contains('ep-show-redirect'));
+          el.classList.toggle('hidden', !on);
+        });
+        pv.disabled = m !== 'page' && m !== 'html';
+        pv.title = pv.disabled ? 'Choose Built-in page or Custom HTML to preview' : 'Show the page with sample values';
+      };
+      sel.addEventListener('change', sync);
+      sync();
+      pv.onclick = async () => {
+        const p = readErrorPage(card);
+        p.mode = sel.value;
+        p.html = card.querySelector('.ep-html').value;
+        let r;
+        try { r = await API.post('/api/settings/error-pages/preview', p); } catch (e) { Toast.show(e.message, 'error'); return; }
+        openOverlay(`Preview: ${esc(card.querySelector('h3').textContent)}`, `<iframe class="ep-frame" sandbox="" title="Page preview" srcdoc="${esc(r.html || '')}"></iframe>
+          <p class="muted small">Sample values stand in for the variables.</p>`, { xl: true });
+      };
+    });
+  }
+
   async function renderSettings(opts = {}) {
     const main = pageRoot('settings');
     main.innerHTML = '<div class="card"><p class="muted">Loading settings...</p></div>';
@@ -8477,13 +8562,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       return;
     }
     const editable = canEditFeature('settings');
-    const action = gs.unknown_host_action || 'none';
-    const [bins, ts, geo, hs, sh] = await Promise.all([
+    const [bins, ts, geo, hs, sh, eps] = await Promise.all([
       API.get('/api/caddy/binaries').catch(() => ({ binaries: [], selected: '', yaml_bin: '' })),
       API.get('/api/threat/settings').catch(() => ({})),
       API.get('/api/geoip/status').catch(() => ({ exists: false })),
       API.get('/api/health/settings').catch(() => ({})),
       API.get('/api/stats/history/settings').catch(() => ({ settings: {}, info: { rows: {} } })),
+      API.get('/api/settings/error-pages').catch(() => ({ pages: [], vars: [] })),
     ]);
     const ha = hs.http_active || {};
     const hp = hs.http_passive || {};
@@ -8547,23 +8632,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <div class="tab-pane" data-pane="errors">
 
-        <div class="card">
-          <div class="card-header"><div><h3>Unknown Hosts</h3>
-            <p class="muted">What clients get when they request a hostname that no host matches.</p></div></div>
-          <div class="radio-col">
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="none" ${checked(action === 'none')}> Caddy Default <button type="button" class="info-btn" data-info="Empty response." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="404" ${checked(action === '404')}> 404 Not Found Page</label>
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="redirect" ${checked(action === 'redirect')}> Redirect to a Custom Destination</label>
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="444" ${checked(action === '444')}> No Response <button type="button" class="info-btn" data-info="Closes the connection, like nginx 444." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-            <label class="toggle-label"><input type="radio" name="gs-unknown" value="html" ${checked(action === 'html')}> Custom HTML Page</label>
-          </div>
-          <div class="form-group gs-redirect"><label>Redirect Destination</label>
-            <input type="url" id="gs-redirect-url" value="${esc(gs.unknown_host_redirect_url)}" placeholder="https://example.com"></div>
-          <div class="form-group gs-html"><label>Custom HTML <button type="button" class="info-btn" data-info="Served with status 404." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-            <textarea id="gs-html" class="code-input" rows="8" placeholder="<!doctype html><h1>Nothing here</h1>">${esc(gs.unknown_host_html)}</textarea></div>
-          <p class="muted small">Applies to plain HTTP on every port Caddy serves. For HTTPS, unknown names have no certificate, so clients see a TLS error before any response.</p>
-        </div>
-
+        ${errorPagesHtml(gs, eps)}
         </div>
         <div class="tab-pane" data-pane="threats">
         <div class="card" id="gs-threat-card">
@@ -8799,13 +8868,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     setTab(opts.tab || state.subRoute || localStorage.getItem('cmddy_settings_tab') || 'caddy');
     bindDurInputs(main);
     document.getElementById('gs-review').onchange = (e) => localStorage.setItem('cmddy_review_apply', e.target.checked ? '1' : '0');
-    const sync = () => {
-      const v = (document.querySelector('input[name="gs-unknown"]:checked') || {}).value;
-      document.querySelector('.gs-redirect').classList.toggle('hidden', v !== 'redirect');
-      document.querySelector('.gs-html').classList.toggle('hidden', v !== 'html');
-    };
-    document.querySelectorAll('input[name="gs-unknown"]').forEach((r) => { r.onchange = sync; });
-    sync();
+    bindErrorPages(main);
     const upBtn = document.getElementById('gs-bin-upload');
     if (upBtn) {
       upBtn.onclick = () => openUploadCaddy(bins.target, () => renderSettings(opts));
@@ -8931,7 +8994,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       e.preventDefault();
       const payload = {
         global_force_https: document.getElementById('gs-force-https').checked,
-        unknown_host_action: (document.querySelector('input[name="gs-unknown"]:checked') || {}).value || 'none',
+        unknown_host_action: document.getElementById('gs-unknown').value || 'none',
         unknown_host_redirect_url: document.getElementById('gs-redirect-url').value.trim(),
         unknown_host_html: document.getElementById('gs-html').value,
         geoip_db_path: document.getElementById('gs-geoip').value.trim(),
@@ -8956,6 +9019,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const healthIn = readHealthSettings();
         const histIn = readHistorySettings();
         await API.put('/api/settings', payload);
+        await API.put('/api/settings/error-pages', { pages: readErrorPages(main) });
         await API.put('/api/threat/settings', threatIn);
         await API.put('/api/health/settings', healthIn);
         await API.put('/api/stats/history/settings', histIn);

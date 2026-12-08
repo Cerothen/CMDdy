@@ -185,7 +185,8 @@ func (g *Generator) writeErrorHandling(buf *strings.Builder, host *models.Host, 
 	backend := health.CaddyPageFor(host, gs)
 	glob, _ := g.db.GetGlobalSettings()
 	csAbort := host.CrowdSecEnabled && g.feat().CrowdSec && crowdSecConfigured(glob) && crowdSecAbort(glob)
-	if !auth && !backend && !csAbort {
+	pages := g.activeErrorPages()
+	if !auth && !backend && !csAbort && len(pages) == 0 {
 		return
 	}
 	dir := health.PageDir(g.dataDir)
@@ -228,6 +229,11 @@ func (g *Generator) writeErrorHandling(buf *strings.Builder, host *models.Host, 
 		buf.WriteString(in2 + "handle @cmddy_backend_down {\n")
 		serve(file)
 		buf.WriteString(in2 + "}\n")
+	}
+	if len(pages) > 0 {
+		popSrc(buf)
+		pushSrc(buf, "Server Settings > Unknown Hosts & Error Pages")
+		writeErrorPages(buf, pages, csAbort, in2)
 	}
 	buf.WriteString(in + "}\n")
 	popSrc(buf)

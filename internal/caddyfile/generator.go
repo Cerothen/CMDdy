@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/Cerothen/CMDdy/internal/database"
+	"github.com/Cerothen/CMDdy/internal/errpages"
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/threat"
@@ -1196,6 +1197,7 @@ func (g *Generator) renderHostBaseSrc(host *models.Host, gs *models.GlobalSettin
 	if err != nil {
 		return "", nil, err
 	}
+	marked = useErrorPages(marked, g.activeErrorPages())
 	out, srcs := stripSrc(marked, hl)
 	return out, srcs, nil
 }
@@ -2611,20 +2613,8 @@ func (g *Generator) writeUnknownHostBlock(buf *strings.Builder, gs *models.Globa
 	case "444":
 		buf.WriteString("\t# 444-style: close the connection without a response\n")
 		buf.WriteString("\tabort\n")
-	case "html":
-		body := gs.UnknownHostHTML
-		if strings.TrimSpace(body) == "" {
-			body = "<!doctype html><html><body><h1>Host Not Found</h1></body></html>"
-		}
-		buf.WriteString("\theader Content-Type \"text/html; charset=utf-8\"\n")
-		buf.WriteString("\trespond <<CC_HTML_END\n")
-		for _, l := range strings.Split(strings.TrimRight(strings.ReplaceAll(body, "\r\n", "\n"), "\n"), "\n") {
-			if strings.HasPrefix(strings.TrimSpace(l), "CC_HTML_END") {
-				continue // would end the heredoc early
-			}
-			buf.WriteString("\t" + l + "\n")
-		}
-		buf.WriteString("\tCC_HTML_END 404\n")
+	case "html", "page":
+		writeTemplatedPage(buf, "\t", errpages.ForCaddy(g.unknownHostPage(gs), gs.UnknownHostAction), "404")
 	default: // "404"
 		buf.WriteString("\trespond \"404 Not Found\" 404\n")
 	}

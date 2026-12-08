@@ -88,6 +88,7 @@ func TestGlobalSettingsAndAccessMatrixCaddyValidate(t *testing.T) {
 		"unknown 444":      {UnknownHostAction: "444"},
 		"unknown redirect": {UnknownHostAction: "redirect", UnknownHostRedirectURL: "https://example.com/"},
 		"unknown html":     {UnknownHostAction: "html", UnknownHostHTML: "<h1>No such site</h1>"},
+		"unknown page":     {UnknownHostAction: "page"},
 		"custom ports":     {HTTPPort: 8080, HTTPSPort: 8443},
 		"trusted proxies":  {TrustedProxies: "private_ranges\n203.0.113.0/24", HTTPPort: 8080, HTTPSPort: 8443},
 		"ban engine":       {Threat: models.ThreatSettings{EngineEnabled: true, IgnoreLAN: true, IgnoreIPs: "203.0.113.9"}},

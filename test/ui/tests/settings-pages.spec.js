@@ -37,3 +37,38 @@ test('Settings > Caddy: HTTPS Upgrade is in Listening Ports and every card uses 
   await expect(page.locator('#settings-caddy-bottom')).toHaveCount(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Unknown Hosts & Error Pages: dropdowns, per-mode fields, preview and save', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/settings/errors');
+  for (const code of ['unknown', '401', '403', '404', '429']) {
+    const card = page.locator(`#ep-card-${code}`);
+    await expect(card.locator('select.ep-mode')).toBeVisible();
+    await expect(card.locator('.card-header .ep-preview')).toBeVisible();
+  }
+  await expect(page.locator('input[name="gs-unknown"]')).toHaveCount(0);
+  await expect(page.locator('#ep-vars-card td', { hasText: '{{client_ip}}' })).toBeVisible();
+  const c403 = page.locator('#ep-card-403');
+  await expect(c403.locator('.ep-preview')).toBeDisabled();
+  await page.selectOption('#ep-403-mode', 'page');
+  await expect(page.locator('#ep-403-title')).toBeVisible();
+  await expect(page.locator('#ep-403-html')).toBeHidden();
+  await page.fill('#ep-403-title', 'Blocked at {{host}}');
+  await c403.locator('.ep-preview').click();
+  const frame = page.frameLocator('.modal-card .ep-frame');
+  await expect(frame.locator('h1')).toHaveText('Blocked at app.example.com');
+  await page.keyboard.press('Escape');
+  await page.selectOption('#gs-unknown', 'redirect');
+  await expect(page.locator('#gs-redirect-url')).toBeVisible();
+  await page.selectOption('#gs-unknown', 'none');
+  await page.locator('#settings-form button[type=submit]').click();
+  await expect.poll(async () => {
+    const r = await page.evaluate(() => fetch('/api/settings/error-pages').then((x) => x.json()));
+    return r.pages.find((p) => p.code === '403');
+  }).toMatchObject({ mode: 'page', title: 'Blocked at {{host}}' });
+  // Put it back for other tests.
+  await page.selectOption('#ep-403-mode', 'default');
+  await page.locator('#settings-form button[type=submit]').click();
+  expect(errors, errors.join('\n')).toEqual([]);
+});

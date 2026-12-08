@@ -399,7 +399,7 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	switch gs.UnknownHostAction {
 	case "", "none":
 		gs.UnknownHostAction = "none"
-	case "404", "444", "html":
+	case "404", "444", "html", "page":
 	case "redirect":
 		u := strings.TrimSpace(gs.UnknownHostRedirectURL)
 		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {

@@ -330,7 +330,7 @@ func (t *TLSConfig) PublicACME() bool {
 type GlobalSettings struct {
 	ID                     int64  `json:"id"`
 	GlobalForceHTTPS       bool   `json:"global_force_https"`
-	UnknownHostAction      string `json:"unknown_host_action"` // "none", "404", "redirect", "444", "html"
+	UnknownHostAction      string `json:"unknown_host_action"` // "none", "404", "page", "redirect", "444", "html"
 	UnknownHostRedirectURL string `json:"unknown_host_redirect_url"`
 	UnknownHostHTML        string `json:"unknown_host_html"`
 	GeoIPDBPath            string `json:"geoip_db_path"`

@@ -10,7 +10,7 @@ import (
 // ConfigTables are the tables that make up the proxy configuration. Users, sessions,
 // bans, statistics, health events and the audit log are not part of a config snapshot.
 var ConfigTables = []string{"hosts", "routes", "custom_blocks", "forward_auth_providers", "basic_auth_groups",
-	"basic_auth_users", "tls_config", "global_settings", "caddy_plugins", "wildcard_certs", "access_lists", "waf_exclusions"}
+	"basic_auth_users", "tls_config", "global_settings", "caddy_plugins", "wildcard_certs", "access_lists", "waf_exclusions", "error_pages"}
 
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 

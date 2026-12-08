@@ -276,6 +276,7 @@ func (db *DB) migrate() error {
 			pending_reload INTEGER NOT NULL DEFAULT 0
 		)`,
 		`INSERT OR IGNORE INTO global_settings (id, global_force_https, unknown_host_action, unknown_host_redirect_url, unknown_host_html, pending_reload) VALUES (1, 0, 'none', '', '', 0)`,
+		errorPagesTable,
 		// app_state: installation state that is not part of a config snapshot (so a
 		// restore never changes it), such as whether first-run setup is complete.
 		`CREATE TABLE IF NOT EXISTS app_state (

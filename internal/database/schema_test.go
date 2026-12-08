@@ -668,3 +668,43 @@ func TestSchemaBypassPathsToInheritRoutes(t *testing.T) {
 		t.Errorf("existing route not kept last: %+v", rs[2])
 	}
 }
+
+// TestErrorPagesMigration: a v6 database without the error_pages table gets it (with a
+// backup first), and pages round-trip and mark every host pending.
+func TestErrorPagesMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cc.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.CreateHost(&models.Host{Name: "app", Hostnames: "app.example.com", Type: "reverse_proxy", Enabled: true, DestHost: "10.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`DROP TABLE error_pages`, `UPDATE hosts SET pending = 0`, `PRAGMA user_version = 6`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if baks, _ := filepath.Glob(path + ".pre-v7-*.bak"); len(baks) != 1 {
+		t.Errorf("backups %v", baks)
+	}
+	if err := db.SaveErrorPages([]models.ErrorPage{{Code: "403", Mode: "page", Title: "No"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetErrorPages()
+	if err != nil || got["403"].Title != "No" || got["403"].Mode != "page" {
+		t.Fatalf("pages %+v %v", got, err)
+	}
+	if h, _ := db.GetHost(id); !h.Pending {
+		t.Error("host not marked pending")
+	}
+	if err := db.SaveErrorPages([]models.ErrorPage{{Code: "500", Mode: "page"}}); err == nil {
+		t.Error("unknown code accepted")
+	}
+}

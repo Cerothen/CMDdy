@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Cerothen/CMDdy/internal/errpages"
 	"github.com/Cerothen/CMDdy/internal/models"
 )
 
@@ -123,9 +124,19 @@ func (g *Generator) writeWildcardSites(buf *strings.Builder, plan wildcardPlan, 
 		if w.ownDNS != "" {
 			buf.WriteString("\ttls {\n" + w.ownDNS + "\n\t}\n")
 		}
-		if gs != nil && gs.UnknownHostAction == "444" {
+		// Names under the wildcard that no host uses get the unknown hosts response.
+		action := ""
+		if gs != nil {
+			action = gs.UnknownHostAction
+		}
+		switch {
+		case action == "444":
 			buf.WriteString("\tabort\n")
-		} else {
+		case action == "page" || action == "html":
+			writeTemplatedPage(buf, "\t", errpages.ForCaddy(g.unknownHostPage(gs), action), "404")
+		case action == "redirect" && gs.UnknownHostRedirectURL != "":
+			buf.WriteString("\tredir " + quoteIfNeeded(gs.UnknownHostRedirectURL) + " 302\n")
+		default:
 			buf.WriteString("\trespond \"Not found\" 404\n")
 		}
 		buf.WriteString("}\n\n")

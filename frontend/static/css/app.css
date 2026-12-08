@@ -1514,3 +1514,6 @@ td.mono, .val-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, C
 .feat-filter .menu-btn.is-active { border-color: var(--accent); color: var(--accent); }
 .site-hosts a.site-link { color: inherit; text-decoration: underline dotted; }
 .site-hosts a.site-link:hover { color: var(--accent); }
+
+/* Error page preview (Server Settings > Unknown Hosts & Error Pages) */
+.ep-frame { display: block; width: 100%; height: min(60vh, 520px); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
