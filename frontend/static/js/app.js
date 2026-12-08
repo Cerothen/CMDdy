@@ -9197,7 +9197,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     }, 3000);
   }
 
-  // ========== Notifications (Global Settings tab) ==========
+  // ========== Notifications (Monitoring & Alerts tab) ==========
   const NOTIFY_LABELS = {
     backend_down: 'A backend goes down', backend_up: 'A backend comes back up',
     auth_down: 'A sign-in (forward auth) server goes down', auth_up: 'A sign-in server comes back up',
@@ -9206,127 +9206,310 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     error_spike: 'A host suddenly returns many server errors (5xx)', maintenance: 'A host goes into or out of maintenance',
     update_available: 'A new CMDdy release is available (Settings > Updates)',
   };
-  const CHANNEL_TYPES = { webhook: 'Webhook (JSON POST)', ntfy: 'ntfy', discord: 'Discord webhook', email: 'Email (SMTP)' };
+  const NOTIFY_SHORT = {
+    backend_down: 'Backend Down', backend_up: 'Backend Up', auth_down: 'Sign-In Down', auth_up: 'Sign-In Up', cert_expiry: 'Certificate Expiry',
+    new_ban: 'New Bans', caddy_crash: 'Caddy Crash', apply_failed: 'Apply Failed', caddyfile_changed: 'Caddyfile Changed', tunnel: 'SSH Tunnel',
+    error_spike: '5xx Spike', maintenance: 'Maintenance', update_available: 'Update Available', test: 'Test',
+  };
+  const NOTIFY_COLOURS = { '': 'None', accent: 'Accent', info: 'Info', warning: 'Warning', danger: 'Danger', pending: 'Pending', muted: 'Muted' };
+  const URL_OPTS = esc(JSON.stringify({ isURL: { require_tld: false, require_protocol: true, protocols: ['http', 'https'] } }));
+  const ncDot = (c) => (c ? `<span class="nc-dot nc-${esc(c)}" aria-hidden="true"></span>` : '');
 
-  function channelHtml(c, i, kinds) {
-    const t = c.type;
-    const f = (key, label, ph, type = 'text', extra = '') => `<div class="form-group"><label>${label}</label><input type="${type}" class="nc-${key}" value="${esc(c[key] ?? '')}" placeholder="${esc(ph)}" ${extra}></div>`;
-    let body = '';
-    if (t === 'webhook') body = `<div class="form-row">${f('url', 'URL', 'https://example.com/hooks/caddy')}${f('token', 'Authorization header <span class="muted small">(optional)</span>', 'Bearer abc123', 'password', 'autocomplete="new-password"')}</div>
-      <p class="muted small">Sends <span class="mono">{"kind","title","message","time","source"}</span> as JSON. Works with Home Assistant, n8n, Gotify proxies, Slack-compatible relays and similar.</p>`;
-    if (t === 'ntfy') body = `<div class="form-row">${f('url', 'Topic URL', 'https://ntfy.sh/my-caddy-alerts')}${f('token', 'Access token <span class="muted small">(optional)</span>', 'tk_...', 'password', 'autocomplete="new-password"')}</div>`;
-    if (t === 'discord') body = `<div class="form-row">${f('url', 'Webhook URL', 'https://discord.com/api/webhooks/...')}</div>
-      <p class="muted small">Discord channel settings → Integrations → Webhooks → New webhook → Copy URL.</p>`;
-    if (t === 'email') body = `<div class="form-row">${f('smtp_host', 'SMTP server', 'smtp.example.com')}${f('smtp_port', 'Port', '587', 'number', 'min="1" max="65535"')}
-        <div class="form-group"><label>Security</label><select class="nc-security">${opt('starttls', 'STARTTLS (usually 587)', c.security || 'starttls')}${opt('tls', 'TLS (usually 465)', c.security)}${opt('none', 'None (LAN relay only)', c.security)}</select></div></div>
-      <div class="form-row">${f('username', 'Username <span class="muted small">(optional)</span>', 'alerts@example.com', 'text', 'autocomplete="off"')}${f('password', 'Password', '', 'password', 'autocomplete="new-password"')}</div>
-      <div class="form-row">${f('from', 'From', 'CMDdy <alerts@example.com>')}${f('to', 'To <span class="muted small">(comma separated)</span>', 'me@example.com')}</div>`;
-    const evs = c.events || [];
-    return `<div class="channel-card" data-i="${i}">
-      <div class="channel-head">
-        <label class="toggle-label"><input type="checkbox" class="nc-enabled" ${checked(c.enabled)}> <strong>${esc(CHANNEL_TYPES[t] || t)}</strong></label>
-        <input type="text" class="nc-name input-sm" value="${esc(c.name || '')}" placeholder="Name">
-        <span class="channel-btns"><button type="button" class="btn btn-secondary btn-sm nc-test">Send test</button><button type="button" class="btn btn-danger btn-sm nc-del">Remove</button></span>
-      </div>
-      ${body}
-      <details class="nc-events-box"><summary class="small">Events for this channel: ${evs.length ? esc(evs.length + ' selected') : 'all turned-on events'}</summary>
-        <div class="check-grid">${kinds.map((k) => `<label class="toggle-label small"><input type="checkbox" class="nc-ev" value="${k}" ${checked(evs.includes(k))}> ${esc(NOTIFY_LABELS[k] || k)}</label>`).join('')}</div>
-        <p class="muted small">Leave all unticked to receive every event that is turned on above.</p>
-      </details>
-      <div class="nc-test-out small"></div>
-    </div>`;
+  // One provider setting (fields come from GET /api/notify, see internal/notify/providers.go).
+  function notifyFieldHtml(f, value) {
+    const id = `ncf-${f.key}`;
+    const common = `id="${id}" data-key="${esc(f.key)}" ${f.required ? 'required' : ''} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''}`;
+    const dv = f.v ? `data-v="${esc(f.v)}" ${f.v === 'isURL' ? `data-v-opts="${URL_OPTS}"` : ''}` : '';
+    let ctl;
+    if (f.type === 'select') ctl = `<select ${common}>${(f.options || []).map(([k, l]) => opt(k, l, value)).join('')}</select>`;
+    else if (f.type === 'textarea') ctl = `<textarea ${common} rows="3" class="mono small" spellcheck="false">${esc(value)}</textarea>`;
+    else if (f.type === 'password') ctl = `<input type="password" ${common} value="${esc(value)}" autocomplete="new-password">`;
+    else if (f.type === 'number') ctl = `<input type="number" ${common} value="${esc(value)}" min="1" max="65535" step="1">`;
+    else ctl = `<input type="${['url', 'email', 'tel'].includes(f.type) ? f.type : 'text'}" ${common} ${dv} value="${esc(value)}" autocomplete="off" spellcheck="false"${['url', 'email', 'tel'].includes(f.type) || /id|key|token|host/i.test(f.key) ? ' class="mono"' : ''}>`;
+    return `<div class="form-group${f.type === 'textarea' ? ' nc-wide' : ''}"><label for="${id}">${esc(f.label)}${infoHtml(f.info)}</label>${ctl}</div>`;
   }
 
-  function readChannel(card, prev) {
-    const v = (k) => (card.querySelector(`.nc-${k}`)?.value ?? '').trim();
-    return {
-      ...prev,
-      name: v('name') || prev.name, enabled: Boolean(card.querySelector('.nc-enabled')?.checked),
-      url: v('url'), token: card.querySelector('.nc-token') ? card.querySelector('.nc-token').value : (prev.token || ''),
-      smtp_host: v('smtp_host'), smtp_port: Number(v('smtp_port')) || 0, security: v('security') || prev.security || '',
-      username: v('username'), password: card.querySelector('.nc-password') ? card.querySelector('.nc-password').value : (prev.password || ''),
-      from: v('from'), to: v('to'),
-      events: [...card.querySelectorAll('.nc-ev:checked')].map((x) => x.value),
+  // "When to Notify" for one channel, or (bulk) with "No Change" for every setting.
+  function notifyWhenHtml(w, bulk) {
+    const kinds = Object.keys(NOTIFY_LABELS);
+    const val = (x) => (bulk ? '' : x);
+    const ph = bulk ? 'placeholder="No change"' : 'required';
+    const events = bulk
+      ? `<div class="nc-bulk-grid">${kinds.map((k) => `<div class="form-group"><label for="nw-ev-${k}">${esc(NOTIFY_SHORT[k])}${infoHtml(NOTIFY_LABELS[k])}</label>
+          <select id="nw-ev-${k}" class="nw-ev" data-kind="${k}">${opt('', 'No Change', '')}${opt('1', 'Enabled', '')}${opt('0', 'Disabled', '')}</select></div>`).join('')}</div>`
+      : `<div class="check-grid">${kinds.map((k) => `<label class="toggle-label"><input type="checkbox" class="nw-ev" value="${k}" ${checked((w.events || []).includes(k))}> ${esc(NOTIFY_LABELS[k])}</label>`).join('')}</div>`;
+    return sectionHtml({ title: 'Events', info: bulk ? 'No Change keeps each channel\'s own setting.' : 'This channel is sent the events ticked here.', body: events })
+      + sectionHtml({ title: 'Thresholds', body: `<div class="form-row">
+          <div class="form-group"><label for="nw-certdays">Certificate Expiry Warning (Days)${infoHtml('Warn this many days before a certificate that is not renewed expires. Certificates are checked twice a day.')}</label><input type="number" id="nw-certdays" min="1" max="365" step="1" value="${esc(val(w.cert_days))}" ${ph}></div>
+          <div class="form-group"><label for="nw-repeat">Repeat Window${infoHtml('Repeats of the same event (same host or certificate) are held back this long. "Back up" messages always follow a "down" message.')}</label>${durField('nw-repeat', bulk ? null : w.repeat_seconds, { zero: 'send every time', max: 86400 * 7, placeholder: bulk ? 'No change' : '15m' })}</div>
+          <div class="form-group"><label for="nw-digest">Collect New Bans For${infoHtml('New bans are collected and sent as one message.')}</label>${durField('nw-digest', bulk ? null : w.ban_digest_seconds, { min: 10, max: 86400, placeholder: bulk ? 'No change' : '5m' })}</div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label for="nw-spike-n">5xx Spike Threshold${infoHtml('At least this many 5xx responses from a host in 5 minutes. Checked every minute.')}</label><input type="number" id="nw-spike-n" min="1" max="100000" step="1" value="${esc(val(w.spike_errors))}" ${ph}></div>
+          <div class="form-group"><label for="nw-spike-pct">5xx Spike Share (%)${infoHtml('...and at least this share of the host\'s requests.')}</label><input type="number" id="nw-spike-pct" min="1" max="100" step="1" value="${esc(val(w.spike_percent))}" ${ph}></div>
+        </div>` });
+  }
+
+  // Reads notifyWhenHtml; bulk returns only the settings that change.
+  function readNotifyWhen(root, bulk) {
+    const num = (id) => { const v = root.querySelector(`#${id}`).value.trim(); return v === '' ? null : Number(v); };
+    if (!bulk) {
+      return { events: [...root.querySelectorAll('.nw-ev:checked')].map((x) => x.value), cert_days: num('nw-certdays'),
+        repeat_seconds: readDur(root, 'nw-repeat'), ban_digest_seconds: readDur(root, 'nw-digest', { blank: 300 }),
+        spike_errors: num('nw-spike-n'), spike_percent: num('nw-spike-pct') };
+    }
+    const out = { events: {} };
+    root.querySelectorAll('.nw-ev').forEach((s) => { if (s.value !== '') out.events[s.dataset.kind] = s.value === '1'; });
+    const set = (k, v) => { if (v !== null && v !== -1) out[k] = v; };
+    set('cert_days', num('nw-certdays'));
+    set('spike_errors', num('nw-spike-n'));
+    set('spike_percent', num('nw-spike-pct'));
+    set('repeat_seconds', readDur(root, 'nw-repeat', { blank: -1 }));
+    set('ban_digest_seconds', readDur(root, 'nw-digest', { blank: -1 }));
+    return out;
+  }
+
+  // Sent notifications, paged; channelId '' = every channel.
+  async function loadNotifyHistory(box, channelId, page = 0) {
+    let d;
+    try { d = await API.get(`/api/notify/history?page=${page + 1}${channelId ? `&channel=${encodeURIComponent(channelId)}` : ''}`); } catch (e) { box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    const pid = `nh-pager-${channelId ? 'one' : 'all'}`;
+    box.innerHTML = d.items.length ? `<div class="table-wrap"><table data-nofilter><thead><tr><th>Time</th>${channelId ? '' : '<th>Channel</th>'}<th>Event</th><th>Title</th><th>Result</th></tr></thead>
+      <tbody>${d.items.map((r) => `<tr><td class="nowrap small">${timeHtml(r.time, formatTime(r.time))}</td>${channelId ? '' : `<td>${esc(r.channel)}</td>`}
+        <td><span class="badge badge-muted">${esc(NOTIFY_SHORT[r.kind] || r.kind)}</span></td><td title="${esc(r.message)}">${esc(r.title)}</td>
+        <td>${r.error ? `<span class="form-error small">${esc(r.error)}</span>` : '<span class="badge badge-accent">Sent</span>'}</td></tr>`).join('')}</tbody></table></div>
+      ${pagerHtml(pid, d.page - 1, d.pages, d.total)}` : emptyHtml('Nothing sent yet.');
+    bindPager(box, pid, (n) => loadNotifyHistory(box, channelId, n));
+  }
+
+  // Add or edit a channel: Connection, When to Notify, Notes & Colour and History tabs.
+  function openNotifyChannel(ctx, ch, done) {
+    const isNew = !ch;
+    const c = ch ? JSON.parse(JSON.stringify(ch)) : { id: '', name: '', provider: '', enabled: true, config: {}, notes: '', colour: '', when: JSON.parse(JSON.stringify(ctx.defaults)) };
+    const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
+    const groups = [...new Set(ctx.providers.map((p) => p.group))];
+    const tabs = [['conn', 'Connection'], ['when', 'When to Notify'], ['notes', 'Notes & Colour']].concat(isNew ? [] : [['hist', 'History']]);
+    const ov = openOverlay(isNew ? 'Add Provider' : `Edit Channel: ${esc(c.name)}`, `<form id="nc-form">
+      <div class="tabs" id="nc-tabs">${tabs.map(([k, l], i) => `<button type="button" class="tab-btn${i ? '' : ' active'}" data-tab="${k}">${l}</button>`).join('')}</div>
+      <div class="tab-pane active" data-pane="conn">
+        <div class="form-row">
+          <div class="form-group"><label for="nc-provider">Provider${infoHtml('Every service supported by the notify library, or a raw HTTP request for any other API.')}</label>
+            <select id="nc-provider" data-search required><option value="">Pick a provider...</option>${groups.map((g) => `<optgroup label="${esc(g)}">${ctx.providers.filter((p) => p.group === g).map((p) => opt(p.key, p.label, c.provider)).join('')}</optgroup>`).join('')}</select></div>
+          <div class="form-group"><label for="nc-name">Name</label><input type="text" id="nc-name" value="${esc(c.name)}" maxlength="100" placeholder="e.g. On-call phone"></div>
+        </div>
+        <label class="toggle-label"><input type="checkbox" id="nc-enabled" ${checked(c.enabled)}> Enabled</label>
+        <div id="nc-fields"></div>
+      </div>
+      <div class="tab-pane" data-pane="when">${notifyWhenHtml(c.when, false)}</div>
+      <div class="tab-pane" data-pane="notes">
+        ${sectionHtml({ title: 'Colour', body: `<div class="form-group"><label for="nc-colour">Colour${infoHtml('Tags the channel in the channel list.')}</label>
+          <select id="nc-colour">${Object.entries(NOTIFY_COLOURS).map(([k, l]) => opt(k, l, c.colour)).join('')}</select> <span id="nc-colour-dot">${ncDot(c.colour)}</span></div>` })}
+        ${sectionHtml({ title: 'Notes', body: `<div class="form-group"><label for="nc-notes">Notes${infoHtml('Free text for you and other admins, e.g. who receives this channel.')}</label><textarea id="nc-notes" rows="6" maxlength="4000">${esc(c.notes || '')}</textarea></div>` })}
+      </div>
+      ${isNew ? '' : `<div class="tab-pane" data-pane="hist"><div id="nc-hist">${skeletonHtml('table', 4)}</div></div>`}
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="nc-test" data-footer-left>Send test</button>
+        <button type="button" class="btn btn-secondary" id="nc-cancel">Cancel</button>${ctx.editable ? `<button type="submit" class="btn btn-primary">${isNew ? 'Add channel' : 'Save channel'}</button>` : ''}</div>
+    </form>`, { large: true });
+    const form = ov.$('#nc-form');
+    let histLoaded = false;
+    const showTab = (k) => {
+      ov.$$('#nc-tabs .tab-btn').forEach((x) => x.classList.toggle('active', x.dataset.tab === k));
+      ov.$$('#nc-form > .tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === k));
+      if (k === 'hist' && !histLoaded) { histLoaded = true; loadNotifyHistory(ov.$('#nc-hist'), c.id); }
+    };
+    ov.$$('#nc-tabs .tab-btn').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
+    // A wrong field on a hidden tab: show that tab so the browser can point at it.
+    form.addEventListener('invalid', (e) => { const p = e.target.closest('.tab-pane'); if (p && !p.classList.contains('active')) showTab(p.dataset.pane); }, true);
+    // Values typed for one provider are kept while another is picked.
+    const drafts = { [c.provider]: { ...c.config } };
+    let shown = '';
+    const renderFields = () => {
+      if (shown) { drafts[shown] = {}; ov.$$('#nc-fields [data-key]').forEach((el) => { drafts[shown][el.dataset.key] = el.value; }); }
+      const p = byKey[ov.$('#nc-provider').value];
+      shown = p ? p.key : '';
+      const box = ov.$('#nc-fields');
+      if (!p) { box.innerHTML = `<p class="muted">Pick a provider to see its settings.</p>`; return; }
+      const cfg = drafts[p.key] || {};
+      box.innerHTML = sectionHtml({ title: 'Connection', info: p.info, body: `<div class="nc-fields-grid">${p.fields.map((f) => notifyFieldHtml(f, cfg[f.key] ?? f.default ?? '')).join('')}</div>` });
+      ov.$('#nc-name').placeholder = p.label;
+    };
+    ov.$('#nc-provider').addEventListener('change', renderFields);
+    renderFields();
+    bindDurInputs(ov.el);
+    ov.$('#nc-colour').onchange = (e) => { ov.$('#nc-colour-dot').innerHTML = ncDot(e.target.value); };
+    ov.$('#nc-cancel').onclick = () => ov.close();
+    const read = () => {
+      const config = {};
+      ov.$$('#nc-fields [data-key]').forEach((el) => { config[el.dataset.key] = el.value; });
+      return { id: c.id, name: ov.$('#nc-name').value.trim(), provider: ov.$('#nc-provider').value, enabled: ov.$('#nc-enabled').checked,
+        config, notes: ov.$('#nc-notes').value, colour: ov.$('#nc-colour').value, when: readNotifyWhen(ov.el, false) };
+    };
+    ov.$('#nc-test').onclick = async () => {
+      let body;
+      try { body = read(); } catch (err) { Toast.show(err.message, 'error'); return; }
+      if (!body.provider) { showTab('conn'); Toast.show('Pick a provider first', 'warning'); return; }
+      try {
+        await API.post('/api/notify/test', body);
+        Toast.show('Test message sent', 'success');
+        if (histLoaded) loadNotifyHistory(ov.$('#nc-hist'), c.id);
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      let body;
+      try { body = read(); } catch (err) { showTab('when'); Toast.show(err.message, 'error'); return; }
+      try {
+        const saved = isNew ? await API.post('/api/notify/channels', body) : await API.put(`/api/notify/channels/${encodeURIComponent(c.id)}`, body);
+        Toast.show(`Channel "${saved.name}" saved`, 'success');
+        ov.close();
+        done();
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+  }
+
+  // Bulk "When to Notify": only the settings changed here are applied to the channels.
+  function openNotifyBulkWhen(ids, names, done) {
+    const n = ids.length;
+    const ov = openOverlay(`When to Notify for ${n} Channel${n === 1 ? '' : 's'}`, `<form id="nw-bulk-form">
+      <p class="muted">Applies to ${badgeList(names, { max: 4 })}. Settings left at No Change, or blank, keep each channel's own value.</p>
+      ${notifyWhenHtml({}, true)}
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="nw-cancel">Cancel</button><button type="submit" class="btn btn-primary">Apply to ${n} channel${n === 1 ? '' : 's'}</button></div>
+    </form>`, { large: true });
+    bindDurInputs(ov.el);
+    ov.$('#nw-cancel').onclick = () => ov.close();
+    ov.$('#nw-bulk-form').onsubmit = async (e) => {
+      e.preventDefault();
+      let patch;
+      try { patch = readNotifyWhen(ov.el, true); } catch (err) { Toast.show(err.message, 'error'); return; }
+      try {
+        const r = await API.post('/api/notify/channels/when', { ids, ...patch });
+        Toast.show(`When to Notify updated on ${r.updated} channel${r.updated === 1 ? '' : 's'}`, 'success');
+        ov.close();
+        done();
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
     };
   }
 
   async function loadNotifyPane(editable) {
     const pane = document.getElementById('notify-pane');
     if (!pane || pane.dataset.loaded) return;
-    let data;
-    try { data = await API.get('/api/notify'); } catch (e) { pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
     pane.dataset.loaded = '1';
-    const ns = data.settings;
-    const kinds = data.kinds || Object.keys(NOTIFY_LABELS);
-    let channels = (ns.channels || []).map((c) => ({ ...c }));
-    const render = () => {
+    pane.innerHTML = `<div class="card">${skeletonHtml('table', 4)}</div>`;
+    const render = async () => {
+      let data;
+      try { data = await API.get('/api/notify'); } catch (e) { pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; delete pane.dataset.loaded; return; }
+      const ctx = { providers: data.providers || [], defaults: data.defaults, editable };
+      const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
+      const list = data.channels || [];
+      const byId = Object.fromEntries(list.map((c) => [c.id, c]));
+      const addBtn = (id) => (editable ? `<button type="button" class="btn btn-primary btn-sm nc-add" id="${id}">+ Add Provider</button>` : '');
       pane.innerHTML = `
-        <div class="card">
-          <div class="card-header"><div><h3>When to Notify</h3>
-            <p class="muted">Messages go to every enabled channel below. Repeats of the same event (same host or certificate) are held back for the repeat window.</p></div></div>
-          <div class="check-grid">${kinds.map((k) => `<label class="toggle-label"><input type="checkbox" class="nt-ev" value="${k}" ${checked(ns.events && ns.events[k])}> ${esc(NOTIFY_LABELS[k] || k)}</label>`).join('')}</div>
-          <div class="form-row">
-            <div class="form-group"><label>Certificate Expiry Warning (Days)</label><input type="number" id="nt-certdays" min="1" max="90" value="${esc(ns.cert_days)}"></div>
-            <div class="form-group"><label>Repeat Window</label>${durField('nt-repeat', ns.repeat_seconds, { zero: 'send every time', max: 86400 * 7, placeholder: '15m' })}</div>
-            <div class="form-group"><label>Collect New Bans For</label>${durField('nt-digest', ns.ban_digest_seconds, { min: 10, max: 86400, placeholder: '5m' })}</div>
-          </div>
-          <div class="form-row">
-            <div class="form-group"><label>5xx Spike Threshold <button type="button" class="info-btn" data-info="At least this many 5xx responses in 5 minutes." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="nt-spike-n" min="1" max="100000" value="${esc(ns.spike_errors)}"></div>
-            <div class="form-group"><label>5xx Spike Share (%) <button type="button" class="info-btn" data-info="...and at least this share of the host's requests." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="number" id="nt-spike-pct" min="1" max="100" value="${esc(ns.spike_percent)}"></div>
-          </div>
-          <p class="muted small">"Back up" messages always follow a "down" message. Certificates are checked twice a day, server-error spikes every minute.</p>
+        <div class="card" id="nc-card">
+          <div class="card-header"><div><h3>Channels</h3><p class="muted">Each channel sends through one provider, with its own When to Notify settings.</p></div>${addBtn('nc-add')}</div>
+          ${editable && list.length ? `<div class="bulk-bar" id="nc-bulk-bar">
+            <label class="toggle-label"><input type="checkbox" id="nc-bulk-all"> <span id="nc-bulk-count">Select channels for bulk actions</span></label>
+            <span class="bulk-actions hidden" id="nc-bulk-actions">
+              <div class="menu-wrap bulk-menu"><button type="button" class="btn btn-primary btn-sm menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="nc-bulk-menu">Bulk Actions &#9662;</button>
+                <div class="menu-pop hidden" role="menu" id="nc-bulk-menu">
+                  <button type="button" role="menuitem" class="menu-item" data-nbulk="when">Edit When to Notify</button>
+                  <button type="button" role="menuitem" class="menu-item" data-nbulk="enable">Enable</button>
+                  <button type="button" role="menuitem" class="menu-item" data-nbulk="disable">Disable</button>
+                  <div class="menu-sep" role="separator"></div>
+                  <button type="button" role="menuitem" class="menu-item menu-danger" data-nbulk="delete">Delete</button>
+                </div></div>
+              <button type="button" class="btn btn-ghost btn-sm" id="nc-bulk-clear">Clear selection</button>
+            </span>
+          </div>` : ''}
+          ${list.length ? `<div class="table-wrap"><table class="nc-table">
+            <thead><tr>${editable ? '<th class="col-sel"></th>' : ''}<th>Name</th><th>Provider</th><th>Events</th><th>Status</th><th>Last Sent</th><th></th></tr></thead>
+            <tbody>${list.map((c, i) => `<tr data-id="${esc(c.id)}">
+              ${editable ? `<td class="col-sel"><input type="checkbox" class="nc-sel" data-id="${esc(c.id)}" aria-label="Select ${esc(c.name)}"></td>` : ''}
+              <td>${ncDot(c.colour)}<strong>${esc(c.name)}</strong>${c.notes ? `<div class="muted small">${esc(c.notes.split('\n')[0])}</div>` : ''}</td>
+              <td>${esc(byKey[c.provider] ? byKey[c.provider].label : c.provider)}</td>
+              <td>${badgeList((c.when.events || []).map((k) => NOTIFY_SHORT[k] || k), { max: 3, empty: '<span class="muted small">none</span>' })}</td>
+              <td>${c.enabled ? '<span class="badge badge-accent">Enabled</span>' : '<span class="badge badge-muted">Disabled</span>'}</td>
+              <td class="nowrap small">${c.last_sent ? `${timeHtml(c.last_sent, formatTime(c.last_sent))}${c.last_error ? ` <span class="badge badge-danger" title="${esc(c.last_error)}">Failed</span>` : ''}` : '<span class="muted">never</span>'}</td>
+              <td class="nowrap row-actions"><button type="button" class="btn btn-secondary btn-sm nc-edit">${editable ? 'Edit' : 'View'}</button>${editable ? `<button type="button" class="btn btn-secondary btn-sm nc-test">Send test</button>
+                ${menuHtml(`nc-menu-${i}`, [{ cls: 'nc-toggle', label: c.enabled ? 'Disable' : 'Enable' }, { cls: 'nc-hist', label: 'History' }, { cls: 'nc-del', label: 'Delete', danger: true }])}` : ''}</td>
+            </tr>`).join('')}</tbody></table></div>` : emptyHtml('No channels yet: add a provider to receive notifications.', addBtn('nc-add2'))}
         </div>
-        <div class="card">
-          <div class="card-header"><div><h3>Channels</h3><p class="muted">Where notifications are sent. Use "Send test" to check a channel before saving.</p></div>
-            ${editable ? `<div class="btn-row">${Object.entries(CHANNEL_TYPES).map(([k, l]) => `<button type="button" class="btn btn-secondary btn-sm nt-add" data-type="${k}">+ ${esc(l)}</button>`).join('')}</div>` : ''}</div>
-          <div id="nt-channels">${channels.length ? channels.map((c, i) => channelHtml(c, i, kinds)).join('') : '<p class="muted">No channels yet. Add one with the buttons above.</p>'}</div>
-          ${editable ? '<div class="form-actions"><button type="button" id="nt-save" class="btn btn-primary">Save notifications</button></div>' : ''}
+        <div class="card" id="nh-card">
+          <div class="card-header"><div><h3>Notification History</h3><p class="muted">Every message sent, kept for the time set here.</p></div></div>
+          ${sectionHtml({ title: 'Retention', body: `<div class="form-row"><div class="form-group"><label for="nh-days">Keep History (Days)${infoHtml('Sent notifications older than this are deleted once a day.')}</label>
+            <input type="number" id="nh-days" min="1" max="3650" step="1" required value="${esc(data.history_days)}" ${editable ? '' : 'disabled'}></div></div>
+            ${editable ? '<div class="form-actions"><button type="button" class="btn btn-primary" id="nh-save">Save retention</button></div>' : ''}` })}
         </div>
-        ${(data.recent || []).length ? `<details class="card card-fold log-fold" id="nt-recent-card"><summary><h3>Recently Sent</h3><span class="muted small">${data.recent.length} notifications</span></summary><div class="log-fold-body"><div class="table-wrap"><table>
-          <thead><tr><th>Time</th><th>Event</th><th>Channel</th><th>Result</th></tr></thead>
-          <tbody>${data.recent.map((r) => `<tr><td class="nowrap small">${timeHtml(r.time, formatTime(r.time))}</td><td>${esc(r.title)}</td><td>${esc(r.channel)}</td>
-            <td>${r.error ? `<span class="form-error small">${esc(r.error)}</span>` : '<span class="badge badge-accent">Sent</span>'}</td></tr>`).join('')}</tbody></table></div></div></details>` : ''}`;
-      bindDurInputs(pane);
-      const sync = () => { pane.querySelectorAll('.channel-card').forEach((card) => { const i = Number(card.dataset.i); channels[i] = readChannel(card, channels[i]); }); };
-      pane.querySelectorAll('.nt-add').forEach((b) => {
-        b.onclick = () => {
-          sync();
-          channels.push({ id: `ch${Date.now()}`, type: b.dataset.type, name: CHANNEL_TYPES[b.dataset.type], enabled: true, events: [] });
-          const evState = {};
-          pane.querySelectorAll('.nt-ev').forEach((x) => { evState[x.value] = x.checked; });
-          ns.events = evState;
-          render();
-        };
+        ${foldCardHtml({ id: 'nt-recent-card', title: 'Recently Sent', body: `<div id="nh-all">${skeletonHtml('table', 4)}</div>` })}`;
+      bindMenus(pane);
+      const reload = () => render();
+      const putChannel = (c, patch) => API.put(`/api/notify/channels/${encodeURIComponent(c.id)}`, { ...c, ...patch });
+      pane.querySelectorAll('.nc-add').forEach((b) => { b.onclick = () => openNotifyChannel(ctx, null, reload); });
+      pane.querySelectorAll('.nc-table tbody tr').forEach((tr) => {
+        const c = byId[tr.dataset.id];
+        const on = (sel, fn) => { const el = tr.querySelector(sel); if (el) el.onclick = fn; };
+        on('.nc-edit', () => openNotifyChannel(ctx, c, reload));
+        on('.nc-hist', () => { openNotifyChannel(ctx, c, reload); document.querySelector('#nc-tabs [data-tab="hist"]').click(); });
+        on('.nc-test', async () => {
+          try { await API.post('/api/notify/test', c); Toast.show(`Test message sent to "${c.name}"`, 'success'); } catch (err) { Toast.show(err.message, 'error', 7000); }
+          reload();
+        });
+        on('.nc-toggle', async () => {
+          try { await putChannel(c, { enabled: !c.enabled }); Toast.show(`Channel "${c.name}" ${c.enabled ? 'disabled' : 'enabled'}`, 'success'); reload(); } catch (err) { Toast.show(err.message, 'error'); }
+        });
+        on('.nc-del', async () => {
+          if (!await confirmAction('Delete this notification channel and its history?', { target: c.name })) return;
+          try { await API.del(`/api/notify/channels/${encodeURIComponent(c.id)}`); Toast.show(`Channel "${c.name}" deleted`, 'success'); reload(); } catch (err) { Toast.show(err.message, 'error'); }
+        });
       });
-      pane.querySelectorAll('.channel-card').forEach((card) => {
-        const i = Number(card.dataset.i);
-        card.querySelector('.nc-del').onclick = () => { sync(); channels.splice(i, 1); render(); };
-        card.querySelector('.nc-test').onclick = async (e) => {
-          const out = card.querySelector('.nc-test-out');
-          e.target.disabled = true;
-          out.innerHTML = '<span class="muted">Sending...</span>';
-          try { await API.post('/api/notify/test', readChannel(card, channels[i])); out.innerHTML = '<span class="badge badge-accent">Test message sent</span>'; } catch (err) { out.innerHTML = `<span class="form-error">${esc(err.message)}</span>`; }
-          e.target.disabled = false;
-        };
-      });
-      const save = document.getElementById('nt-save');
-      if (save) save.onclick = async () => {
-        sync();
-        const events = {};
-        pane.querySelectorAll('.nt-ev').forEach((x) => { events[x.value] = x.checked; });
-        try {
-          const body = { channels, events, cert_days: Number(document.getElementById('nt-certdays').value) || 14,
-            repeat_seconds: readDur(pane, 'nt-repeat'), ban_digest_seconds: readDur(pane, 'nt-digest', { blank: 300 }),
-            spike_errors: Number(document.getElementById('nt-spike-n').value) || 20, spike_percent: Number(document.getElementById('nt-spike-pct').value) || 10 };
-          const saved = await API.put('/api/notify', body);
-          Object.assign(ns, saved);
-          channels = (saved.channels || []).map((c) => ({ ...c }));
-          Toast.show('Notification settings saved', 'success');
-          render();
-        } catch (err) { Toast.show(err.message, 'error', 7000); }
+      // Bulk selection.
+      const sels = () => [...pane.querySelectorAll('.nc-sel:checked')].map((x) => byId[x.dataset.id]);
+      const syncBulk = () => {
+        const n = sels().length;
+        const cnt = pane.querySelector('#nc-bulk-count');
+        if (!cnt) return;
+        cnt.textContent = n ? `${n} selected` : 'Select channels for bulk actions';
+        pane.querySelector('#nc-bulk-actions').classList.toggle('hidden', n === 0);
+        const all = pane.querySelector('#nc-bulk-all');
+        const total = pane.querySelectorAll('.nc-sel').length;
+        all.checked = n > 0 && n === total;
+        all.indeterminate = n > 0 && n < total;
       };
+      pane.querySelectorAll('.nc-sel').forEach((x) => { x.onchange = syncBulk; });
+      const bulkAll = pane.querySelector('#nc-bulk-all');
+      if (bulkAll) bulkAll.onchange = () => { pane.querySelectorAll('.nc-sel').forEach((x) => { x.checked = bulkAll.checked; }); syncBulk(); };
+      const clear = pane.querySelector('#nc-bulk-clear');
+      if (clear) clear.onclick = () => { pane.querySelectorAll('.nc-sel').forEach((x) => { x.checked = false; }); syncBulk(); };
+      pane.querySelectorAll('[data-nbulk]').forEach((b) => {
+        b.onclick = async () => {
+          const chosen = sels();
+          if (!chosen.length) return;
+          const act = b.dataset.nbulk;
+          if (act === 'when') { openNotifyBulkWhen(chosen.map((c) => c.id), chosen.map((c) => c.name), reload); return; }
+          if (act === 'delete' && !await confirmAction(`Delete ${chosen.length} notification channel${chosen.length === 1 ? '' : 's'} and their history?`, { target: chosen.map((c) => c.name).join(', ') })) return;
+          let ok = 0;
+          for (const c of chosen) {
+            try {
+              if (act === 'delete') await API.del(`/api/notify/channels/${encodeURIComponent(c.id)}`);
+              else await putChannel(c, { enabled: act === 'enable' });
+              ok++;
+            } catch (err) { Toast.show(`${c.name}: ${err.message}`, 'error', 7000); }
+          }
+          if (ok) Toast.show(`${ok} channel${ok === 1 ? '' : 's'} ${act === 'delete' ? 'deleted' : `${act}d`}`, 'success');
+          reload();
+        };
+      });
+      const save = pane.querySelector('#nh-save');
+      if (save) save.onclick = async () => {
+        const el = pane.querySelector('#nh-days');
+        if (!el.reportValidity()) return;
+        try { const r = await API.put('/api/notify/retention', { days: Number(el.value) }); Toast.show(`Notification history kept for ${r.days} days`, 'success'); } catch (err) { Toast.show(err.message, 'error'); }
+      };
+      const recent = pane.querySelector('#nt-recent-card');
+      const loadRecent = () => { if (recent.open && !recent.dataset.ld) { recent.dataset.ld = '1'; loadNotifyHistory(pane.querySelector('#nh-all'), ''); } };
+      recent.addEventListener('toggle', loadRecent);
+      loadRecent();
     };
-    render();
+    await render();
   }
 
   // ========== Config history & backup (Global Settings tab) ==========

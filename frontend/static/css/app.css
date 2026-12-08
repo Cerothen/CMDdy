@@ -922,11 +922,17 @@ option:disabled { color: var(--text-muted); }
 .tester-steps .tester-final .tester-icon { color: var(--info); }
 
 /* notifications */
-.channel-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; background: var(--bg-elevated); }
-.channel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px; }
-.channel-head .nc-name { max-width: 220px; }
-.channel-btns { margin-left: auto; display: flex; gap: 6px; }
-.nc-test-out { margin-top: 4px; }
+/* Notification channels: colour tag, provider fields and the bulk "When to Notify" grid. */
+.nc-dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; vertical-align: middle; background: var(--text-muted); }
+.nc-dot.nc-accent { background: var(--accent); }
+.nc-dot.nc-info { background: var(--info); }
+.nc-dot.nc-warning { background: var(--warning); }
+.nc-dot.nc-danger { background: var(--danger); }
+.nc-dot.nc-pending { background: var(--pending); }
+.nc-dot.nc-muted { background: var(--text-muted); }
+.nc-fields-grid, .nc-bulk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 14px; }
+.nc-bulk-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.nc-fields-grid .nc-wide { grid-column: 1 / -1; }
 
 /* bulk actions */
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 6px 2px 10px; }

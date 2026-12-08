@@ -247,7 +247,9 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 
 ### Notifications
 
-- Webhook (JSON), ntfy, Discord and email (SMTP).
+- Channels built on the notify library: webhook, raw HTTP request, ntfy, Discord, Slack, Telegram, Microsoft
+  Teams, Matrix, Pushover, email (SMTP, SendGrid, Mailgun, Amazon SES), SMS (Twilio, Plivo), PagerDuty and more.
+- Each channel has its own events, thresholds, notes, colour and delivery history (kept 30 days by default).
 - Events: backend down or up, sign-in server down or up, certificate expiry, new bans, Caddy crashes, failed
   applies, Caddyfile changed outside the app, server-error spikes, maintenance start and end, and SSH tunnel
   drops.

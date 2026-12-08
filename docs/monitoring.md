@@ -92,9 +92,32 @@ while maintenance is on.
 
 ## Notifications
 
-Channels: **webhook** (JSON), **ntfy**, **Discord** and **email** (SMTP). Events include backend down or up,
-sign-in server down or up, certificate expiry, new bans, Caddy crashes, failed applies, the Caddyfile changed
-outside CMDdy, server-error spikes, maintenance start and end, and SSH tunnel drops.
+Notifications are sent through **channels**. Each channel uses one provider from the
+[notify](https://github.com/nikoksr/notify) library, or a raw HTTP request, and has its own settings.
+The **Channels** table lists them with their events, status and last delivery; select rows for bulk actions
+(Edit When to Notify, Enable, Disable, Delete).
+
+**+ Add Provider** opens a dialog with four tabs:
+
+- **Connection:** pick the provider. Only its fields are shown. Providers: Webhook (JSON), Raw HTTP Request,
+  ntfy, Discord (webhook or bot), Slack, Telegram, Microsoft Teams, Mattermost, Rocket.Chat, Matrix, DingTalk,
+  Lark / Feishu, LINE, Viber, Pushover, Pushbullet (push and SMS), Bark, Web Push, Email (SMTP), Mailgun,
+  Mailtrap, SendGrid, Amazon SES, Amazon SNS, Twilio, Plivo, TextMagic, PagerDuty, Reddit, X (Twitter) and
+  Syslog (not on Windows). **Send test** checks the settings before you save. Secrets are stored encrypted.
+- **When to Notify:** the events the channel receives (backend down or up, sign-in server down or up,
+  certificate expiry, server-error spikes, new bans, Caddy crashes, failed applies, the Caddyfile changed
+  outside CMDdy, SSH tunnel, maintenance, CMDdy updates) and its thresholds: certificate warning days, repeat
+  window, how long new bans are collected into one message, and the 5xx spike count and share.
+- **Notes & Colour:** free notes and a colour tag for the table.
+- **History:** what was sent to this channel and whether it failed.
+
+The **Raw HTTP Request** provider sends any method, headers and body to a URL. Write `{title}`, `{message}`,
+`{kind}`, `{time}` (RFC 3339, UTC) or `{source}` where a value goes: they are escaped as JSON string content
+when the content type is JSON, and URL-encoded in the URL.
+
+**Notification History** sets how long sent notifications are kept (default 30 days); **Recently Sent**
+lists them for every channel. Channels from before this version were moved over with the global events and
+thresholds they had.
 
 ## Statistics
 
