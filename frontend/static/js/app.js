@@ -8501,6 +8501,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     403: ['403 Forbidden', 'Refused by IP rules, LAN-only, access lists, country filters or threat blocking set to answer 403.'],
     404: ['404 Not Found', 'Missing files on static sites, and access rules set to hide the site as 404.'],
     429: ['429 Too Many Requests', 'Rate limits (Access Control > Rate Limits).'],
+    500: ['500 Internal Server Error', 'Caddy hit an error of its own while handling the request.'],
+    502: ['502 Bad Gateway', 'The backend could not be reached or sent an invalid response.'],
+    503: ['503 Service Unavailable', 'No backend is available, or the sign-in service is down.'],
+    504: ['504 Gateway Timeout', 'The backend took too long to answer.'],
   };
   const ERROR_PAGE_MODES = [['default', 'Caddy default (plain text)'], ['page', 'Built-in page'], ['html', 'Custom HTML'], ['redirect', 'Redirect']];
   const UNKNOWN_HOST_MODES = [['none', 'Caddy default (empty response)'], ['404', '404 Not Found (plain text)'], ['page', 'Built-in page'], ['html', 'Custom HTML'],
@@ -8529,7 +8533,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const [title, sub] = ERROR_PAGE_INFO[code];
       return `<div class="card ep-card" id="ep-card-${code}" data-code="${code}">
         <div class="card-header"><div><h3>${esc(title)}</h3><p class="muted">${esc(sub)}</p></div>${previewBtn}</div>
-        ${sectionHtml({ title: 'Response', body: `<div class="form-group"><label for="ep-${code}-mode">Response</label>
+        ${sectionHtml({ title: 'Response', info: Number(code) >= 500 ? 'Only errors Caddy raises itself: a backend\'s own 5xx responses pass through unchanged. Where a host has the Backend Down page (Monitoring > Health Checks) or a sign-in service is down, those pages are shown instead.' : '', body: `<div class="form-group"><label for="ep-${code}-mode">Response</label>
           <select id="ep-${code}-mode" class="ep-mode">${ERROR_PAGE_MODES.map(([k, l]) => opt(k, l, p.mode || 'default')).join('')}</select></div>` })}
         ${errorPageSections(p, { title: `ep-${code}-title`, msg: `ep-${code}-msg`, html: `ep-${code}-html`, url: `ep-${code}-url` })}
       </div>`;

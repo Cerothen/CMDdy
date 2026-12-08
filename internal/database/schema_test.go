@@ -708,3 +708,34 @@ func TestErrorPagesMigration(t *testing.T) {
 		t.Error("unknown code accepted")
 	}
 }
+
+// v9: an error_pages table made by v7 (no 5xx codes) is rebuilt with its rows kept.
+func TestErrorPages5xxMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ep5.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`DROP TABLE error_pages`,
+		`CREATE TABLE error_pages (code TEXT PRIMARY KEY CHECK (code IN ('unknown', '401', '403', '404', '429')),
+			mode TEXT NOT NULL DEFAULT 'default', title TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '',
+			html TEXT NOT NULL DEFAULT '', redirect_url TEXT NOT NULL DEFAULT '')`,
+		`INSERT INTO error_pages (code, mode, title) VALUES ('403', 'page', 'Kept')`,
+		`PRAGMA user_version = 8`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SaveErrorPages([]models.ErrorPage{{Code: "502", Mode: "page"}}); err != nil {
+		t.Fatalf("5xx page after upgrade: %v", err)
+	}
+	got, _ := db.GetErrorPages()
+	if got["403"].Title != "Kept" || got["502"].Mode != "page" {
+		t.Errorf("pages %+v", got)
+	}
+}

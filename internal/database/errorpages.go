@@ -8,9 +8,9 @@ import (
 )
 
 // errorPagesTable holds one row per customised error page (unknown hosts, 401, 403,
-// 404, 429). It is part of the configuration (ConfigTables), so snapshots keep it.
+// 404, 429, 500, 502, 503, 504). It is part of the configuration (ConfigTables), so snapshots keep it.
 const errorPagesTable = `CREATE TABLE IF NOT EXISTS error_pages (
-	code TEXT PRIMARY KEY CHECK (code IN ('unknown', '401', '403', '404', '429')),
+	code TEXT PRIMARY KEY CHECK (code IN ('unknown', '401', '403', '404', '429', '500', '502', '503', '504')),
 	mode TEXT NOT NULL DEFAULT 'default' CHECK (mode IN ('default', 'page', 'html', 'redirect')),
 	title TEXT NOT NULL DEFAULT '',
 	message TEXT NOT NULL DEFAULT '',
@@ -22,6 +22,21 @@ const errorPagesTable = `CREATE TABLE IF NOT EXISTS error_pages (
 func migrateErrorPages(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, errorPagesTable)
 	return err
+}
+
+// migrateErrorPages5xx rebuilds error_pages so it accepts the 5xx codes.
+func migrateErrorPages5xx(ctx context.Context, tx *sql.Tx) error {
+	for _, s := range []string{
+		`ALTER TABLE error_pages RENAME TO error_pages_old`,
+		errorPagesTable,
+		`INSERT INTO error_pages (code, mode, title, message, html, redirect_url) SELECT code, mode, title, message, html, redirect_url FROM error_pages_old`,
+		`DROP TABLE error_pages_old`,
+	} {
+		if _, err := tx.ExecContext(ctx, s); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GetErrorPages returns the stored pages by code (codes never saved are missing).

@@ -8,7 +8,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Added
 - fail2ban scanner detection: bans clients that request probe paths (.env, .git, phpinfo, cloud keys), sweep missing paths, or hit unknown hostnames, IPs and ports. Configurable on Threat Blocking > fail2ban.
-- Custom error pages (Server Settings > Unknown hosts & error pages): built-in page, own HTML or redirect for 401, 403, 404 and 429, a built-in unknown-host page, page variables such as {{host}} and {{client_ip}}, and a Preview on every card.
+- Custom error pages (Server Settings > Unknown hosts & error pages): built-in page, own HTML or redirect for 401, 403, 404, 429, 500, 502, 503 and 504, a built-in unknown-host page, page variables such as {{host}} and {{client_ip}}, and a Preview on every card.
 - Status page appearance: theme, accent colour, logo, footer, reload interval, custom CSS, and a Preview of unsaved changes.
 - Notifications built on the notify library: 30+ providers (Slack, Telegram, Teams, Matrix, Pushover, SendGrid, Twilio, PagerDuty and more) plus a raw HTTP request with {title}/{message} variables.
 - Notification channels table with an Add Provider dialog (Connection, When to Notify, Notes & Colour, History tabs) and bulk Edit When to Notify with "No Change" per setting.

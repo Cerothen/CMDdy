@@ -29,6 +29,7 @@ func errorPagesFixture() []models.ErrorPage {
 		{Code: "403", Mode: "page", Title: "Blocked", Message: "Your address {{client_ip}} can't open {{path}}."},
 		{Code: "404", Mode: "html", HTML: "<!doctype html>\n<style>body { margin: 0 }</style>\n<h1>{{status}} {{status_text}}</h1>\n<p>[% readFile \"/etc/passwd\" %] {{uri}}</p>"},
 		{Code: "429", Mode: "page"},
+		{Code: "502", Mode: "page"},
 	}
 }
 
@@ -50,7 +51,8 @@ func TestErrorPagesInSites(t *testing.T) {
 		"[% .ClientIP | html %]",
 		"[% .Req.URL.Path | html %]",
 		"<h1>404 Not Found</h1>",
-		"CC_HTML_END 429",
+		"</html>` 429",
+		"@cmddy_page_502 expression `{err.status_code} == 502`",
 		"Nobody home at [% .Req.Host | html %]", // unknown hosts page title
 	} {
 		if !strings.Contains(out, want) {

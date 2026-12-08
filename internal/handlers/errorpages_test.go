@@ -12,7 +12,7 @@ func TestErrorPagesAPI(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(string(b), `"code":"unknown"`) || !strings.Contains(string(b), `"name":"client_ip"`) {
 		t.Fatalf("get: %d %s", code, b)
 	}
-	code, b = call20(t, mux, c, "PUT", "/api/settings/error-pages", `{"pages":[{"code":"403","mode":"page","title":"Nope"},{"code":"401","mode":"redirect","redirect_url":"https://login.example.com/"}]}`)
+	code, b = call20(t, mux, c, "PUT", "/api/settings/error-pages", `{"pages":[{"code":"403","mode":"page","title":"Nope"},{"code":"401","mode":"redirect","redirect_url":"https://login.example.com/"},{"code":"503","mode":"page"}]}`)
 	if code != http.StatusOK || !strings.Contains(string(b), `"title":"Nope"`) {
 		t.Fatalf("save: %d %s", code, b)
 	}

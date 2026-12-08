@@ -57,19 +57,14 @@ func useErrorPages(site string, pages []models.ErrorPage) string {
 	return strings.Join(lines, "\n")
 }
 
-// writeTemplatedPage writes a templates handler and the page as a heredoc response.
+// writeTemplatedPage writes a templates handler and the page as a quoted response body
+// (host blocks may not hold heredocs, see checkHostText).
 func writeTemplatedPage(buf *strings.Builder, in, body, status string) {
 	buf.WriteString(in + "templates {\n" + in + "\tmime text/html\n" + in + "\tbetween " + errpages.Open + " " + errpages.Close + "\n" + in + "}\n")
 	buf.WriteString(in + "header Content-Type \"text/html; charset=utf-8\"\n")
 	buf.WriteString(in + "header Cache-Control \"no-store\"\n")
-	buf.WriteString(in + "respond <<CC_HTML_END\n")
-	for _, l := range strings.Split(strings.TrimRight(strings.ReplaceAll(body, "\r\n", "\n"), "\n"), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), "CC_HTML_END") {
-			continue // would end the heredoc early
-		}
-		buf.WriteString(in + "\t" + l + "\n")
-	}
-	buf.WriteString(in + "\tCC_HTML_END " + status + "\n")
+	body = strings.TrimRight(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	buf.WriteString(in + "respond " + strconvQuote(body) + " " + status + "\n")
 }
 
 // writeErrorPages writes the handle_errors routes of the custom status pages. With a

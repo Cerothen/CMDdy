@@ -331,6 +331,7 @@ func (h *Handler) handleStatusPagePreview(w http.ResponseWriter, r *http.Request
 		return
 	}
 	in = in.Normalized()
+	in.RefreshSec = 0 // the preview frame is sandboxed: a reload would be refused
 	doc := h.buildStatus(in)
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"html": renderStatusHTML(doc)})
 }

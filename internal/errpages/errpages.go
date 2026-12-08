@@ -1,5 +1,5 @@
 // Package errpages renders the error pages Caddy sends (unknown hosts, 401, 403, 404,
-// 429): CMDdy's built-in page or the admin's HTML, with {{variable}} tokens that Caddy's
+// 429, 500, 502, 503, 504): CMDdy's built-in page or the admin's HTML, with {{variable}} tokens that Caddy's
 // templates handler fills per request, HTML-escaped.
 package errpages
 
@@ -52,6 +52,10 @@ var Defaults = map[string][2]string{
 	"403":                   {"Access Denied", "You don't have permission to view this page."},
 	"404":                   {"Page Not Found", "The page {{path}} doesn't exist."},
 	"429":                   {"Too Many Requests", "You're sending requests too quickly. Wait a moment and try again."},
+	"500":                   {"Something Went Wrong", "The server hit an error while handling {{path}}. Try again in a moment."},
+	"502":                   {"Service Unreachable", "The service behind {{host}} isn't answering. Try again in a moment."},
+	"503":                   {"Service Unavailable", "{{host}} is temporarily unavailable. Try again shortly."},
+	"504":                   {"Service Timed Out", "The service behind {{host}} took too long to answer. Try again in a moment."},
 }
 
 // Normalize fills the defaults and drops unknown modes.

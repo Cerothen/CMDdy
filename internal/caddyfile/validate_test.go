@@ -112,7 +112,7 @@ func TestScenarioContent(t *testing.T) {
 		"#   Owner: ops",
 		"transport http {",
 		"header_up X-Forwarded-Prefix /api",
-		"CC_HTML_END 404",
+		"</html>` 404",
 	}
 	for _, w := range want {
 		if !strings.Contains(out, w) {

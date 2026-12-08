@@ -42,7 +42,7 @@ test('Unknown Hosts & Error Pages: dropdowns, per-mode fields, preview and save'
   const errors = watchErrors(page);
   await signIn(page);
   await page.goto('/#/settings/errors');
-  for (const code of ['unknown', '401', '403', '404', '429']) {
+  for (const code of ['unknown', '401', '403', '404', '429', '500', '502', '503', '504']) {
     const card = page.locator(`#ep-card-${code}`);
     await expect(card.locator('select.ep-mode')).toBeVisible();
     await expect(card.locator('.card-header .ep-preview')).toBeVisible();

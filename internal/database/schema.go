@@ -27,7 +27,7 @@ import (
 )
 
 // SchemaVersion is the schema version this build creates and upgrades to.
-const SchemaVersion = 8
+const SchemaVersion = 9
 
 // BackupsKept is how many pre-migration backups are kept next to the database.
 const BackupsKept = 5
@@ -57,6 +57,7 @@ var migrations = []migration{
 	{6, "auth bypass paths become inherit routes", migrateBypassPaths, false},
 	{7, "error pages", migrateErrorPages, false},
 	{8, "notification channels and history tables", migrateNotifyChannels, false},
+	{9, "error pages for 5xx errors", migrateErrorPages5xx, false},
 }
 
 // schemaState reports whether the database already had tables and its stored version.

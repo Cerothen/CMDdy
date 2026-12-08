@@ -77,6 +77,10 @@ values. The pages are global: every host uses them.
   access lists, country filters or threat blocking (403), missing files and "hide as 404" rules (404), and rate
   limits (429). Choose Caddy's plain text, the built-in page (title and message), your own HTML or a redirect.
   Responses set to close the connection stay that way.
+- **500, 502, 503 and 504:** errors Caddy raises itself: an internal error, a backend it can't reach or that
+  sends a broken answer, no backend available, or a backend that takes too long. A backend's own 5xx responses
+  pass through unchanged, and a host's Backend Down page (Health Checks) or the sign-in unavailable page wins
+  where it applies.
 - **Page variables:** titles, messages and HTML can use `{{host}}`, `{{path}}`, `{{uri}}`, `{{method}}`,
   `{{client_ip}}`, `{{time}}`, `{{status}}`, `{{status_text}}`, `{{title}}` and `{{message}}`. Caddy fills them
   in for each request, HTML-escaped. Anything else in the page is sent as written.

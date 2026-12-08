@@ -3,7 +3,9 @@ package models
 // ErrorPage customises the page Caddy sends for one kind of refused or unmatched request.
 // Code is "unknown" (no host matches the name; its mode, redirect and HTML live in
 // GlobalSettings.UnknownHost*, only Title and Message are used) or an HTTP status
-// ("401", "403", "404", "429"). The pages are global: every host uses them.
+// ("401", "403", "404", "429", "500", "502", "503", "504"). The pages are global: every
+// host uses them. The 5xx pages cover errors Caddy itself raises (a backend it can't
+// reach or that times out); a backend's own 5xx responses pass through unchanged.
 type ErrorPage struct {
 	Code string `json:"code"`
 	// Mode: "default" (Caddy's plain response), "page" (CMDdy's built-in page with
@@ -16,7 +18,7 @@ type ErrorPage struct {
 }
 
 // ErrorPageCodes are the status codes with a customisable page, in display order.
-var ErrorPageCodes = []string{"401", "403", "404", "429"}
+var ErrorPageCodes = []string{"401", "403", "404", "429", "500", "502", "503", "504"}
 
 // ErrorPageUnknown is the code of the unknown hosts page.
 const ErrorPageUnknown = "unknown"
