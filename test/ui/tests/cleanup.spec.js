@@ -226,7 +226,7 @@ test('Settings > Web UI chooses what host items show, and nested routes can be l
   await api(page, 'POST', `/api/hosts/${id}/routes`, { path_matcher: '/api/*', type: 'reverse_proxy', dest_host: '10.0.0.2', dest_port: '9000' });
   await api(page, 'POST', `/api/hosts/${id}/routes`, { path_matcher: '/a/very/long/path/that/goes/on/*', type: 'reverse_proxy', dest_host: '10.0.0.3', dest_port: '9000' });
   try {
-    await page.goto('/#/settings/webui');
+    await page.goto('/#/cmddy/webui');
     const card = page.locator('#site-list-settings');
     await expect(card).toBeVisible();
     await card.locator('.sl-opt[data-k="notes"]').uncheck();

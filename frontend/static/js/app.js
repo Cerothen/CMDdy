@@ -201,7 +201,7 @@
   // Which permission feature each page belongs to.
   const ROUTE_FEATURE = {
     dashboard: 'dashboard', sites: 'hosts', templates: 'hosts', access: 'access', threats: 'threats', tls: 'tls', certs: 'certs',
-    settings: 'settings', monitoring: 'settings', build: 'build', logs: 'logs', requests: 'requests',
+    settings: 'settings', cmddy: 'settings', monitoring: 'settings', build: 'build', logs: 'logs', requests: 'requests',
   };
   // featLevel returns none, view or edit for a feature, from the server's effective permissions.
   const featLevel = (f) => {
@@ -1611,7 +1611,7 @@
           <div class="btn-row"><button type="button" class="btn btn-primary" id="wz-add">+ Add a host</button><button type="button" class="btn btn-secondary" id="wz-import">Import from Caddyfile / NPM</button></div>
           <h4 class="sub-head">Worth doing next</h4>
           <ul class="wz-list"><li><a href="#" id="wz-2fa">Two-factor sign-in</a> for your own account</li><li><a href="#/monitoring/notify" class="wz-link">Notifications</a> for outages, certificate problems and error spikes</li>
-            <li><a href="#/monitoring/health" class="wz-link">Health checks</a> and a <a href="#/monitoring/status" class="wz-link">public status page</a></li><li><a href="#/settings/history" class="wz-link">Backups</a> of your configuration</li></ul>`,
+            <li><a href="#/monitoring/health" class="wz-link">Health checks</a> and a <a href="#/monitoring/status" class="wz-link">public status page</a></li><li><a href="#/cmddy/history" class="wz-link">Backups</a> of your configuration</li></ul>`,
         bind: () => {
           $('#wz-add').onclick = () => { ov.close(); navigate('#/sites'); setTimeout(() => openSiteModal(null), 300); };
           $('#wz-import').onclick = () => { ov.close(); navigate('#/sites'); setTimeout(openMigrationImport, 300); };
@@ -2561,7 +2561,8 @@
     access: 'Access Control',
     threats: 'Threat Blocking',
     monitoring: 'Monitoring & Alerts',
-    settings: 'Application Settings',
+    settings: 'Server Settings',
+    cmddy: 'CMDdy Settings',
     logs: 'Logs',
     requests: 'Request History',
     certs: 'Certificates & TLS',
@@ -2600,11 +2601,15 @@
       { k: 'status', l: 'Status Page', help: 'docs/monitoring.md#status-page', feat: 'settings', src: [{ settings: 'status' }] },
       { k: 'reqlog', l: 'Request History', help: 'docs/monitoring.md#request-history', feat: 'settings', src: [{ settings: 'reqlog' }] },
     ],
+    // Server Settings: Caddy, how it is reached, and what unmatched or refused requests get.
     settings: [
       { k: 'caddy', l: 'Caddy', help: 'docs/settings.md#caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
-      { k: 'updates', l: 'Updates', help: 'docs/settings.md#updates', feat: 'settings', admin: true, src: [{ page: 'updates' }] },
-      { k: 'requests', l: 'HTTPS & Unknown Hosts', help: 'docs/settings.md#https--unknown-hosts', feat: 'settings', src: [{ settings: 'requests' }] },
       { k: 'tunnel', l: 'SSH Tunnel', help: 'docs/settings.md#ssh-tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
+      { k: 'errors', l: 'Unknown Hosts & Error Pages', help: 'docs/settings.md#unknown-hosts--error-pages', feat: 'settings', src: [{ settings: 'errors' }] },
+    ],
+    // CMDdy Settings: CMDdy's own updates, web interface, sign-in and backups.
+    cmddy: [
+      { k: 'updates', l: 'Updates', help: 'docs/settings.md#updates', feat: 'settings', admin: true, src: [{ page: 'updates' }] },
       { k: 'webui', l: 'Web UI', help: 'docs/settings.md#web-ui', feat: 'settings', src: [{ settings: 'webui' }] },
       { k: 'sso', l: 'Single Sign-On', help: 'docs/settings.md#single-sign-on', feat: 'settings', admin: true, src: [{ settings: 'sso' }] },
       { k: 'history', l: 'History & Backup', help: 'docs/settings.md#history--backup', feat: 'settings', src: [{ settings: 'history' }] },
@@ -2614,6 +2619,7 @@
   const SETTINGS_TAB_HOME = {
     threats: 'threats/fail2ban', geoip: 'threats/geoip', health: 'monitoring/health', notify: 'monitoring/notify',
     stats: 'monitoring/stats', reqlog: 'monitoring/reqlog', statsapi: 'monitoring/statsapi', status: 'monitoring/status',
+    requests: 'settings/errors', updates: 'cmddy/updates', webui: 'cmddy/webui', sso: 'cmddy/sso', history: 'cmddy/history',
   };
   state.roots = {};
   function pageRoot(name) {
@@ -2752,7 +2758,7 @@
       case 'dashboard': renderDashboard(); break;
       case 'sites': renderSites(); break;
       case 'access': renderAccessControl(); break;
-      case 'threats': case 'settings': case 'monitoring': case 'certs': renderCategory(route); break;
+      case 'threats': case 'settings': case 'cmddy': case 'monitoring': case 'certs': renderCategory(route); break;
       case 'logs': renderLogs(); break;
       case 'requests': renderRequests(); break;
       case 'build': renderPlugins(); break;
@@ -8499,8 +8505,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const f2bOk = state.caps.fail2ban;
     const csOk = state.caps.crowdsec || state.caps.crowdsec_l4;
     const geoOk = state.caps.geoip;
-    const SAVE_TABS = ['caddy', 'requests', 'threats', 'health', 'stats', 'geoip'];
-    const SET_TABS = [['caddy', 'Caddy'], ['requests', 'Requests'], ['threats', 'Threats'], ['health', 'Health'], ['stats', 'Stats'], ['geoip', 'GeoIP'], ['tunnel', 'SSH tunnel'], ['statsapi', 'Statistics API'], ['status', 'Status page'], ['notify', 'Notifications'], ['reqlog', 'Request history'], ['history', 'History &amp; backup'], ['webui', 'Web UI']].concat(isAdmin() ? [['sso', 'Single sign-on']] : []);
+    const SAVE_TABS = ['caddy', 'errors', 'threats', 'health', 'stats', 'geoip'];
+    const SET_TABS = [['caddy', 'Caddy'], ['errors', 'Error pages'], ['threats', 'Threats'], ['health', 'Health'], ['stats', 'Stats'], ['geoip', 'GeoIP'], ['tunnel', 'SSH tunnel'], ['statsapi', 'Statistics API'], ['status', 'Status page'], ['notify', 'Notifications'], ['reqlog', 'Request history'], ['history', 'History &amp; backup'], ['webui', 'Web UI']].concat(isAdmin() ? [['sso', 'Single sign-on']] : []);
     main.innerHTML = `
       <div class="tabs settings-tabs" id="settings-tabs">${SET_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
       <div id="settings-caddy-top" class="hidden">${supervisorCardHtml({ id: 'settings-supervisor-card', stats: true })}</div>
@@ -8551,7 +8557,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <p class="muted small indent">Saved in this browser only. Turn it off to apply straight away.</p>
         </div>
         </div>
-        <div class="tab-pane" data-pane="requests">
+        <div class="tab-pane" data-pane="errors">
 
         <div class="card">
           <div class="card-header"><div><h3>HTTPS Upgrade</h3></div></div>
@@ -8941,7 +8947,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
 
 
-  // ========== Updates (Application Settings tab) ==========
+  // ========== Updates (CMDdy Settings tab) ==========
   // CMDdy's own update check: GitHub releases of the official repository, on the stable or
   // pre-release channel, checked on a schedule; notify only or install automatically.
   const UPDATE_MODES = { off: 'Off (check only when asked)', notify: 'Check and notify', auto: 'Check and install automatically' };

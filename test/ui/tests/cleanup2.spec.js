@@ -262,7 +262,7 @@ test('Settings > Updates lists recent releases with install buttons and warns be
   await page.route('**/api/updates/releases', (route) => route.fulfill({ json: { current: '2026.05.01.0000', releases, install: { kind: 'portable', self_update: true } } }));
   await page.route('**/api/updates/install', (route) => { installed = route.request().postDataJSON(); return route.fulfill({ status: 409, json: { error: 'test stop' } }); });
   await signIn(page);
-  await page.goto('/#/settings/updates');
+  await page.goto('/#/cmddy/updates');
   const card = page.locator('#upd-releases-card');
   const rows = card.locator('.rel-row');
   await expect(rows).toHaveCount(8);

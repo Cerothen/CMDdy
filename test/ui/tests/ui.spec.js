@@ -256,11 +256,11 @@ test('named colour themes are picked in My account and saved per user', async ({
   await expect(html).toHaveAttribute('data-palette', 'seafoam');
 });
 
-test('Settings > Updates is the second tab and saves the update check', async ({ page }) => {
+test('CMDdy Settings > Updates is the first tab and saves the update check', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
-  await page.goto('/#/settings/updates');
-  await expect(page.locator('#cat-tabs .tab-btn').nth(1)).toHaveAttribute('data-tab', 'updates');
+  await page.goto('/#/cmddy/updates');
+  await expect(page.locator('#cat-tabs .tab-btn').nth(0)).toHaveAttribute('data-tab', 'updates');
   await expect(page.locator('#upd-status-card')).toBeVisible();
   // Nothing newer is known before a check, so Update now stays off.
   await expect(page.locator('#btn-upd-install')).toBeDisabled();

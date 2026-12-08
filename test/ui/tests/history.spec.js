@@ -6,7 +6,7 @@ test('config history: limit, pins and pages newest first', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   for (let i = 0; i < 3; i++) expect((await api(page, 'POST', '/api/snapshots', { note: `ui-hist-${i}` })).status).toBe(200);
-  await page.goto('/#/settings/history');
+  await page.goto('/#/cmddy/history');
   const pane = page.locator('#history-pane');
   await expect(pane.locator('#hist-keep')).toBeVisible();
   await expect(pane.locator('tr[data-name]').first()).toContainText('ui-hist-2');
@@ -30,7 +30,7 @@ test('config history: limit, pins and pages newest first', async ({ page }) => {
 
 test('reset to a fresh install asks for the password and refuses a wrong one', async ({ page }) => {
   await signIn(page);
-  await page.goto('/#/settings/history');
+  await page.goto('/#/cmddy/history');
   await page.click('#reset-go');
   const dlg = page.locator('.modal-overlay');
   await expect(dlg.locator('#rs-secret')).toHaveAttribute('type', 'password');
