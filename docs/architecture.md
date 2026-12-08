@@ -33,9 +33,15 @@ document at `/api/openapi.json`.
 
 ### Database
 
-Settings, hosts, routes, users, statistics and audit entries are kept in an embedded SQLite database
-(`cmddy.db`). Request history has its own database (`requests.db`) so it can grow and be trimmed without
-touching your settings. No database server is needed.
+CMDdy uses two embedded SQLite databases (no external database server is needed):
+
+- **Configuration & state database (`cmddy.db` — normalized):** Stores settings, hosts, routes, users,
+  statistics and audit entries in normalized tables with foreign-key constraints and lookup/join queries
+  rather than duplicated configuration copies. Runtime state flags (such as first-run setup completion and
+  snapshot limits) live in the `app_state` table rather than `config.yaml`.
+- **Request history database (`requests.db` — speed-optimized):** Kept separate and tuned for high-throughput
+  writes, filtering and retention trimming (`WAL` mode, denormalized request rows and targeted indexes) so
+  traffic logs never contend with configuration reads or writes.
 
 The database has a schema version. When a new CMDdy version changes the schema, it first copies the
 database to `cmddy.db.pre-v<N>-<time>.bak` next to it (the newest 5 copies are kept) and then upgrades it

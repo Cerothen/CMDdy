@@ -2,6 +2,7 @@ version: 2
 updates:
   - package-ecosystem: gomod
     directories: ["/", "/packaging/linuxpkg"]
+    target-branch: dev
     schedule: { interval: weekly }
     groups:
       go-minor:
@@ -9,13 +10,16 @@ updates:
     commit-message: { prefix: "build(deps)" }
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule: { interval: weekly }
     commit-message: { prefix: "ci(deps)" }
   - package-ecosystem: docker
     directory: /
+    target-branch: dev
     schedule: { interval: weekly }
     commit-message: { prefix: "build(deps)" }
   - package-ecosystem: npm
     directory: /test/ui
+    target-branch: dev
     schedule: { interval: weekly }
     commit-message: { prefix: "build(deps)" }

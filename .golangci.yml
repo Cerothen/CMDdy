@@ -1,30 +1,18 @@
 version: "2"
 linters:
-  default: standard # errcheck, govet, ineffassign, staticcheck, unused
   enable:
-    - bodyclose
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - gosec
     - misspell
   settings:
-    staticcheck:
-      # Quick-fix suggestions are style only; ST1005 is off because several errors
-      # start with the proper noun "Caddy" and are shown to users verbatim.
-      checks: [all, -ST1000, -ST1003, -ST1005, -ST1016, -ST1020, -ST1021, -ST1022, "-QF*"]
-    errcheck:
-      exclude-functions:
-        - (*database/sql.Rows).Close
-        - (*database/sql.Tx).Rollback
-        - (*database/sql.DB).Close
-        - (io.Closer).Close
-        - fmt.Fprintf
-        - fmt.Fprintln
-        - fmt.Fprint
-        - io.WriteString
-        - (*encoding/json.Encoder).Encode
-        - os.Remove
-  exclusions:
-    presets:
-      - std-error-handling
-      - common-false-positives
-    rules:
-      - path: _test\.go
-        linters: [errcheck, bodyclose]
+    gosec:
+      excludes:
+        - G104 # Covered by errcheck
+formatters:
+  enable:
+    - gofmt
+    - goimports

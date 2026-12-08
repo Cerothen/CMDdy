@@ -45,5 +45,5 @@ never run.
 ## Where the files come from
 
 The documents are built into the CMDdy executable when it is compiled, so the help always matches the version
-you are running. The viewer can only open `README.md`, `README-linux.md`, `CHANGES.md` and the files in
+you are running. The viewer can only open `README.md`, `README-linux.md`, `CHANGELOG.md` and the files in
 `docs`.

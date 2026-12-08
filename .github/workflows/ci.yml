@@ -85,6 +85,23 @@ jobs:
         run: |
           node --check frontend/static/js/app.js
           for f in frontend/static/i18n/*.json; do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" || exit 1; done
+      - name: Styleguide, changelog & commit hygiene
+        run: |
+          # Fail if literal hex colours are added in JS-generated markup or HTML templates (STYLEGUIDE.md §3)
+          if grep -rnE '#[0-9a-fA-F]{3,8}\b' frontend/static/js/ frontend/templates/ 2>/dev/null; then
+            echo "Error: Hardcoded hex colour found in UI scripts/templates. Use CSS theme tokens from STYLEGUIDE.md §3."
+            exit 1
+          fi
+          # Fail if deprecated changes.md / CHANGES.md is reintroduced instead of CHANGELOG.md
+          if [ -f changes.md ] || [ -f CHANGES.md ]; then
+            echo "Error: Use CHANGELOG.md instead of changes.md / CHANGES.md."
+            exit 1
+          fi
+          # Fail if AI attribution trailers slip into recent commit messages
+          if git log -n 5 --format=%B | grep -iE 'co-authored-by:.*(claude|anthropic)|generated with claude'; then
+            echo "Error: AI attribution trailer found in commit message."
+            exit 1
+          fi
 
   vuln:
     name: govulncheck

@@ -68,4 +68,4 @@ official download page, or a Docker image), as long as that Caddy has the plugin
 - [README](../README.md): features, installation on every supported system, command-line options and
   `config.yaml`.
 - [Linux notes](../README-linux.md): Linux packages and services.
-- [Change log](../CHANGES.md): what changed in each update.
+- [Change log](../CHANGELOG.md): what changed in each update.

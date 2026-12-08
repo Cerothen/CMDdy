@@ -1,0 +1,16 @@
+{
+  "includeCoAuthoredBy": false,
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/secrets*)",
+      "Read(./data/*.db)",
+      "Read(./data/*.sqlite)"
+    ]
+  }
+}
