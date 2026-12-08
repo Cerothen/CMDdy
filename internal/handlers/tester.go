@@ -388,159 +388,191 @@ func (h *Handler) simulate(host *models.Host, in simInput) ([]testStep, string) 
 		add("Route "+rtMatch, "info", "This route has its own access control, so its rules apply instead of the host's.", "Host editor → Routes")
 	}
 
-	// Web application firewall (runs before every other rule)
-	if done, verdict := h.wafStep(host, rt, in, add); done {
-		return steps, verdict
+	// Blocking checks, in the order the generated Caddyfile runs them: the most
+	// restrictive response first (abort), then 403/404, then 429.
+	verdict := ""
+	blockV := func(rule, detail, section string) string {
+		_, v := block(rule, detail, section)
+		return v
 	}
-
-	// fail2ban
-	if acc.Fail2BanEnabled && host.Type != "l4" {
-		wl := whitelistTokensH(ts.IgnoreLAN, ts.IgnoreIPs, acc.Threat.IgnoreIPs)
-		if m, why := ipMatches(ip, wl); m {
-			add("fail2ban", "pass", "Whitelisted ("+why+"), never banned.", "Threat Blocking → fail2ban / host Threat Blocking tab")
-		} else {
-			banned := ""
-			if list, err := h.db.ActiveBans(); err == nil {
-				for _, b := range list {
-					if net.ParseIP(b.IP).Equal(ip) && (b.HostID == 0 || b.HostID == host.ID) {
-						left := "permanently"
-						if b.ExpiresAt != nil {
-							left = "for " + time.Until(*b.ExpiresAt).Round(time.Minute).String() + " more"
+	checks := map[string]func() bool{
+		caddyfile.CheckFail2Ban: func() bool {
+			if acc.Fail2BanEnabled && host.Type != "l4" {
+				wl := whitelistTokensH(ts.IgnoreLAN, ts.IgnoreIPs, acc.Threat.IgnoreIPs)
+				if m, why := ipMatches(ip, wl); m {
+					add("fail2ban", "pass", "Whitelisted ("+why+"), never banned.", "Threat Blocking → fail2ban / host Threat Blocking tab")
+				} else {
+					banned := ""
+					if list, err := h.db.ActiveBans(); err == nil {
+						for _, b := range list {
+							if net.ParseIP(b.IP).Equal(ip) && (b.HostID == 0 || b.HostID == host.ID) {
+								left := "permanently"
+								if b.ExpiresAt != nil {
+									left = "for " + time.Until(*b.ExpiresAt).Round(time.Minute).String() + " more"
+								}
+								banned = fmt.Sprintf("Banned %s: %s", left, b.Reason)
+								break
+							}
 						}
-						banned = fmt.Sprintf("Banned %s: %s", left, b.Reason)
-						break
+					}
+					if banned == "" {
+						if ext := h.generator.ExternalFail2BanFile(acc, gs); ext != "" && fileHasIP(ext, ip) {
+							banned = "Listed in the external ban file " + ext
+						}
+					}
+					if banned != "" {
+						verdict = blockV("fail2ban", banned+". Unban it on the Threat Blocking page.", "Threat Blocking")
+						return true
+					}
+					add("fail2ban", "pass", "Not banned.", "")
+				}
+			}
+			return false
+		},
+		caddyfile.CheckCrowdSec: func() bool {
+			if acc.CrowdSecEnabled {
+				wl := splitTokens(ts.CrowdSecIgnoreIPs, acc.Threat.CrowdSecIgnoreIPs)
+				if m, why := ipMatches(ip, wl); m {
+					add("CrowdSec", "pass", "On the CrowdSec whitelist ("+why+").", "Threat Blocking → CrowdSec")
+				} else if c, err := h.crowdsec(); err != nil {
+					add("CrowdSec", "skip", err.Error(), "Threat Blocking → CrowdSec")
+				} else {
+					ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+					list, err := c.Lookup(ctx, ip.String())
+					cancel()
+					switch {
+					case err != nil:
+						add("CrowdSec", "info", "Couldn't ask CrowdSec: "+err.Error(), "")
+					case len(list) > 0:
+						verdict = blockV("CrowdSec", fmt.Sprintf("CrowdSec has a %s decision (%s, %s left).", list[0].Type, list[0].Scenario, list[0].Duration), "Threat Blocking → CrowdSec")
+						return true
+					default:
+						add("CrowdSec", "pass", "No CrowdSec decision for this IP.", "")
 					}
 				}
 			}
-			if banned == "" {
-				if ext := h.generator.ExternalFail2BanFile(acc, gs); ext != "" && fileHasIP(ext, ip) {
-					banned = "Listed in the external ban file " + ext
+			return false
+		},
+		caddyfile.CheckLAN: func() bool {
+			if acc.LANOnly {
+				if !isPrivate(ip) {
+					verdict = blockV("LAN only", "Only LAN / private addresses may connect to this host.", "Host editor → Access Control")
+					return true
+				}
+				add("LAN only", "pass", "The client is on the LAN.", "")
+			}
+			return false
+		},
+		caddyfile.CheckIP: func() bool {
+			if acc.IPMatchType != "" && strings.TrimSpace(acc.IPMatchValues) != "" {
+				var tokens []string
+				src := "the list"
+				if acc.IPMatchType == "remote_ip_list" {
+					for _, f := range models.SplitList(acc.IPMatchValues) {
+						p := f
+						if !filepath.IsAbs(p) {
+							p = filepath.Join(h.dataDir, p)
+						}
+						if data, err := os.ReadFile(p); err == nil {
+							tokens = append(tokens, splitTokens(string(data))...)
+						}
+					}
+					src = "the IP list file"
+				} else {
+					tokens = splitTokens(acc.IPMatchValues)
+				}
+				m, why := ipMatches(ip, tokens)
+				switch {
+				case acc.IPMatchNot && m:
+					verdict = blockV("Client IP restrictions", fmt.Sprintf("The IP matches %s (%s), which is blocked.", src, why), "Host editor → Access Control")
+					return true
+				case !acc.IPMatchNot && !m:
+					verdict = blockV("Client IP restrictions", "The IP is not in "+src+" of allowed addresses.", "Host editor → Access Control")
+					return true
+				default:
+					add("Client IP restrictions", "pass", "Allowed by "+src+".", "")
 				}
 			}
-			if banned != "" {
-				return block("fail2ban", banned+". Unban it on the Threat Blocking page.", "Threat Blocking")
-			}
-			add("fail2ban", "pass", "Not banned.", "")
-		}
-	}
-
-	// CrowdSec
-	if acc.CrowdSecEnabled {
-		wl := splitTokens(ts.CrowdSecIgnoreIPs, acc.Threat.CrowdSecIgnoreIPs)
-		if m, why := ipMatches(ip, wl); m {
-			add("CrowdSec", "pass", "On the CrowdSec whitelist ("+why+").", "Threat Blocking → CrowdSec")
-		} else if c, err := h.crowdsec(); err != nil {
-			add("CrowdSec", "skip", err.Error(), "Threat Blocking → CrowdSec")
-		} else {
-			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-			list, err := c.Lookup(ctx, ip.String())
-			cancel()
-			switch {
-			case err != nil:
-				add("CrowdSec", "info", "Couldn't ask CrowdSec: "+err.Error(), "")
-			case len(list) > 0:
-				return block("CrowdSec", fmt.Sprintf("CrowdSec has a %s decision (%s, %s left).", list[0].Type, list[0].Scenario, list[0].Duration), "Threat Blocking → CrowdSec")
-			default:
-				add("CrowdSec", "pass", "No CrowdSec decision for this IP.", "")
-			}
-		}
-	}
-
-	// LAN only
-	if acc.LANOnly {
-		if !isPrivate(ip) {
-			return block("LAN only", "Only LAN / private addresses may connect to this host.", "Host editor → Access Control")
-		}
-		add("LAN only", "pass", "The client is on the LAN.", "")
-	}
-
-	// IP matcher
-	if acc.IPMatchType != "" && strings.TrimSpace(acc.IPMatchValues) != "" {
-		var tokens []string
-		src := "the list"
-		if acc.IPMatchType == "remote_ip_list" {
-			for _, f := range models.SplitList(acc.IPMatchValues) {
-				p := f
-				if !filepath.IsAbs(p) {
-					p = filepath.Join(h.dataDir, p)
-				}
-				if data, err := os.ReadFile(p); err == nil {
-					tokens = append(tokens, splitTokens(string(data))...)
-				}
-			}
-			src = "the IP list file"
-		} else {
-			tokens = splitTokens(acc.IPMatchValues)
-		}
-		m, why := ipMatches(ip, tokens)
-		switch {
-		case acc.IPMatchNot && m:
-			return block("Client IP restrictions", fmt.Sprintf("The IP matches %s (%s), which is blocked.", src, why), "Host editor → Access Control")
-		case !acc.IPMatchNot && !m:
-			return block("Client IP restrictions", "The IP is not in "+src+" of allowed addresses.", "Host editor → Access Control")
-		default:
-			add("Client IP restrictions", "pass", "Allowed by "+src+".", "")
-		}
-	}
-
-	// GeoIP (host rule, or the global one it inherits)
-	geoMode, geoCountries := models.EffectiveGeoIP(acc.GeoIPMode, acc.GeoIPCountries, gs)
-	if host.Type != "l4" && geoMode != "" {
-		if isPrivate(ip) {
-			add("GeoIP country filter", "pass", "LAN addresses always pass the country filter.", "")
-		} else {
-			c := country
-			src := "as entered"
-			if in.Historical && c != "" {
-				src = "as recorded"
-			}
-			if c == "" {
-				var err error
-				c, err = lookupCountry(h.generator.GeoIPDBPath(), ip)
-				if err != nil {
-					add("GeoIP country filter", "info", "Couldn't look up the country ("+err.Error()+"). Enter a country code to test.", "Threat Blocking → GeoIP")
-				}
-				src = "from the GeoIP database"
-			}
-			if c != "" {
-				listed := false
-				for _, x := range models.SplitList(strings.ToUpper(geoCountries)) {
-					if x == c {
-						listed = true
+			return false
+		},
+		caddyfile.CheckGeoIP: func() bool {
+			// GeoIP (host rule, or the global one it inherits)
+			geoMode, geoCountries := models.EffectiveGeoIP(acc.GeoIPMode, acc.GeoIPCountries, gs)
+			if host.Type != "l4" && geoMode != "" {
+				if isPrivate(ip) {
+					add("GeoIP country filter", "pass", "LAN addresses always pass the country filter.", "")
+				} else {
+					c := country
+					src := "as entered"
+					if in.Historical && c != "" {
+						src = "as recorded"
+					}
+					if c == "" {
+						var err error
+						c, err = lookupCountry(h.generator.GeoIPDBPath(), ip)
+						if err != nil {
+							add("GeoIP country filter", "info", "Couldn't look up the country ("+err.Error()+"). Enter a country code to test.", "Threat Blocking → GeoIP")
+						}
+						src = "from the GeoIP database"
+					}
+					if c != "" {
+						listed := false
+						for _, x := range models.SplitList(strings.ToUpper(geoCountries)) {
+							if x == c {
+								listed = true
+							}
+						}
+						allow := geoMode == "whitelist"
+						if allow != listed {
+							verdict = blockV("GeoIP country filter", fmt.Sprintf("Country %s (%s) is %s.", c, src, map[bool]string{true: "not in the allowed list", false: "in the blocked list"}[allow]), "Host editor → Access Control")
+							return true
+						}
+						add("GeoIP country filter", "pass", fmt.Sprintf("Country %s (%s) is allowed.", c, src), "")
 					}
 				}
-				allow := geoMode == "whitelist"
-				if allow != listed {
-					return block("GeoIP country filter", fmt.Sprintf("Country %s (%s) is %s.", c, src, map[bool]string{true: "not in the allowed list", false: "in the blocked list"}[allow]), "Host editor → Access Control")
-				}
-				add("GeoIP country filter", "pass", fmt.Sprintf("Country %s (%s) is allowed.", c, src), "")
 			}
-		}
+			return false
+		},
+		caddyfile.CheckACL: func() bool {
+			// IP access list (first matching rule wins)
+			if host.Type != "l4" && acc.AccessListID != nil {
+				if st, v, done := h.simulateAccessList(*acc.AccessListID, ip, &steps); done {
+					steps, verdict = st, v
+					return true
+				}
+			}
+			return false
+		},
+		caddyfile.CheckRateLimit: func() bool {
+			if host.Type != "l4" && acc.RateLimit.Mode != "off" {
+				rs := h.db.GetRateLimitSettings()
+				n := 0
+				if acc.RateLimit.Mode == "global" || acc.RateLimit.Mode == "both" || (acc.RateLimit.Mode == "" && rs.ApplyToAll) {
+					n += len(rs.Zones)
+				}
+				if acc.RateLimit.Mode == "custom" || acc.RateLimit.Mode == "both" {
+					n += len(acc.RateLimit.Zones)
+				}
+				limited := in.Historical && (in.Status == 429 || in.Category == "blocked_ratelimit")
+				switch {
+				case limited && n > 0:
+					verdict = blockV("Rate limits", fmt.Sprintf("Caddy answered 429 Too Many Requests: the client went over one of the %d rate limit(s). Limits count live traffic, so a test can't repeat it.", n), "Access Control → Rate limits")
+					return true
+				case n > 0:
+					add("Rate limits", "info", fmt.Sprintf("%d rate limit(s) apply; a client over a limit gets 429 Too Many Requests.", n), "Access Control → Rate limits")
+				}
+			}
+			return false
+		},
+		caddyfile.CheckWAF: func() bool {
+			done, v := h.wafStep(host, rt, in, add)
+			verdict = v
+			return done
+		},
 	}
-
-	// IP access list (first matching rule wins)
-	if host.Type != "l4" && acc.AccessListID != nil {
-		if st, v, done := h.simulateAccessList(*acc.AccessListID, ip, &steps); done {
-			return st, v
-		}
-	}
-
-	// Rate limits
-	if host.Type != "l4" && acc.RateLimit.Mode != "off" {
-		rs := h.db.GetRateLimitSettings()
-		n := 0
-		if acc.RateLimit.Mode == "global" || acc.RateLimit.Mode == "both" || (acc.RateLimit.Mode == "" && rs.ApplyToAll) {
-			n += len(rs.Zones)
-		}
-		if acc.RateLimit.Mode == "custom" || acc.RateLimit.Mode == "both" {
-			n += len(acc.RateLimit.Zones)
-		}
-		limited := in.Historical && (in.Status == 429 || in.Category == "blocked_ratelimit")
-		switch {
-		case limited && n > 0:
-			return block("Rate limits", fmt.Sprintf("Caddy answered 429 Too Many Requests: the client went over one of the %d rate limit(s). Limits count live traffic, so a test can't repeat it.", n), "Access Control → Rate limits")
-		case n > 0:
-			add("Rate limits", "info", fmt.Sprintf("%d rate limit(s) apply; a client over a limit gets 429 Too Many Requests.", n), "Access Control → Rate limits")
+	for _, c := range h.generator.CheckOrder(acc) {
+		if fn := checks[c]; fn != nil && fn() {
+			return steps, verdict
 		}
 	}
 

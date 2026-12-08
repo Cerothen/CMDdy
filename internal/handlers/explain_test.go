@@ -118,3 +118,25 @@ func TestExplainByHostname(t *testing.T) {
 }
 
 func waflogFilterAll() waflog.Filter { return waflog.Filter{} }
+
+// The tester walks the blocking checks in the generated order: an access list that
+// closes the connection runs before the LAN-only rule that answers 403.
+func TestExplainBlockOrder(t *testing.T) {
+	h, _ := routeTestServer(t)
+	alID, err := h.db.CreateAccessList(&models.AccessList{Name: "Nobody", DefaultAction: "deny", DenyAction: "abort"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := explainHost(t, h, func(x *models.Host) { x.LANOnly = true; x.AccessListID = &alID })
+	if _, v := h.simulate(host, hist(0, "")); v != `Blocked by Access list "Nobody"` {
+		t.Fatalf("abort access list not checked first: %q", v)
+	}
+	al, _ := h.db.GetAccessList(alID)
+	al.DenyAction = "403"
+	if err := h.db.UpdateAccessList(al); err != nil {
+		t.Fatal(err)
+	}
+	if _, v := h.simulate(host, hist(0, "")); v != "Blocked by LAN only" {
+		t.Fatalf("403 access list ran before LAN only: %q", v)
+	}
+}
