@@ -71,3 +71,19 @@ test('phone: tab bars scroll away with the page instead of covering content', as
     expect(await tabs.evaluate((el) => getComputedStyle(el).position)).toBe('static');
   }
 });
+
+test('phone: stacked card headers take only the height of their text', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await signIn(page);
+  await page.goto('/#/templates');
+  const head = page.locator('#main-content .card-header > div:first-child:not(:only-child)').first();
+  await expect(head).toBeVisible();
+  const gap = await head.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const kids = [...el.children].map((c) => c.getBoundingClientRect());
+    return r.bottom - Math.max(...kids.map((k) => k.bottom));
+  });
+  expect(gap).toBeLessThan(4);
+  expect(errors).toEqual([]);
+});

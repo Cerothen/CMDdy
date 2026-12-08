@@ -707,6 +707,7 @@ input[type="search"], input[type="url"] {
   .main-content { padding: 14px 12px; }
   .card { padding: 14px; }
   .card-header { flex-direction: column; align-items: stretch; }
+  .card-header > div:first-child:not(:only-child) { flex: 0 0 auto; }
   .card-header .btn-row { justify-content: flex-start; }
   .input-sm { width: 100% !important; }
   .btn-row > .btn, .btn-row > input { flex: 1 1 auto; }
