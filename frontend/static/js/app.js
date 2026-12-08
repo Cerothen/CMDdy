@@ -8490,6 +8490,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const ht = hs.tcp || {};
     const hpg = hs.ping || {};
     const f2bOk = state.caps.fail2ban;
+    const sc = ts.scanner || {};
     const csOk = state.caps.crowdsec || state.caps.crowdsec_l4;
     const geoOk = state.caps.geoip;
     const SAVE_TABS = ['caddy', 'errors', 'threats', 'health', 'stats', 'geoip'];
@@ -8589,6 +8590,35 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <input type="text" id="gs-f2b-file" value="${esc(gs.fail2ban_file || '')}" placeholder="fail2ban/banned-ips (relative to the data directory)">
               <p class="muted small">Only if you also run a separate fail2ban server: IPs it writes to this file (one per line, <span class="mono">banfile_path</span> of its caddy-banfile action) are dropped too. Hosts can override it.</p></div>
           </div>
+          </fieldset>
+        </div>
+
+        <div class="card" id="gs-scan-card">
+          <div class="card-header"><div><h3>Scanner Detection ${needsBadge('fail2ban', f2bOk)}</h3>
+            <p class="muted">Bans clients that probe for secrets or sweep paths, hostnames and ports. Watches every HTTP host and unknown hostnames; bans apply to every fail2ban host and use the whitelist above.</p></div></div>
+          <fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>
+          ${sectionHtml({ title: 'Detection', body: `
+            <label class="toggle-label block"><input type="checkbox" id="ts-scan-on" ${checked(sc.enabled !== false)}> Ban Scanners Automatically</label>
+            <div class="form-row">
+              <div class="form-group"><label>Counting Window${infoHtml('Requests older than this are forgotten.')}</label>
+                ${durField('ts-scan-window', sc.window || 300, { unit: 'm', min: 10, max: 86400, placeholder: '5m' })}</div>
+              <div class="form-group"><label>Ban Length${infoHtml('Repeat offenders get doubled bans up to the longest ban above.')}</label>
+                ${durField('ts-scan-ban', sc.ban_time ?? 86400, { unit: 'h', zero: 'permanent', max: 31536000, placeholder: '1d' })}</div>
+            </div>` })}
+          ${sectionHtml({ title: 'Probe Paths', info: 'Requests for files no visitor asks for (.env, .git, phpinfo, cloud keys). They count whatever the response, so apps that answer 200 for every path are covered too.', body: `
+            <div class="form-row">
+              <div class="form-group"><label>Probe Requests${infoHtml('Requests to probe paths before a ban. 0 = off.')}</label>
+                <input type="number" id="ts-scan-probes" min="0" max="10000" step="1" value="${esc(sc.probe_hits ?? 3)}"></div>
+              <div class="form-group"><label>Probe Paths${infoHtml('One per line. * is a wildcard; matching ignores case and the query string.')}</label>
+                <textarea id="ts-scan-paths" rows="6" class="lines-input code-input" placeholder="*/.env*&#10;*/.git/*">${esc(sc.probe_paths ?? '')}</textarea></div>
+            </div>` })}
+          ${sectionHtml({ title: 'Path Sweeps', body: `
+            <div class="form-group"><label>Missing Paths${infoHtml('Different paths answered 404 before a ban. Browser filler requests (favicon, manifest) are skipped. 0 = off.')}</label>
+              <input type="number" id="ts-scan-404" min="0" max="10000" step="1" value="${esc(sc.not_found ?? 30)}"></div>` })}
+          ${sectionHtml({ title: 'Hostname and Port Sweeps', body: `
+            <div class="form-group"><label>Unknown Host Requests${infoHtml('Requests to hostnames, bare IPs or ports that no host serves before a ban. 0 = off.')}</label>
+              <input type="number" id="ts-scan-unknown" min="0" max="10000" step="1" value="${esc(sc.unknown_hosts ?? 5)}"></div>
+            <p class="muted small">Needs an Unknown Hosts response other than Caddy Default, so those requests reach Caddy's log. Raw TCP port scans never reach Caddy; block those with a firewall.</p>` })}
           </fieldset>
         </div>
 
@@ -8799,6 +8829,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       fail2ban_response: document.getElementById('ts-f2b-resp').value,
       ignore_ips: document.getElementById('ts-ignore').value.trim(),
       ignore_lan: document.getElementById('ts-ignore-lan').checked,
+      scanner: {
+        enabled: document.getElementById('ts-scan-on').checked,
+        window: readDur(main, 'ts-scan-window', { blank: 300 }),
+        ban_time: readDur(main, 'ts-scan-ban', { blank: 0 }),
+        probe_hits: Number(document.getElementById('ts-scan-probes').value) || 0,
+        probe_paths: document.getElementById('ts-scan-paths').value.trim(),
+        not_found: Number(document.getElementById('ts-scan-404').value) || 0,
+        unknown_hosts: Number(document.getElementById('ts-scan-unknown').value) || 0,
+      },
       crowdsec_machine_id: document.getElementById('ts-cs-machine').value.trim(),
       crowdsec_machine_password: document.getElementById('ts-cs-pass').value,
       crowdsec_ignore_ips: document.getElementById('ts-cs-ignore').value.trim(),
@@ -9682,7 +9721,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         return `<tr data-ban="${b.id}">
           <td class="mono">${esc(b.ip)}</td>
           ${opts.hideHost ? '' : `<td>${b.host_id ? esc(b.host_name || `host #${b.host_id}`) : '<span class="badge badge-info">All hosts</span>'}</td>`}
-          <td class="small">${esc(b.reason)} ${b.source === 'manual' ? '<span class="badge badge-muted">manual</span>' : ''}</td>
+          <td class="small">${esc(b.reason)} ${b.source === 'manual' || b.source === 'scanner' ? `<span class="badge badge-muted">${esc(b.source)}</span>` : ''}</td>
           <td class="small nowrap" title="${esc(formatTime(b.created_at))}">${esc(relTime(b.created_at))}</td>
           <td class="small">${esc(len)}</td>
           <td class="small nowrap">${banStatus(b)}</td>
