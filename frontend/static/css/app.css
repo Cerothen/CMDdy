@@ -1066,6 +1066,8 @@ option:disabled { color: var(--text-muted); }
 .wz-nav { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
 .wz-list { margin: 6px 0 0 18px; line-height: 1.8; }
 #h-maint-box { margin-top: 18px; }
+.tn-head-state { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+.status-dot.off { background: var(--text-muted); }
 .tn-switch-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin: 4px 0 14px; border: 1px solid var(--border); border-radius: 10px; }
 .switch { position: relative; display: inline-block; width: 46px; height: 26px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }

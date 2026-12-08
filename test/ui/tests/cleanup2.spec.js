@@ -165,17 +165,17 @@ test('Settings > Caddy shows the supervisor on top, no live logs, and a Caddy st
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Settings > SSH tunnel: statistics open in a dialog from a card at the top, the folded log is second', async ({ page }) => {
+test('Settings > SSH tunnel: no log or statistics cards; status light, PID and stats button sit on the SSH Tunnel card', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await page.goto('/#/settings/tunnel');
   const cards = page.locator('#tunnel-pane > .card');
-  await expect(cards.first()).toHaveAttribute('id', 'tn-top-card');
-  await expect(cards.nth(1)).toHaveAttribute('id', 'tn-log-card');
-  expect(await cards.nth(1).evaluate((el) => el.open)).toBe(false);
-  await expect(page.locator('#tn-log')).toBeHidden();
-  await cards.nth(1).locator('summary').click();
-  await expect(page.locator('#tn-log')).toBeVisible();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toHaveAttribute('id', 'tn-card');
+  await expect(page.locator('#tn-log, #tn-top-card, #tn-log-card')).toHaveCount(0);
+  const head = cards.first().locator('.card-header');
+  await expect(head.locator('#tn-head-state .status-dot')).toBeVisible();
+  await expect(head.locator('#tn-stats-btn')).toBeVisible();
   await expect(page.locator('#tunnel-pane #tn-status')).toHaveCount(0);
   await expect(page.locator('#tunnel-pane #tn-hist')).toHaveCount(0);
   await page.click('#tn-stats-btn');

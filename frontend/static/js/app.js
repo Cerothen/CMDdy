@@ -7701,15 +7701,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try { d = await API.get('/api/settings/tunnel'); } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
     const s = d.settings || {};
     const admin = isAdmin();
-    const topBadge = (st) => { const [label, cls] = TUNNEL_STATES[st.state] || [st.state || 'off', 'badge-muted']; return `<span class="badge ${cls}">${esc(label)}</span>`; };
-    wrap.innerHTML = `<div class="card" id="tn-top-card">
-      <div class="card-header"><div><h3>Tunnel Statistics</h3><p class="muted" id="tn-top-state">${topBadge(d.status || {})}</p></div>
-        <button type="button" class="btn btn-secondary btn-sm" id="tn-stats-btn">Tunnel stats</button></div></div>
-      <details class="card card-fold log-fold" id="tn-log-card"><summary><h3>Tunnel Log</h3><span class="muted small">Output of the SSH client (passwords are hidden)</span></summary>
-        <div class="log-fold-body"><pre class="log-viewer" id="tn-log"></pre></div></details>
-      <div class="card">
+    // Status light, process ID and the stats dialog sit at the top right of the SSH Tunnel card.
+    const DOT = { connected: 'running', connecting: 'restarting', retrying: 'restarting', waiting_for_caddy: 'restarting', error: 'stopped', forwarding_refused: 'stopped' };
+    const headState = (st) => {
+      const [label] = TUNNEL_STATES[st.state] || [st.state || 'Off'];
+      const proc = st.pid ? `PID ${st.pid}` : (st.client && st.state && st.state !== 'off' ? `${st.client} client` : '');
+      return `<span class="status-dot ${DOT[st.state] || 'off'}" aria-hidden="true"></span><span>${esc(label)}</span>${proc ? `<span class="muted small mono">${esc(proc)}</span>` : ''}`;
+    };
+    wrap.innerHTML = `<div class="card" id="tn-card">
       <div class="card-header"><div><h3>SSH Tunnel</h3>
-        <p class="muted">For a proxy without a public IP address: CMDdy logs in to a remote server with SSH and asks it to listen on the ports below. Connections the remote server receives come down the tunnel to Caddy here. The remote server only needs SSH with port forwarding allowed. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded.</p></div></div>
+        <p class="muted">For a proxy without a public IP address: CMDdy logs in to a remote server with SSH and asks it to listen on the ports below. Connections the remote server receives come down the tunnel to Caddy here. The remote server only needs SSH with port forwarding allowed. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded. The tunnel's log is on the <a href="#/logs">Logs</a> page.</p></div>
+        <div class="btn-row"><span class="tn-head-state" id="tn-head-state" title="Tunnel state and SSH client process">${headState(d.status || {})}</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="tn-stats-btn">Tunnel stats</button></div></div>
       <fieldset class="plain-fieldset" ${admin ? '' : 'disabled'} id="tn-form">
         <div class="tn-switch-row">
           <label class="switch"><input type="checkbox" id="tn-enabled" ${checked(s.enabled)} ${admin ? '' : 'disabled'}><span class="slider"></span></label>
@@ -7783,13 +7786,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <button type="button" class="btn btn-secondary" id="tn-restart">Reconnect now</button>
           ${s.host_key || d.known_host ? '<button type="button" class="btn btn-secondary" id="tn-forget">Forget host key</button>' : ''}</div>` : ''}
       </fieldset></div>`;
-    const logEl = wrap.querySelector('#tn-log');
-    const showLog = (st) => {
-      const atEnd = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 20;
-      logEl.textContent = (st.logs || []).map((l) => `${formatTime(l.time)}  ${l.text}`).join('\n') || 'Nothing yet.';
-      if (atEnd) logEl.scrollTop = logEl.scrollHeight;
-    };
-    showLog(d.status || {});
+    const headEl = wrap.querySelector('#tn-head-state');
     const syncAuth = () => {
       const pw = (wrap.querySelector('input[name="tn-auth"]:checked') || {}).value === 'password';
       wrap.querySelector('.tn-key-fields').classList.toggle('hidden', pw);
@@ -7898,15 +7895,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (state.tunnelTimer) clearInterval(state.tunnelTimer);
     let ticks = 0;
     state.tunnelTimer = setInterval(async () => {
-      if (!logEl.isConnected || !logEl.closest('.tab-pane.active')) { clearInterval(state.tunnelTimer); state.tunnelTimer = null; return; }
+      if (!headEl.isConnected || !headEl.closest('.tab-pane.active')) { clearInterval(state.tunnelTimer); state.tunnelTimer = null; return; }
       ticks++;
       if (ticks % 6 === 0 && (histRange === 'hour' || histRange === 'day')) loadHist();
       try {
         const st = await API.get('/api/settings/tunnel/status');
         lastStatus = st;
-        const top = document.getElementById('tn-top-state');
-        if (top) top.innerHTML = topBadge(st);
-        showLog(st);
+        headEl.morphHTML = headState(st);
         const el = dlg && dlg.$('#tn-status');
         if (!el) return;
         // Keep fold-outs the reader opened open across refreshes.
