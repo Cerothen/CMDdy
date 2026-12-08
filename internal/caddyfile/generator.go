@@ -1248,21 +1248,15 @@ func (g *Generator) renderHostBaseMarked(host *models.Host, gs *models.GlobalSet
 		return "", fmt.Errorf("list routes for host %d: %w", host.ID, err)
 	}
 
-	ri := in + "\t"
-	preStr, err := g.accessPre(host, host, hl, hl+" > Access Control tab", ri)
-	if err != nil {
-		return "", err
-	}
-	hostWAF := g.wafText(g.effectiveWAF(host, nil), host.ID, hostLabel(host), ri)
-	preStr = hostWAF + preStr
-	var overrides bool
 	for i := range routes {
 		if routes[i].Overrides() || routes[i].OwnWAF() {
-			overrides = true
+			return g.renderHostScoped(&buf, host, routes, hl, in)
 		}
 	}
-	if overrides {
-		return g.renderHostScoped(&buf, host, routes, hl, in)
+	ri := in + "\t"
+	preStr, err := g.accessPre(host, host, nil, hl, hl+" > Access Control tab", ri)
+	if err != nil {
+		return "", err
 	}
 	var pre strings.Builder
 	pre.WriteString(preStr)
@@ -1303,10 +1297,11 @@ func (g *Generator) renderHostBaseMarked(host *models.Host, gs *models.GlobalSet
 	return buf.String(), nil
 }
 
-// accessPre renders the access rules (from acc: the host itself, or the host with a
-// route's own access control), the maintenance and down pages (always the host's) and
-// authentication, in the order they are evaluated.
-func (g *Generator) accessPre(host, acc *models.Host, hl, ac, ri string) (string, error) {
+// accessPre renders the blocking checks (from acc: the host itself, or the host with a
+// route's own access control, plus the web application firewall of route, or of the
+// host when route is nil or inherits it) in CheckOrder, then the maintenance and down
+// pages (always the host's) and authentication, in the order they are evaluated.
+func (g *Generator) accessPre(host, acc *models.Host, route *models.Route, hl, ac, ri string) (string, error) {
 	var pre strings.Builder // access control + auth, evaluated in order before any handler
 	section := func(src string, fn func()) {
 		n := pre.Len()
@@ -1321,15 +1316,36 @@ func (g *Generator) accessPre(host, acc *models.Host, hl, ac, ri string) (string
 		}
 		popSrc(&pre)
 	}
-	section(ac+" > LAN-only and IP rules; GeoIP, fail2ban and CrowdSec are on the Threat Blocking tab", func() { g.writeAccessControl(&pre, acc, ri) })
-	if acc.AccessListID != nil {
-		name := fmt.Sprintf("#%d", *acc.AccessListID)
-		if al, err := g.db.GetAccessList(*acc.AccessListID); err == nil {
-			name = al.Name
-		}
-		section(ac+" > IP access list, from Access Control > IP access lists > "+name, func() { g.writeAccessList(&pre, acc, ri) })
+	// The firewall of the route when it has its own, otherwise the host's.
+	var wr *models.Route
+	where := hostLabel(host)
+	if route != nil && route.OwnWAF() {
+		wr, where = route, where+" > route "+route.PathMatcher
 	}
-	section(ac+" > Rate limits (global zones: Access Control > Rate limits)", func() { g.writeRateLimit(&pre, acc, ri) })
+	for _, c := range g.CheckOrder(acc) {
+		switch c {
+		case CheckFail2Ban:
+			section(ac+" > fail2ban (Threat Blocking tab)", func() { g.writeFail2Ban(&pre, acc, ri) })
+		case CheckCrowdSec:
+			section(ac+" > CrowdSec (Threat Blocking tab)", func() { g.writeCrowdSec(&pre, acc, ri) })
+		case CheckGeoIP:
+			section(ac+" > GeoIP country filter (Threat Blocking tab)", func() { g.writeGeoIP(&pre, acc, ri) })
+		case CheckLAN:
+			section(ac+" > LAN only", func() { g.writeLANOnly(&pre, acc, ri) })
+		case CheckIP:
+			section(ac+" > Client IP rules", func() { g.writeIPMatch(&pre, acc, ri) })
+		case CheckACL:
+			name := fmt.Sprintf("#%d", *acc.AccessListID)
+			if al, err := g.db.GetAccessList(*acc.AccessListID); err == nil {
+				name = al.Name
+			}
+			section(ac+" > IP access list, from Access Control > IP access lists > "+name, func() { g.writeAccessList(&pre, acc, ri) })
+		case CheckWAF:
+			section(ac+" > Web application firewall (Threat Blocking tab)", func() { pre.WriteString(g.wafText(g.effectiveWAF(host, wr), host.ID, where, ri)) })
+		case CheckRateLimit:
+			section(ac+" > Rate limits (global zones: Access Control > Rate limits)", func() { g.writeRateLimit(&pre, acc, ri) })
+		}
+	}
 	// The down page comes before authentication so a visitor always sees it, even when the
 	// auth server is the part that is unreachable.
 	section(hl+" > Monitoring tab > Maintenance mode", func() { g.writeMaintenancePage(&pre, host, ri) })
@@ -1552,6 +1568,15 @@ func scoped(text, scope string, ownZones bool) string {
 	return text
 }
 
+// orderedPre wraps access rules in a route block so Caddy keeps them in the written
+// order inside a handle block (which would otherwise sort them by directive).
+func orderedPre(pre, indent string) string {
+	if pre == "" {
+		return ""
+	}
+	return indent + "route {\n" + pre + indent + "}\n"
+}
+
 // renderHostScoped writes a host where at least one route has its own access control.
 // Each route (and the host's own target) becomes a handle block that starts with the
 // access rules that apply to it: the route's own, or a copy of the host's. handle
@@ -1560,32 +1585,31 @@ func scoped(text, scope string, ownZones bool) string {
 func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, routes []models.Route, hl, in string) (string, error) {
 	ri := in + "\t"
 	bi := ri + "\t"
-	hostPre, err := g.accessPre(host, host, hl, hl+" > Access Control tab (inherited)", bi)
+	pi := bi + "\t" // inside the ordered route block of each handle
+	inherited := hl + " > Access Control tab (inherited)"
+	hostPre, err := g.accessPre(host, host, nil, hl, inherited, pi)
 	if err != nil {
 		return "", err
 	}
-	hostWAF := g.wafText(g.effectiveWAF(host, nil), host.ID, hostLabel(host), bi)
 	pushSrc(buf, "CMDdy (keeps this host's rules in the listed order; some routes have their own access control)")
 	buf.WriteString(in + "route {\n")
 	popSrc(buf)
 	for i := range routes {
 		r := &routes[i]
-		pre := scoped(hostPre, fmt.Sprintf("r%d", r.ID), false)
-		waf := hostWAF
-		if r.OwnWAF() {
-			waf = g.wafText(g.effectiveWAF(host, r), host.ID, hostLabel(host)+" > route "+r.PathMatcher, bi)
-		}
-		if r.Overrides() {
-			acc := host.WithAccess(r.Access)
-			lab := routeLabel(hl, i, r) + " > Access Control (this route's own)"
-			p, err := g.accessPre(host, &acc, hl, lab, bi)
-			if err != nil {
+		p := hostPre
+		if r.Overrides() || r.OwnWAF() {
+			acc, lab := host, inherited
+			if r.Overrides() {
+				a := host.WithAccess(r.Access)
+				acc, lab = &a, routeLabel(hl, i, r)+" > Access Control (this route's own)"
+			}
+			if p, err = g.accessPre(host, acc, r, hl, lab, pi); err != nil {
 				return "", err
 			}
-			pre = scoped(p, fmt.Sprintf("r%d", r.ID), true)
 		}
+		pre := orderedPre(scoped(p, fmt.Sprintf("r%d", r.ID), r.Overrides()), bi)
 		pushSrc(buf, routeLabel(hl, i, r))
-		if err := g.writeRouteBlock(buf, host, r, ri, waf+pre); err != nil {
+		if err := g.writeRouteBlock(buf, host, r, ri, pre); err != nil {
 			return "", err
 		}
 		popSrc(buf)
@@ -1594,7 +1618,7 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 	pushSrc(buf, hl+" > General tab > Target")
 	buf.WriteString(ri + "handle {\n")
 	popSrc(buf)
-	buf.WriteString(hostWAF + scoped(hostPre, "root", false))
+	buf.WriteString(orderedPre(scoped(hostPre, "root", false), bi))
 	if hasHostRootHandler(host) {
 		pushSrc(buf, hl+" > General tab > Target")
 		g.writeHostRootDirectives(buf, host, bi)
@@ -1869,122 +1893,152 @@ func crowdSecAbort(gs *models.GlobalSettings) bool {
 	return gs != nil && models.BlockResponse(gs.Threat.CrowdSecResponse, "403") == "abort"
 }
 
-// writeAccessControl emits fail2ban, CrowdSec, LAN-only, remote_ip / remote_ip_list (allow or NOT/deny) and GeoIP rules.
-func (g *Generator) writeAccessControl(buf *strings.Builder, host *models.Host, indent string) {
+// threatSettings returns the global settings (nil when unreadable) and the threat settings.
+func (g *Generator) threatSettings() (*models.GlobalSettings, models.ThreatSettings) {
 	gs, _ := g.db.GetGlobalSettings()
 	ts := models.DefaultThreatSettings()
 	if gs != nil {
 		ts = gs.Threat
 	}
-	f := g.feat()
-	if host.Fail2BanEnabled && !f.Fail2Ban {
+	return gs, ts
+}
+
+// writeFail2Ban drops (or answers 403 to) clients listed in the host's ban files.
+func (g *Generator) writeFail2Ban(buf *strings.Builder, host *models.Host, indent string) {
+	if !host.Fail2BanEnabled {
+		return
+	}
+	if !g.feat().Fail2Ban {
 		g.noteMissing("fail2ban", hostLabel(host))
 		buf.WriteString(indent + "# WARNING: fail2ban skipped: this Caddy build lacks caddy-fail2ban\n")
+		return
 	}
-	if host.Fail2BanEnabled && f.Fail2Ban {
-		var files []string
-		if ts.EngineEnabled {
-			f := threat.BanFile(g.dataDir, host.ID)
-			_ = os.MkdirAll(filepath.Dir(f), 0o755)
-			files = append(files, f)
-		}
-		if ext := g.ExternalFail2BanFile(host, gs); ext != "" {
-			files = append(files, nativePath(ext))
-		}
-		wl := whitelistTokens(ts.IgnoreLAN, ts.IgnoreIPs, host.Threat.IgnoreIPs)
-		if len(files) == 0 {
-			buf.WriteString(indent + "# WARNING: fail2ban is on but the ban engine is off and no external ban file is set\n")
-		}
-		for i, f := range files {
-			name := "@cmddy_fail2ban"
-			if i > 0 {
-				name = fmt.Sprintf("@cmddy_fail2ban_%d", i+1)
-			}
-			if i == 0 {
-				buf.WriteString(indent + "# fail2ban: drop clients listed in the ban file (whitelisted addresses are never dropped)\n")
-			}
-			if len(wl) == 0 {
-				buf.WriteString(indent + name + " fail2ban " + quoteIfNeeded(f) + "\n")
-			} else {
-				buf.WriteString(indent + name + " {\n")
-				buf.WriteString(indent + "\tfail2ban " + quoteIfNeeded(f) + "\n")
-				buf.WriteString(indent + "\tnot remote_ip " + strings.Join(wl, " ") + "\n")
-				buf.WriteString(indent + "}\n")
-			}
-			buf.WriteString(indent + "log_append " + name + " <cmddy_block fail2ban\n")
-			buf.WriteString(indent + denyDirective(models.BlockResponse(ts.Fail2BanResponse, "abort"), name) + "\n")
-		}
+	gs, ts := g.threatSettings()
+	var files []string
+	if ts.EngineEnabled {
+		f := threat.BanFile(g.dataDir, host.ID)
+		_ = os.MkdirAll(filepath.Dir(f), 0o755)
+		files = append(files, f)
 	}
-	if host.CrowdSecEnabled && !f.CrowdSec {
+	if ext := g.ExternalFail2BanFile(host, gs); ext != "" {
+		files = append(files, nativePath(ext))
+	}
+	wl := whitelistTokens(ts.IgnoreLAN, ts.IgnoreIPs, host.Threat.IgnoreIPs)
+	if len(files) == 0 {
+		buf.WriteString(indent + "# WARNING: fail2ban is on but the ban engine is off and no external ban file is set\n")
+	}
+	for i, f := range files {
+		name := "@cmddy_fail2ban"
+		if i > 0 {
+			name = fmt.Sprintf("@cmddy_fail2ban_%d", i+1)
+		}
+		if i == 0 {
+			buf.WriteString(indent + "# fail2ban: drop clients listed in the ban file (whitelisted addresses are never dropped)\n")
+		}
+		if len(wl) == 0 {
+			buf.WriteString(indent + name + " fail2ban " + quoteIfNeeded(f) + "\n")
+		} else {
+			buf.WriteString(indent + name + " {\n")
+			buf.WriteString(indent + "\tfail2ban " + quoteIfNeeded(f) + "\n")
+			buf.WriteString(indent + "\tnot remote_ip " + strings.Join(wl, " ") + "\n")
+			buf.WriteString(indent + "}\n")
+		}
+		buf.WriteString(indent + "log_append " + name + " <cmddy_block fail2ban\n")
+		buf.WriteString(indent + denyDirective(models.BlockResponse(ts.Fail2BanResponse, "abort"), name) + "\n")
+	}
+}
+
+// writeCrowdSec emits the CrowdSec bouncer for the host.
+func (g *Generator) writeCrowdSec(buf *strings.Builder, host *models.Host, indent string) {
+	if !host.CrowdSecEnabled {
+		return
+	}
+	if !g.feat().CrowdSec {
 		g.noteMissing("crowdsec", hostLabel(host))
 		buf.WriteString(indent + "# WARNING: CrowdSec skipped: this Caddy build lacks the CrowdSec bouncer\n")
+		return
 	}
-	if host.CrowdSecEnabled && f.CrowdSec {
-		if crowdSecConfigured(gs) {
-			buf.WriteString(indent + "# CrowdSec bouncer: block clients with a CrowdSec ban decision\n")
-			if wl := whitelistTokens(false, ts.CrowdSecIgnoreIPs, host.Threat.CrowdSecIgnoreIPs); len(wl) > 0 {
-				buf.WriteString(indent + "@cmddy_crowdsec not remote_ip " + strings.Join(wl, " ") + "\n")
-				buf.WriteString(indent + "log_append @cmddy_crowdsec cmddy_crowdsec on\n")
-				buf.WriteString(indent + "crowdsec @cmddy_crowdsec\n")
-			} else {
-				buf.WriteString(indent + "log_append cmddy_crowdsec on\n")
-				buf.WriteString(indent + "crowdsec\n")
-			}
-		} else {
-			buf.WriteString(indent + "# WARNING: CrowdSec enabled but no API key in Threat Blocking > CrowdSec; skipped\n")
-		}
+	gs, ts := g.threatSettings()
+	if !crowdSecConfigured(gs) {
+		buf.WriteString(indent + "# WARNING: CrowdSec enabled but no API key in Threat Blocking > CrowdSec; skipped\n")
+		return
 	}
-	if host.LANOnly {
-		buf.WriteString(indent + "# LAN only: reject clients outside private address ranges\n")
-		buf.WriteString(indent + "@cmddy_not_lan not remote_ip " + g.lanRanges() + "\n")
-		buf.WriteString(indent + "log_append @cmddy_not_lan <cmddy_block lan\n")
-		buf.WriteString(indent + "respond @cmddy_not_lan \"Forbidden\" 403\n")
+	buf.WriteString(indent + "# CrowdSec bouncer: block clients with a CrowdSec ban decision\n")
+	if wl := whitelistTokens(false, ts.CrowdSecIgnoreIPs, host.Threat.CrowdSecIgnoreIPs); len(wl) > 0 {
+		buf.WriteString(indent + "@cmddy_crowdsec not remote_ip " + strings.Join(wl, " ") + "\n")
+		buf.WriteString(indent + "log_append @cmddy_crowdsec cmddy_crowdsec on\n")
+		buf.WriteString(indent + "crowdsec @cmddy_crowdsec\n")
+	} else {
+		buf.WriteString(indent + "log_append cmddy_crowdsec on\n")
+		buf.WriteString(indent + "crowdsec\n")
 	}
+}
 
-	if host.IPMatchType != "" && strings.TrimSpace(host.IPMatchValues) != "" {
-		var vals []string
-		if host.IPMatchType == "remote_ip_list" {
-			ips, missing := g.readIPList(host.IPMatchValues)
-			for _, m := range missing {
-				buf.WriteString(fmt.Sprintf("%s# WARNING: IP list file not found: %s\n", indent, sanitizeComment(m)))
-			}
-			vals = ips
-		} else {
-			vals = parseList(host.IPMatchValues)
-		}
-		switch {
-		case len(vals) == 0 && !host.IPMatchNot:
-			// Allow-list resolved to nothing: fail closed.
-			buf.WriteString(indent + "# IP allow-list is empty: deny everyone\n")
-			buf.WriteString(indent + "log_append <cmddy_block ip\n")
-			buf.WriteString(indent + "respond \"Forbidden\" 403\n")
-		case len(vals) > 0 && host.IPMatchNot:
-			buf.WriteString(indent + "# Block listed client IPs (NOT)\n")
-			buf.WriteString(fmt.Sprintf("%s@cmddy_ip_blocked remote_ip %s\n", indent, strings.Join(vals, " ")))
-			buf.WriteString(indent + "log_append @cmddy_ip_blocked <cmddy_block ip\n")
-			buf.WriteString(indent + "respond @cmddy_ip_blocked \"Forbidden\" 403\n")
-		case len(vals) > 0:
-			buf.WriteString(indent + "# Only allow listed client IPs\n")
-			buf.WriteString(fmt.Sprintf("%s@cmddy_ip_blocked not remote_ip %s\n", indent, strings.Join(vals, " ")))
-			buf.WriteString(indent + "log_append @cmddy_ip_blocked <cmddy_block ip\n")
-			buf.WriteString(indent + "respond @cmddy_ip_blocked \"Forbidden\" 403\n")
-		}
+// writeLANOnly answers 403 to clients outside private address ranges.
+func (g *Generator) writeLANOnly(buf *strings.Builder, host *models.Host, indent string) {
+	if !host.LANOnly {
+		return
 	}
+	buf.WriteString(indent + "# LAN only: reject clients outside private address ranges\n")
+	buf.WriteString(indent + "@cmddy_not_lan not remote_ip " + g.lanRanges() + "\n")
+	buf.WriteString(indent + "log_append @cmddy_not_lan <cmddy_block lan\n")
+	buf.WriteString(indent + "respond @cmddy_not_lan \"Forbidden\" 403\n")
+}
 
-	if mode, countries := models.EffectiveGeoIP(host.GeoIPMode, host.GeoIPCountries, gs); mode != "" {
-		if f.GeoIP {
-			g.writeGeoIPBlock(buf, mode, countries, ts.GeoIPResponse, indent)
-		} else if mode == "whitelist" {
-			// An allow-list that cannot be checked must not let everyone in.
-			g.noteMissing("geoip", hostLabel(host))
-			buf.WriteString(indent + "# WARNING: GeoIP allow-list cannot be checked (this Caddy build lacks caddy-maxmind-geolocation): LAN only\n")
-			buf.WriteString(indent + "@cmddy_geoblock not remote_ip private_ranges\n")
-			buf.WriteString(indent + "log_append @cmddy_geoblock <cmddy_block geoip\n")
-			buf.WriteString(indent + denyDirective(models.BlockResponse(ts.GeoIPResponse, "403"), "@cmddy_geoblock") + "\n")
-		} else {
-			g.noteMissing("geoip", hostLabel(host))
-			buf.WriteString(indent + "# WARNING: GeoIP block-list skipped: this Caddy build lacks caddy-maxmind-geolocation\n")
+// writeIPMatch emits the host's remote_ip / remote_ip_list rule (allow, or NOT = deny).
+func (g *Generator) writeIPMatch(buf *strings.Builder, host *models.Host, indent string) {
+	if host.IPMatchType == "" || strings.TrimSpace(host.IPMatchValues) == "" {
+		return
+	}
+	var vals []string
+	if host.IPMatchType == "remote_ip_list" {
+		ips, missing := g.readIPList(host.IPMatchValues)
+		for _, m := range missing {
+			buf.WriteString(fmt.Sprintf("%s# WARNING: IP list file not found: %s\n", indent, sanitizeComment(m)))
 		}
+		vals = ips
+	} else {
+		vals = parseList(host.IPMatchValues)
+	}
+	switch {
+	case len(vals) == 0 && !host.IPMatchNot:
+		// Allow-list resolved to nothing: fail closed.
+		buf.WriteString(indent + "# IP allow-list is empty: deny everyone\n")
+		buf.WriteString(indent + "log_append <cmddy_block ip\n")
+		buf.WriteString(indent + "respond \"Forbidden\" 403\n")
+	case len(vals) > 0 && host.IPMatchNot:
+		buf.WriteString(indent + "# Block listed client IPs (NOT)\n")
+		buf.WriteString(fmt.Sprintf("%s@cmddy_ip_blocked remote_ip %s\n", indent, strings.Join(vals, " ")))
+		buf.WriteString(indent + "log_append @cmddy_ip_blocked <cmddy_block ip\n")
+		buf.WriteString(indent + "respond @cmddy_ip_blocked \"Forbidden\" 403\n")
+	case len(vals) > 0:
+		buf.WriteString(indent + "# Only allow listed client IPs\n")
+		buf.WriteString(fmt.Sprintf("%s@cmddy_ip_blocked not remote_ip %s\n", indent, strings.Join(vals, " ")))
+		buf.WriteString(indent + "log_append @cmddy_ip_blocked <cmddy_block ip\n")
+		buf.WriteString(indent + "respond @cmddy_ip_blocked \"Forbidden\" 403\n")
+	}
+}
+
+// writeGeoIP emits the host's country filter (its own or the inherited global one).
+func (g *Generator) writeGeoIP(buf *strings.Builder, host *models.Host, indent string) {
+	gs, ts := g.threatSettings()
+	mode, countries := models.EffectiveGeoIP(host.GeoIPMode, host.GeoIPCountries, gs)
+	if mode == "" {
+		return
+	}
+	switch {
+	case g.feat().GeoIP:
+		g.writeGeoIPBlock(buf, mode, countries, ts.GeoIPResponse, indent)
+	case mode == "whitelist":
+		// An allow-list that cannot be checked must not let everyone in.
+		g.noteMissing("geoip", hostLabel(host))
+		buf.WriteString(indent + "# WARNING: GeoIP allow-list cannot be checked (this Caddy build lacks caddy-maxmind-geolocation): LAN only\n")
+		buf.WriteString(indent + "@cmddy_geoblock not remote_ip private_ranges\n")
+		buf.WriteString(indent + "log_append @cmddy_geoblock <cmddy_block geoip\n")
+		buf.WriteString(indent + denyDirective(models.BlockResponse(ts.GeoIPResponse, "403"), "@cmddy_geoblock") + "\n")
+	default:
+		g.noteMissing("geoip", hostLabel(host))
+		buf.WriteString(indent + "# WARNING: GeoIP block-list skipped: this Caddy build lacks caddy-maxmind-geolocation\n")
 	}
 }
 
