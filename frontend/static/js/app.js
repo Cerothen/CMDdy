@@ -7991,6 +7991,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   const REQ_OUTCOMES = [['', 'All outcomes'], ['permitted', 'Permitted'], ['blocked', 'Blocked (any)'], ['auth', 'Sign-in required'], ['errors', 'Errors (4xx/5xx)'], ['outage', 'Backend down page'],
     ...Object.keys(REQ_CATS).filter((c) => c.startsWith('blocked_')).map((c) => [c, reqCatLabel(c)])];
 
+  // The Outcome select, plus the current value when it is a pick of several outcomes.
+  function outcomeOptions(cur) {
+    const opts = REQ_OUTCOMES.map(([k, l]) => opt(k, l, cur)).join('');
+    return cur && !REQ_OUTCOMES.some(([k]) => k === cur) ? opts + opt(cur, cur.includes(',') ? `${cur.split(',').length} outcomes` : reqCatLabel(cur), cur) : opts;
+  }
+
   function reqQuery(f, extra = {}) {
     const q = new window.URLSearchParams();
     const now = Date.now();
@@ -8002,7 +8008,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (f.outcome === 'blocked') q.set('blocked', '1');
     else if (f.outcome === 'errors') q.set('cat', 'client_error,server_error');
     else if (f.outcome) q.set('cat', f.outcome);
-    for (const k of ['status', 'method', 'ip', 'country', 'path', 'user', 'q', 'min_ms', 'sort']) if (f[k]) q.set(k, f[k]);
+    for (const k of ['status', 'method', 'ip', 'country', 'path', 'user', 'hostname', 'q', 'min_ms', 'sort']) if (f[k]) q.set(k, f[k]);
     for (const [k, v] of Object.entries(extra)) q.set(k, String(v));
     return q.toString();
   }
@@ -8012,7 +8018,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const hosts = await API.get('/api/hosts').catch(() => []);
     const httpHosts = (hosts || []).filter((h) => h.type !== 'l4');
     const saved = (() => { try { return JSON.parse(localStorage.getItem('cmddy_req_filter') || '{}'); } catch { return {}; } })();
-    const f = { range: '86400', host: '', outcome: '', status: '', method: '', ip: '', country: '', path: '', user: '', q: '', min_ms: '', sort: '', from: '', to: '', ...saved };
+    const f = { range: '86400', host: '', outcome: '', status: '', method: '', ip: '', country: '', path: '', user: '', hostname: '', q: '', min_ms: '', sort: '', from: '', to: '', ...saved };
     if (state.subRoute && /^\d+$/.test(state.subRoute)) f.host = state.subRoute;
     let offset = 0;
     const limit = 100;
@@ -8023,7 +8029,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group rf-custom ${f.range === 'custom' ? '' : 'hidden'}"><label>From</label><input type="datetime-local" id="rf-from" value="${esc(f.from)}"></div>
           <div class="form-group rf-custom ${f.range === 'custom' ? '' : 'hidden'}"><label>To</label><input type="datetime-local" id="rf-to" value="${esc(f.to)}"></div>
           <div class="form-group"><label>Host</label><select id="rf-host" data-search>${opt('', 'All hosts', f.host)}${httpHosts.map((h) => opt(h.id, h.name, f.host)).join('')}</select></div>
-          <div class="form-group"><label>Outcome</label><select id="rf-outcome">${REQ_OUTCOMES.map(([k, l]) => opt(k, l, f.outcome)).join('')}</select></div>
+          <div class="form-group"><label>Hostname</label><input type="text" id="rf-hostname" value="${esc(f.hostname)}" placeholder="app.example.com, ..."></div>
+          <div class="form-group"><label>Outcome</label><select id="rf-outcome">${outcomeOptions(f.outcome)}</select></div>
           <div class="form-group"><label>Status</label><input type="text" id="rf-status" class="input-xs" value="${esc(f.status)}" placeholder="404, 5xx, 400-499"></div>
           <div class="form-group"><label>Method</label><select id="rf-method">${['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => opt(m, m || 'Any', f.method)).join('')}</select></div>
           <div class="form-group"><label>Client IP</label><input type="text" id="rf-ip" value="${esc(f.ip)}" placeholder="1.2.3.4 or 10.0.0.0/8"></div>
@@ -8042,7 +8049,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="card"><div id="rq-table"><p class="muted">Loading...</p></div></div>`;
     const $f = (id) => document.getElementById(id);
     const read = () => {
-      Object.assign(f, { range: $f('rf-range').value, from: $f('rf-from').value, to: $f('rf-to').value, host: $f('rf-host').value, outcome: $f('rf-outcome').value,
+      Object.assign(f, { range: $f('rf-range').value, from: $f('rf-from').value, to: $f('rf-to').value, host: $f('rf-host').value, hostname: $f('rf-hostname').value.trim(), outcome: $f('rf-outcome').value,
         status: $f('rf-status').value.trim(), method: $f('rf-method').value, ip: $f('rf-ip').value.trim(), country: $f('rf-country').value.trim().toUpperCase(),
         path: $f('rf-path').value.trim(), user: $f('rf-user').value.trim(), min_ms: $f('rf-minms').value, q: $f('rf-q').value.trim(), sort: $f('rf-sort').value });
       localStorage.setItem('cmddy_req_filter', JSON.stringify(f));
@@ -8050,6 +8057,60 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const setExport = () => {
       $f('rf-csv').href = `/api/requests/export?${reqQuery(f)}`;
       $f('rf-json').href = `/api/requests/export?${reqQuery(f, { format: 'json' })}`;
+    };
+    let tops = {};
+    const topLabel = (k, v) => (k === 'outcome' ? reqCatLabel(v) : v);
+    // applyPick filters on one or more values from a top list (comma-separated: any of them).
+    const applyPick = (k, vals) => {
+      const v = vals.join(', ');
+      if (k === 'outcome') {
+        const sel = $f('rf-outcome');
+        const joined = vals.join(',');
+        if (![...sel.options].some((o) => o.value === joined)) sel.insertAdjacentHTML('beforeend', opt(joined, vals.length === 1 ? reqCatLabel(joined) : `${vals.length} outcomes`, joined));
+        sel.value = joined;
+      } else if (k === 'hostname') {
+        const h = vals.length === 1 ? httpHosts.find((x) => (x.hostnames || '').toLowerCase().split(/[\s,]+/).includes(vals[0])) : null;
+        if (h) { $f('rf-host').value = String(h.id); $f('rf-hostname').value = ''; } else $f('rf-hostname').value = v;
+      } else $f(`rf-${k}`).value = v;
+      offset = 0;
+      read(); setExport(); loadAll();
+    };
+    const clearPick = (k) => {
+      if (k === 'outcome') $f('rf-outcome').value = '';
+      else $f(`rf-${k}`).value = '';
+      offset = 0;
+      read(); setExport(); loadAll();
+    };
+    const currentPick = (k) => {
+      const cur = k === 'outcome' ? f.outcome : f[k];
+      return new Set(String(cur || '').split(',').map((x) => x.trim()).filter(Boolean));
+    };
+    const openTopPicker = (k, title) => {
+      const list = (tops[k] || []).slice(0, 100);
+      const picked = currentPick(k);
+      const ov = openOverlay(`${esc(title)}: Top ${list.length}`, `<div class="rq-picker">
+          <input type="search" class="rq-picker-filter" placeholder="Filter..." aria-label="Filter the list">
+          <div class="table-wrap rq-picker-list"><table class="data-table compact" data-nofilter><thead><tr><th></th><th>${esc(title)}</th><th>Requests</th></tr></thead><tbody>
+            ${list.map((c) => `<tr data-text="${esc(String(topLabel(k, c.key)).toLowerCase())}"><td><input type="checkbox" class="rq-picker-cb" value="${esc(c.key)}" ${picked.has(String(c.key)) ? 'checked' : ''} aria-label="${esc(topLabel(k, c.key))}"></td>
+              <td class="${k === 'outcome' ? '' : 'mono'}">${esc(topLabel(k, c.key))}</td><td>${c.count.toLocaleString()}</td></tr>`).join('')}
+          </tbody></table></div></div>
+        <div class="modal-footer"><span class="muted small rq-picker-count"></span>
+          <button type="button" class="btn btn-secondary rq-picker-clear">Clear</button>
+          <button type="button" class="btn btn-primary rq-picker-apply">Filter</button></div>`, { large: true });
+      const cbs = () => [...ov.el.querySelectorAll('.rq-picker-cb')];
+      const count = () => { const n = cbs().filter((c) => c.checked).length; ov.el.querySelector('.rq-picker-count').textContent = n ? `${n} selected` : 'None selected'; };
+      cbs().forEach((c) => { c.onchange = count; });
+      count();
+      ov.el.querySelector('.rq-picker-filter').oninput = (e) => {
+        const t = e.target.value.trim().toLowerCase();
+        ov.el.querySelectorAll('.rq-picker-list tbody tr').forEach((tr) => tr.classList.toggle('hidden', Boolean(t) && !tr.dataset.text.includes(t)));
+      };
+      ov.el.querySelector('.rq-picker-clear').onclick = () => { cbs().forEach((c) => { c.checked = false; }); count(); };
+      ov.el.querySelector('.rq-picker-apply').onclick = () => {
+        const vals = cbs().filter((c) => c.checked).map((c) => c.value);
+        ov.close();
+        if (vals.length) applyPick(k, vals); else clearPick(k);
+      };
     };
     const loadSummary = async () => {
       const box = $f('rq-summary');
@@ -8066,7 +8127,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           { key: 'error', label: 'Errors', color: CH.warn, type: 'bar', stack: true },
           { key: 'blocked', label: 'Blocked', color: CH.crit, type: 'bar', stack: true },
         ];
-        const topList = (title, list, key, fmt) => `<div class="rq-top"><h4>${title}</h4>${(list || []).length ? `<ul>${list.map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}">${fmt ? fmt(c.key) : esc(c.key)}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
+        tops = { outcome: s.categories, hostname: s.hosts, ip: s.ips, path: s.paths, status: s.statuses, country: s.countries, user: s.users };
+        // Each list shows its top 5; the button beside the title picks one or more of the top 100.
+        const topList = (title, list, key, fmt) => `<div class="rq-top"><h4>${title}${(list || []).length ? ` <button type="button" class="btn btn-ghost btn-icon btn-sm rq-more" data-k="${key}" data-title="${esc(title)}" title="Choose from the top ${Math.min(list.length, 100)}" aria-label="Choose from the top ${Math.min(list.length, 100)}">&#9776;</button>` : ''}</h4>${(list || []).length ? `<ul>${list.slice(0, 5).map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}">${fmt ? fmt(c.key) : esc(c.key)}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
         box.innerHTML = `<div class="card">
           <div class="stat-tiles">
             <div class="stat-tile"><span class="muted small">Requests</span><strong>${Number(s.total).toLocaleString()}</strong></div>
@@ -8086,21 +8149,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             ${(s.users || []).length ? topList('Users', s.users, 'user') : ''}
           </div>` : ''}</div>`;
         if (s.total) bindTimeChart(box, 'rq-chart', buckets, res, series, (v) => Number(v).toLocaleString());
-        box.querySelectorAll('.rq-pick').forEach((b) => {
-          b.onclick = () => {
-            const k = b.dataset.k;
-            const v = b.dataset.v;
-            if (k === 'outcome') $f('rf-outcome').value = v;
-            else if (k === 'hostname') { const h = httpHosts.find((x) => (x.hostnames || '').toLowerCase().split(/[\s,]+/).includes(v)); if (h) $f('rf-host').value = String(h.id); else $f('rf-q').value = v; }
-            else if (k === 'ip') $f('rf-ip').value = v;
-            else if (k === 'path') $f('rf-path').value = v;
-            else if (k === 'status') $f('rf-status').value = v;
-            else if (k === 'country') $f('rf-country').value = v;
-            else if (k === 'user') $f('rf-user').value = v;
-            offset = 0;
-            read(); setExport(); loadAll();
-          };
-        });
+        box.querySelectorAll('.rq-pick').forEach((b) => { b.onclick = () => applyPick(b.dataset.k, [b.dataset.v]); });
+        box.querySelectorAll('.rq-more').forEach((b) => { b.onclick = () => openTopPicker(b.dataset.k, b.dataset.title); });
       } catch (e) { box.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; }
     };
     const loadTable = async () => {

@@ -70,6 +70,13 @@ func TestRecordClassifySearch(t *testing.T) {
 		{Filter{Text: "curl"}, 8},
 		{Filter{Categories: []string{"auth", "outage"}}, 2},
 		{Filter{HostIDs: []int64{8}}, 0},
+		// Comma-separated lists match any entry (the Requests page's multi-pick).
+		{Filter{Status: "401, 429"}, 2},
+		{Filter{IP: "203.0.113.5,198.51.100.0/24"}, 5},
+		{Filter{Path: "/ok,/rl"}, 2},
+		{Filter{Country: ","}, 8},
+		{Filter{Hostname: "app.example.com,other.example.com"}, 8},
+		{Filter{Hostname: "other.example.com"}, 0},
 	} {
 		if _, n, err := st.Search(c.f); err != nil || n != c.want {
 			t.Errorf("%+v: %d (%v), want %d", c.f, n, err, c.want)

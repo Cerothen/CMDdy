@@ -132,6 +132,10 @@ outcome (permitted, or blocked and by what). Blocked requests also record how th
 not a server error. Search it, chart it, and export CSV or JSONL. It is kept in its own database with a retention
 period you choose. Hosts and routes can choose what they record.
 
+The summary above the list shows the top 5 outcomes, hosts, client IPs, paths, statuses, countries and users.
+Click one to filter on it, or click &#9776; beside a list's title to pick one or more of its top 100. The Status,
+Client IP, Country, Path, User and Hostname filters take comma-separated lists: a request matches any entry.
+
 ![Request history](screenshots/request-history.png)
 
 ## Logs

@@ -108,7 +108,7 @@ func (h *Handler) SetRequestsDB(path string) error {
 func (h *Handler) requestFilter(r *http.Request) (reqlog.Filter, bool) {
 	q := r.URL.Query()
 	f := reqlog.Filter{Status: q.Get("status"), Method: q.Get("method"), IP: q.Get("ip"), Country: q.Get("country"),
-		Path: q.Get("path"), User: q.Get("user"), Text: q.Get("q"), Sort: q.Get("sort"), Blocked: q.Get("blocked") == "1"}
+		Path: q.Get("path"), User: q.Get("user"), Hostname: q.Get("hostname"), Text: q.Get("q"), Sort: q.Get("sort"), Blocked: q.Get("blocked") == "1"}
 	f.From, _ = strconv.ParseInt(q.Get("from"), 10, 64)
 	f.To, _ = strconv.ParseInt(q.Get("to"), 10, 64)
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))

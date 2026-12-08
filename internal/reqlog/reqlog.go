@@ -479,18 +479,21 @@ type Filter struct {
 	From, To   int64 // unix ms
 	HostIDs    []int64
 	Categories []string
-	Status     string // "404", "4xx", "500-599"
-	Method     string
-	IP         string // exact IP or CIDR
-	Country    string
-	Path       string // substring, or prefix with trailing *
-	User       string
-	Text       string // anywhere: path, query, user agent, referer, reason, upstream
-	MinMs      float64
-	Blocked    bool // only blocked categories
-	Limit      int
-	Offset     int
-	Sort       string // ts, -ts, duration, -duration, status
+	// Status, IP, Country, Path, User and Hostname take a comma-separated list: a row
+	// matches when any entry matches.
+	Status   string // "404", "4xx", "500-599"
+	Method   string
+	IP       string // exact IP or CIDR
+	Country  string
+	Path     string // substring, or prefix with trailing *
+	User     string
+	Hostname string // exact requested hostname
+	Text     string // anywhere: path, query, user agent, referer, reason, upstream
+	MinMs    float64
+	Blocked  bool // only blocked categories
+	Limit    int
+	Offset   int
+	Sort     string // ts, -ts, duration, -duration, status
 }
 
 func (f Filter) where() (string, []interface{}) {
@@ -521,7 +524,7 @@ func (f Filter) where() (string, []interface{}) {
 	if f.Blocked {
 		w = append(w, "category LIKE 'blocked_%'")
 	}
-	if st := strings.TrimSpace(f.Status); st != "" {
+	w, a = anyOf(w, a, f.Status, func(st string) (string, []interface{}) {
 		var lo, hi int
 		switch {
 		case len(st) == 3 && strings.HasSuffix(strings.ToLower(st), "xx"):
@@ -533,36 +536,33 @@ func (f Filter) where() (string, []interface{}) {
 			_, _ = fmt.Sscanf(st, "%d", &lo)
 			hi = lo
 		}
-		w, a = append(w, "status BETWEEN ? AND ?"), append(a, lo, hi)
-	}
+		return "status BETWEEN ? AND ?", []interface{}{lo, hi}
+	})
 	if f.Method != "" {
 		w, a = append(w, "method = ?"), append(a, strings.ToUpper(f.Method))
 	}
-	if ip := strings.TrimSpace(f.IP); ip != "" {
+	w, a = anyOf(w, a, f.IP, func(ip string) (string, []interface{}) {
 		if strings.Contains(ip, "/") || strings.HasSuffix(ip, "*") {
 			// CIDR / prefix: match in Go after a cheap prefix filter.
 			p := strings.TrimSuffix(ip, "*")
 			if _, n, err := net.ParseCIDR(ip); err == nil {
 				p = commonPrefix(n)
 			}
-			w, a = append(w, "ip LIKE ?"), append(a, p+"%")
-		} else {
-			w, a = append(w, "ip = ?"), append(a, ip)
+			return "ip LIKE ?", []interface{}{p + "%"}
 		}
-	}
-	if f.Country != "" {
-		w, a = append(w, "country = ?"), append(a, strings.ToUpper(f.Country))
-	}
-	if p := strings.TrimSpace(f.Path); p != "" {
+		return "ip = ?", []interface{}{ip}
+	})
+	w, a = anyOf(w, a, f.Country, func(c string) (string, []interface{}) { return "country = ?", []interface{}{strings.ToUpper(c)} })
+	w, a = anyOf(w, a, f.Path, func(p string) (string, []interface{}) {
 		if strings.HasSuffix(p, "*") {
-			w, a = append(w, "path LIKE ? ESCAPE '\\'"), append(a, likeEscape(strings.TrimSuffix(p, "*"))+"%")
-		} else {
-			w, a = append(w, "path LIKE ? ESCAPE '\\'"), append(a, "%"+likeEscape(p)+"%")
+			return "path LIKE ? ESCAPE '\\'", []interface{}{likeEscape(strings.TrimSuffix(p, "*")) + "%"}
 		}
-	}
-	if f.User != "" {
-		w, a = append(w, "user LIKE ? ESCAPE '\\'"), append(a, "%"+likeEscape(f.User)+"%")
-	}
+		return "path LIKE ? ESCAPE '\\'", []interface{}{"%" + likeEscape(p) + "%"}
+	})
+	w, a = anyOf(w, a, f.User, func(u string) (string, []interface{}) {
+		return "user LIKE ? ESCAPE '\\'", []interface{}{"%" + likeEscape(u) + "%"}
+	})
+	w, a = anyOf(w, a, f.Hostname, func(h string) (string, []interface{}) { return "host = ?", []interface{}{strings.ToLower(h)} })
 	if t := strings.TrimSpace(f.Text); t != "" {
 		x := "%" + likeEscape(t) + "%"
 		w = append(w, "(path LIKE ? ESCAPE '\\' OR query LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR referer LIKE ? ESCAPE '\\' OR reason LIKE ? ESCAPE '\\' OR upstream LIKE ? ESCAPE '\\' OR host LIKE ? ESCAPE '\\' OR ip LIKE ? ESCAPE '\\' OR user LIKE ? ESCAPE '\\')")
@@ -577,6 +577,24 @@ func (f Filter) where() (string, []interface{}) {
 		return "", a
 	}
 	return " WHERE " + strings.Join(w, " AND "), a
+}
+
+// anyOf adds one condition for a comma-separated list: the entries' conditions joined by OR.
+func anyOf(w []string, a []interface{}, list string, cond func(string) (string, []interface{})) ([]string, []interface{}) {
+	var parts []string
+	for _, v := range strings.Split(list, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			c, args := cond(v)
+			parts, a = append(parts, c), append(a, args...)
+		}
+	}
+	switch len(parts) {
+	case 0:
+		return w, a
+	case 1:
+		return append(w, parts[0]), a
+	}
+	return append(w, "("+strings.Join(parts, " OR ")+")"), a
 }
 
 func likeEscape(s string) string {
@@ -606,18 +624,37 @@ func scan(rows *sql.Rows) (Entry, error) {
 	return e, err
 }
 
+// ipFilter is the exact check for CIDR entries of the IP filter (SQL only narrows them by
+// prefix). nil when no entry is a CIDR range.
 func ipFilter(f Filter) func(string) bool {
-	ip := strings.TrimSpace(f.IP)
-	if !strings.Contains(ip, "/") {
-		return nil
+	var nets []*net.IPNet
+	var others []string
+	for _, ip := range strings.Split(f.IP, ",") {
+		if ip = strings.TrimSpace(ip); ip == "" {
+			continue
+		}
+		if _, n, err := net.ParseCIDR(ip); err == nil {
+			nets = append(nets, n)
+		} else {
+			others = append(others, ip)
+		}
 	}
-	_, n, err := net.ParseCIDR(ip)
-	if err != nil {
+	if len(nets) == 0 {
 		return nil
 	}
 	return func(s string) bool {
+		for _, o := range others {
+			if s == o || (strings.HasSuffix(o, "*") && strings.HasPrefix(s, strings.TrimSuffix(o, "*"))) {
+				return true
+			}
+		}
 		p := net.ParseIP(s)
-		return p != nil && n.Contains(p)
+		for _, n := range nets {
+			if p != nil && n.Contains(p) {
+				return true
+			}
+		}
+		return false
 	}
 }
 
@@ -789,6 +826,9 @@ func (s *Store) top(where string, args []interface{}, col string, n int) []Count
 	return out
 }
 
+// SummaryTop is how many entries each top list of a summary holds.
+const SummaryTop = 100
+
 // Summarize counts the rows a filter matches (the IP filter is applied as a prefix here).
 func (s *Store) Summarize(f Filter) (*Summary, error) {
 	_ = s.Flush()
@@ -805,13 +845,14 @@ func (s *Store) Summarize(f Filter) (*Summary, error) {
 		}
 		_ = s.db.QueryRow(`SELECT duration_ms FROM requests`+where+` ORDER BY duration_ms LIMIT 1 OFFSET ?`, append(append([]interface{}{}, args...), off)...).Scan(&sum.P95Ms)
 	}
-	sum.Categories = s.top(where, args, "category", 20)
-	sum.Hosts = s.top(where, args, "host", 10)
-	sum.IPs = s.top(where, args, "ip", 10)
-	sum.Paths = s.top(where, args, "path", 10)
-	sum.Countries = s.top(where, args, "country", 10)
-	sum.Statuses = s.top(where, args, "status", 12)
-	sum.Users = s.top(where, args, "user", 10)
+	// The page shows the first few of each list and lets you pick from all of them.
+	sum.Categories = s.top(where, args, "category", SummaryTop)
+	sum.Hosts = s.top(where, args, "host", SummaryTop)
+	sum.IPs = s.top(where, args, "ip", SummaryTop)
+	sum.Paths = s.top(where, args, "path", SummaryTop)
+	sum.Countries = s.top(where, args, "country", SummaryTop)
+	sum.Statuses = s.top(where, args, "status", SummaryTop)
+	sum.Users = s.top(where, args, "user", SummaryTop)
 
 	from, to := f.From, f.To
 	if to <= 0 {
