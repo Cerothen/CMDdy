@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.08.2251] - 2026-12-08
+
 ### Added
 - fail2ban scanner detection: bans clients that request probe paths (.env, .git, phpinfo, cloud keys), sweep missing paths, or hit unknown hostnames, IPs and ports. Configurable on Threat Blocking > fail2ban.
 - Custom error pages (Server Settings > Unknown hosts & error pages): built-in page, own HTML or redirect for 401, 403, 404, 429, 500, 502, 503 and 504, a built-in unknown-host page, page variables such as {{host}} and {{client_ip}}, and a Preview on every card.
@@ -24,6 +26,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Removed
 - Live log cards on the Caddy and SSH Tunnel settings tabs.
 - The global "When to Notify" card: events and thresholds are now set per channel (existing channels keep the old global values).
+
+### Fixed
+- gorilla/websocket updated for GO-2026-6278.
 
 ## [2026.12.07.0755] - 2026-12-07
 
