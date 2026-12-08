@@ -335,7 +335,30 @@ Wildcards|Jokers|Wildcards|Wildcard|Comodines|通配符|ワイルドカード|�
 Storage|Stockage|Speicher|Archiviazione|Almacenamiento|存储|ストレージ|저장소|Хранилище|Magazyn|Opslag|स्टोरेज
 Local CA|AC locale|Lokale CA|CA locale|CA local|本地 CA|ローカル CA|로컬 CA|Локальный ЦС|Lokalny urząd CA|Lokale CA|स्थानीय CA
 ACME & DNS-01|ACME et DNS-01|ACME & DNS-01|ACME e DNS-01|ACME y DNS-01|ACME 与 DNS-01|ACME と DNS-01|ACME 및 DNS-01|ACME и DNS-01|ACME i DNS-01|ACME & DNS-01|ACME और DNS-01
-HTTPS & Unknown Hosts|HTTPS et hôtes inconnus|HTTPS & unbekannte Hosts|HTTPS e host sconosciuti|HTTPS y hosts desconocidos|HTTPS 与未知主机|HTTPS と不明なホスト|HTTPS 및 알 수 없는 호스트|HTTPS и неизвестные хосты|HTTPS i nieznane hosty|HTTPS & onbekende hosts|HTTPS और अज्ञात होस्ट
+Unknown Hosts & Error Pages|Hôtes inconnus et pages d'erreur|Unbekannte Hosts & Fehlerseiten|Host sconosciuti e pagine di errore|Hosts desconocidos y páginas de error|未知主机与错误页面|不明なホストとエラーページ|알 수 없는 호스트 및 오류 페이지|Неизвестные хосты и страницы ошибок|Nieznane hosty i strony błędów|Onbekende hosts & foutpagina's|अज्ञात होस्ट और त्रुटि पृष्ठ
+Server Settings|Paramètres du serveur|Servereinstellungen|Impostazioni del server|Ajustes del servidor|服务器设置|サーバー設定|서버 설정|Настройки сервера|Ustawienia serwera|Serverinstellingen|सर्वर सेटिंग्स
+CMDdy Settings|Paramètres de CMDdy|CMDdy-Einstellungen|Impostazioni di CMDdy|Ajustes de CMDdy|CMDdy 设置|CMDdy の設定|CMDdy 설정|Настройки CMDdy|Ustawienia CMDdy|CMDdy-instellingen|CMDdy सेटिंग्स
+Page Variables|Variables de page|Seitenvariablen|Variabili della pagina|Variables de página|页面变量|ページ変数|페이지 변수|Переменные страницы|Zmienne strony|Paginavariabelen|पृष्ठ चर
+Start & Restart|Démarrage et redémarrage|Start & Neustart|Avvio e riavvio|Inicio y reinicio|启动与重启|起動と再起動|시작 및 재시작|Запуск и перезапуск|Uruchamianie i restart|Starten & herstarten|शुरू और पुनः आरंभ
+Logging|Journalisation|Protokollierung|Registrazione|Registro|日志|ログ記録|로깅|Журналирование|Logowanie|Logboek|लॉगिंग
+Review|Vérification|Prüfung|Revisione|Revisión|审阅|確認|검토|Проверка|Przegląd|Controle|समीक्षा
+Trusted Addresses|Adresses de confiance|Vertrauenswürdige Adressen|Indirizzi attendibili|Direcciones de confianza|受信任的地址|信頼するアドレス|신뢰할 수 있는 주소|Доверенные адреса|Zaufane adresy|Vertrouwde adressen|विश्वसनीय पते
+Publishing|Publication|Veröffentlichung|Pubblicazione|Publicación|发布|公開|게시|Публикация|Publikowanie|Publicatie|प्रकाशन
+Content|Contenu|Inhalt|Contenuto|Contenido|内容|コンテンツ|콘텐츠|Содержимое|Treść|Inhoud|सामग्री
+Appearance|Apparence|Darstellung|Aspetto|Apariencia|外观|外観|모양|Оформление|Wygląd|Weergave|रूप
+Services Shown|Services affichés|Angezeigte Dienste|Servizi mostrati|Servicios mostrados|显示的服务|表示するサービス|표시되는 서비스|Отображаемые сервисы|Wyświetlane usługi|Getoonde diensten|दिखाई जाने वाली सेवाएँ
+Theme|Thème|Design|Tema|Tema|主题|テーマ|테마|Тема|Motyw|Thema|थीम
+Accent Colour|Couleur d'accent|Akzentfarbe|Colore di accento|Color de acento|强调色|アクセントカラー|강조 색상|Акцентный цвет|Kolor akcentu|Accentkleur|एक्सेंट रंग
+Reload Every|Recharger toutes les|Neu laden alle|Ricarica ogni|Recargar cada|重新加载间隔|再読み込み間隔|새로 고침 간격|Перезагружать каждые|Odświeżaj co|Herladen elke|हर इतने में रीलोड करें
+Logo URL|URL du logo|Logo-URL|URL del logo|URL del logotipo|Logo URL|ロゴの URL|로고 URL|URL логотипа|URL logo|Logo-URL|लोगो URL
+Custom CSS|CSS personnalisé|Eigenes CSS|CSS personalizzato|CSS personalizado|自定义 CSS|カスタム CSS|사용자 지정 CSS|Свой CSS|Własny CSS|Eigen CSS|कस्टम CSS
+Footer Text|Texte de pied de page|Fußzeilentext|Testo del piè di pagina|Texto del pie de página|页脚文本|フッターのテキスト|바닥글 텍스트|Текст нижнего колонтитула|Tekst stopki|Voettekst|फ़ुटर टेक्स्ट
+Show Last Updated Time|Afficher l'heure de mise à jour|Zeit der letzten Aktualisierung anzeigen|Mostra l'ora dell'ultimo aggiornamento|Mostrar la hora de actualización|显示最后更新时间|最終更新時刻を表示|마지막 업데이트 시간 표시|Показывать время обновления|Pokaż czas ostatniej aktualizacji|Tijd van laatste update tonen|अंतिम अपडेट समय दिखाएँ
+Preview|Aperçu|Vorschau|Anteprima|Vista previa|预览|プレビュー|미리 보기|Предпросмотр|Podgląd|Voorbeeld|पूर्वावलोकन
+Page|Page|Seite|Pagina|Página|页面|ページ|페이지|Страница|Strona|Pagina|पृष्ठ
+Custom HTML|HTML personnalisé|Eigenes HTML|HTML personalizzato|HTML personalizado|自定义 HTML|カスタム HTML|사용자 지정 HTML|Свой HTML|Własny HTML|Eigen HTML|कस्टम HTML
+Redirect Destination|Destination de la redirection|Umleitungsziel|Destinazione del reindirizzamento|Destino de la redirección|重定向目标|リダイレクト先|리디렉션 대상|Адрес перенаправления|Cel przekierowania|Doel van de omleiding|रीडायरेक्ट गंतव्य
+Built-in page|Page intégrée|Integrierte Seite|Pagina integrata|Página integrada|内置页面|組み込みページ|기본 제공 페이지|Встроенная страница|Wbudowana strona|Ingebouwde pagina|अंतर्निहित पृष्ठ
 fail2ban Rules|Règles fail2ban|fail2ban-Regeln|Regole fail2ban|Reglas de fail2ban|fail2ban 规则|fail2ban ルール|fail2ban 규칙|Правила fail2ban|Reguły fail2ban|fail2ban-regels|fail2ban नियम
 CrowdSec Connection|Connexion CrowdSec|CrowdSec-Verbindung|Connessione CrowdSec|Conexión con CrowdSec|CrowdSec 连接|CrowdSec 接続|CrowdSec 연결|Подключение к CrowdSec|Połączenie z CrowdSec|CrowdSec-verbinding|CrowdSec कनेक्शन
 Certificates in Use|Certificats utilisés|Verwendete Zertifikate|Certificati in uso|Certificados en uso|正在使用的证书|使用中の証明書|사용 중인 인증서|Используемые сертификаты|Używane certyfikaty|Certificaten in gebruik|उपयोग में प्रमाणपत्र
