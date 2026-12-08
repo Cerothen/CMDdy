@@ -8,9 +8,17 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Added
 - fail2ban scanner detection: bans clients that request probe paths (.env, .git, phpinfo, cloud keys), sweep missing paths, or hit unknown hostnames, IPs and ports. Configurable on Threat Blocking > fail2ban.
+- Custom error pages (Server Settings > Unknown hosts & error pages): built-in page, own HTML or redirect for 401, 403, 404 and 429, a built-in unknown-host page, page variables such as {{host}} and {{client_ip}}, and a Preview on every card.
+- Status page appearance: theme, accent colour, logo, footer, reload interval, custom CSS, and a Preview of unsaved changes.
 
 ### Changed
 - Blocking rules run from the hardest response to the softest: abort, then 403/404, then 429 rate limits (also in "Why was this blocked?").
+- Settings split into Server Settings (Caddy, SSH tunnel, unknown hosts & error pages) and CMDdy Settings (updates, Web UI, SSO, history); old links still work.
+- Caddy settings grouped into titled sections; HTTPS upgrade moved into Listening Ports; status page tab uses Card > Section > Option.
+- SSH Tunnel card shows status light, process ID and Tunnel stats at the top right; its log and statistics cards are gone (Logs page and dashboard widgets have them).
+
+### Removed
+- Live log cards on the Caddy and SSH Tunnel settings tabs.
 
 ## [2026.12.07.0755] - 2026-12-07
 

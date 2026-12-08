@@ -10,7 +10,7 @@ test('headers, sections, tabs and field labels use Proper Case', async ({ page }
   const errors = watchErrors(page);
   await signIn(page);
   const bad = [];
-  for (const r of ['settings/caddy', 'settings/tunnel', 'monitoring/health', 'monitoring/stats', 'certs/acme', 'certs/certs', 'threats/geoip', 'access', 'build']) {
+  for (const r of ['settings/caddy', 'settings/tunnel', 'settings/errors', 'monitoring/status', 'monitoring/health', 'monitoring/stats', 'certs/acme', 'certs/certs', 'threats/geoip', 'access', 'build']) {
     await page.goto(`/#/${r}`);
     await expect(page.locator('#main-content')).not.toBeEmpty();
     await page.waitForTimeout(600);
