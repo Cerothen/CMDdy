@@ -11,9 +11,9 @@ import (
 )
 
 func TestUseErrorPagesOnlyConvertsCustomisedCodes(t *testing.T) {
-	site := "\trespond @cmddy_ip_blocked \"Forbidden\" 403\n\t\trespond \"Unauthorized\" 401\n\trespond \"hi\" 200\n\trespond @x \"Not Found\" 404"
+	site := "\trespond @cmddy_ip_blocked \"Forbidden\" 403\n\t\trespond \"Unauthorized\" 401\n\trespond \"hi\" 200\n\trespond @x \"Not Found\" 404\n\trespond  \"Forbidden\" 403"
 	out := useErrorPages(site, []models.ErrorPage{{Code: "403", Mode: "page"}, {Code: "404", Mode: "html"}})
-	want := "\terror @cmddy_ip_blocked \"Forbidden\" 403\n\t\trespond \"Unauthorized\" 401\n\trespond \"hi\" 200\n\terror @x \"Not Found\" 404"
+	want := "\terror @cmddy_ip_blocked \"Forbidden\" 403\n\t\trespond \"Unauthorized\" 401\n\trespond \"hi\" 200\n\terror @x \"Not Found\" 404\n\terror \"Forbidden\" 403"
 	if out != want {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}
