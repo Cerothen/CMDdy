@@ -9,6 +9,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Added
 - fail2ban scanner detection: bans clients that request probe paths (.env, .git, phpinfo, cloud keys), sweep missing paths, or hit unknown hostnames, IPs and ports. Configurable on Threat Blocking > fail2ban.
 
+### Changed
+- Blocking rules run from the hardest response to the softest: abort, then 403/404, then 429 rate limits (also in "Why was this blocked?").
+
 ## [2026.12.07.0755] - 2026-12-07
 
 ### Added

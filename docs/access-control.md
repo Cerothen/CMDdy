@@ -9,9 +9,13 @@ and **Rate limits**. A tab whose plugin is missing shows a marker, and its secti
 
 ## Order of evaluation
 
-Inside a host block, CMDdy writes access rules **before** any handler: first fail2ban bans and CrowdSec,
-then LAN only and IP rules, then country filters, then sign-in (basic auth, forward auth or caddy-security).
-Routes and the main handler come after. A request that fails an earlier rule never reaches a later one. Open
+Inside a host block, CMDdy writes access rules **before** any handler, ordered by how hard they block:
+rules that close the connection (**abort**) first, then rules that answer **403/404**, then **rate limits
+(429)**. So a GeoIP filter set to abort runs before an access list that answers 403. Within each group the
+order is fail2ban, CrowdSec, GeoIP, LAN only, client IP rules, IP access list, then the web application
+firewall (it inspects the whole request, so it runs after the cheaper address checks). The maintenance and
+down pages and sign-in (basic auth, forward auth or caddy-security) come next; routes and the main handler
+come after. A route with its own access control keeps the same order. A request that fails an earlier rule never reaches a later one. Open
 **Advanced (Code) → Show where each line comes from** on a host to see the exact order for that host.
 
 ## LAN only
@@ -115,8 +119,8 @@ and distributed rate limiting).
 
 A tester on the Dashboard (widget, by hostname), the Threat Blocking page's **Overview** tab and the
 **Request history** detail popup. Enter an IP, path, method and country and
-CMDdy walks the host's rules in the order Caddy runs them: web firewall, fail2ban, CrowdSec, LAN and IP
-rules, GeoIP, access list, rate limits, maintenance and down pages, sign-in (the route's own rules when it
+CMDdy walks the host's rules in the order Caddy runs them: the blocking rules as described under
+[Order of evaluation](#order-of-evaluation), then maintenance and down pages, sign-in (the route's own rules when it
 overrides the host), the route, backend health and finally the backend's own answer.
 
 - The firewall step reads the Coraza events Caddy already logged (rule ids, score); CMDdy doesn't run the
