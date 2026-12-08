@@ -59,7 +59,7 @@ xcaddy, the Go toolchain, GeoIP databases) is not included in the download; see 
 | github.com/google/go-querystring | v1.1.0 |
 | github.com/google/go-tpm | v0.9.8 |
 | github.com/google/uuid | v1.6.0 |
-| github.com/gorilla/websocket | v1.5.3 |
+| github.com/gorilla/websocket | v1.5.4-0.20250319132907-e064f32e3674 |
 | github.com/gregdel/pushover | v1.4.0 |
 | github.com/jonboulle/clockwork | v0.5.0 |
 | github.com/jordan-wright/email | v4.0.1-0.20210109023952-943e75fe5223+incompatible |
@@ -5397,7 +5397,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ---
 
-## github.com/gorilla/websocket v1.5.3
+## github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 
 ### LICENSE
 
