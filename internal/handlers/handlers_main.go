@@ -349,7 +349,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("PUT /api/settings", editorMw(h.handleSaveSettings))
 	mux.Handle("GET /api/settings/error-pages", authed(h.handleGetErrorPages))
 	mux.Handle("PUT /api/settings/error-pages", editorMw(h.handleSaveErrorPages))
-	mux.Handle("POST /api/settings/error-pages/preview", authed(h.handleErrorPagePreview))
+	mux.Handle("POST /api/settings/error-pages/preview", editorMw(h.handleErrorPagePreview))
 	mux.Handle("GET /api/site-list", authMw(http.HandlerFunc(h.handleGetSiteList)))
 	mux.Handle("PUT /api/settings/site-list", editorMw(h.handleSaveSiteList))
 

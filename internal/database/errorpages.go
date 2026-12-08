@@ -51,6 +51,9 @@ func (db *DB) SaveErrorPages(pages []models.ErrorPage) error {
 	}
 	defer tx.Rollback()
 	for _, p := range pages {
+		if p.Mode == "" {
+			p.Mode = "default"
+		}
 		if _, err := tx.Exec(`INSERT INTO error_pages (code, mode, title, message, html, redirect_url) VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT(code) DO UPDATE SET mode=excluded.mode, title=excluded.title, message=excluded.message, html=excluded.html, redirect_url=excluded.redirect_url`,
 			p.Code, p.Mode, p.Title, p.Message, p.HTML, p.RedirectURL); err != nil {

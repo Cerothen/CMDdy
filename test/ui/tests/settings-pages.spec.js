@@ -79,7 +79,8 @@ test('Monitoring > Status Page: Card > Section > Option layout, appearance setti
   await page.goto('/#/monitoring/status');
   const card = page.locator('#sp-card');
   await expect(card.locator('.card-header #sp-preview')).toBeVisible();
-  expect(await card.locator('legend').allTextContents()).toEqual(expect.arrayContaining(['Publishing', 'Content', 'Appearance', 'Services Shown']));
+  const legends = await card.locator('legend').evaluateAll((ls) => ls.map((l) => [...l.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('').trim()));
+  expect(legends).toEqual(expect.arrayContaining(['Publishing', 'Content', 'Appearance', 'Services Shown']));
   const loose = await card.evaluate((c) => [...c.querySelectorAll('input, select, textarea')]
     .filter((el) => !el.closest('fieldset.fieldset') && el.type !== 'hidden').map((el) => el.id));
   expect(loose).toEqual([]);
