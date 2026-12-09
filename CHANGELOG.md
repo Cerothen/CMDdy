@@ -6,6 +6,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Changed
+- Smaller generated Caddyfile: custom error pages, maintenance and backend-down page handlers, the web application firewall and a host's access rules inherited by several routes are written once as snippets and imported where they apply.
+
 ## [2026.12.09.0152] - 2026-12-09
 
 ### Added

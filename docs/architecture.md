@@ -61,6 +61,12 @@ The generator turns the database into a Caddyfile. Its design rules:
   every generated line.
 - **Order is explicit.** Hosts are written in list order. Inside a host, access control and authentication run
   before any handler, then routes, then the host's main handler.
+- **Repeated blocks are shared snippets.** Blocks that would otherwise be repeated in many hosts are defined
+  once at the top and imported where they apply: custom error pages (`cmddy_error_pages`), the 503 page handler
+  of maintenance and backend-down pages (`cmddy_page_503`), the web application firewall when the host adds no
+  exclusions or directives of its own (`cmddy_waf`), and a host's access rules when several of its routes
+  inherit them (`cmddy_h<id>_rules`, defined just before the host). An import is spliced in at its own place,
+  so the order of the checks is unchanged.
 - **Your own lines stay inside their block.** Custom Caddyfile lines added on a host's Advanced (Code) tab are
   checked so that they cannot close the block early or break out into the global options.
 - **Missing plugins never break Apply.** If a feature needs a plugin the running Caddy lacks, it is left out
