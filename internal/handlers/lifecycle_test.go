@@ -73,7 +73,7 @@ func TestAdminLifecycle(t *testing.T) {
 			t.Errorf("preview lacks the hostname: %s", body)
 		}
 	}
-	expect(t, mux, ck, "POST", fmt.Sprintf("/api/hosts/%d/maintenance", host), `{"enabled":true,"on":true}`, ok...)
+	expect(t, mux, ck, "POST", fmt.Sprintf("/api/hosts/%d/maintenance", host), `{"on":true}`, ok...)
 	dup := create(t, mux, ck, fmt.Sprintf("/api/hosts/%d/duplicate", host), `{}`)
 	if dup == host {
 		t.Fatal("duplicate kept the id")

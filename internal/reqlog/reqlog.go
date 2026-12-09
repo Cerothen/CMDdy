@@ -182,8 +182,11 @@ func classify(l *logLine, crowdsec bool) (string, string) {
 		}
 		return cat, reason
 	}
-	if l.LogEvent == "outage" {
+	switch l.LogEvent {
+	case "outage":
 		return "outage", "down page shown"
+	case "maintenance":
+		return "maintenance", "maintenance page shown"
 	}
 	switch {
 	case l.Status == 429:
@@ -800,6 +803,8 @@ func Group(cat string) string {
 		return "error"
 	case cat == "auth":
 		return "auth"
+	case cat == "maintenance":
+		return "maintenance"
 	}
 	return "permitted"
 }
@@ -877,7 +882,7 @@ func (s *Store) Summarize(f Filter) (*Summary, error) {
 	bms := bsec * 1000
 	start := from / bms * bms
 	for t := start; t <= to; t += bms {
-		sum.Buckets = append(sum.Buckets, Bucket{TS: t, ByGroup: map[string]int64{"permitted": 0, "auth": 0, "error": 0, "blocked": 0}})
+		sum.Buckets = append(sum.Buckets, Bucket{TS: t, ByGroup: map[string]int64{"permitted": 0, "auth": 0, "maintenance": 0, "error": 0, "blocked": 0}})
 	}
 	idx := map[int64]*Bucket{}
 	for i := range sum.Buckets {

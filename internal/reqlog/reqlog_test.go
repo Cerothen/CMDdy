@@ -189,3 +189,34 @@ func TestEarlyBlockFields(t *testing.T) {
 		}
 	}
 }
+
+// The maintenance page answers 503 on purpose: it gets its own outcome, not an error.
+func TestMaintenancePageNotAnError(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	st.Settings = models.DefaultRequestLogSettings
+	st.HostID = func(string) int64 { return 7 }
+	st.HandleLogLine(line(503, "/maint", "198.51.100.4", `,"cmddy_event":"maintenance"`))
+	rows, total, err := st.Search(Filter{})
+	if err != nil || total != 1 {
+		t.Fatalf("total %d (%v)", total, err)
+	}
+	if rows[0].Category != "maintenance" || rows[0].Reason != "maintenance page shown" {
+		t.Errorf("row %s/%q", rows[0].Category, rows[0].Reason)
+	}
+	if Group("maintenance") == "error" {
+		t.Error("maintenance grouped as an error")
+	}
+	sum, err := st.Summarize(Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range sum.Buckets {
+		if b.ByGroup["error"] != 0 {
+			t.Errorf("bucket %d counts %d errors", b.TS, b.ByGroup["error"])
+		}
+	}
+}

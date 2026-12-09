@@ -88,7 +88,9 @@ configuration doesn't contain its switch yet, **Reload Caddy automatically when 
 
 Per host: a **503** page with `Retry-After` and your message. It can be scheduled to start and end, and **bypass
 addresses** (for example your own IP or `private_ranges`) still reach the site. Backend-down alerts are muted
-while maintenance is on.
+while maintenance is on. Every web host's Caddyfile already holds the page, so switching maintenance on or off
+needs no reload. Maintenance answers are expected, so they are not counted as errors: request history files
+them under the **Maintenance page** outcome and host statistics count them with down-page requests.
 
 ## Notifications
 

@@ -11,11 +11,10 @@ import (
 // "down for maintenance" page (503) instead of the site, except from the bypass
 // addresses, and backend health alerts for the host are muted.
 //
-// Enabled adds the (file-switched) maintenance page to the host's Caddyfile block, so
-// turning maintenance on or off later needs no reload. On switches it on now; Start and
-// End (RFC 3339, optional) schedule a window.
+// Every web host's Caddyfile block holds the file-switched maintenance page, so turning
+// maintenance on or off needs no reload. On switches it on now; Start and End (RFC 3339,
+// optional) schedule a window.
 type HostMaintenance struct {
-	Enabled bool   `json:"enabled,omitempty"`
 	On      bool   `json:"on,omitempty"`
 	Start   string `json:"start,omitempty"`
 	End     string `json:"end,omitempty"`
@@ -44,9 +43,6 @@ func (m HostMaintenance) EndTime() (time.Time, bool) { return parseMaintTime(m.E
 
 // ActiveAt reports whether maintenance is in effect at t.
 func (m HostMaintenance) ActiveAt(t time.Time) bool {
-	if !m.Enabled {
-		return false
-	}
 	end, hasEnd := m.EndTime()
 	if hasEnd && !t.Before(end) {
 		return false
@@ -57,6 +53,11 @@ func (m HostMaintenance) ActiveAt(t time.Time) bool {
 	start, hasStart := m.StartTime()
 	return hasStart && !t.Before(start)
 }
+
+// MaintenanceLogMark is in the access log line of every request answered with the
+// maintenance page (log_append cmddy_event maintenance). Such answers are expected, so
+// they are not counted as errors.
+const MaintenanceLogMark = `"cmddy_event":"maintenance"`
 
 // MaintenanceDir is where the maintenance pages of active hosts are written.
 func MaintenanceDir(dataDir string) string { return filepath.Join(dataDir, "maintenance") }

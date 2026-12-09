@@ -1424,12 +1424,9 @@ func (g *Generator) writeDownPage(buf *strings.Builder, host *models.Host, inden
 }
 
 // writeMaintenancePage serves the maintenance page while CMDdy keeps
-// data/maintenance/host-<id>.html in place (no reload needed to switch it). Bypass
-// addresses still reach the site.
+// data/maintenance/host-<id>.html in place. Every web host has it, so switching
+// maintenance on or off never needs a reload. Bypass addresses still reach the site.
 func (g *Generator) writeMaintenancePage(buf *strings.Builder, host *models.Host, indent string) {
-	if !host.Maintenance.Enabled {
-		return
-	}
 	dir := models.MaintenanceDir(g.dataDir)
 	_ = os.MkdirAll(dir, 0o755)
 	file := models.MaintenanceFile(host.ID)

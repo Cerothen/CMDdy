@@ -31,7 +31,7 @@ func TestTOTPRFC6238(t *testing.T) {
 
 func TestMaintenanceWindow(t *testing.T) {
 	now := time.Now()
-	m := models.HostMaintenance{Enabled: true, Start: now.Add(-time.Hour).Format(time.RFC3339), End: now.Add(time.Hour).Format(time.RFC3339)}
+	m := models.HostMaintenance{Start: now.Add(-time.Hour).Format(time.RFC3339), End: now.Add(time.Hour).Format(time.RFC3339)}
 	if !m.ActiveAt(now) {
 		t.Error("inside window not active")
 	}
@@ -42,7 +42,7 @@ func TestMaintenanceWindow(t *testing.T) {
 		t.Error("before start active")
 	}
 	m2 := models.HostMaintenance{On: true, Bypass: "10.0.0.0/8\nprivate_ranges", Start: "2026-12-01T02:00"}
-	if err := normalizeMaintenance(&m2); err != nil || !m2.Enabled {
+	if err := normalizeMaintenance(&m2); err != nil || m2.Bypass != "10.0.0.0/8\nprivate_ranges" {
 		t.Fatalf("normalize: %v %+v", err, m2)
 	}
 	bad := models.HostMaintenance{Bypass: "not-an-ip"}

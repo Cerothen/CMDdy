@@ -106,14 +106,14 @@ func TestMaintenanceWindow(t *testing.T) {
 		m    HostMaintenance
 		want bool
 	}{
-		{"off", HostMaintenance{Enabled: false, On: true}, false},
-		{"on now", HostMaintenance{Enabled: true, On: true}, true},
-		{"on but ended", HostMaintenance{Enabled: true, On: true, End: "2026-06-01T11:00"}, false},
-		{"scheduled started", HostMaintenance{Enabled: true, Start: "2026-06-01T11:00", End: "2026-06-01T13:00"}, true},
-		{"scheduled later", HostMaintenance{Enabled: true, Start: "2026-06-01T13:00"}, false},
-		{"rfc3339", HostMaintenance{Enabled: true, Start: now.Add(-time.Minute).Format(time.RFC3339)}, true},
-		{"bad time", HostMaintenance{Enabled: true, Start: "soon"}, false},
-		{"no schedule", HostMaintenance{Enabled: true}, false},
+		{"off", HostMaintenance{}, false},
+		{"on now", HostMaintenance{On: true}, true},
+		{"on but ended", HostMaintenance{On: true, End: "2026-06-01T11:00"}, false},
+		{"scheduled started", HostMaintenance{Start: "2026-06-01T11:00", End: "2026-06-01T13:00"}, true},
+		{"scheduled later", HostMaintenance{Start: "2026-06-01T13:00"}, false},
+		{"rfc3339", HostMaintenance{Start: now.Add(-time.Minute).Format(time.RFC3339)}, true},
+		{"bad time", HostMaintenance{Start: "soon"}, false},
+		{"no schedule", HostMaintenance{}, false},
 	}
 	for _, c := range cases {
 		if got := c.m.ActiveAt(now); got != c.want {

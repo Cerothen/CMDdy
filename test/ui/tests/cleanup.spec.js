@@ -241,6 +241,8 @@ test('Settings > Web UI chooses what host items show, and nested routes can be l
     await expect(item.locator('.bulk-sel')).toBeVisible();
     await expect(item.locator('.btn-edit-host')).toBeVisible();
     await expect(item.locator('.site-notes')).toHaveCount(0);
+    // Hidden notes leave a badge that shows them on hover.
+    await expect(item.locator('.site-title .site-notes-badge')).toHaveAttribute('title', 'a note here');
     await expect(item.locator('.site-ports')).toHaveCount(0);
     await expect(item.locator('.site-stats')).toHaveCount(0);
     const routes = item.locator('.site-route');

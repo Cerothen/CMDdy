@@ -127,3 +127,33 @@ test('hosts sharing a hostname on a port get a CONFLICT badge naming the others'
   await api(page, 'DELETE', `/api/hosts/${b}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('host list: HTTPS badges show only exceptions, and the backend status filter narrows hosts', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const stamp = Date.now();
+  const secure = (await api(page, 'POST', '/api/hosts', { name: `hs-secure-${stamp}`, hostnames: `hs-secure-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80', force_https: true, hsts_enabled: true, health: { mode: 'off' } })).data.id;
+  const plain = (await api(page, 'POST', '/api/hosts', { name: `hs-plain-${stamp}`, hostnames: `hs-plain-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80', force_https: false, hsts_enabled: false, health: { mode: 'off' } })).data.id;
+  try {
+    await page.goto('/#/sites');
+    const card = (id) => page.locator(`.site-card[data-id="${id}"]`);
+    await expect(card(secure)).toBeVisible();
+    await expect(card(secure).locator('.site-title')).not.toContainText('HSTS');
+    await expect(card(secure).locator('.site-title')).not.toContainText('Force HTTPS');
+    await expect(card(plain).locator('.site-title')).toContainText('Not HSTS');
+
+    // Neither host has health checks: both are "Not Monitored", neither is "Up".
+    await page.fill('#sites-filter', `hs-`);
+    await page.selectOption('#sites-health', 'up');
+    await expect(card(secure)).toBeHidden();
+    await expect(card(plain)).toBeHidden();
+    await page.selectOption('#sites-health', 'none');
+    await expect(card(secure)).toBeVisible();
+    await expect(card(plain)).toBeVisible();
+    await page.click('#sites-clear-filters');
+    await expect(page.locator('#sites-health')).toHaveValue('');
+  } finally {
+    for (const id of [secure, plain]) await api(page, 'DELETE', `/api/hosts/${id}`);
+  }
+  expect(errors, errors.join('\n')).toEqual([]);
+});
