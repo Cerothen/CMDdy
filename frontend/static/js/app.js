@@ -2588,7 +2588,7 @@
       { k: 'localca', l: 'Local CA', help: 'docs/certificates-tls.md#local-ca', feat: 'certs', src: [{ page: 'certs', cards: ['certs-ca-card'] }] },
     ],
     threats: [
-      { k: 'overview', l: 'Overview', help: 'docs/threat-blocking.md', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-f2b-card', 'thr-watch-card', 'thr-test-card'] }] },
+      { k: 'overview', l: 'Overview', help: 'docs/threat-blocking.md', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-test-card', 'thr-watch-card', 'thr-f2b-card'] }] },
       { k: 'fail2ban', l: 'fail2ban', help: 'docs/threat-blocking.md#fail2ban', plugin: 'fail2ban', feat: 'threats', src: [{ settings: 'threats', cards: ['gs-threat-card', 'gs-scan-card'] }] },
       { k: 'crowdsec', l: 'CrowdSec', help: 'docs/threat-blocking.md#crowdsec', plugin: 'crowdsec', feat: 'threats', src: [{ page: 'threats', cards: ['thr-cs-card'] }, { settings: 'threats', cards: ['gs-cs-card'] }] },
       { k: 'waf', l: 'Web Firewall (WAF)', help: 'docs/threat-blocking.md#web-firewall-coraza-waf', plugin: 'waf', feat: 'threats', src: [{ page: 'threats', cards: ['thr-waf-card'] }] },
@@ -10200,20 +10200,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const tHosts = (await API.get('/api/hosts').catch(() => [])).filter((h) => h.type !== 'l4');
     main.innerHTML = `
       <div class="stats-grid" id="thr-tiles"></div>
-      <div class="card" id="thr-f2b-card">
-        <div class="card-header"><div><h3>fail2ban Bans ${needsBadge('fail2ban', f2bOk)}</h3>
-          <p class="muted">CMDdy watches Caddy's access logs and bans IPs that fail too often on hosts with fail2ban turned on. Rules and whitelists are on the <a href="#/threats/fail2ban">fail2ban tab</a> (and per host).</p></div>
-          <div class="btn-row"><button type="button" id="thr-refresh" class="btn btn-secondary btn-sm" disabled title="Turns on when the ban list changes">Refresh</button></div></div>
-        ${editable ? `<fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>${banFormHtml('thr-ban', [], undefined)}</fieldset>` : ''}
-        <div class="form-row" id="thr-ban-filters">
-          <div class="form-group"><label for="thr-f-status">Status</label><select id="thr-f-status">${[['active', 'Active'], ['ended', 'Lifted or Expired'], ['all', 'All']].map(([v, l]) => opt(v, l, 'active')).join('')}</select></div>
-          <div class="form-group"><label for="thr-f-host">Applies To</label><select id="thr-f-host" data-search>${opt('', 'Any', '')}${opt('0', 'All Hosts', '')}${tHosts.map((h) => opt(String(h.id), h.name, '')).join('')}</select></div>
-          <div class="form-group"><label for="thr-f-source">Source</label><select id="thr-f-source">${[['', 'Any'], ['auto', 'Failed Requests'], ['scanner', 'Scanner'], ['manual', 'Manual']].map(([v, l]) => opt(v, l, '')).join('')}</select></div>
-          <div class="form-group"><label for="thr-f-len">Ban Length</label><select id="thr-f-len">${[['', 'Any'], ['temp', 'Temporary'], ['perm', 'Permanent']].map(([v, l]) => opt(v, l, '')).join('')}</select></div>
-          <div class="form-group"><label for="thr-f-q">Search</label><input type="search" id="thr-f-q" placeholder="IP address or reason"></div>
-        </div>
-        <div id="thr-bans">${skeletonHtml('table', 4)}</div>
-      </div>
       <div class="card" id="thr-test-card">
         <div class="card-header"><div><h3>Why Was This Blocked?</h3>
           <p class="muted">Pick a host and enter a client IP (and optionally a path, method and country) to see, rule by rule in Caddy's order, whether the request gets through: firewall, bans, CrowdSec, IP and LAN rules, GeoIP, access lists, rate limits, maintenance and down pages, sign-in, routes and backend health. Uses the saved settings.</p></div></div>
@@ -10245,7 +10231,21 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div id="thr-cs-list"></div>
       </div>
       <div class="card" id="thr-waf-card"><p class="muted">Loading the firewall...</p></div>
-      <div class="card" id="thr-waf-events"><p class="muted">Loading firewall events...</p></div>`;
+      <div class="card" id="thr-waf-events"><p class="muted">Loading firewall events...</p></div>
+      <div class="card" id="thr-f2b-card">
+        <div class="card-header"><div><h3>fail2ban Bans ${needsBadge('fail2ban', f2bOk)}</h3>
+          <p class="muted">CMDdy watches Caddy's access logs and bans IPs that fail too often on hosts with fail2ban turned on. Rules and whitelists are on the <a href="#/threats/fail2ban">fail2ban tab</a> (and per host).</p></div>
+          <div class="btn-row"><button type="button" id="thr-refresh" class="btn btn-secondary btn-sm" disabled title="Turns on when the ban list changes">Refresh</button></div></div>
+        ${editable ? `<fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>${banFormHtml('thr-ban', [], undefined)}</fieldset>` : ''}
+        <div class="form-row" id="thr-ban-filters">
+          <div class="form-group"><label for="thr-f-status">Status</label><select id="thr-f-status">${[['active', 'Active'], ['ended', 'Lifted or Expired'], ['all', 'All']].map(([v, l]) => opt(v, l, 'active')).join('')}</select></div>
+          <div class="form-group"><label for="thr-f-host">Applies To</label><select id="thr-f-host" data-search>${opt('', 'Any', '')}${opt('0', 'All Hosts', '')}${tHosts.map((h) => opt(String(h.id), h.name, '')).join('')}</select></div>
+          <div class="form-group"><label for="thr-f-source">Source</label><select id="thr-f-source">${[['', 'Any'], ['auto', 'Failed Requests'], ['scanner', 'Scanner'], ['manual', 'Manual']].map(([v, l]) => opt(v, l, '')).join('')}</select></div>
+          <div class="form-group"><label for="thr-f-len">Ban Length</label><select id="thr-f-len">${[['', 'Any'], ['temp', 'Temporary'], ['perm', 'Permanent']].map(([v, l]) => opt(v, l, '')).join('')}</select></div>
+          <div class="form-group"><label for="thr-f-q">Search</label><input type="search" id="thr-f-q" placeholder="IP address or reason"></div>
+        </div>
+        <div id="thr-bans">${skeletonHtml('table', 4)}</div>
+      </div>`;
     loadWAFCard(canEditAll);
     loadWAFEvents();
     bindRequestTester(main, 'thr-t', () => Number((document.getElementById('thr-t-host') || {}).value) || 0);
