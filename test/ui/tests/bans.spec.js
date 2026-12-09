@@ -13,8 +13,8 @@ test('bans card lives on the Overview tab, not the fail2ban tab', async ({ page 
   const labels = await card.locator('#thr-ban-filters label').allTextContents();
   expect(labels.map((s) => s.trim())).toEqual(['Status', 'Applies To', 'Source', 'Ban Length', 'Search']);
   // It is the last card on the Overview.
-  const shown = await page.locator('#main-content > .card:not(.hidden)').evaluateAll((cs) => cs.map((c) => c.id));
-  expect(shown[shown.length - 1]).toBe('thr-f2b-card');
+  const last = await card.evaluate((c) => [...c.parentElement.children].filter((x) => x.classList.contains('card') && !x.classList.contains('hidden')).pop().id);
+  expect(last).toBe('thr-f2b-card');
 });
 
 test('bans table waits for Refresh, filters rows, and extends a ban', async ({ page }) => {
