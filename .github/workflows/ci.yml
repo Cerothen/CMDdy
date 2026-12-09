@@ -46,12 +46,19 @@ jobs:
       - name: go test
         # Linux runs the Caddy validation tests against the prebuilt test Caddy
         # and records per-package coverage for the job summary.
+        shell: bash
         run: |
+          # tee would hide go test's exit status: keep it, write the summary, then fail with it.
+          set +e
           go test -race -count=1 -covermode=atomic -coverpkg=./... -coverprofile=coverage.out ./... 2>&1 | tee test.log
+          status=${PIPESTATUS[0]}
+          set -e
+          [ -s coverage.out ] || exit "$status"
           # Per-package coverage from the merged profile (a block counts once, covered if any test hit it).
           { echo '### Coverage'; echo '```'
             awk 'NR>1 {split($1,f,":"); s[$1]=$2; if ($3>0) c[$1]=1} END {for (k in s) {split(k,f,":"); d=f[1]; sub(/\/[^\/]*$/,"",d); sub(/^github.com\/Cerothen\/CMDdy\/?/,"",d); if (d=="") d="(main)"; t[d]+=s[k]; T+=s[k]; if (k in c) {h[d]+=s[k]; H+=s[k]}} for (d in t) printf "%5.1f%%  %s\n", 100*h[d]/t[d], d; printf "%5.1f%%  TOTAL\n", 100*H/T}' coverage.out | sort -n
             echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
         env:
           CMDDY_TEST_CADDY_REQUIRED: "1"
         if: runner.os == 'Linux'
