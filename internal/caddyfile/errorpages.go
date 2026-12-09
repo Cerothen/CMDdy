@@ -1,6 +1,9 @@
 package caddyfile
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -25,6 +28,7 @@ func (g *Generator) activeErrorPages() []models.ErrorPage {
 			continue
 		}
 		if p.Mode != "default" {
+			p.Path = g.diskPageFile(p, p.Mode)
 			out = append(out, p)
 		}
 	}
@@ -82,6 +86,8 @@ func writeErrorPages(buf *strings.Builder, pages []models.ErrorPage, csAbort boo
 		buf.WriteString(in + "handle " + name + " {\n")
 		if p.Mode == "redirect" {
 			buf.WriteString(in2 + "redir " + quoteIfNeeded(p.RedirectURL) + " 302\n")
+		} else if p.Path != "" {
+			writeDiskPage(buf, in2, p.Path, p.Code)
 		} else {
 			writeTemplatedPage(buf, in2, errpages.ForCaddy(p, p.Mode), p.Code)
 		}
@@ -94,8 +100,80 @@ func (g *Generator) unknownHostPage(gs *models.GlobalSettings) models.ErrorPage 
 	p := models.ErrorPage{Code: models.ErrorPageUnknown, HTML: gs.UnknownHostHTML}
 	if stored, err := g.db.GetErrorPages(); err == nil {
 		if s, ok := stored[models.ErrorPageUnknown]; ok {
-			p.Title, p.Message = s.Title, s.Message
+			p.Title, p.Message, p.Path = s.Title, s.Message, s.Path
 		}
 	}
 	return errpages.Normalize(p)
+}
+
+// ErrorPageDir is the folder of the on-disk Custom HTML pages that have no path of their own.
+func (g *Generator) ErrorPageDir() string { return filepath.Join(g.dataDir, "error-pages") }
+
+// diskPageFile returns the file Caddy serves a Custom HTML page from, or "" when the page
+// is written into the Caddyfile (other modes, or pages stored in the Caddyfile). A missing
+// file is created from the page's HTML (its variables as template actions); an existing
+// one is never overwritten, so edits made on disk stay.
+func (g *Generator) diskPageFile(p models.ErrorPage, mode string) string {
+	if mode != "html" || g.db.GetErrorPageStorage() != models.ErrorPageStorageDisk {
+		return ""
+	}
+	file := strings.TrimSpace(p.Path)
+	if file == "" {
+		file = filepath.Join(g.ErrorPageDir(), p.Code+".html")
+	}
+	if g.CheckErrorPagePath(file) != nil {
+		return ""
+	}
+	if _, err := os.Stat(file); os.IsNotExist(err) {
+		if os.MkdirAll(filepath.Dir(file), 0o755) == nil {
+			_ = os.WriteFile(file, []byte(errpages.ForCaddy(p, mode)), 0o644)
+		}
+	}
+	return file
+}
+
+// errorPageFileRe limits an on-disk page's file name (it becomes a rewrite target).
+var errorPageFileRe = regexp.MustCompile(`(?i)^[a-z0-9._-]+\.html?$`)
+
+// CheckErrorPagePath checks the file of an on-disk Custom HTML page ("" = the default
+// file). It must be a full path to an .html or .htm file that is not in a protected folder
+// (CMDdy's data folder, other than its error pages folder).
+func (g *Generator) CheckErrorPagePath(file string) error {
+	file = strings.TrimSpace(file)
+	if file == "" {
+		return nil
+	}
+	if !isAbsPath(file) {
+		return fmt.Errorf("error page file %q must be a full path (for example /var/www/errors/403.html)", file)
+	}
+	if strings.ContainsAny(file, "{}\"`\r\n") {
+		return fmt.Errorf("error page file %q may not contain braces, quotes or line breaks", file)
+	}
+	for _, seg := range strings.FieldsFunc(file, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg == ".." {
+			return fmt.Errorf("error page file %q may not contain ..", file)
+		}
+	}
+	if !errorPageFileRe.MatchString(file[strings.LastIndexAny(file, `/\`)+1:]) {
+		return fmt.Errorf("error page file %q must be an .html or .htm file named with letters, digits, dots, dashes or underscores", file)
+	}
+	if canonPath(filepath.Dir(filepath.FromSlash(file))) == canonPath(g.ErrorPageDir()) {
+		return nil
+	}
+	if g.protectedHit(file) != "" {
+		return fmt.Errorf("error page file %q is in CMDdy's data folder; leave it empty for the default file or choose another folder", file)
+	}
+	return nil
+}
+
+// writeDiskPage serves an on-disk page: Caddy reads the file on every request and runs
+// it through its templates handler, so edits show without an apply.
+func writeDiskPage(buf *strings.Builder, in, file, status string) {
+	file = filepath.FromSlash(file)
+	buf.WriteString(in + "root * " + quoteIfNeeded(filepath.Dir(file)) + "\n")
+	buf.WriteString(in + "rewrite * /" + filepath.Base(file) + "\n")
+	buf.WriteString(in + "templates {\n" + in + "\tmime text/html\n" + in + "\tbetween " + errpages.Open + " " + errpages.Close + "\n" + in + "}\n")
+	buf.WriteString(in + "header Content-Type \"text/html; charset=utf-8\"\n")
+	buf.WriteString(in + "header Cache-Control \"no-store\"\n")
+	buf.WriteString(in + "file_server {\n" + in + "\tstatus " + status + "\n" + in + "}\n")
 }

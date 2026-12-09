@@ -15,6 +15,9 @@ type ErrorPage struct {
 	Message     string `json:"message"`
 	HTML        string `json:"html"`
 	RedirectURL string `json:"redirect_url"`
+	// Path is the page's file when Custom HTML pages are stored on disk; "" = the default
+	// file in the data folder (error-pages/<code>.html).
+	Path string `json:"path"`
 }
 
 // ErrorPageCodes are the status codes with a customisable page, in display order.
@@ -25,3 +28,10 @@ const ErrorPageUnknown = "unknown"
 
 // ErrorPageModes are the accepted modes of a status page.
 var ErrorPageModes = map[string]bool{"default": true, "page": true, "html": true, "redirect": true}
+
+// Where Custom HTML pages are kept: in the Caddyfile (the stored HTML) or in files on
+// disk that Caddy reads on each request.
+const (
+	ErrorPageStorageCaddyfile = "caddyfile"
+	ErrorPageStorageDisk      = "disk"
+)

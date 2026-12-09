@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -44,5 +47,32 @@ func TestStatusPagePreviewUsesPostedSettings(t *testing.T) {
 	// Nothing is saved.
 	if _, b := call20(t, mux, c, "GET", "/api/settings/status-page", ""); strings.Contains(string(b), "Preview Me") {
 		t.Error("preview saved the settings")
+	}
+}
+
+func TestErrorPagesOnDiskAPI(t *testing.T) {
+	mux, c := round20Server(t)
+	_, b := call20(t, mux, c, "GET", "/api/settings/error-pages", "")
+	var got struct {
+		Storage string `json:"storage"`
+		Dir     string `json:"dir"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil || got.Storage != "caddyfile" || got.Dir == "" {
+		t.Fatalf("get: %v %s", err, b)
+	}
+	data := filepath.Dir(got.Dir)
+	for _, bad := range []string{
+		`{"storage":"cloud","pages":[]}`,
+		`{"storage":"disk","pages":[{"code":"404","mode":"html","path":"errors/404.html"}]}`,
+		`{"storage":"disk","pages":[{"code":"404","mode":"html","path":"/var/www/errors/404.txt"}]}`,
+		`{"storage":"disk","pages":[{"code":"404","mode":"html","path":` + strconv.Quote(filepath.Join(data, "test.db.html")) + `}]}`,
+	} {
+		if code, b := call20(t, mux, c, "PUT", "/api/settings/error-pages", bad); code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", bad, code, b)
+		}
+	}
+	code, b := call20(t, mux, c, "PUT", "/api/settings/error-pages", `{"storage":"disk","pages":[{"code":"404","mode":"html"},{"code":"403","mode":"html","path":"/var/www/errors/403.html"}]}`)
+	if code != http.StatusOK || !strings.Contains(string(b), `"storage":"disk"`) || !strings.Contains(string(b), `"path":"/var/www/errors/403.html"`) {
+		t.Fatalf("save: %d %s", code, b)
 	}
 }

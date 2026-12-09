@@ -105,7 +105,12 @@ func (g *Generator) writeUnknownHostResponse(buf *strings.Builder, gs *models.Gl
 		buf.WriteString(in + "# 444-style: close the connection without a response\n")
 		buf.WriteString(in + "abort\n")
 	case action == "html" || action == "page":
-		writeTemplatedPage(buf, in, errpages.ForCaddy(g.unknownHostPage(gs), action), "404")
+		p := g.unknownHostPage(gs)
+		if file := g.diskPageFile(p, action); file != "" {
+			writeDiskPage(buf, in, file, "404")
+		} else {
+			writeTemplatedPage(buf, in, errpages.ForCaddy(p, action), "404")
+		}
 	default: // "404", or a redirect without a URL
 		buf.WriteString(in + "respond \"404 Not Found\" 404\n")
 	}

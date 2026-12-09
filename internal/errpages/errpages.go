@@ -66,6 +66,7 @@ func Normalize(p models.ErrorPage) models.ErrorPage {
 	p.Title = strings.TrimSpace(p.Title)
 	p.Message = strings.TrimSpace(p.Message)
 	p.RedirectURL = strings.TrimSpace(p.RedirectURL)
+	p.Path = strings.TrimSpace(p.Path)
 	if d, ok := Defaults[p.Code]; ok {
 		if p.Title == "" {
 			p.Title = d[0]

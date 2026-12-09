@@ -25,8 +25,15 @@ func (h *Handler) errorPagesList() []models.ErrorPage {
 	return out
 }
 
+// errorPagesResponse is the pages, their variables, where Custom HTML pages are kept and
+// the folder of on-disk pages without a path of their own.
+func (h *Handler) errorPagesResponse() map[string]any {
+	return map[string]any{"pages": h.errorPagesList(), "vars": errpages.Vars,
+		"storage": h.db.GetErrorPageStorage(), "dir": h.generator.ErrorPageDir()}
+}
+
 func (h *Handler) handleGetErrorPages(w http.ResponseWriter, r *http.Request) {
-	middleware.JSONResponse(w, http.StatusOK, map[string]any{"pages": h.errorPagesList(), "vars": errpages.Vars})
+	middleware.JSONResponse(w, http.StatusOK, h.errorPagesResponse())
 }
 
 // validErrorPage checks one page; it returns the normalized page.
@@ -53,6 +60,9 @@ func (h *Handler) validErrorPage(p models.ErrorPage) (models.ErrorPage, error) {
 			return p, err
 		}
 	}
+	if err := h.generator.CheckErrorPagePath(p.Path); err != nil {
+		return p, err
+	}
 	// The texts reach Caddy, which fills placeholders into them ({file.*} could read a key).
 	if err := h.checkCode(p.Title, p.Message, p.HTML, p.RedirectURL); err != nil {
 		return p, err
@@ -62,17 +72,28 @@ func (h *Handler) validErrorPage(p models.ErrorPage) (models.ErrorPage, error) {
 
 func (h *Handler) handleSaveErrorPages(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Pages []models.ErrorPage `json:"pages"`
+		Pages   []models.ErrorPage `json:"pages"`
+		Storage string             `json:"storage"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&in); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	prevStorage := h.db.GetErrorPageStorage()
+	storage := ""
+	if in.Storage != "" && in.Storage != prevStorage {
+		if in.Storage != models.ErrorPageStorageCaddyfile && in.Storage != models.ErrorPageStorageDisk {
+			middleware.ErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("unknown error page storage %q", in.Storage))
+			return
+		}
+		storage = in.Storage
 	}
 	prev := map[string]models.ErrorPage{}
 	for _, p := range h.errorPagesList() {
 		prev[p.Code] = p
 	}
 	var save []models.ErrorPage
+	pathChanged := false
 	for _, p := range in.Pages {
 		v, err := h.validErrorPage(p)
 		if err != nil {
@@ -81,20 +102,30 @@ func (h *Handler) handleSaveErrorPages(w http.ResponseWriter, r *http.Request) {
 		}
 		if v != prev[v.Code] {
 			save = append(save, v)
+			pathChanged = pathChanged || v.Path != prev[v.Code].Path
 		}
 	}
-	if len(save) > 0 {
-		if err := h.db.SaveErrorPages(save); err != nil {
+	// On-disk pages run through Caddy's templates handler, which can read files: only
+	// admins choose where pages are kept and which files are served.
+	if (storage != "" || pathChanged) && !h.isAdminReq(r) {
+		middleware.ErrorResponse(w, http.StatusForbidden, "only admins can change where custom error pages are stored")
+		return
+	}
+	if len(save) > 0 || storage != "" {
+		if err := h.db.SaveErrorPagesStorage(storage, save); err != nil {
 			middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		codes := make([]string, len(save))
-		for i, p := range save {
-			codes[i] = p.Code + "=" + p.Mode
+		codes := make([]string, 0, len(save)+1)
+		if storage != "" {
+			codes = append(codes, "storage="+storage)
+		}
+		for _, p := range save {
+			codes = append(codes, p.Code+"="+p.Mode)
 		}
 		h.auditLog(r, "settings_update", "Updated error pages: "+strings.Join(codes, ", "))
 	}
-	middleware.JSONResponse(w, http.StatusOK, map[string]any{"pages": h.errorPagesList(), "vars": errpages.Vars})
+	middleware.JSONResponse(w, http.StatusOK, h.errorPagesResponse())
 }
 
 // handleErrorPagePreview renders a page as it would look, with sample values.

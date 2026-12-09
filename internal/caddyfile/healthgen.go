@@ -234,7 +234,7 @@ func (g *Generator) writeErrorHandling(buf *strings.Builder, host *models.Host, 
 	}
 	if len(pages) > 0 {
 		popSrc(buf)
-		pushSrc(buf, "Server Settings > Unknown Hosts & Error Pages")
+		pushSrc(buf, "Server Settings > Error Pages")
 		var text strings.Builder
 		writeErrorPages(&text, pages, csAbort, in2)
 		if snippetSafe(text.String()) {

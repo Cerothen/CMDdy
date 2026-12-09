@@ -1,7 +1,9 @@
 package caddyfile
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -80,5 +82,75 @@ func TestErrorPagesCaddyValidate(t *testing.T) {
 	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
+	}
+}
+
+// On-disk Custom HTML pages are served from files (created from the page when missing,
+// never overwritten), for status pages and for unknown hosts.
+func TestErrorPagesOnDisk(t *testing.T) {
+	gen, _ := accessMatrixDB(t, models.GlobalSettings{UnknownHostAction: "html", UnknownHostHTML: "<p>No {{host}}</p>"})
+	dir := gen.ErrorPageDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	edited := filepath.Join(dir, "403.html")
+	if err := os.WriteFile(edited, []byte("edited on disk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pages := []models.ErrorPage{{Code: "403", Mode: "html", HTML: "<p>{{path}}</p>"}, {Code: "404", Mode: "html", HTML: "<p>Lost {{path}}</p>"}, {Code: "429", Mode: "page"}}
+	if err := gen.db.SaveErrorPagesStorage(models.ErrorPageStorageDisk, pages); err != nil {
+		t.Fatal(err)
+	}
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"root * " + quoteIfNeeded(dir),
+		"rewrite * /403.html",
+		"rewrite * /404.html",
+		"rewrite * /unknown.html",
+		"status 404",
+		"status 403",
+		"</html>` 429", // the built-in page stays in the Caddyfile
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(out, "Lost [%") {
+		t.Error("on-disk page written into the Caddyfile")
+	}
+	if b, _ := os.ReadFile(edited); string(b) != "edited on disk" {
+		t.Errorf("existing file overwritten: %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "404.html")); string(b) != "<p>Lost [% .Req.URL.Path | html %]</p>" {
+		t.Errorf("new file %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "unknown.html")); !strings.Contains(string(b), "No [% .Req.Host | html %]") {
+		t.Errorf("unknown hosts file %q", b)
+	}
+	// Back in the Caddyfile: the stored HTML is used again.
+	if err := gen.db.SaveErrorPagesStorage(models.ErrorPageStorageCaddyfile, nil); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ = gen.Render(); strings.Contains(out, "rewrite * /404.html") || !strings.Contains(out, "Lost [% .Req.URL.Path | html %]") {
+		t.Error("Caddyfile storage still serves the file")
+	}
+}
+
+func TestCheckErrorPagePath(t *testing.T) {
+	gen, _ := accessMatrixDB(t, models.GlobalSettings{})
+	data := filepath.Dir(gen.ErrorPageDir())
+	for _, ok := range []string{"", filepath.Join(gen.ErrorPageDir(), "403.html"), "/var/www/errors/403.htm", `C:\errors\404.html`} {
+		if err := gen.CheckErrorPagePath(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"errors/403.html", "/var/www/errors/403.txt", "/var/www/{http.request.host}.html", "/var/www/../etc/x.html",
+		"/var/www/my page.html", filepath.Join(data, "x.html"), filepath.Join(gen.ErrorPageDir(), "sub", "x.html")} {
+		if err := gen.CheckErrorPagePath(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

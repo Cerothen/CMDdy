@@ -739,3 +739,41 @@ func TestErrorPages5xxMigration(t *testing.T) {
 		t.Errorf("pages %+v", got)
 	}
 }
+
+// v11: a v10 database gets the error page file path and storage setting, with its pages kept.
+func TestErrorPagesOnDiskMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ep11.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveErrorPages([]models.ErrorPage{{Code: "403", Mode: "html", HTML: "<p>kept</p>"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`DROP TABLE error_page_settings`, `ALTER TABLE error_pages DROP COLUMN path`, `PRAGMA user_version = 10`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if baks, _ := filepath.Glob(fmt.Sprintf("%s.pre-v%d-*.bak", path, SchemaVersion)); len(baks) != 1 {
+		t.Errorf("backups %v", baks)
+	}
+	if s := db.GetErrorPageStorage(); s != models.ErrorPageStorageCaddyfile {
+		t.Errorf("storage %q", s)
+	}
+	if err := db.SaveErrorPagesStorage(models.ErrorPageStorageDisk, []models.ErrorPage{{Code: "404", Mode: "html", Path: "/srv/404.html"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := db.GetErrorPages()
+	if got["403"].HTML != "<p>kept</p>" || got["404"].Path != "/srv/404.html" || db.GetErrorPageStorage() != models.ErrorPageStorageDisk {
+		t.Errorf("pages %+v storage %q", got, db.GetErrorPageStorage())
+	}
+	if _, err := db.conn.Exec(`UPDATE error_page_settings SET storage = 'cloud'`); err == nil {
+		t.Error("unknown storage accepted")
+	}
+}
