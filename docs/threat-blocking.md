@@ -18,6 +18,11 @@ certificate) get the global checks too: the global fail2ban bans, CrowdSec once 
 filter, the web firewall defaults and the rate limits applied to all hosts. They run in the same order as on a host
 (dropped connections first, then 403, then 429) before the Unknown Hosts response.
 
+Plain HTTP requests that are only redirected to HTTPS (Force HTTPS, or Caddy's automatic redirect) run the checks
+that **close the connection** before the redirect, so a banned or blocked client gets nothing on HTTP either. Checks
+that answer 403, 401 or 429 stay on the HTTPS site. A redirect on a non-standard HTTPS port (Caddy's `http_redirect`
+listener) has no site block, so no checks run there.
+
 ## fail2ban
 
 CMDdy has a **built-in ban engine** that reads Caddy's access logs and bans addresses that fail too often. The
