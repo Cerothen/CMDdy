@@ -1887,7 +1887,8 @@
     ['TLS', [
       ['tls_mode', 'host', 'global (automatic HTTPS), internal (Caddy local CA), custom (your own files) or off.'],
       ['tls_cert_file / tls_key_file', 'host', 'Certificate and key paths for tls_mode custom.'],
-      ['tls_protocols', 'host', 'Blank, tls1.2, tls1.3 or tls1.2-tls1.3.'],
+      ['tls_protocols', 'host', 'Blank (inherit the global versions), default (Caddy\'s), tls1.2, tls1.3 or tls1.2-tls1.3.'],
+      ['tls_on_demand', 'host', 'Blank (inherit the global setting), on or off: obtain the certificate during the first TLS handshake.'],
       ['force_https / hsts_enabled', 'host', 'Redirect HTTP to HTTPS, and send the HSTS header.'],
     ]],
     ['Access control', [
@@ -4969,7 +4970,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       name: '', hostnames: '', type: 'reverse_proxy', enabled: true, port_80: true, port_443: true, custom_ports: '',
       dest_scheme: 'http', dest_host: '', dest_port: '', strip_prefix: '', prepend_prefix: '', websocket: false,
       proxy_headers: { ...DEFAULT_PROXY_HEADERS }, root_dir: '', browse_enabled: false, custom_config: '', tls_mode: 'global',
-      tls_protocols: '', force_https: true, hsts_enabled: false, forward_auth_id: null, auth_bypass_paths: '',
+      tls_protocols: '', tls_on_demand: '', force_https: true, hsts_enabled: false, forward_auth_id: null, auth_bypass_paths: '',
       basic_auth_group_id: null, lan_only: false, ip_match_type: '', ip_match_not: false, ip_match_values: '',
       geoip_mode: '', geoip_countries: '', color: '', notes: '', security_tag: '', l4_protocol: 'tcp', l4_matcher: 'any',
     });
@@ -5118,10 +5119,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               </select></div>
             <div class="form-group tls-on"><label>Allowed TLS versions</label>
               <select id="h-tls-protocols">
-                ${opt('', 'Caddy default (TLS 1.2 and 1.3)', h.tls_protocols)}
+                ${opt('', 'Inherit global (ACME & DNS-01 page)', h.tls_protocols)}
+                ${opt('default', 'Caddy default (TLS 1.2 and 1.3)', h.tls_protocols)}
                 ${opt('tls1.2-tls1.3', 'TLS 1.2 and 1.3 (explicit)', h.tls_protocols)}
                 ${opt('tls1.3', 'TLS 1.3 only', h.tls_protocols)}
                 ${opt('tls1.2', 'TLS 1.2 only', h.tls_protocols)}
+              </select></div>
+            <div class="form-group tls-ondemand"><label for="h-tls-ondemand">On-Demand Issuance${infoHtml('Obtain the certificate during the first TLS handshake instead of at startup. Inherit follows the ACME & DNS-01 page, which also sets the rate limit. Not used with custom certificate files.')}</label>
+              <select id="h-tls-ondemand">
+                ${opt('', 'Inherit global', h.tls_on_demand || '')}
+                ${opt('on', 'Enabled', h.tls_on_demand || '')}
+                ${opt('off', 'Disabled', h.tls_on_demand || '')}
               </select></div>
           </div>
           <div class="form-group tls-custom"><label for="h-tls-custom">Custom certificate</label>
@@ -5413,6 +5421,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const m = $('#h-tls-mode').value;
       ov.$$('.tls-custom').forEach((el) => el.classList.toggle('hidden', m !== 'custom'));
       ov.$$('.tls-on').forEach((el) => el.classList.toggle('hidden', m === 'off'));
+      ov.$$('.tls-ondemand').forEach((el) => el.classList.toggle('hidden', m === 'off' || m === 'custom'));
       ov.$$('.tls-off-note').forEach((el) => el.classList.toggle('hidden', m !== 'off'));
     };
     $('#h-tls-mode').onchange = syncTLS;
@@ -5586,7 +5595,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         strip_prefix: v('#h-strip-prefix'), prepend_prefix: v('#h-prepend-prefix'),
         websocket: c('#h-websocket'), proxy_headers: readProxyHeaders(ov.el, 'h'),
         root_dir: v('#h-root-dir'), browse_enabled: c('#h-browse'),
-        tls_mode: v('#h-tls-mode'), tls_protocols: v('#h-tls-protocols'), tls_cert_file: v('#h-tls-cert'), tls_key_file: v('#h-tls-key'),
+        tls_mode: v('#h-tls-mode'), tls_protocols: v('#h-tls-protocols'), tls_on_demand: v('#h-tls-ondemand'), tls_cert_file: v('#h-tls-cert'), tls_key_file: v('#h-tls-key'),
         force_https: (state.lastStatus || {}).global_force_https ? Boolean(h.force_https) : c('#h-force-https'), hsts_enabled: c('#h-hsts'),
         access_list_id: type === 'l4' ? null : idOrNull(v('#h-acl')), security_policy_id: null,
         rate_limit: { mode: v('#h-rl-mode'), zones: [] },
@@ -8390,23 +8399,32 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       main.innerHTML = `${tabPluginBanners(provs.map((p) => `dns:${p.provider}`))}
         <div class="card">
           <div class="card-header"><div><h3>Global TLS, ACME &amp; DNS-01</h3>
-            <p class="muted">Used by every host whose certificate source is "Automatic". Per-host TLS versions, HSTS and HTTPS redirects are in each host's TLS &amp; HTTPS tab.</p></div></div>
+            <p class="muted">Used by every host whose certificate source is "Automatic". Hosts can override TLS versions and on-demand issuance in their Certificates &amp; TLS tab.</p></div>
+            <span id="tls-acme-state" class="nowrap"></span></div>
           <form id="tls-form"><fieldset ${editable ? '' : 'disabled'} class="plain-fieldset">
-            <div class="form-row">
-              <div class="form-group"><label>ACME Registration Email</label><input type="email" id="tls-email" value="${esc(tc.acme_email)}" placeholder="admin@example.com"></div>
-              <div class="form-group"><label>Certificate Authority</label>
+            ${sectionHtml({ title: 'ACME Issuance', body: `<div class="form-row">
+              <div class="form-group"><label for="tls-email">ACME Registration Email</label><input type="email" id="tls-email" value="${esc(tc.acme_email)}" placeholder="admin@example.com"></div>
+              <div class="form-group"><label for="tls-ca">Certificate Authority</label>
                 <select id="tls-ca">${opt('local', 'None: local certificates only', tc.cert_authority)}${opt('production', "Let's Encrypt (production)", tc.cert_authority)}${opt('staging', "Let's Encrypt (staging)", tc.cert_authority)}${opt('zerossl', 'ZeroSSL', tc.cert_authority)}</select></div>
             </div>
-            <div class="form-group tls-le-only"><label>Let's Encrypt Certificate Lifetime</label>
-              <select id="tls-profile">${opt('', 'Classic: 90 days (default)', tc.acme_profile || '')}${opt('tlsserver', 'TLS server profile (Let\'s Encrypt\'s newer default)', tc.acme_profile || '')}${opt('shortlived', 'Short-lived: about 6 days', tc.acme_profile || '')}</select>
-              <p class="muted small">Shorter certificates limit the damage if a key leaks. Caddy renews them automatically (a 6-day certificate after about 4 days), so Caddy must be running and able to reach Let's Encrypt. Short-lived certificates have no OCSP or CRL entries. Needs Caddy 2.10 or newer.</p></div>
-            <div class="form-group"><label for="tls-renew-ratio">Renewal Threshold <button type="button" class="info-btn" data-info="Renew certificates when this share of their lifetime is left." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-              <input type="number" id="tls-renew-ratio" min="0.05" max="0.9" step="0.05" style="max-width:10rem" value="${tc.renewal_window_ratio ? esc(tc.renewal_window_ratio) : ''}" placeholder="0.33 (Caddy default)">
-              <p class="muted small">Caddy's <span class="mono">renewal_window_ratio</span>, for every certificate Caddy manages (Let's Encrypt, ZeroSSL, wildcards and the local CA): 0.5 renews a 90-day certificate with 45 days left. Blank keeps Caddy's default of a third. Imported certificates can't be renewed by Caddy; CMDdy warns before they expire.</p></div>
-            <div class="form-group"><label for="tls-dns-default">Default DNS-01 Provider</label>
-              <select id="tls-dns-default" data-search>${opt('0', 'None (HTTP-01 / TLS-ALPN-01)', String(tc.dns_provider_id || 0))}${provs.map((p) => opt(String(p.id), `${p.name} (${typeName(p.provider)})${hasDNSModule(p.provider) ? '' : ' - plugin missing'}`, String(tc.dns_provider_id || 0))).join('')}</select>
-              <p class="muted small">Used for every automatic certificate and for wildcards set to the default. Add providers in the card below.</p></div>
-            <div id="tls-acme-state"></div>
+            <div class="form-group"><label for="tls-dns-default">Default DNS-01 Provider${infoHtml('Used for every automatic certificate and for wildcards set to the default. Add providers in the card below.')}</label>
+              <select id="tls-dns-default" data-search>${opt('0', 'None (HTTP-01 / TLS-ALPN-01)', String(tc.dns_provider_id || 0))}${provs.map((p) => opt(String(p.id), `${p.name} (${typeName(p.provider)})${hasDNSModule(p.provider) ? '' : ' - plugin missing'}`, String(tc.dns_provider_id || 0))).join('')}</select></div>` })}
+            ${sectionHtml({ title: 'Certificate Lifetime & Renewal', body: `<div class="form-row">
+              <div class="form-group tls-le-only"><label for="tls-profile">Let's Encrypt Certificate Lifetime${infoHtml("Shorter certificates limit the damage if a key leaks. Caddy renews them automatically (a 6-day certificate after about 4 days), so Caddy must be running and able to reach Let's Encrypt. Short-lived certificates have no OCSP or CRL entries. Needs Caddy 2.10 or newer.")}</label>
+                <select id="tls-profile">${opt('', 'Classic: 90 days (default)', tc.acme_profile || '')}${opt('tlsserver', 'TLS server profile (Let\'s Encrypt\'s newer default)', tc.acme_profile || '')}${opt('shortlived', 'Short-lived: about 6 days', tc.acme_profile || '')}</select></div>
+              <div class="form-group"><label for="tls-renew-ratio">Renewal Threshold${infoHtml("Renew certificates when this share of their lifetime is left. Caddy's renewal_window_ratio, for every certificate Caddy manages (Let's Encrypt, ZeroSSL, wildcards and the local CA): 0.5 renews a 90-day certificate with 45 days left. Blank keeps Caddy's default of a third. Imported certificates can't be renewed by Caddy; CMDdy warns before they expire.")}</label>
+                <input type="number" id="tls-renew-ratio" min="0.05" max="0.9" step="0.05" value="${tc.renewal_window_ratio ? esc(tc.renewal_window_ratio) : ''}" placeholder="0.33 (Caddy default)"></div>
+            </div>` })}
+            ${sectionHtml({ title: 'TLS Versions', body: `<div class="form-group"><label for="tls-protocols">Allowed TLS Versions${infoHtml('For every host set to "Inherit global" in its Certificates & TLS tab. Caddy\'s default allows TLS 1.2 and 1.3.')}</label>
+              <select id="tls-protocols">${opt('', 'Caddy default (TLS 1.2 and 1.3)', tc.tls_protocols || '')}${opt('tls1.2-tls1.3', 'TLS 1.2 and 1.3 (explicit)', tc.tls_protocols || '')}${opt('tls1.3', 'TLS 1.3 only', tc.tls_protocols || '')}${opt('tls1.2', 'TLS 1.2 only', tc.tls_protocols || '')}</select></div>` })}
+            ${sectionHtml({ title: 'On-Demand TLS', info: 'Caddy obtains a host\'s certificate during the first TLS handshake for one of its names instead of at startup. Useful for wildcard hostnames without DNS-01 and for many hostnames. CMDdy approves only names of hosts that use on-demand TLS.', body: `
+              <label class="toggle-label block"><input type="checkbox" id="tls-ondemand" ${checked(tc.on_demand)}> Use on-demand TLS for hosts that inherit this setting</label>
+              <div class="form-row">
+                <div class="form-group"><label for="tls-od-interval">Rate Limit Interval${infoHtml('In seconds. At most "Burst" new certificates are approved in this time. Blank (with a blank burst) = no limit. Applies to all hosts together.')}</label>
+                  <input type="number" id="tls-od-interval" min="1" max="86400" step="1" value="${tc.on_demand_interval || ''}" placeholder="Seconds, e.g. 60"></div>
+                <div class="form-group"><label for="tls-od-burst">Rate Limit Burst${infoHtml('How many new certificates may be approved per interval.')}</label>
+                  <input type="number" id="tls-od-burst" min="1" max="10000" step="1" value="${tc.on_demand_burst || ''}" placeholder="e.g. 5"></div>
+              </div>` })}
             ${editable ? '<button type="submit" class="btn btn-primary">Save TLS configuration</button>' : ''}
           </fieldset></form>
         </div>
@@ -8431,8 +8449,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const dns = document.getElementById('tls-dns-default').value !== '0';
         const on = ca !== 'local' && (email || dns);
         document.getElementById('tls-acme-state').innerHTML = on
-          ? `<p class="muted small"><span class="badge badge-accent">Public certificates on</span> Hosts set to Automatic get certificates from ${esc(document.getElementById('tls-ca').selectedOptions[0].textContent)}. The hostnames must reach this Caddy from the internet${dns ? ' (or pass the DNS-01 challenge)' : ' on ports 80 and 443'}.</p>`
-          : `<p class="muted small"><span class="badge badge-muted">Public certificates off</span> ${ca === 'local' ? 'The certificate authority is set to none.' : 'No ACME email or DNS-01 provider is set.'} Caddy won't contact Let's Encrypt or ZeroSSL: hosts set to Automatic use certificates from Caddy's local CA (browsers warn until you trust it). Enter an email and pick an authority when the instance is reachable from the internet.</p>`;
+          ? `<span class="badge badge-accent">Public certificates on</span>${infoHtml(`Hosts set to Automatic get certificates from ${document.getElementById('tls-ca').selectedOptions[0].textContent}. The hostnames must reach this Caddy from the internet${dns ? ' (or pass the DNS-01 challenge)' : ' on ports 80 and 443'}.`)}`
+          : `<span class="badge badge-muted">Public certificates off</span>${infoHtml(`${ca === 'local' ? 'The certificate authority is set to none.' : 'No ACME email or DNS-01 provider is set.'} Caddy won't contact Let's Encrypt or ZeroSSL: hosts set to Automatic use certificates from Caddy's local CA (browsers warn until you trust it). Enter an email and pick an authority when the instance is reachable from the internet.`)}`;
       };
       ['tls-email', 'tls-ca', 'tls-dns-default'].forEach((id) => document.getElementById(id).addEventListener('input', acmeState));
       ['tls-ca', 'tls-dns-default'].forEach((id) => document.getElementById(id).addEventListener('change', acmeState));
@@ -8455,6 +8473,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             dns_provider_id: Number(document.getElementById('tls-dns-default').value) || 0,
             acme_profile: document.getElementById('tls-profile').value,
             renewal_window_ratio: Number(document.getElementById('tls-renew-ratio').value) || 0,
+            tls_protocols: document.getElementById('tls-protocols').value,
+            on_demand: document.getElementById('tls-ondemand').checked,
+            on_demand_interval: Number(document.getElementById('tls-od-interval').value) || 0,
+            on_demand_burst: Number(document.getElementById('tls-od-burst').value) || 0,
           });
           Toast.show('TLS configuration saved (pending apply)', 'success');
           refreshTopbarStatus();
