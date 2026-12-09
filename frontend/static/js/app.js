@@ -2606,7 +2606,7 @@
     settings: [
       { k: 'caddy', l: 'Caddy', help: 'docs/settings.md#caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
       { k: 'tunnel', l: 'SSH Tunnel', help: 'docs/settings.md#ssh-tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
-      { k: 'errors', l: 'Unknown Hosts & Error Pages', help: 'docs/settings.md#unknown-hosts--error-pages', feat: 'settings', src: [{ settings: 'errors' }] },
+      { k: 'errors', l: 'Error Pages', help: 'docs/settings.md#error-pages', feat: 'settings', src: [{ settings: 'errors' }] },
     ],
     // CMDdy Settings: CMDdy's own updates, web interface, sign-in and backups.
     cmddy: [
@@ -8566,9 +8566,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     state.settingsCaddyTimer = setInterval(() => { if (!document.hidden) poll(); }, 5000);
   }
 
-  // ========== Unknown hosts & error pages (Server Settings tab) ==========
-  // One card per page, each with a mode dropdown and a Preview button. The pages are global:
-  // every host's refusals (and names no host matches) use them.
+  // ========== Error pages (Server Settings tab) ==========
+  // A storage card (Custom HTML in the Caddyfile or in files on disk), then one card per page,
+  // each with a mode dropdown and a Preview button. The pages are global: every host's
+  // refusals (and names no host matches) use them.
   const ERROR_PAGE_INFO = {
     401: ['401 Unauthorized', 'Sign-in required: basic auth and sign-in rules without valid credentials.'],
     403: ['403 Forbidden', 'Refused by IP rules, LAN-only, access lists, country filters or threat blocking set to answer 403.'],
@@ -8586,20 +8587,31 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return `${sectionHtml({ title: 'Page', cls: 'ep-show-page ep-show-html', info: 'Title and message of the built-in page; {{title}} and {{message}} in custom HTML. Both can use the page variables.', body: `<div class="form-row">
         <div class="form-group"><label for="${ids.title}">Title</label><input type="text" id="${ids.title}" class="ep-title" maxlength="200" value="${esc(p.title || '')}"></div>
         <div class="form-group"><label for="${ids.msg}">Message</label><input type="text" id="${ids.msg}" class="ep-msg" maxlength="2000" value="${esc(p.message || '')}"></div></div>` })}
-      ${sectionHtml({ title: 'Custom HTML', cls: 'ep-show-html', info: 'A complete HTML document. Variables such as {{host}} are filled in per request and HTML-escaped.', body: `<div class="form-group">
+      ${sectionHtml({ title: 'Custom HTML', cls: 'ep-show-html ep-inline', info: 'A complete HTML document. Variables such as {{host}} are filled in per request and HTML-escaped.', body: `<div class="form-group">
         <label for="${ids.html}">HTML</label><textarea id="${ids.html}" class="code-input ep-html" rows="8" spellcheck="false" placeholder="<!doctype html><h1>{{status}} {{title}}</h1>">${esc(ids.htmlValue ?? p.html ?? '')}</textarea></div>` })}
+      ${sectionHtml({ title: 'Custom HTML File', cls: 'ep-show-html ep-disk', body: `<div class="form-group">
+        <label for="${ids.path}">File Path${infoHtml('Full path to an .html or .htm file. Leave empty for the default file in the data folder. Caddy reads the file on every request, so edits show without an apply.')}</label>
+        <input type="text" id="${ids.path}" class="ep-path mono" value="${esc(p.path || '')}" placeholder="${esc(ids.pathDefault)}" pattern=".*\\.[Hh][Tt][Mm][Ll]?" title="Full path to an .html or .htm file" ${isAdmin() ? '' : 'disabled'}></div>` })}
       ${sectionHtml({ title: 'Redirect', cls: 'ep-show-redirect', body: `<div class="form-group">
         <label for="${ids.url}">Redirect Destination${infoHtml('Visitors get a 302 redirect to this address.')}</label><input type="text" id="${ids.url}" class="ep-url mono" value="${esc(ids.urlValue ?? p.redirect_url ?? '')}" placeholder="https://example.com"></div>` })}`;
   }
   function errorPagesHtml(gs, eps) {
     const pages = Object.fromEntries(((eps && eps.pages) || []).map((p) => [p.code, p]));
     const action = gs.unknown_host_action || 'none';
+    const dir = (eps && eps.dir) || '';
+    const sep = dir.includes('\\') && !dir.includes('/') ? '\\' : '/';
+    const pathDefault = (code) => (dir ? `${dir}${sep}${code}.html` : '');
+    const storage = `<div class="card" id="ep-storage-card">
+        <div class="card-header"><div><h3>Page Storage</h3><p class="muted">Where Custom HTML pages are kept. Built-in pages and redirects always live in the Caddyfile.</p></div></div>
+        ${sectionHtml({ title: 'Custom HTML', body: `
+          <label class="toggle-label block"><input type="checkbox" id="ep-on-disk" ${checked(eps && eps.storage === 'disk')} ${isAdmin() ? '' : 'disabled'}> Store Custom HTML Pages on Disk${infoHtml(`Caddy serves each Custom HTML page from a file, so you or another program can edit it. A missing file is created from the page's current HTML. In files, write variables as Caddy template actions between [% and %], such as [% .Req.Host | html %]. Default folder: ${dir}. Only admins can change this.`)}</label>` })}
+      </div>`;
     const previewBtn = '<div class="btn-row"><button type="button" class="btn btn-secondary btn-sm ep-preview">Preview</button></div>';
     const unknown = `<div class="card ep-card" id="ep-card-unknown" data-code="unknown">
         <div class="card-header"><div><h3>Unknown Hosts</h3><p class="muted">What clients get when they request a hostname that no host matches.</p></div>${previewBtn}</div>
         ${sectionHtml({ title: 'Response', info: 'Applies to plain HTTP on every port Caddy serves, and to names under a wildcard certificate that no host uses. Other HTTPS names have no certificate, so clients see a TLS error before any response.', body: `<div class="form-group">
           <label for="gs-unknown">Response</label><select id="gs-unknown" class="ep-mode">${UNKNOWN_HOST_MODES.map(([k, l]) => opt(k, l, action)).join('')}</select></div>` })}
-        ${errorPageSections(pages.unknown || {}, { title: 'ep-unknown-title', msg: 'ep-unknown-msg', html: 'gs-html', url: 'gs-redirect-url', htmlValue: gs.unknown_host_html || '', urlValue: gs.unknown_host_redirect_url || '' })}
+        ${errorPageSections(pages.unknown || {}, { title: 'ep-unknown-title', msg: 'ep-unknown-msg', html: 'gs-html', url: 'gs-redirect-url', path: 'ep-unknown-path', pathDefault: pathDefault('unknown'), htmlValue: gs.unknown_host_html || '', urlValue: gs.unknown_host_redirect_url || '' })}
       </div>`;
     const codes = Object.keys(ERROR_PAGE_INFO).map((code) => {
       const p = pages[code] || {};
@@ -8608,7 +8620,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="card-header"><div><h3>${esc(title)}</h3><p class="muted">${esc(sub)}</p></div>${previewBtn}</div>
         ${sectionHtml({ title: 'Response', info: Number(code) >= 500 ? 'Only errors Caddy raises itself: a backend\'s own 5xx responses pass through unchanged. Where a host has the Backend Down page (Monitoring > Health Checks) or a sign-in service is down, those pages are shown instead.' : '', body: `<div class="form-group"><label for="ep-${code}-mode">Response</label>
           <select id="ep-${code}-mode" class="ep-mode">${ERROR_PAGE_MODES.map(([k, l]) => opt(k, l, p.mode || 'default')).join('')}</select></div>` })}
-        ${errorPageSections(p, { title: `ep-${code}-title`, msg: `ep-${code}-msg`, html: `ep-${code}-html`, url: `ep-${code}-url` })}
+        ${errorPageSections(p, { title: `ep-${code}-title`, msg: `ep-${code}-msg`, html: `ep-${code}-html`, url: `ep-${code}-url`, path: `ep-${code}-path`, pathDefault: pathDefault(code) })}
       </div>`;
     }).join('');
     const vars = `<div class="card" id="ep-vars-card">
@@ -8616,7 +8628,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="table-wrap"><table class="data-table compact" data-nofilter><thead><tr><th>Variable</th><th>Meaning</th><th>Example</th></tr></thead><tbody>
           ${((eps && eps.vars) || []).map((v) => `<tr><td class="mono">{{${esc(v.name)}}} ${copyHtml(`{{${v.name}}}`, 'Copy variable')}</td><td>${esc(v.desc)}</td><td class="mono">${esc(v.sample)}</td></tr>`).join('')}
         </tbody></table></div></div>`;
-    return unknown + codes + vars;
+    return storage + unknown + codes + vars;
   }
   // readErrorPage reads one card; unknown hosts keep their mode, HTML and redirect in the global settings.
   function readErrorPage(card) {
@@ -8624,24 +8636,31 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const code = card.dataset.code;
     const unknown = code === 'unknown';
     return { code, mode: unknown ? 'default' : v('.ep-mode'), title: v('.ep-title').trim(), message: v('.ep-msg').trim(),
-      html: unknown ? '' : v('.ep-html'), redirect_url: unknown ? '' : v('.ep-url').trim() };
+      html: unknown ? '' : v('.ep-html'), redirect_url: unknown ? '' : v('.ep-url').trim(), path: v('.ep-path').trim() };
   }
   function readErrorPages(root) { return [...root.querySelectorAll('.ep-card')].map(readErrorPage); }
   function bindErrorPages(root) {
+    const disk = root.querySelector('#ep-on-disk');
+    const syncs = [];
     root.querySelectorAll('.ep-card').forEach((card) => {
       const sel = card.querySelector('.ep-mode');
       const pv = card.querySelector('.ep-preview');
       const sync = () => {
         const m = sel.value;
+        const onDisk = disk.checked;
         card.querySelectorAll('.ep-show-page, .ep-show-html, .ep-show-redirect').forEach((el) => {
-          const on = (m === 'page' && el.classList.contains('ep-show-page')) || (m === 'html' && el.classList.contains('ep-show-html'))
-            || (m === 'redirect' && el.classList.contains('ep-show-redirect'));
+          const on = ((m === 'page' && el.classList.contains('ep-show-page')) || (m === 'html' && el.classList.contains('ep-show-html'))
+            || (m === 'redirect' && el.classList.contains('ep-show-redirect')))
+            && !(onDisk && m === 'html' && el.classList.contains('ep-show-page'))
+            && !(onDisk && el.classList.contains('ep-inline')) && !(!onDisk && el.classList.contains('ep-disk'));
           el.classList.toggle('hidden', !on);
         });
-        pv.disabled = m !== 'page' && m !== 'html';
-        pv.title = pv.disabled ? 'Choose Built-in page or Custom HTML to preview' : 'Show the page with sample values';
+        pv.disabled = (m !== 'page' && m !== 'html') || (onDisk && m === 'html');
+        pv.title = !pv.disabled ? 'Show the page with sample values'
+          : (m === 'html' ? 'Pages on disk are shown as Caddy serves them: open the page in a browser' : 'Choose Built-in page or Custom HTML to preview');
       };
       sel.addEventListener('change', sync);
+      syncs.push(sync);
       sync();
       pv.onclick = async () => {
         const p = readErrorPage(card);
@@ -8653,6 +8672,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <p class="muted small">Sample values stand in for the variables.</p>`, { xl: true });
       };
     });
+    disk.addEventListener('change', () => syncs.forEach((f) => f()));
   }
 
   async function renderSettings(opts = {}) {
@@ -8681,7 +8701,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const csOk = state.caps.crowdsec || state.caps.crowdsec_l4;
     const geoOk = state.caps.geoip;
     const SAVE_TABS = ['caddy', 'errors', 'threats', 'health', 'stats', 'geoip'];
-    const SET_TABS = [['caddy', 'Caddy'], ['errors', 'Error pages'], ['threats', 'Threats'], ['health', 'Health'], ['stats', 'Stats'], ['geoip', 'GeoIP'], ['tunnel', 'SSH tunnel'], ['statsapi', 'Statistics API'], ['status', 'Status page'], ['notify', 'Notifications'], ['reqlog', 'Request history'], ['history', 'History &amp; backup'], ['webui', 'Web UI']].concat(isAdmin() ? [['sso', 'Single sign-on']] : []);
+    const SET_TABS = [['caddy', 'Caddy'], ['errors', 'Error Pages'], ['threats', 'Threats'], ['health', 'Health'], ['stats', 'Stats'], ['geoip', 'GeoIP'], ['tunnel', 'SSH tunnel'], ['statsapi', 'Statistics API'], ['status', 'Status page'], ['notify', 'Notifications'], ['reqlog', 'Request history'], ['history', 'History &amp; backup'], ['webui', 'Web UI']].concat(isAdmin() ? [['sso', 'Single sign-on']] : []);
     main.innerHTML = `
       <div class="tabs settings-tabs" id="settings-tabs">${SET_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}</button>`).join('')}</div>
       <div id="settings-caddy-top" class="hidden">${supervisorCardHtml({ id: 'settings-supervisor-card', stats: true })}</div>
@@ -9121,7 +9141,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const healthIn = readHealthSettings();
         const histIn = readHistorySettings();
         await API.put('/api/settings', payload);
-        await API.put('/api/settings/error-pages', { pages: readErrorPages(main) });
+        await API.put('/api/settings/error-pages', { pages: readErrorPages(main), storage: main.querySelector('#ep-on-disk').checked ? 'disk' : 'caddyfile' });
         await API.put('/api/threat/settings', threatIn);
         await API.put('/api/health/settings', healthIn);
         await API.put('/api/stats/history/settings', histIn);

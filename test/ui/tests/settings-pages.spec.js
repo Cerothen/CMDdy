@@ -38,7 +38,7 @@ test('Settings > Caddy: HTTPS Upgrade is in Listening Ports and every card uses 
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Unknown Hosts & Error Pages: dropdowns, per-mode fields, preview and save', async ({ page }) => {
+test('Error Pages: dropdowns, per-mode fields, preview and save', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await page.goto('/#/settings/errors');
@@ -70,6 +70,36 @@ test('Unknown Hosts & Error Pages: dropdowns, per-mode fields, preview and save'
   // Put it back for other tests.
   await page.selectOption('#ep-403-mode', 'default');
   await page.locator('#settings-form button[type=submit]').click();
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('Error Pages: the tab is named Error Pages; storing Custom HTML on disk swaps the HTML box for a file path', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/settings/errors');
+  await expect(page.locator('#cat-tabs .tab-btn[data-tab="errors"]')).toHaveText('Error Pages');
+  // The storage card comes first.
+  await expect(page.locator('.tab-pane[data-pane="errors"] .card').first()).toHaveId('ep-storage-card');
+  await page.selectOption('#ep-404-mode', 'html');
+  await expect(page.locator('#ep-404-html')).toBeVisible();
+  await expect(page.locator('#ep-404-path')).toBeHidden();
+  await page.locator('#ep-on-disk').check();
+  await expect(page.locator('#ep-404-html')).toBeHidden();
+  await expect(page.locator('#ep-404-path')).toBeVisible();
+  await expect(page.locator('#ep-404-path')).toHaveAttribute('placeholder', /error-pages[\\/]404\.html$/);
+  await expect(page.locator('#ep-card-404 .ep-preview')).toBeDisabled();
+  // Built-in pages keep their title and message fields.
+  await page.selectOption('#ep-403-mode', 'page');
+  await expect(page.locator('#ep-403-title')).toBeVisible();
+  await expect(page.locator('#ep-403-path')).toBeHidden();
+  await page.locator('#settings-form button[type=submit]').click();
+  await expect.poll(async () => (await api(page, 'GET', '/api/settings/error-pages')).data.storage).toBe('disk');
+  // Put it back for other tests.
+  await page.locator('#ep-on-disk').uncheck();
+  await page.selectOption('#ep-403-mode', 'default');
+  await page.selectOption('#ep-404-mode', 'default');
+  await page.locator('#settings-form button[type=submit]').click();
+  await expect.poll(async () => (await api(page, 'GET', '/api/settings/error-pages')).data.storage).toBe('caddyfile');
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
