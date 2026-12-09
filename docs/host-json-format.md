@@ -181,7 +181,7 @@ HTTP Active also sends `health_header Host <first domain of the host>` (wildcard
 
 | Field | Type | Notes |
 |---|---|---|
-| `maintenance` | `{ "enabled": bool, "on": bool, "start": "", "end": "", "message": "", "bypass": "" }` | `on` = maintenance right now. `start`/`end` = schedule, RFC 3339 or `YYYY-MM-DDTHH:MM[:SS]` (server local time); `end` must be after `start`. `bypass` = IPs/CIDRs (one per line) that still reach the site. `message` ≤ 2000 chars. `enabled` is set automatically when `on` or `start` is set. |
+| `maintenance` | `{ "on": bool, "start": "", "end": "", "message": "", "bypass": "" }` | `on` = maintenance right now. `start`/`end` = schedule, RFC 3339 or `YYYY-MM-DDTHH:MM[:SS]` (server local time); `end` must be after `start`. `bypass` = IPs/CIDRs (one per line) that still reach the site. `message` ≤ 2000 chars. Every web host's Caddyfile holds the maintenance page, so switching it needs no reload. An `enabled` key from older exports is ignored. |
 | `status_page` | `{ "include": "", "name": "", "description": "" }` | `include`: `""` (status page default), `show`, `hide`. `name` ≤ 100 chars, `description` ≤ 200. |
 | `stats_api` | `{ "mode": "", "types": [] }` | `mode`: `""` (default), `custom`, `off`. `types` (only with `custom`): any of `traffic`, `performance`, `health`, `requests`, `threats`. |
 | `request_log` | `{ "mode": "", "categories": [] }` | `mode`: `""` (global), `off`, `custom`. Categories: `permitted`, `client_error`, `server_error`, `auth`, `outage`, `blocked_fail2ban`, `blocked_crowdsec`, `blocked_lan`, `blocked_ip`, `blocked_acl`, `blocked_geoip`, `blocked_ratelimit`, `blocked_other`. |
@@ -576,7 +576,7 @@ Line positions depend on the generated output, so hand-written bundles should le
       "down_after_sec": 60,
       "down_page": "on"
     },
-    "maintenance": { "enabled": false, "on": false, "message": "", "bypass": "10.0.0.0/8" },
+    "maintenance": { "on": false, "message": "", "bypass": "10.0.0.0/8" },
     "status_page": { "include": "show", "name": "Example App", "description": "Customer portal" },
     "stats_api": { "mode": "" },
     "request_log": { "mode": "" },
