@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.09.0152] - 2026-12-09
+
 ### Added
 - fail2ban bans can be extended from the row menu (15 minutes to 30 days, or permanent), and filtered by status, host, source, ban length and text.
 - Global TLS versions on Certificates & TLS > ACME & DNS-01; hosts inherit them by default or pick their own (including "Caddy default").
