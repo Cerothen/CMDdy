@@ -234,7 +234,8 @@ func (r *Recorder) HandleLogLine(line string) {
 	if ip == "" {
 		ip = e.Request.RemoteIP
 	}
-	isDown := r.down[id]
+	// The maintenance page answers 503 on purpose: count it like a down page, not as an error.
+	isDown := r.down[id] || strings.Contains(t, models.MaintenanceLogMark)
 	// Error lists and error paths only track server errors (5xx, or no response). 3xx and 4xx,
 	// including browser filler requests such as favicon.ico, are left out.
 	serverErr := e.Status >= 500 || e.Status == 0

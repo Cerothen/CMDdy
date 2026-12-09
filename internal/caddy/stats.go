@@ -79,7 +79,8 @@ func (t *SiteStatsTracker) RecordLogLine(line string) {
 	}
 	c.accesses++
 	c.bandwidth += entry.Size + reqBytes
-	if entry.Status >= 500 {
+	// The maintenance page answers 503 on purpose: not an error.
+	if entry.Status >= 500 && !strings.Contains(trimmed, models.MaintenanceLogMark) {
 		c.errors++
 	}
 	if models.IsUpgrade(entry.Status, entry.Request.Headers) {

@@ -144,3 +144,25 @@ func TestWebSocketsExcludedFromLatency(t *testing.T) {
 		t.Fatalf("websockets %+v", ws)
 	}
 }
+
+// Maintenance page answers (503 on purpose) are counted with down-page requests, not as errors.
+func TestMaintenanceNotCountedAsErrors(t *testing.T) {
+	db := newDB(t)
+	id, err := db.CreateHost(&models.Host{Name: "m", Hostnames: "m.example.com", Type: "reverse_proxy", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(db)
+	r.HandleLogLine(`{"logger":"http.log.access","request":{"client_ip":"5.6.7.8","host":"m.example.com","uri":"/"},"duration":0.01,"status":503,"cmddy_event":"maintenance"}`)
+	r.HandleLogLine(`{"logger":"http.log.access","request":{"client_ip":"5.6.7.8","host":"m.example.com","uri":"/"},"duration":0.01,"status":502}`)
+	_, total, err := r.History(id, "hour")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total.Requests != 2 || total.S5xx != 1 || total.DownReqs != 1 {
+		t.Fatalf("total %+v", total)
+	}
+	if _, paths := r.Errors(id); len(paths) != 1 {
+		t.Fatalf("error paths %+v", paths)
+	}
+}

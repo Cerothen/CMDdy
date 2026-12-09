@@ -118,7 +118,7 @@ type HostRateLimit struct {
 // ---------- request history ----------
 
 // Request log categories.
-var RequestCategories = []string{"permitted", "client_error", "server_error", "auth", "outage",
+var RequestCategories = []string{"permitted", "client_error", "server_error", "auth", "outage", "maintenance",
 	"blocked_fail2ban", "blocked_crowdsec", "blocked_lan", "blocked_ip", "blocked_acl", "blocked_geoip", "blocked_ratelimit", "blocked_other"}
 
 // RequestLogSettings control the request history database.
