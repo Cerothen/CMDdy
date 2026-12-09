@@ -113,13 +113,17 @@ func (e *Engine) writeFiles() {
 		return
 	}
 	now := time.Now()
+	// Host 0 is the catch-all sites for unknown hostnames: they block the global bans.
+	ids := []int64{0}
 	for _, h := range e.hosts {
-		if !h.Fail2BanEnabled || h.Type == "l4" {
-			continue
+		if h.Fail2BanEnabled && h.Type != "l4" {
+			ids = append(ids, h.ID)
 		}
+	}
+	for _, id := range ids {
 		set := map[string]bool{}
 		for _, b := range e.active {
-			if b.Active(now) && (b.HostID == 0 || b.HostID == h.ID) {
+			if b.Active(now) && (b.HostID == 0 || b.HostID == id) {
 				set[b.IP] = true
 			}
 		}
@@ -132,7 +136,7 @@ func (e *Engine) writeFiles() {
 		if content != "" {
 			content += "\n"
 		}
-		path := BanFile(e.dataDir, h.ID)
+		path := BanFile(e.dataDir, id)
 		if prev, ok := e.written[path]; ok && prev == content {
 			continue
 		}

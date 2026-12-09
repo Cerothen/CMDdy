@@ -134,3 +134,23 @@ func TestManualPermanentBan(t *testing.T) {
 		t.Fatalf("active = %+v", bans)
 	}
 }
+
+// TestCatchAllBanFile checks that the ban file of the catch-all sites (host 0) holds the
+// global bans and not the ones of a single host.
+func TestCatchAllBanFile(t *testing.T) {
+	e, _, id, dir := setup(t, models.DefaultThreatSettings(), models.Host{Name: "App", Hostnames: "app.example.com", Type: "reverse_proxy", Fail2BanEnabled: true})
+	if _, err := e.Ban("203.0.113.7", 0, "global", "manual", time.Hour, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Ban("203.0.113.8", id, "host only", "manual", time.Hour, 0); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(BanFile(dir, 0))
+	if strings.TrimSpace(string(data)) != "203.0.113.7" {
+		t.Errorf("catch-all ban file = %q", data)
+	}
+	data, _ = os.ReadFile(BanFile(dir, id))
+	if strings.TrimSpace(string(data)) != "203.0.113.7\n203.0.113.8" {
+		t.Errorf("host ban file = %q", data)
+	}
+}
