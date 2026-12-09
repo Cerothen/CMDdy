@@ -176,6 +176,15 @@ func (g *Generator) authPageProvider(host *models.Host, routes []models.Route) *
 	return nil
 }
 
+// writeCrowdSecAbort closes the connection of a client with a CrowdSec ban decision
+// (inside handle_errors; the bouncer reports blocks as errors in abort mode).
+func writeCrowdSecAbort(buf *strings.Builder, in string) {
+	buf.WriteString(in + "# CrowdSec ban decision: close the connection (Threat Blocking > CrowdSec response)\n")
+	buf.WriteString(in + "@cmddy_crowdsec_abort vars crowdsec.remediation ban captcha\n")
+	buf.WriteString(in + "log_append @cmddy_crowdsec_abort <cmddy_block crowdsec\n")
+	buf.WriteString(in + "abort @cmddy_crowdsec_abort\n")
+}
+
 // writeErrorHandling writes the site's handle_errors block: the sign-in unavailable
 // page while the forward-auth server is down, then the backend down page while Caddy
 // has no healthy upstream for the host.
@@ -198,10 +207,7 @@ func (g *Generator) writeErrorHandling(buf *strings.Builder, host *models.Host, 
 	pushSrc(buf, hl+" > Monitoring tab > Backend down page; sign-in unavailable page (Caddy health checks)")
 	buf.WriteString(in + "handle_errors {\n")
 	if csAbort {
-		buf.WriteString(in2 + "# CrowdSec ban decision: close the connection (Threat Blocking > CrowdSec response)\n")
-		buf.WriteString(in2 + "@cmddy_crowdsec_abort vars crowdsec.remediation ban captcha\n")
-		buf.WriteString(in2 + "log_append @cmddy_crowdsec_abort <cmddy_block crowdsec\n")
-		buf.WriteString(in2 + "abort @cmddy_crowdsec_abort\n")
+		writeCrowdSecAbort(buf, in2)
 	}
 	if auth {
 		buf.WriteString(in2 + "# The sign-in server is down (Caddy's health check of its internal proxy)\n")

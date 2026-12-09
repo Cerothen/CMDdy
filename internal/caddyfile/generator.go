@@ -15,7 +15,6 @@ import (
 	"unicode"
 
 	"github.com/Cerothen/CMDdy/internal/database"
-	"github.com/Cerothen/CMDdy/internal/errpages"
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/threat"
@@ -943,7 +942,7 @@ func (g *Generator) writeGlobalOptions(buf *strings.Builder, tc *models.TLSConfi
 		}
 	}
 
-	if cs := writeCrowdSecGlobal(gs, g.withRouteAccess(httpHosts), l4Hosts); cs != "" {
+	if cs := writeCrowdSecGlobal(gs, g.withRouteAccess(httpHosts), l4Hosts, g.catchAllHosts(gs)); cs != "" {
 		if f.CrowdSec || f.CrowdSecL4 {
 			opts = append(opts, cs)
 		} else {
@@ -2650,25 +2649,7 @@ func (g *Generator) writeUnknownHostBlock(buf *strings.Builder, gs *models.Globa
 
 	buf.WriteString("# Global fallback for requests to unknown hostnames\n")
 	buf.WriteString(strings.Join(addrs, ", ") + " {\n")
-	if gs.Threat.LogsUnknownHosts() {
-		buf.WriteString("\t# Access log so fail2ban scanner detection sees requests to unknown hostnames\n")
-		buf.WriteString("\tlog\n")
-	}
-	switch gs.UnknownHostAction {
-	case "redirect":
-		if gs.UnknownHostRedirectURL != "" {
-			buf.WriteString(fmt.Sprintf("\tredir %s 302\n", quoteIfNeeded(gs.UnknownHostRedirectURL)))
-		} else {
-			buf.WriteString("\trespond \"404 Not Found\" 404\n")
-		}
-	case "444":
-		buf.WriteString("\t# 444-style: close the connection without a response\n")
-		buf.WriteString("\tabort\n")
-	case "html", "page":
-		writeTemplatedPage(buf, "\t", errpages.ForCaddy(g.unknownHostPage(gs), gs.UnknownHostAction), "404")
-	default: // "404"
-		buf.WriteString("\trespond \"404 Not Found\" 404\n")
-	}
+	g.writeCatchAllBody(buf, gs)
 	buf.WriteString("}\n")
 }
 

@@ -91,7 +91,8 @@ func TestSecurityScenarioContent(t *testing.T) {
 		"abort @cmddy_fail2ban_2\n",
 		"@h3_wl {\n\t\t\t\tssh\n\t\t\t\tremote_ip 198.51.100.0/24\n\t\t\t}",
 		"ssh\n",
-		"*.example.com {\n\trespond \"Not found\" 404\n}",
+		"*.example.com {\n",
+		"\t\trespond \"404 Not Found\" 404\n\t}\n}",
 	}
 	for _, w := range want {
 		if !strings.Contains(out, w) {

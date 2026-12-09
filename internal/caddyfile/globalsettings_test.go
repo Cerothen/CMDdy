@@ -192,7 +192,7 @@ func TestUnknownHostLogForScanner(t *testing.T) {
 		}
 		return out[i:]
 	}
-	if b := block(models.DefaultThreatSettings()); !strings.Contains(b, "\tlog\n\t# 444-style") {
+	if b := block(models.DefaultThreatSettings()); !strings.Contains(b, " {\n\t# Access log so fail2ban scanner detection sees requests to unknown hostnames\n\tlog\n") {
 		t.Errorf("catch-all not logged:\n%s", b)
 	}
 	off := models.DefaultThreatSettings()
