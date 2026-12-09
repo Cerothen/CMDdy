@@ -151,11 +151,14 @@ func ValidateCaddyBinary(path string) (string, error) {
 		return "", fmt.Errorf("%w: `caddy version` failed: %v", ErrNotCaddy, err)
 	}
 	line := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
-	if !strings.HasPrefix(line, "v2.") && !strings.HasPrefix(line, "(devel)") {
-		return "", fmt.Errorf("%w: unexpected `caddy version` output %q", ErrNotCaddy, line)
-	}
-	if line == "" {
+	switch {
+	case strings.HasPrefix(line, "v2."), strings.HasPrefix(line, "(devel)"):
+	case strings.HasPrefix(modVer, "v2."):
+		// Caddy prints "unknown" when it can't work out its own version (a plain
+		// `go install`); the build information names the Caddy module's version.
 		line = modVer
+	default:
+		return "", fmt.Errorf("%w: unexpected `caddy version` output %q", ErrNotCaddy, line)
 	}
 	return line, nil
 }
