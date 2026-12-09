@@ -29,6 +29,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Fixed
 - gorilla/websocket updated for GO-2026-6278.
+- Stacked card header text no longer takes 280px of height on narrow screens.
 
 ## [2026.12.07.0755] - 2026-12-07
 
