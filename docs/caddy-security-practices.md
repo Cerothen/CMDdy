@@ -24,7 +24,7 @@ Caddy gets certificates automatically and redirects HTTP to HTTPS by default. Ke
 
 | Practice | In CMDdy |
 | --- | --- |
-| Don't answer for names you didn't configure | **Server Settings → Unknown hosts & error pages → Unknown hosts → No response** or 404 |
+| Don't answer for names you didn't configure | **Server Settings → Error pages → Unknown hosts → No response** or 404 |
 | Keep admin panels off the internet | Host → **Access Control → LAN only**, or an [IP access list](access-control.md#ip-access-lists) |
 | Put a sign-in in front of apps without their own | Host → **Access Control →** forward auth, basic auth or caddy-security |
 | Protect only the sensitive part of an app | A [route](routes.md) for `/admin/*` with its own access control |

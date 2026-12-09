@@ -3,7 +3,7 @@
 Two sidebar pages hold what applies to the whole installation:
 
 - **Server Settings** (`#/settings`): Caddy itself, how it is reached and what refused or unmatched requests
-  get. Tabs **Caddy**, **SSH tunnel** and **Unknown hosts & error pages**.
+  get. Tabs **Caddy**, **SSH tunnel** and **Error pages**.
 - **CMDdy Settings** (`#/cmddy`): CMDdy's own options. Tabs **Updates**, **Web UI**, **Single sign-on** and
   **History & backup**.
 
@@ -65,7 +65,7 @@ Administrators only. CMDdy checks the releases of [github.com/Cerothen/CMDdy](ht
 - Flatpak, containers (pull the new image) and folders CMDdy's account can't write to are only notified, with
   how to update them. Development builds (`dev`) never see a release as newer.
 
-## Unknown hosts & error pages
+## Error pages
 
 Each page has a **Response** dropdown and a **Preview** button (top right of its card) that shows it with sample
 values. The pages are global: every host uses them.
@@ -84,6 +84,14 @@ values. The pages are global: every host uses them.
 - **Page variables:** titles, messages and HTML can use `{{host}}`, `{{path}}`, `{{uri}}`, `{{method}}`,
   `{{client_ip}}`, `{{time}}`, `{{status}}`, `{{status_text}}`, `{{title}}` and `{{message}}`. Caddy fills them
   in for each request, HTML-escaped. Anything else in the page is sent as written.
+- **Page storage:** Custom HTML pages are written into the Caddyfile by default. Turn on **Store Custom HTML
+  Pages on Disk** (admins only) and each Custom HTML page gets a **File Path** instead of the HTML box, so you or
+  another program can edit the file. Leave the path empty for `error-pages/<code>.html` in the data folder
+  (`unknown.html` for unknown hosts), or give the full path to an `.html` or `.htm` file outside the data folder.
+  A missing file is created from the page's current HTML; an existing one is never overwritten. Caddy reads the
+  file on every request, so edits show without an apply. In files, write variables as Caddy template actions
+  between `[%` and `%]`, such as `[% .Req.Host | html %]` (a new file already has them). Built-in pages and
+  redirects always stay in the Caddyfile.
 
 ## SSH tunnel
 
