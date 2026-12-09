@@ -6,6 +6,13 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+- Custom HTML error pages can be stored on disk (Server Settings > Error Pages > Page Storage, admins only): each page then takes a file path (default `error-pages/<code>.html` in the data folder) that Caddy reads on every request, so the files can be edited without an apply.
+
+### Changed
+- The Server Settings tab "Unknown Hosts & Error Pages" is now "Error Pages".
+- The fail2ban Bans card is now the last card on Threat Blocking > Overview.
+
 ### Fixed
 - Requests to unknown hostnames (the fallback on the HTTP and HTTPS ports and names under a wildcard certificate) now get the global threat checks: fail2ban bans, CrowdSec, the GeoIP filter, the web firewall and the global rate limits, in the usual order (dropped connections, then 403, then 429).
 - HTTP requests that are only redirected to HTTPS now run the host's checks that close the connection (fail2ban, CrowdSec, GeoIP or an IP access list set to drop) before the redirect.
