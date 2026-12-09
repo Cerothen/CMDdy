@@ -3,7 +3,13 @@ name: CI
 on:
   push:
     branches: [main, dev]
+    paths-ignore:
+      - 'docs/releases/**'
+      - 'CHANGELOG.md'
   pull_request:
+    paths-ignore:
+      - 'docs/releases/**'
+      - 'CHANGELOG.md'
   workflow_dispatch:
 
 permissions:
