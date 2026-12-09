@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.09.1743] - 2026-12-09
+
 ### Added
 - Custom HTML error pages can be stored on disk (Server Settings > Error Pages > Page Storage, admins only): each page then takes a file path (default `error-pages/<code>.html` in the data folder) that Caddy reads on every request, so the files can be edited without an apply.
 - Sites & Routes filters hosts by backend status: Up, Down or Not Monitored.
