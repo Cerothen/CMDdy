@@ -283,17 +283,27 @@ func (h *Handler) handleCreateBan(w http.ResponseWriter, r *http.Request) {
 		// Extend pushes out the end of the IP's active ban by Duration (from its current
 		// end, or now if that is sooner) instead of adding a second ban.
 		Extend bool `json:"extend"`
+		// ID picks the active ban to extend; its IP and host replace ip and host_id.
+		ID int64 `json:"id"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	if req.Extend && req.ID > 0 {
+		b, ok := h.activeBan(req.ID)
+		if !ok {
+			middleware.ErrorResponse(w, http.StatusNotFound, "ban not found or already lifted")
+			return
+		}
+		req.IP, req.HostID = b.IP, b.HostID
 	}
 	if err := h.checkHostEdit(r, req.HostID); err != nil {
 		middleware.ErrorResponse(w, http.StatusForbidden, err.Error())
 		return
 	}
 	if req.Extend {
-		if b, ok := h.extendBan(req.IP, req.HostID, req.Duration); ok {
+		if b, ok := h.extendBan(req.IP, req.HostID, req.ID, req.Duration); ok {
 			h.auditLog(r, "ban_extend", fmt.Sprintf("Extended the ban of %s (host %d) by %ds", b.IP, b.HostID, req.Duration))
 			middleware.JSONResponse(w, http.StatusOK, b)
 			return
@@ -312,9 +322,24 @@ func (h *Handler) handleCreateBan(w http.ResponseWriter, r *http.Request) {
 	middleware.JSONResponse(w, http.StatusCreated, b)
 }
 
-// extendBan moves the end of ip's active ban (on hostID, or a ban on every host) out by
-// dur seconds; dur 0 makes it permanent. ok is false when ip has no active ban.
-func (h *Handler) extendBan(ip string, hostID int64, dur int) (models.Ban, bool) {
+// activeBan returns the active ban with this id.
+func (h *Handler) activeBan(id int64) (models.Ban, bool) {
+	list, err := h.db.ActiveBans()
+	if err != nil {
+		return models.Ban{}, false
+	}
+	for _, b := range list {
+		if b.ID == id {
+			return b, true
+		}
+	}
+	return models.Ban{}, false
+}
+
+// extendBan moves the end of ip's active ban (on hostID, or a ban on every host; only
+// ban id when id > 0) out by dur seconds; dur 0 makes it permanent. ok is false when
+// ip has no active ban.
+func (h *Handler) extendBan(ip string, hostID, id int64, dur int) (models.Ban, bool) {
 	p := net.ParseIP(strings.TrimSpace(ip))
 	if p == nil {
 		return models.Ban{}, false
@@ -324,7 +349,7 @@ func (h *Handler) extendBan(ip string, hostID int64, dur int) (models.Ban, bool)
 		return models.Ban{}, false
 	}
 	for _, b := range list {
-		if !net.ParseIP(b.IP).Equal(p) || (b.HostID != 0 && b.HostID != hostID) {
+		if (id > 0 && b.ID != id) || !net.ParseIP(b.IP).Equal(p) || (b.HostID != 0 && b.HostID != hostID) {
 			continue
 		}
 		if b.ExpiresAt != nil {
@@ -359,15 +384,8 @@ func (h *Handler) handleUnban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.ID > 0 {
-		var target *models.Ban
-		if list, err := h.db.ActiveBans(); err == nil {
-			for i := range list {
-				if list[i].ID == req.ID {
-					target = &list[i]
-				}
-			}
-		}
-		if target == nil {
+		target, ok := h.activeBan(req.ID)
+		if !ok {
 			middleware.ErrorResponse(w, http.StatusNotFound, "ban not found or already lifted")
 			return
 		}
