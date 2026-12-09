@@ -6,6 +6,12 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Fixed
+- The main-branch release failed when the dev pre-release for the same version already existed; it now promotes that pre-release to the latest full release.
+
+### Changed
+- CI and CodeQL skip pushes and pull requests that change only release notes or CHANGELOG.md.
+
 ## [2026.12.09.1743] - 2026-12-09
 
 ### Added
