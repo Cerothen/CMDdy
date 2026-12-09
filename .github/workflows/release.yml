@@ -194,20 +194,7 @@ jobs:
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          (cd dist && sha256sum * > SHA256SUMS)
-          # Creates the tag on this commit when it does not exist yet (dev push with new notes).
-          args=(--title "CMDdy ${TAG}" --target "$GITHUB_SHA")
-          [ "$PRERELEASE" = "true" ] && args+=(--prerelease) || args+=(--latest)
-          if [ -n "$NOTES" ]; then args+=(--notes-file "$NOTES"); else args+=(--generate-notes); fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            # The release was made in the GitHub UI (which created the tag): attach the files and notes.
-            gh release upload "$TAG" dist/* --clobber
-            [ -n "$NOTES" ] && gh release edit "$TAG" --notes-file "$NOTES"
-            [ "$PRERELEASE" = "true" ] && gh release edit "$TAG" --prerelease
-          else
-            gh release create "$TAG" "${args[@]}" dist/*
-          fi
+        run: .github/scripts/publish-release.sh
 
   docker:
     name: Docker image (GitHub Packages)
