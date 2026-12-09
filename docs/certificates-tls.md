@@ -30,6 +30,14 @@ and send **HSTS** for this host.
 - **Renewal window:** renew when this share of a certificate's lifetime is left (Caddy's
   `renewal_window_ratio`, default a third). It applies to every certificate Caddy manages.
 - **Default DNS-01 provider:** one of the providers below, used for every automatic certificate.
+- **TLS versions:** the versions every host set to **Inherit global** allows (Caddy's default is TLS 1.2 and 1.3).
+  A host can pick its own in its Certificates & TLS tab.
+- **On-demand TLS:** Caddy obtains a host's certificate during the first TLS handshake instead of at startup.
+  Hosts choose **Inherit**, **Enabled** or **Disabled**. Before each new certificate Caddy asks CMDdy (a loopback
+  endpoint), which approves only names of hosts that use on-demand TLS. The optional **rate limit** (interval in
+  seconds and burst) caps how many new names are approved per interval across all hosts; Caddy itself no longer
+  supports `interval`/`burst`, so CMDdy enforces it. The **Public certificates on/off** badge in the card's corner
+  shows whether Caddy may contact a public CA.
 
 ### HTTP-01 / TLS-ALPN-01 (the default)
 

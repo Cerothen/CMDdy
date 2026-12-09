@@ -8,9 +8,12 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Added
 - fail2ban bans can be extended from the row menu (15 minutes to 30 days, or permanent), and filtered by status, host, source, ban length and text.
+- Global TLS versions on Certificates & TLS > ACME & DNS-01; hosts inherit them by default or pick their own (including "Caddy default").
+- On-demand TLS: a global switch with an optional rate limit (interval and burst, enforced by CMDdy's ask endpoint) and a per-host Inherit / Enabled / Disabled choice.
 
 ### Changed
 - The fail2ban Bans card moved to Threat Blocking > Overview. It no longer redraws on every refresh; a Refresh button turns on when bans change.
+- ACME & DNS-01 page uses Card > Section > Option; Renewal Threshold sits beside Let's Encrypt Certificate Lifetime on wide screens, and the Public certificates badge moved to the card's top right corner.
 
 ### Fixed
 - The Scanner Detection card did not show on the fail2ban tab.

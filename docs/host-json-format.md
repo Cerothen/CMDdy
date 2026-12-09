@@ -112,7 +112,8 @@ Address rules (from `siteAddresses`): with hostnames and TLS on, `port_443` → 
 | `tls_mode` | string | `"global"` (if `""`) | `global` = automatic certificates using the global ACME/DNS/wildcard settings; `internal` (alias `self_signed`) = Caddy's local CA; `custom` = use `tls_cert_file`/`tls_key_file`; `off` = plain HTTP only. |
 | `tls_cert_file` | string | `""` | Absolute path on the CMDdy machine. **Required** (with key) when `tls_mode` = `custom`, otherwise the import fails. |
 | `tls_key_file` | string | `""` | As above. |
-| `tls_protocols` | string | `""` | `""` (Caddy default), `tls1.2` (1.2 only), `tls1.3` (1.3 only), `tls1.2-tls1.3`. |
+| `tls_protocols` | string | `""` | `""` = inherit the global TLS versions (Certificates & TLS → ACME & DNS-01, Caddy's default unless set there), `default` = Caddy's default (TLS 1.2 and 1.3) whatever the global setting, `tls1.2` (1.2 only), `tls1.3` (1.3 only), `tls1.2-tls1.3`. Other values are refused. |
+| `tls_on_demand` | string | `""` | On-demand TLS: `""` = inherit the global setting, `on`, `off`. Ignored when `tls_mode` is `custom` or `off`. The rate limit (interval and burst) is global only. Other values are refused. |
 | `hsts_enabled` | bool | false | Adds `Strict-Transport-Security: max-age=31536000` (no includeSubDomains). Forced false for `l4`. |
 
 Certificates are **not** referenced by id. Imported custom certificates (Certificates page) are used by pointing `tls_cert_file`/`tls_key_file` at their file paths. Wildcard certificates are picked automatically for hostnames that are direct subdomains of a configured wildcard domain; nothing in the host refers to them.

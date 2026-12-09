@@ -42,7 +42,7 @@ var apiSummaries = map[string]string{
 	"GET /api/requests/summary":          "Request history totals and top lists for the same filters as GET /api/requests.",
 	"GET /api/requests/export":           "Request history as CSV or JSON.",
 	"GET /api/tls":                       "ACME / DNS-01 settings (secrets masked).",
-	"PUT /api/tls":                       "Save ACME / DNS-01 settings, including acme_profile (classic, tlsserver, shortlived).",
+	"PUT /api/tls":                       "Save ACME / DNS-01 settings, including acme_profile (classic, tlsserver, shortlived), tls_protocols and on-demand TLS (on_demand, on_demand_interval seconds, on_demand_burst).",
 	"GET /api/certs":                     "Certificates in Caddy's storage.",
 	"GET /api/certs/in-use":              "Certificates currently served for your hosts, with renewal status.",
 	"POST /api/certs/check":              "Check served certificates now (reload Caddy if a renewed one isn't in use yet).",
