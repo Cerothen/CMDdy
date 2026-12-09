@@ -6,6 +6,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Fixed
+- Requests to unknown hostnames (the fallback on the HTTP and HTTPS ports and names under a wildcard certificate) now get the global threat checks: fail2ban bans, CrowdSec, the GeoIP filter, the web firewall and the global rate limits, in the usual order (dropped connections, then 403, then 429).
+
 ## [2026.12.09.1416] - 2026-12-09
 
 ### Changed

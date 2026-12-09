@@ -13,6 +13,11 @@ tab whose plugin is missing shows a marker, and its sections are disabled with a
 | Web firewall | [coraza-caddy](https://github.com/corazawaf/coraza-caddy) | HTTP hosts and routes |
 | GeoIP | [caddy-maxmind-geolocation](https://github.com/porech/caddy-maxmind-geolocation) | HTTP hosts and routes |
 
+Hostnames no host serves (the **Unknown Hosts** fallback on the HTTP and HTTPS ports, and names under a wildcard
+certificate) get the global checks too: the global fail2ban bans, CrowdSec once an API key is set, the global GeoIP
+filter, the web firewall defaults and the rate limits applied to all hosts. They run in the same order as on a host
+(dropped connections first, then 403, then 429) before the Unknown Hosts response.
+
 ## fail2ban
 
 CMDdy has a **built-in ban engine** that reads Caddy's access logs and bans addresses that fail too often. The
