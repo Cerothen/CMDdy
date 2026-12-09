@@ -39,6 +39,7 @@ func TestRouteAccessOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	out = expandSnippets(out)
 	i := strings.Index(out, "handle /admin/* {")
 	if i < 0 {
 		t.Fatalf("no admin route:\n%s", out)

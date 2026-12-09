@@ -45,6 +45,7 @@ func guardedBlock(t *testing.T, gen *Generator) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	out = expandSnippets(out)
 	i := strings.Index(out, "https://a.example.com, https://b.example.com {")
 	if i < 0 {
 		t.Fatalf("no Guarded host:\n%s", out)

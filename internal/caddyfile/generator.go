@@ -220,13 +220,16 @@ func (g *Generator) renderBody(ctx *renderCtx) (string, error) {
 		}
 	}
 
-	// 3. HTTP/HTTPS site blocks in the exact configured order
+	// 3. HTTP/HTTPS site blocks in the exact configured order (shared snippets they
+	// import are written before them, once the blocks are known)
+	snippets := buf.Len()
 	for i := range ctx.http {
 		host := ctx.http[i]
 		block, err := g.renderHostWithCustomBlocks(&host, ctx.gs)
 		if err != nil {
 			return "", fmt.Errorf("write host %q: %w", host.Name, err)
 		}
+		buf.WriteString(g.hostSnippetDefs(&host, block))
 		buf.WriteString(block)
 		if !strings.HasSuffix(block, "\n") {
 			buf.WriteString("\n")
@@ -252,7 +255,8 @@ func (g *Generator) renderBody(ctx *renderCtx) (string, error) {
 	// 5. Unknown host catch-all block
 	g.writeUnknownHostBlock(&buf, ctx.gs, ctx.bareUsed)
 
-	return buf.String(), nil
+	out := buf.String()
+	return out[:snippets] + g.sharedSnippetDefs(out[snippets:]) + out[snippets:], nil
 }
 
 // Generate builds the complete Caddyfile and returns it. It is never written to disk:
@@ -326,7 +330,8 @@ func (g *Generator) GenerateHostPreview(hostID int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return prefix.String() + body, nil
+	own := g.hostSnippetDefs(host, body)
+	return prefix.String() + g.sharedSnippetDefs(own+body) + own + body, nil
 }
 
 // GetLineMap returns the numbered lines of the host's generated Caddyfile along with
@@ -1415,13 +1420,7 @@ func (g *Generator) writeDownPage(buf *strings.Builder, host *models.Host, inden
 	buf.WriteString(indent + "}\n")
 	buf.WriteString(indent + "log_append @cmddy_backend_down cmddy_event outage\n")
 	buf.WriteString(indent + "handle @cmddy_backend_down {\n")
-	buf.WriteString(in2 + "root * " + quoteIfNeeded(nativePath(dir)) + "\n")
-	buf.WriteString(in2 + "rewrite * /" + file + "\n")
-	buf.WriteString(in2 + "header Cache-Control \"no-store\"\n")
-	buf.WriteString(in2 + "header Retry-After \"30\"\n")
-	buf.WriteString(in2 + "file_server {\n")
-	buf.WriteString(in2 + "\tstatus 503\n")
-	buf.WriteString(in2 + "}\n")
+	buf.WriteString(in2 + importPage503(dir, file, "30") + "\n")
 	buf.WriteString(indent + "}\n")
 }
 
@@ -1454,13 +1453,7 @@ func (g *Generator) writeMaintenancePage(buf *strings.Builder, host *models.Host
 	buf.WriteString(indent + "}\n")
 	buf.WriteString(indent + "log_append @cmddy_maintenance cmddy_event maintenance\n")
 	buf.WriteString(indent + "handle @cmddy_maintenance {\n")
-	buf.WriteString(in2 + "root * " + quoteIfNeeded(nativePath(dir)) + "\n")
-	buf.WriteString(in2 + "rewrite * /" + file + "\n")
-	buf.WriteString(in2 + "header Cache-Control \"no-store\"\n")
-	buf.WriteString(in2 + "header Retry-After \"600\"\n")
-	buf.WriteString(in2 + "file_server {\n")
-	buf.WriteString(in2 + "\tstatus 503\n")
-	buf.WriteString(in2 + "}\n")
+	buf.WriteString(in2 + importPage503(dir, file, "600") + "\n")
 	buf.WriteString(indent + "}\n")
 }
 
@@ -1610,12 +1603,31 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 	if err != nil {
 		return "", err
 	}
+	// The host's rules are copied into several handle blocks: share them as a snippet.
+	uses := 1
+	for i := range routes {
+		if !routes[i].Overrides() && !routes[i].OwnWAF() {
+			uses++
+		}
+	}
+	snip := hostPre != "" && uses > 1 && g.hostRulesDef(host) != ""
+	hostRules := func(scope string) string {
+		if !snip {
+			return scoped(hostPre, scope, false)
+		}
+		var b strings.Builder
+		pushSrc(&b, inherited+" (shared snippet "+hostRulesSnippet(host.ID)+", defined above the site)")
+		b.WriteString(pi + "import " + hostRulesSnippet(host.ID) + " " + scope + "\n")
+		popSrc(&b)
+		return b.String()
+	}
 	pushSrc(buf, "CMDdy (keeps this host's rules in the listed order; some routes have their own access control)")
 	buf.WriteString(in + "route {\n")
 	popSrc(buf)
 	for i := range routes {
 		r := &routes[i]
-		p := hostPre
+		scope := fmt.Sprintf("r%d", r.ID)
+		p := hostRules(scope)
 		if r.Overrides() || r.OwnWAF() {
 			acc, lab := host, inherited
 			if r.Overrides() {
@@ -1625,8 +1637,9 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 			if p, err = g.accessPre(host, acc, r, hl, lab, pi); err != nil {
 				return "", err
 			}
+			p = scoped(p, scope, r.Overrides())
 		}
-		pre := orderedPre(scoped(p, fmt.Sprintf("r%d", r.ID), r.Overrides()), bi)
+		pre := orderedPre(p, bi)
 		pushSrc(buf, routeLabel(hl, i, r))
 		if err := g.writeRouteBlock(buf, host, r, ri, pre); err != nil {
 			return "", err
@@ -1637,7 +1650,7 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 	pushSrc(buf, hl+" > General tab > Target")
 	buf.WriteString(ri + "handle {\n")
 	popSrc(buf)
-	buf.WriteString(orderedPre(scoped(hostPre, "root", false), bi))
+	buf.WriteString(orderedPre(hostRules("root"), bi))
 	if hasHostRootHandler(host) {
 		pushSrc(buf, hl+" > General tab > Target")
 		g.writeHostRootDirectives(buf, host, bi)

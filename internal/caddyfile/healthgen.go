@@ -193,11 +193,7 @@ func (g *Generator) writeErrorHandling(buf *strings.Builder, host *models.Host, 
 	_ = os.MkdirAll(dir, 0o755)
 	in2, in3 := in+"\t", in+"\t\t"
 	serve := func(file string) {
-		buf.WriteString(in3 + "root * " + quoteIfNeeded(nativePath(dir)) + "\n")
-		buf.WriteString(in3 + "rewrite * /" + file + "\n")
-		buf.WriteString(in3 + "header Cache-Control \"no-store\"\n")
-		buf.WriteString(in3 + "header Retry-After \"30\"\n")
-		buf.WriteString(in3 + "file_server {\n" + in3 + "\tstatus 503\n" + in3 + "}\n")
+		buf.WriteString(in3 + importPage503(dir, file, "30") + "\n")
 	}
 	pushSrc(buf, hl+" > Monitoring tab > Backend down page; sign-in unavailable page (Caddy health checks)")
 	buf.WriteString(in + "handle_errors {\n")
@@ -233,7 +229,13 @@ func (g *Generator) writeErrorHandling(buf *strings.Builder, host *models.Host, 
 	if len(pages) > 0 {
 		popSrc(buf)
 		pushSrc(buf, "Server Settings > Unknown Hosts & Error Pages")
-		writeErrorPages(buf, pages, csAbort, in2)
+		var text strings.Builder
+		writeErrorPages(&text, pages, csAbort, in2)
+		if snippetSafe(text.String()) {
+			buf.WriteString(in2 + "import " + errorPagesName(csAbort) + "\n")
+		} else {
+			buf.WriteString(text.String())
+		}
 	}
 	buf.WriteString(in + "}\n")
 	popSrc(buf)
@@ -376,11 +378,14 @@ func (g *Generator) SpliceDownPage(running string, hostID int64) (string, bool) 
 	siteLine := strings.Join(g.siteAddresses(host, g.forceHTTPS(host, gs)), ", ") + " {"
 	marker := fmt.Sprintf("(id %d, type ", hostID)
 	lines := strings.SplitAfter(running, "\n")
-	found := false
+	found, top := false, 0
 	for i, l := range lines {
 		t := strings.TrimRight(l, "\r\n")
 		if strings.HasPrefix(t, "# Host: ") && strings.Contains(t, marker) {
-			found = true
+			found, top = true, i
+			if i > 0 && strings.HasPrefix(lines[i-1], "# ==") {
+				top = i - 1 // the comment's top bar
+			}
 			continue
 		}
 		if !found {
@@ -392,7 +397,11 @@ func (g *Generator) SpliceDownPage(running string, hostID int64) (string, bool) 
 		if t == siteLine {
 			var block strings.Builder
 			g.writeDownPage(&block, host, "\t")
-			out := strings.Join(lines[:i+1], "") + block.String() + strings.Join(lines[i+1:], "")
+			def := ""
+			if !strings.Contains(running, "("+snipPage503+") {") {
+				def = page503Def() + "\n" // the page's handler is a snippet, defined before the host
+			}
+			out := strings.Join(lines[:top], "") + def + strings.Join(lines[top:i+1], "") + block.String() + strings.Join(lines[i+1:], "")
 			return out, true
 		}
 	}

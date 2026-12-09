@@ -55,6 +55,7 @@ func TestWAFRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	out = expandSnippets(out)
 	for _, w := range []string{"coraza_waf {", "load_owasp_crs", "tx.blocking_paranoia_level=2", "SecRuleEngine On", "SecRuleRemoveById 942100 920300", "SecRuleEngine DetectionOnly",
 		`SecRule REQUEST_FILENAME "@beginsWith /search" "id:10001,phase:1,pass,nolog,ctl:ruleRemoveTargetById=942100;ARGS:q"`,
 		`SecRuleUpdateTargetById 941100 "!REQUEST_COOKIES:session"`,

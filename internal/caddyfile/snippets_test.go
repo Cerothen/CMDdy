@@ -1,0 +1,169 @@
+package caddyfile
+
+import (
+	"fmt"
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/testcaddy"
+)
+
+var (
+	testSnipDefRe    = regexp.MustCompile(`(?ms)^\((cmddy_(?:page_503|error_pages|error_pages_cs|waf|h\d+_rules))\) \{\n(.*?)^\}\n`)
+	testSnipImportRe = regexp.MustCompile(`(?m)^([ \t]*)import (cmddy_(?:page_503|error_pages|error_pages_cs|waf|h\d+_rules))((?: \S+)*)$`)
+)
+
+// expandSnippets splices CMDdy's shared snippets back into the sites the way Caddy's
+// import does, so tests can look at a site block as if it were written inline.
+func expandSnippets(s string) string {
+	defs := map[string]string{}
+	s = testSnipDefRe.ReplaceAllStringFunc(s, func(m string) string {
+		sm := testSnipDefRe.FindStringSubmatch(m)
+		defs[sm[1]] = sm[2]
+		return ""
+	})
+	for range 3 { // snippets import other snippets
+		s = testSnipImportRe.ReplaceAllStringFunc(s, func(m string) string {
+			sm := testSnipImportRe.FindStringSubmatch(m)
+			body, ok := defs[sm[2]]
+			if !ok {
+				return m
+			}
+			for k, a := range strings.Fields(sm[3]) {
+				body = strings.ReplaceAll(body, fmt.Sprintf("{args[%d]}", k), strings.Trim(a, "`\""))
+			}
+			var out []string
+			for _, l := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+				out = append(out, sm[1]+strings.TrimPrefix(l, "\t"))
+			}
+			return strings.Join(out, "\n")
+		})
+	}
+	return s
+}
+
+func TestSnippetSafe(t *testing.T) {
+	for s, want := range map[string]bool{"respond hi": true, "body { margin: 0 }": true, `a \{ b`: false, `a \} b`: false, "{args[0]}": false} {
+		if got := snippetSafe(s); got != want {
+			t.Errorf("snippetSafe(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+// Every host with the same firewall and maintenance page imports one definition of each.
+func snippetScenario(t *testing.T) (*Generator, []models.Host) {
+	db, gen, _ := buildScenario(t)
+	if err := db.SaveWAFSettings(models.WAFSettings{Mode: "detect", Paranoia: 1, AnomalyThreshold: 5}); err != nil {
+		t.Fatal(err)
+	}
+	hosts, _ := db.ListHosts()
+	var web []models.Host
+	for _, h := range hosts {
+		if h.Type == "l4" {
+			continue
+		}
+		h.Maintenance = models.HostMaintenance{Enabled: true}
+		if err := db.UpdateHost(&h); err != nil {
+			t.Fatal(err)
+		}
+		web = append(web, h)
+	}
+	gen.SetFeatures(func() (Features, bool) { return Features{WAF: true, DNS: map[string]bool{}}, true })
+	return gen, web
+}
+
+func TestSharedSnippetsDefinedOnce(t *testing.T) {
+	gen, hosts := snippetScenario(t)
+	if len(hosts) < 2 {
+		t.Fatal("scenario needs two web hosts")
+	}
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{snipWAF, snipPage503} {
+		if n := strings.Count(out, "("+name+") {"); n != 1 {
+			t.Errorf("%s defined %d times", name, n)
+		}
+		if strings.Index(out, "("+name+") {") > strings.Index(out, "import "+name+" ") {
+			t.Errorf("%s imported before it is defined", name)
+		}
+	}
+	if n := strings.Count(out, "import "+snipWAF+" DetectionOnly 1 5 "); n < 2 {
+		t.Errorf("waf imported %d times, want at least 2:\n%s", n, out)
+	}
+	full := expandSnippets(out)
+	for _, h := range hosts {
+		if !strings.Contains(out, fmt.Sprintf("import %s DetectionOnly 1 5 %d\n", snipWAF, h.ID)) {
+			continue // a host type without the firewall
+		}
+		for _, want := range []string{"SecRuleEngine DetectionOnly", fmt.Sprintf("msg:'%s%d score %%{TX.BLOCKING_INBOUND_ANOMALY_SCORE}'", WAFMarkerPrefix, h.ID),
+			"rewrite * /" + models.MaintenanceFile(h.ID), `header Retry-After "600"`} {
+			if !strings.Contains(full, want) {
+				t.Errorf("host %s: expanded Caddyfile lacks %q", h.Name, want)
+			}
+		}
+	}
+	if strings.Contains(full, "{args[") {
+		t.Error("an argument placeholder was left after expansion")
+	}
+}
+
+func TestSharedSnippetsInHostPreview(t *testing.T) {
+	gen, hosts := snippetScenario(t)
+	all, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := int64(0)
+	for _, h := range hosts {
+		if strings.Contains(all, fmt.Sprintf("import %s DetectionOnly 1 5 %d\n", snipWAF, h.ID)) {
+			id = h.ID
+			break
+		}
+	}
+	out, err := gen.GenerateHostPreview(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"(" + snipWAF + ") {", "(" + snipPage503 + ") {", "import " + snipWAF + " "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("preview lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestSharedSnippetsCaddyValidate(t *testing.T) {
+	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
+	gen, _ := snippetScenario(t)
+	p := renderedFile(t, gen)
+	if res, err := exec.Command(bin, "adapt", "--config", p, "--adapter", "caddyfile", "--validate").CombinedOutput(); err != nil {
+		t.Fatalf("caddy rejects it: %v\n%s", err, res)
+	}
+}
+
+// The host's rules, copied into each route that inherits them and the host's own handle
+// block, are one snippet imported with each copy's matcher suffix.
+func TestHostRulesSnippet(t *testing.T) {
+	gen, _, hostID, _ := routeAccessScenario(t)
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := hostRulesSnippet(hostID)
+	if n := strings.Count(out, "("+name+") {"); n != 1 {
+		t.Fatalf("%s defined %d times:\n%s", name, n, out)
+	}
+	if !strings.Contains(out, "import "+name+" root\n") {
+		t.Errorf("host's own handle block doesn't import its rules:\n%s", out)
+	}
+	if !strings.Contains(out, "@cmddy_not_lan_{args[0]}") {
+		t.Errorf("matcher names in the snippet are not scoped by its argument:\n%s", out)
+	}
+	if def := out[strings.Index(out, "("+name+") {"):]; strings.Index(def, "\n}\n") > strings.Index(def, "# Host: ") {
+		t.Error("the snippet is not defined before the host's block")
+	}
+}
