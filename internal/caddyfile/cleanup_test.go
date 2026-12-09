@@ -12,6 +12,12 @@ import (
 )
 
 // certScenario is a database with public ACME, a renewal window and a host.
+// Cloudflare API tokens in the shape the provider accepts (it rejects short ones).
+const (
+	cfMainToken  = "main-token-aaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	cfOtherToken = "other-token-bbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
 func certScenario(t *testing.T) (*database.DB, *Generator, string) {
 	t.Helper()
 	tmp := t.TempDir()
@@ -24,8 +30,8 @@ func certScenario(t *testing.T) (*database.DB, *Generator, string) {
 		t.Fatal(err)
 	}
 	// Two DNS-01 providers: the default and one picked by a wildcard.
-	def, _ := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Main", Provider: "cloudflare", Credentials: `{"api_token":"main-token"}`})
-	other, _ := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Other", Provider: "cloudflare", Credentials: `{"api_token":"other-token"}`})
+	def, _ := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Main", Provider: "cloudflare", Credentials: `{"api_token":"` + cfMainToken + `"}`})
+	other, _ := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Other", Provider: "cloudflare", Credentials: `{"api_token":"` + cfOtherToken + `"}`})
 	if err := db.SetDefaultDNSProvider(def); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +76,7 @@ func TestWildcardOwnDNSProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"\tacme_dns cloudflare main-token\n", "*.example.org {\n\ttls {\n\t\tdns cloudflare other-token\n\t}\n", "*.example.com {\n\t# Access log"} {
+	for _, want := range []string{"\tacme_dns cloudflare " + cfMainToken + "\n", "*.example.org {\n\ttls {\n\t\tdns cloudflare " + cfOtherToken + "\n\t}\n", "*.example.com {\n\t# Access log"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

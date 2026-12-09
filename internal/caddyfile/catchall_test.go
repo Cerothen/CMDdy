@@ -39,7 +39,7 @@ func catchAllScenario(t *testing.T, ts models.ThreatSettings) (*Generator, strin
 	if err := db.SaveTLSConfig(&models.TLSConfig{AcmeEmail: "ops@example.com", CertAuthority: "production"}); err != nil {
 		t.Fatal(err)
 	}
-	dns, _ := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Main", Provider: "cloudflare", Credentials: `{"api_token":"tok"}`})
+	dns, _ := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Main", Provider: "cloudflare", Credentials: `{"api_token":"` + cfMainToken + `"}`})
 	if err := db.SetDefaultDNSProvider(dns); err != nil {
 		t.Fatal(err)
 	}
