@@ -35,19 +35,41 @@ func blockTier(action string) int {
 	return tierDeny
 }
 
+// check is a blocking check and its tier.
+type check struct {
+	name string
+	tier int
+}
+
 // CheckOrder lists the blocking checks in the order they run for acc: by tier (abort,
 // then 403/404, then 429), and within a tier the cheap address checks before the
 // firewall, which inspects the whole request. Checks that are off still appear; their
 // writers emit nothing. The access list appears only when acc links one.
 func (g *Generator) CheckOrder(acc *models.Host) []string {
+	checks := g.checkTiers(acc)
+	out := make([]string, len(checks))
+	for i, c := range checks {
+		out[i] = c.name
+	}
+	return out
+}
+
+// AbortChecks lists the checks of acc that close the connection, in CheckOrder.
+func (g *Generator) AbortChecks(acc *models.Host) []string {
+	var out []string
+	for _, c := range g.checkTiers(acc) {
+		if c.tier == tierAbort {
+			out = append(out, c.name)
+		}
+	}
+	return out
+}
+
+func (g *Generator) checkTiers(acc *models.Host) []check {
 	gs, ts := g.threatSettings()
 	cs := "403"
 	if crowdSecAbort(gs) {
 		cs = "abort"
-	}
-	type check struct {
-		name string
-		tier int
 	}
 	checks := []check{
 		{CheckFail2Ban, blockTier(models.BlockResponse(ts.Fail2BanResponse, "abort"))},
@@ -65,9 +87,5 @@ func (g *Generator) CheckOrder(acc *models.Host) []string {
 	}
 	checks = append(checks, check{CheckWAF, tierDeny}, check{CheckRateLimit, tierLimit})
 	sort.SliceStable(checks, func(i, j int) bool { return checks[i].tier < checks[j].tier })
-	out := make([]string, len(checks))
-	for i, c := range checks {
-		out[i] = c.name
-	}
-	return out
+	return checks
 }

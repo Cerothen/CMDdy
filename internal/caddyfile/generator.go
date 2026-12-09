@@ -1230,9 +1230,9 @@ func (g *Generator) renderHostBaseMarked(host *models.Host, gs *models.GlobalSet
 	popSrc(&buf)
 
 	force := g.forceHTTPS(host, gs)
-	if force {
-		pushSrc(&buf, hl+" > Certificates & TLS tab > Force HTTPS (redirect from port 80)")
-		g.writeForceHTTPSRedirect(&buf, host)
+	if force || (host.Type != "l4" && host.TLSMode != "off" && !host.Port80) {
+		pushSrc(&buf, hl+" > Certificates & TLS tab > Force HTTPS (redirect from port 80); checks that close the connection")
+		g.writeHTTPSRedirect(&buf, host, force)
 		popSrc(&buf)
 	}
 
@@ -1488,7 +1488,15 @@ func (g *Generator) writeHostRootDirectives(buf *strings.Builder, host *models.H
 	}
 }
 
-func (g *Generator) writeForceHTTPSRedirect(buf *strings.Builder, host *models.Host) {
+// writeHTTPSRedirect writes the HTTP site that redirects a host to HTTPS: with Force
+// HTTPS, or in place of Caddy's automatic redirect when the host has checks that close
+// the connection. Those checks run before the redirect so a dropped client gets nothing
+// on HTTP either; 401/403/429 answers are left to the HTTPS site.
+func (g *Generator) writeHTTPSRedirect(buf *strings.Builder, host *models.Host, force bool) {
+	aborts := g.abortChecks(host, "\t\t")
+	if !force && aborts == "" {
+		return // Caddy's automatic redirect
+	}
 	names := siteNames(host)
 	if len(names) == 0 {
 		return
@@ -1515,10 +1523,45 @@ func (g *Generator) writeForceHTTPSRedirect(buf *strings.Builder, host *models.H
 	for _, n := range names {
 		httpAddrs = append(httpAddrs, "http://"+n)
 	}
-	buf.WriteString("# Force HTTPS: redirect HTTP to HTTPS\n")
+	if force {
+		buf.WriteString("# Force HTTPS: redirect HTTP to HTTPS\n")
+	} else {
+		buf.WriteString("# Redirect HTTP to HTTPS (Caddy's automatic redirect, after the checks that close the connection)\n")
+	}
 	buf.WriteString(strings.Join(httpAddrs, ", ") + " {\n")
-	buf.WriteString(fmt.Sprintf("\tredir %s permanent\n", target))
+	if aborts == "" {
+		buf.WriteString(fmt.Sprintf("\tredir %s permanent\n", target))
+		buf.WriteString("}\n")
+		return
+	}
+	buf.WriteString("\t# Checks that close the connection run before the redirect\n")
+	buf.WriteString("\troute {\n" + aborts)
+	buf.WriteString(fmt.Sprintf("\t\tredir %s permanent\n", target))
+	buf.WriteString("\t}\n")
+	if gs, _ := g.threatSettings(); host.CrowdSecEnabled && g.feat().CrowdSec && crowdSecConfigured(gs) && crowdSecAbort(gs) {
+		buf.WriteString("\thandle_errors {\n")
+		writeCrowdSecAbort(buf, "\t\t")
+		buf.WriteString("\t}\n")
+	}
 	buf.WriteString("}\n")
+}
+
+// abortChecks renders acc's checks that close the connection, in CheckOrder.
+func (g *Generator) abortChecks(acc *models.Host, in string) string {
+	var b strings.Builder
+	for _, c := range g.AbortChecks(acc) {
+		switch c {
+		case CheckFail2Ban:
+			g.writeFail2Ban(&b, acc, in)
+		case CheckCrowdSec:
+			g.writeCrowdSec(&b, acc, in)
+		case CheckGeoIP:
+			g.writeGeoIP(&b, acc, in)
+		case CheckACL:
+			g.writeAccessList(&b, acc, in)
+		}
+	}
+	return b.String()
 }
 
 // writeRouteBlock writes a handle or handle_path block for a nested route.
