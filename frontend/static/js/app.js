@@ -2587,7 +2587,7 @@
       { k: 'localca', l: 'Local CA', help: 'docs/certificates-tls.md#local-ca', feat: 'certs', src: [{ page: 'certs', cards: ['certs-ca-card'] }] },
     ],
     threats: [
-      { k: 'overview', l: 'Overview', help: 'docs/threat-blocking.md', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-test-card', 'thr-watch-card'] }] },
+      { k: 'overview', l: 'Overview', help: 'docs/threat-blocking.md', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-f2b-card', 'thr-watch-card', 'thr-test-card'] }] },
       { k: 'fail2ban', l: 'fail2ban', help: 'docs/threat-blocking.md#fail2ban', plugin: 'fail2ban', feat: 'threats', src: [{ settings: 'threats', cards: ['gs-threat-card', 'gs-scan-card'] }] },
       { k: 'crowdsec', l: 'CrowdSec', help: 'docs/threat-blocking.md#crowdsec', plugin: 'crowdsec', feat: 'threats', src: [{ page: 'threats', cards: ['thr-cs-card'] }, { settings: 'threats', cards: ['gs-cs-card'] }] },
       { k: 'waf', l: 'Web Firewall (WAF)', help: 'docs/threat-blocking.md#web-firewall-coraza-waf', plugin: 'waf', feat: 'threats', src: [{ page: 'threats', cards: ['thr-waf-card'] }] },
@@ -3985,8 +3985,9 @@
     root.querySelectorAll('.menu-wrap').forEach((w) => {
       const btn = w.querySelector('.menu-btn');
       const pop = w.querySelector('.menu-pop');
-      if (!btn || btn.dataset.bound) return;
-      btn.dataset.bound = '1';
+      // A JS property, not a data attribute: morphHTML keeps the node but drops attributes.
+      if (!btn || btn.menuBound) return;
+      btn.menuBound = true;
       btn.onclick = (e) => {
         e.stopPropagation();
         const open = pop.classList.contains('hidden');
@@ -10039,7 +10040,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   function bansTableHtml(bans, opts = {}) {
     if (!bans.length) return `<p class="muted">${esc(opts.empty || 'No active bans.')}</p>`;
-    return `<div class="table-wrap"><table class="bans-table">
+    return `<div class="table-wrap"><table class="bans-table" ${opts.nofilter ? 'data-nofilter' : ''}>
       <thead><tr><th>IP address</th>${opts.hideHost ? '' : '<th>Applies to</th>'}<th>Reason</th><th>Banned</th><th>Ban length</th><th>Status</th><th></th></tr></thead>
       <tbody>${bans.map((b) => {
         const active = !b.unbanned_at && (!b.expires_at || new Date(b.expires_at).getTime() > Date.now());
@@ -10051,7 +10052,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <td class="small nowrap" title="${esc(formatTime(b.created_at))}">${esc(relTime(b.created_at))}</td>
           <td class="small">${esc(len)}</td>
           <td class="small nowrap">${banStatus(b)}</td>
-          <td class="nowrap">${active && (opts.canEdit || canUnban()) ? '<button type="button" class="btn btn-secondary btn-sm btn-unban">Unban</button>' : ''}</td>
+          <td class="nowrap">${active && (opts.canEdit || canUnban()) ? '<button type="button" class="btn btn-secondary btn-sm btn-unban">Unban</button>' : ''}
+            ${active && opts.extend && b.expires_at ? menuHtml(`ban-menu-${b.id}`, BAN_DURATIONS.map(([v, l]) => ({ label: v === '0' ? 'Make Permanent' : `Extend by ${l}`, cls: 'ban-ext', part: v })), 'Extend Ban') : ''}</td>
         </tr>`;
       }).join('')}</tbody></table></div>`;
   }
@@ -10066,6 +10068,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           Toast.show(`Unbanned ${b ? b.ip : ''}. Caddy picks this up within a second.`, 'success');
           reload();
         } catch (e) { Toast.show(e.message, 'error'); btn.disabled = false; }
+      };
+    });
+    root.querySelectorAll('.ban-ext').forEach((item) => {
+      item.onclick = async () => {
+        const id = Number(item.closest('tr').dataset.ban);
+        const b = bans.find((x) => x.id === id);
+        const dur = Number(item.dataset.part);
+        try {
+          await API.post('/api/threat/bans', { id, duration: dur, extend: true });
+          Toast.show(dur ? `Extended the ban on ${b ? b.ip : ''}` : `${b ? b.ip : 'The IP'} is now banned permanently`, 'success');
+          reload();
+        } catch (e) { Toast.show(e.message, 'error'); }
       };
     });
   }
@@ -10144,21 +10158,25 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const tHosts = (await API.get('/api/hosts').catch(() => [])).filter((h) => h.type !== 'l4');
     main.innerHTML = `
       <div class="stats-grid" id="thr-tiles"></div>
+      <div class="card" id="thr-f2b-card">
+        <div class="card-header"><div><h3>fail2ban Bans ${needsBadge('fail2ban', f2bOk)}</h3>
+          <p class="muted">CMDdy watches Caddy's access logs and bans IPs that fail too often on hosts with fail2ban turned on. Rules and whitelists are on the <a href="#/threats/fail2ban">fail2ban tab</a> (and per host).</p></div>
+          <div class="btn-row"><button type="button" id="thr-refresh" class="btn btn-secondary btn-sm" disabled title="Turns on when the ban list changes">Refresh</button></div></div>
+        ${editable ? `<fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>${banFormHtml('thr-ban', [], undefined)}</fieldset>` : ''}
+        <div class="form-row" id="thr-ban-filters">
+          <div class="form-group"><label for="thr-f-status">Status</label><select id="thr-f-status">${[['active', 'Active'], ['ended', 'Lifted or Expired'], ['all', 'All']].map(([v, l]) => opt(v, l, 'active')).join('')}</select></div>
+          <div class="form-group"><label for="thr-f-host">Applies To</label><select id="thr-f-host" data-search>${opt('', 'Any', '')}${opt('0', 'All Hosts', '')}${tHosts.map((h) => opt(String(h.id), h.name, '')).join('')}</select></div>
+          <div class="form-group"><label for="thr-f-source">Source</label><select id="thr-f-source">${[['', 'Any'], ['auto', 'Failed Requests'], ['scanner', 'Scanner'], ['manual', 'Manual']].map(([v, l]) => opt(v, l, '')).join('')}</select></div>
+          <div class="form-group"><label for="thr-f-len">Ban Length</label><select id="thr-f-len">${[['', 'Any'], ['temp', 'Temporary'], ['perm', 'Permanent']].map(([v, l]) => opt(v, l, '')).join('')}</select></div>
+          <div class="form-group"><label for="thr-f-q">Search</label><input type="search" id="thr-f-q" placeholder="IP address or reason"></div>
+        </div>
+        <div id="thr-bans">${skeletonHtml('table', 4)}</div>
+      </div>
       <div class="card" id="thr-test-card">
         <div class="card-header"><div><h3>Why Was This Blocked?</h3>
           <p class="muted">Pick a host and enter a client IP (and optionally a path, method and country) to see, rule by rule in Caddy's order, whether the request gets through: firewall, bans, CrowdSec, IP and LAN rules, GeoIP, access lists, rate limits, maintenance and down pages, sign-in, routes and backend health. Uses the saved settings.</p></div></div>
         <div class="form-row"><div class="form-group"><label>Host</label><select id="thr-t-host" data-search>${tHosts.map((h) => opt(h.id, `${h.name} (${String(h.hostnames || '').split(/[\s,]+/)[0] || 'no hostname'})`, '')).join('')}</select></div></div>
         ${tHosts.length ? requestTesterHtml('thr-t') : '<p class="muted">No HTTP hosts yet.</p>'}
-      </div>
-      <div class="card" id="thr-f2b-card">
-        <div class="card-header"><div><h3>fail2ban Bans ${needsBadge('fail2ban', f2bOk)}</h3>
-          <p class="muted">CMDdy watches Caddy's access logs and bans IPs that fail too often on hosts with fail2ban turned on. Rules and whitelists are below (and per host).</p></div>
-          <div class="btn-row">
-            <label class="toggle-label"><input type="checkbox" id="thr-history"> Show Lifted and Expired Bans</label>
-            <button type="button" id="thr-refresh" class="btn btn-secondary btn-sm">Refresh</button>
-          </div></div>
-        ${editable ? `<fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>${banFormHtml('thr-ban', [], undefined)}</fieldset>` : ''}
-        <div id="thr-bans"><p class="muted">Loading...</p></div>
       </div>
       <div class="card" id="thr-watch-card">
         <div class="card-header"><div><h3>Watching</h3>
@@ -10192,10 +10210,58 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
     let hosts = [];
     const $ = (id) => document.getElementById(id);
+    // The bans table only redraws on a user action; background checks light up Refresh
+    // when the list changed, so rows never jump while someone reads or clicks them.
+    let shown = null;
+    let banPage = 0;
+    const banKey = (list) => list.map((b) => `${b.id}:${b.expires_at || ''}:${b.unbanned_at || ''}`).join(',');
+    const banMode = () => ($('thr-f-status').value === 'active' ? '' : '?history=1');
+    const setRefresh = (on) => {
+      const btn = $('thr-refresh');
+      btn.disabled = !on;
+      btn.classList.toggle('btn-primary', on);
+      btn.classList.toggle('btn-secondary', !on);
+    };
+    const drawBans = () => {
+      const el = $('thr-bans');
+      const st = $('thr-f-status').value;
+      const host = $('thr-f-host').value;
+      const src = $('thr-f-source').value;
+      const len = $('thr-f-len').value;
+      const q = $('thr-f-q').value.trim().toLowerCase();
+      const now = Date.now();
+      const all = shown || [];
+      const list = all.filter((b) => {
+        const active = !b.unbanned_at && (!b.expires_at || new Date(b.expires_at).getTime() > now);
+        return !(st === 'ended' && active)
+          && (host === '' || String(b.host_id || 0) === host)
+          && (!src || (b.source || 'auto') === src)
+          && !(len === 'perm' && b.expires_at) && !(len === 'temp' && !b.expires_at)
+          && (!q || `${b.ip} ${b.reason || ''} ${b.host_name || ''}`.toLowerCase().includes(q));
+      });
+      const per = 25;
+      const pages = Math.max(1, Math.ceil(list.length / per));
+      banPage = Math.min(banPage, pages - 1);
+      const empty = all.length ? 'No bans match the filters.' : (st === 'active' ? 'No active bans.' : 'No bans recorded yet.');
+      el.morphHTML = bansTableHtml(list.slice(banPage * per, (banPage + 1) * per), { canEdit: editable, extend: editable, nofilter: true, empty })
+        + pagerHtml('thr-bans-pg', banPage, pages, list.length);
+      bindBansTable(el, list, loadBans);
+      bindMenus(el);
+      bindPager(el, 'thr-bans-pg', (n) => { banPage = n; drawBans(); });
+    };
+    const loadSummary = async () => {
+      const sum = await API.get('/api/threat/summary').catch(() => null);
+      if (!sum || state.currentRoute !== 'threats') return;
+      $('thr-tiles').morphHTML = threatTilesHtml(sum);
+      const watch = ((sum.fail2ban || {}).watching || []);
+      $('thr-watch').morphHTML = watch.length ? `<div class="table-wrap"><table><thead><tr><th>IP address</th><th>Host</th><th>Failures</th></tr></thead><tbody>
+        ${watch.map((w) => `<tr><td class="mono">${esc(w.ip)}</td><td>${esc((sum.host_names || {})[w.host_id] || `#${w.host_id}`)}</td><td>${esc(w.failures)} of ${esc(w.max_retry)}</td></tr>`).join('')}
+        </tbody></table></div>` : '<p class="muted">Nobody is close to a ban right now.</p>';
+      csStatusLine(sum.crowdsec || {});
+    };
     const loadBans = async () => {
-      const [bans, sum, hl] = await Promise.all([
-        API.get(`/api/threat/bans${$('thr-history').checked ? '?history=1' : ''}`).catch((e) => { Toast.show(e.message, 'error'); return []; }),
-        API.get('/api/threat/summary').catch(() => null),
+      const [bans, hl] = await Promise.all([
+        API.get(`/api/threat/bans${banMode()}`).catch((e) => { Toast.show(e.message, 'error'); return null; }),
         hosts.length ? Promise.resolve(hosts) : API.get('/api/hosts').catch(() => []),
       ]);
       if (state.currentRoute !== 'threats') return;
@@ -10205,19 +10271,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         hosts.filter((h) => h.type !== 'l4' && h.can_edit !== false).forEach((h) => hostSel.add(new window.Option(h.name, String(h.id))));
         if (!canEditAll) hostSel.remove(0);
       }
-      const el = $('thr-bans');
-      el.innerHTML = bansTableHtml(bans, { canEdit: editable, empty: $('thr-history').checked ? 'No bans recorded yet.' : 'No active bans.' });
-      bindBansTable(el, bans, loadBans);
-      if (sum) {
-        const f = sum.fail2ban || {};
-        const cs = sum.crowdsec || {};
-        $('thr-tiles').innerHTML = threatTilesHtml(sum);
-        const watch = (f.watching || []);
-        $('thr-watch').innerHTML = watch.length ? `<div class="table-wrap"><table><thead><tr><th>IP address</th><th>Host</th><th>Failures</th></tr></thead><tbody>
-          ${watch.map((w) => `<tr><td class="mono">${esc(w.ip)}</td><td>${esc((sum.host_names || {})[w.host_id] || `#${w.host_id}`)}</td><td>${esc(w.failures)} of ${esc(w.max_retry)}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted">Nobody is close to a ban right now.</p>';
-        csStatusLine(cs);
-      }
+      if (bans) { shown = bans; setRefresh(false); drawBans(); }
+      loadSummary();
+    };
+    const checkBans = async () => {
+      loadSummary();
+      const mode = banMode();
+      const bans = await API.get(`/api/threat/bans${mode}`).catch(() => null);
+      if (bans && shown && mode === banMode() && state.currentRoute === 'threats' && banKey(bans) !== banKey(shown)) setRefresh(true);
     };
     const csStatusLine = (cs) => {
       const s = $('thr-cs-status');
@@ -10252,7 +10313,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       } catch (e) { el.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
     };
 
-    $('thr-history').onchange = loadBans;
+    $('thr-f-status').onchange = () => { banPage = 0; loadBans(); };
+    ['thr-f-host', 'thr-f-source', 'thr-f-len'].forEach((id) => { $(id).onchange = () => { banPage = 0; drawBans(); }; });
+    $('thr-f-q').oninput = () => { banPage = 0; drawBans(); };
     $('thr-refresh').onclick = loadBans;
     $('thr-cs-refresh').onclick = loadCS;
     bindBanForm(main, 'thr-ban', undefined, loadBans);
@@ -10284,7 +10347,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     await loadBans();
     loadCS();
-    startPageTimer('threats', () => { if (!anyOverlayOpen()) loadBans(); });
+    startPageTimer('threats', () => { if (!anyOverlayOpen()) checkBans(); });
   }
 
   function threatTilesHtml(sum) {
