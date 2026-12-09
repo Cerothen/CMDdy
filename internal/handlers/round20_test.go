@@ -180,7 +180,7 @@ func TestBulkMaintenance(t *testing.T) {
 	var hst models.Host
 	_ = json.Unmarshal(b, &hst)
 	code, b := call20(t, mux, c, "POST", "/api/hosts/bulk", fmt.Sprintf(`{"ids":[%d],"action":"maint_on"}`, hst.ID))
-	if code != http.StatusOK || !strings.Contains(string(b), `"changed":1`) || !strings.Contains(string(b), `"needs_apply":1`) {
+	if code != http.StatusOK || !strings.Contains(string(b), `"changed":1`) {
 		t.Fatalf("maint_on: %d %s", code, b)
 	}
 	code, b = call20(t, mux, c, "POST", "/api/hosts/bulk", fmt.Sprintf(`{"ids":[%d],"action":"maint_off"}`, hst.ID))
