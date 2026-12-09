@@ -106,7 +106,8 @@ type Host struct {
 	TLSMode          string         `json:"tls_mode"`      // "global", "internal", "custom", "off"
 	TLSCertFile      string         `json:"tls_cert_file"` // for tls_mode=custom
 	TLSKeyFile       string         `json:"tls_key_file"`  // for tls_mode=custom
-	TLSProtocols     string         `json:"tls_protocols"` // "", "tls1.2", "tls1.3", "tls1.2-tls1.3"
+	TLSProtocols     string         `json:"tls_protocols"` // "" = inherit the global versions, "default" (Caddy's), "tls1.2", "tls1.3", "tls1.2-tls1.3"
+	TLSOnDemand      string         `json:"tls_on_demand"` // "" = inherit the global setting, "on", "off"
 	HSTSEnabled      bool           `json:"hsts_enabled"`  // host-only HSTS (no includeSubDomains)
 	ForwardAuthID    *int64         `json:"forward_auth_id"`
 	AuthBypassPaths  string         `json:"auth_bypass_paths"`
@@ -277,6 +278,48 @@ type TLSConfig struct {
 	// DNSProviderID is the default DNS-01 provider (DNSProviderConfig); DNSProvider and
 	// DNSCredentials hold a copy of its type and credentials.
 	DNSProviderID int64 `json:"dns_provider_id"`
+	// TLSProtocols are the TLS versions hosts that inherit them allow: "" (Caddy's
+	// default), "tls1.2", "tls1.3" or "tls1.2-tls1.3".
+	TLSProtocols string `json:"tls_protocols"`
+	// OnDemand issues certificates during the first TLS handshake for hosts that inherit
+	// the setting. CMDdy's ask endpoint approves names of such hosts, at most
+	// OnDemandBurst approvals per OnDemandInterval seconds (0 = no limit).
+	OnDemand         bool `json:"on_demand"`
+	OnDemandInterval int  `json:"on_demand_interval"`
+	OnDemandBurst    int  `json:"on_demand_burst"`
+}
+
+// TLSProtocolOptions lists the TLS version choices (global; hosts also allow "default").
+var TLSProtocolOptions = []string{"", "tls1.2", "tls1.3", "tls1.2-tls1.3"}
+
+// HostTLSProtocols is the TLS version setting a host uses: its own, or the global one
+// when it inherits ("" = Caddy's default).
+func HostTLSProtocols(h *Host, tc *TLSConfig) string {
+	switch h.TLSProtocols {
+	case "":
+		if tc != nil {
+			return tc.TLSProtocols
+		}
+		return ""
+	case "default":
+		return ""
+	}
+	return h.TLSProtocols
+}
+
+// HostOnDemand reports whether a host gets its certificates with on-demand TLS.
+// Hosts with their own certificate files or TLS off never do.
+func HostOnDemand(h *Host, tc *TLSConfig) bool {
+	if h.TLSMode == "custom" || h.TLSMode == "off" {
+		return false
+	}
+	switch h.TLSOnDemand {
+	case "on":
+		return true
+	case "off":
+		return false
+	}
+	return tc != nil && tc.OnDemand
 }
 
 // CustomCert is a certificate imported from an external source (pasted or uploaded PEM).

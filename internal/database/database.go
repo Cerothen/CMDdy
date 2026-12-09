@@ -540,6 +540,11 @@ func (db *DB) migrate() error {
 	if err := addColumnIfMissing(tx, "tls_config", "dns_provider_id", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
+	// Schema v10 (migrateTLSOnDemand) also adds these; they are needed here because
+	// MigrateRouteForwardAuth reads hosts before the numbered migrations run.
+	if err := addTLSOnDemandColumns(tx); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(tx, "wildcard_certs", "dns_provider_id", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
@@ -848,7 +853,7 @@ func (db *DB) CleanExpiredSessions() error {
 const hostSelectCols = `id, name, hostnames, type, enabled, pending, color, notes, security_tag,
 	port_80, port_443, custom_ports, force_https,
 	dest_scheme, dest_host, dest_port, strip_prefix, prepend_prefix, websocket, proxy_headers,
-	root_dir, browse_enabled, custom_config, tls_mode, tls_cert_file, tls_key_file, tls_protocols, hsts_enabled,
+	root_dir, browse_enabled, custom_config, tls_mode, tls_cert_file, tls_key_file, tls_protocols, tls_on_demand, hsts_enabled,
 	forward_auth_id, auth_bypass_paths, basic_auth_group_id, lan_only, ip_match_type, ip_match_not, ip_match_values,
 	geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled, threat_config, health_config,
 	l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
@@ -862,7 +867,7 @@ func scanHost(scan func(...interface{}) error) (models.Host, error) {
 		&h.ID, &h.Name, &h.Hostnames, &h.Type, &h.Enabled, &h.Pending, &h.Color, &h.Notes, &h.SecurityTag,
 		&h.Port80, &h.Port443, &h.CustomPorts, &h.ForceHTTPS,
 		&h.DestScheme, &h.DestHost, &h.DestPort, &h.StripPrefix, &h.PrependPrefix, &h.WebSocket, &phJSON,
-		&h.RootDir, &h.BrowseEnabled, &h.CustomConfig, &h.TLSMode, &h.TLSCertFile, &h.TLSKeyFile, &h.TLSProtocols, &h.HSTSEnabled,
+		&h.RootDir, &h.BrowseEnabled, &h.CustomConfig, &h.TLSMode, &h.TLSCertFile, &h.TLSKeyFile, &h.TLSProtocols, &h.TLSOnDemand, &h.HSTSEnabled,
 		&h.ForwardAuthID, &h.AuthBypassPaths, &h.BasicAuthGroupID, &h.LANOnly, &h.IPMatchType, &h.IPMatchNot, &h.IPMatchValues,
 		&h.GeoIPMode, &h.GeoIPCountries, &h.Fail2BanEnabled, &h.Fail2BanFile, &h.CrowdSecEnabled, &threatJSON, &healthJSON,
 		&h.L4Protocol, &h.L4Matcher, &h.L4SNI, &h.L4ALPN, &h.L4RegexPattern, &h.L4RegexCount, &h.L4ProxyProtocol,
@@ -943,17 +948,17 @@ func (db *DB) CreateHost(h *models.Host) (int64, error) {
 		`INSERT INTO hosts (name, hostnames, type, enabled, pending, color, notes, security_tag,
 			port_80, port_443, custom_ports, force_https,
 			dest_scheme, dest_host, dest_port, strip_prefix, prepend_prefix, websocket, proxy_headers,
-			root_dir, browse_enabled, custom_config, tls_mode, tls_cert_file, tls_key_file, tls_protocols, hsts_enabled,
+			root_dir, browse_enabled, custom_config, tls_mode, tls_cert_file, tls_key_file, tls_protocols, tls_on_demand, hsts_enabled,
 			forward_auth_id, auth_bypass_paths, basic_auth_group_id, lan_only, ip_match_type, ip_match_not, ip_match_values,
 			geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled, threat_config, health_config,
 			l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
 			access_list_id, security_policy_id, ratelimit_config, reqlog_config, stats_api_config, maintenance_config,
 			sort_order, waf_config, endpoints_config, import_notes, status_page_config)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.Name, h.Hostnames, h.Type, h.Enabled, true, h.Color, h.Notes, h.SecurityTag,
 		h.Port80, h.Port443, h.CustomPorts, h.ForceHTTPS,
 		h.DestScheme, h.DestHost, h.DestPort, h.StripPrefix, h.PrependPrefix, h.WebSocket, phJSON,
-		h.RootDir, h.BrowseEnabled, h.CustomConfig, h.TLSMode, h.TLSCertFile, h.TLSKeyFile, h.TLSProtocols, h.HSTSEnabled,
+		h.RootDir, h.BrowseEnabled, h.CustomConfig, h.TLSMode, h.TLSCertFile, h.TLSKeyFile, h.TLSProtocols, h.TLSOnDemand, h.HSTSEnabled,
 		h.ForwardAuthID, h.AuthBypassPaths, h.BasicAuthGroupID, h.LANOnly, h.IPMatchType, h.IPMatchNot, h.IPMatchValues,
 		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanEnabled, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
 		h.L4Protocol, h.L4Matcher, h.L4SNI, h.L4ALPN, h.L4RegexPattern, h.L4RegexCount, h.L4ProxyProtocol,
@@ -1008,7 +1013,7 @@ func (db *DB) UpdateHost(h *models.Host) error {
 		`UPDATE hosts SET name=?, hostnames=?, type=?, enabled=?, pending=1, color=?, notes=?, security_tag=?,
 			port_80=?, port_443=?, custom_ports=?, force_https=?,
 			dest_scheme=?, dest_host=?, dest_port=?, strip_prefix=?, prepend_prefix=?, websocket=?, proxy_headers=?,
-			root_dir=?, browse_enabled=?, custom_config=?, tls_mode=?, tls_cert_file=?, tls_key_file=?, tls_protocols=?, hsts_enabled=?,
+			root_dir=?, browse_enabled=?, custom_config=?, tls_mode=?, tls_cert_file=?, tls_key_file=?, tls_protocols=?, tls_on_demand=?, hsts_enabled=?,
 			forward_auth_id=?, auth_bypass_paths=?, basic_auth_group_id=?, lan_only=?, ip_match_type=?, ip_match_not=?, ip_match_values=?,
 			geoip_mode=?, geoip_countries=?, fail2ban_enabled=?, fail2ban_file=?, crowdsec_enabled=?, threat_config=?, health_config=?,
 			l4_protocol=?, l4_matcher=?, l4_sni=?, l4_alpn=?, l4_regex_pattern=?, l4_regex_count=?, l4_proxy_protocol=?,
@@ -1018,7 +1023,7 @@ func (db *DB) UpdateHost(h *models.Host) error {
 		h.Name, h.Hostnames, h.Type, h.Enabled, h.Color, h.Notes, h.SecurityTag,
 		h.Port80, h.Port443, h.CustomPorts, h.ForceHTTPS,
 		h.DestScheme, h.DestHost, h.DestPort, h.StripPrefix, h.PrependPrefix, h.WebSocket, phJSON,
-		h.RootDir, h.BrowseEnabled, h.CustomConfig, h.TLSMode, h.TLSCertFile, h.TLSKeyFile, h.TLSProtocols, h.HSTSEnabled,
+		h.RootDir, h.BrowseEnabled, h.CustomConfig, h.TLSMode, h.TLSCertFile, h.TLSKeyFile, h.TLSProtocols, h.TLSOnDemand, h.HSTSEnabled,
 		h.ForwardAuthID, h.AuthBypassPaths, h.BasicAuthGroupID, h.LANOnly, h.IPMatchType, h.IPMatchNot, h.IPMatchValues,
 		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanEnabled, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
 		h.L4Protocol, h.L4Matcher, h.L4SNI, h.L4ALPN, h.L4RegexPattern, h.L4RegexCount, h.L4ProxyProtocol,
@@ -1638,8 +1643,10 @@ func (db *DB) DeleteBasicAuthGroup(id int64) error {
 func (db *DB) GetTLSConfig() (*models.TLSConfig, error) {
 	tc := &models.TLSConfig{}
 	err := db.conn.QueryRow(
-		`SELECT id, acme_email, cert_authority, dns_provider, dns_credentials, acme_profile, renewal_window_ratio, dns_provider_id FROM tls_config WHERE id = 1`,
-	).Scan(&tc.ID, &tc.AcmeEmail, &tc.CertAuthority, &tc.DNSProvider, &tc.DNSCredentials, &tc.ACMEProfile, &tc.RenewalWindowRatio, &tc.DNSProviderID)
+		`SELECT id, acme_email, cert_authority, dns_provider, dns_credentials, acme_profile, renewal_window_ratio, dns_provider_id,
+			tls_protocols, on_demand, on_demand_interval, on_demand_burst FROM tls_config WHERE id = 1`,
+	).Scan(&tc.ID, &tc.AcmeEmail, &tc.CertAuthority, &tc.DNSProvider, &tc.DNSCredentials, &tc.ACMEProfile, &tc.RenewalWindowRatio, &tc.DNSProviderID,
+		&tc.TLSProtocols, &tc.OnDemand, &tc.OnDemandInterval, &tc.OnDemandBurst)
 	if err != nil {
 		return nil, err
 	}
@@ -1655,8 +1662,10 @@ func (db *DB) SaveTLSConfig(tc *models.TLSConfig) error {
 		return err
 	}
 	_, err = db.conn.Exec(
-		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=?, renewal_window_ratio=?, dns_provider_id=? WHERE id=1`,
+		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=?, renewal_window_ratio=?, dns_provider_id=?,
+			tls_protocols=?, on_demand=?, on_demand_interval=?, on_demand_burst=? WHERE id=1`,
 		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, creds, tc.ACMEProfile, tc.RenewalWindowRatio, tc.DNSProviderID,
+		tc.TLSProtocols, tc.OnDemand, tc.OnDemandInterval, tc.OnDemandBurst,
 	)
 	if err == nil {
 		_ = db.SetPendingReload(true)
