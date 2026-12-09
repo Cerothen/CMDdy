@@ -87,6 +87,14 @@ Apply shows:
 If Caddy rejects the new file, the previous configuration keeps running. See
 [What happens when you press Apply](architecture.md#what-happens-when-you-press-apply).
 
+## Finding hosts
+
+- Badges mark what sets a host apart. HTTPS hosts usually force HTTPS and send HSTS, so only the exceptions get
+  a **Not Force HTTPS** or **Not HSTS** badge. With notes hidden (CMDdy Settings > Web UI), a host or route with
+  notes gets a **Notes** badge that shows them on hover.
+- Filter by text, by **Features**, and by backend status: **Up**, **Down** (including a partial outage or a
+  sign-in server that is down) or **Not Monitored** (no health check).
+
 ## Ordering, bulk actions and export
 
 - Hosts are written in list order. Drag cards or use the arrows to reorder them.

@@ -143,6 +143,7 @@
     dragging: false,
     selectedHosts: new Set(),
     siteFeatFilter: new Set(),
+    siteHealthFilter: '',
     siteHosts: [],
     subRoute: '',
   };
@@ -3807,6 +3808,11 @@
     return ports;
   }
 
+  // With notes hidden in the Sites & Routes list, a "Notes" badge shows them on hover.
+  function notesBadge(notes, show) {
+    return notes && !show.notes ? `<span class="badge badge-muted site-notes-badge" title="${esc(notes)}">Notes</span>` : '';
+  }
+
   // A nested route in the Sites & Routes list: the same parts as its host, by the list options.
   // A long path is replaced by the route's number.
   function siteRouteHtml(rt, show) {
@@ -3818,6 +3824,7 @@
       if (rt.access_override) badges.push('<span class="badge badge-warning" title="This route has its own access control">Own access</span>');
     }
     if (show.type) badges.push(`<span class="badge badge-muted">${esc(rt.type === 'custom' ? 'Custom directives' : (TYPE_LABELS[rt.type] || rt.type))}</span>`);
+    badges.push(notesBadge(rt.notes, show));
     const dest = rt.type === 'custom' ? 'Custom directives' : hostSummary(rt);
     return `<div class="site-route${rt.disabled ? ' disabled' : ''}" data-route-id="${rt.id}" title="${esc(path)}">
       <div class="site-title"><span class="route-arrow" aria-hidden="true">&#8627;</span><span class="site-name mono">${esc(name)}</span>${badges.join('')}</div>
@@ -3857,7 +3864,7 @@
   // ---- Maintenance mode ----
   function maintActive(h, now = Date.now()) {
     const m = h.maintenance || {};
-    if (!m.enabled || !h.enabled || h.type === 'l4') return false;
+    if (!h.enabled || h.type === 'l4') return false;
     if (m.end && now >= new Date(m.end).getTime()) return false;
     if (m.on) return true;
     return Boolean(m.start) && now >= new Date(m.start).getTime();
@@ -3873,7 +3880,7 @@
   function maintenanceHtml(h) {
     const m = h.maintenance || {};
     return `<fieldset class="fieldset" id="h-maint-box"><legend>Maintenance mode</legend>
-      <p class="muted small">Visitors get a "down for maintenance" page (503) instead of the site, and backend alerts for this host are muted. Addresses in the bypass list still reach the site, so you can test. The first time you use it, the page is added to this host's Caddyfile (Apply once); after that switching it on and off takes effect within seconds, with no reload. There's also a quick switch on the host card.</p>
+      <p class="muted small">Visitors get a "down for maintenance" page (503) instead of the site, and backend alerts for this host are muted. Addresses in the bypass list still reach the site, so you can test. Every host's Caddyfile already holds the page, so switching it on and off takes effect within seconds, with no reload. There's also a quick switch on the host card.</p>
       <label class="toggle-label block"><input type="checkbox" id="h-maint-on" ${checked(m.on)}> In maintenance now</label>
       <div class="form-row">
         <div class="form-group"><label>Or start at <span class="muted small">(optional, your local time)</span></label><input type="datetime-local" id="h-maint-start" value="${esc(toLocalInput(m.start))}"></div>
@@ -3881,7 +3888,6 @@
       </div>
       <div class="form-group"><label>Message for visitors</label><textarea id="h-maint-msg" rows="2" placeholder="${esc(h.name || 'This site')} is down for scheduled maintenance. Please check back soon.">${esc(m.message || '')}</textarea></div>
       <div class="form-group"><label>Bypass addresses <span class="muted small">(IP, CIDR or private_ranges, one per line)</span></label><textarea id="h-maint-bypass" rows="2" class="lines-input" placeholder="192.168.1.0/24">${esc(m.bypass || '')}</textarea></div>
-      <label class="toggle-label block"><input type="checkbox" id="h-maint-enabled" ${checked(m.enabled)}> Keep the maintenance page in this host's Caddyfile even when it's off <span class="muted small">(so the quick switch never needs an Apply)</span></label>
     </fieldset>`;
   }
 
@@ -3930,6 +3936,15 @@
     return [...k];
   }
 
+  // Backend status filter of Sites & Routes. A partial outage or a down sign-in server
+  // counts as down; a backend still being checked matches neither up nor down.
+  const SITE_HEALTH_FILTERS = [['', 'Any Backend Status'], ['up', 'Up'], ['down', 'Down'], ['none', 'Not Monitored']];
+  function siteHealthKey(st) {
+    if (!st || !st.state || st.state === 'off') return 'none';
+    if (st.state === 'down' || st.overall === 'auth_down' || st.overall === 'partial') return 'down';
+    return st.state === 'up' ? 'up' : 'checking';
+  }
+
   function hostBadges(h, opts = {}) {
     if (opts.badges === false) return opts.type === false ? '' : `<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`;
     const b = [];
@@ -3942,8 +3957,9 @@
     if (h.type !== 'l4') {
       if (h.tls_mode === 'internal') b.push('<span class="badge badge-warning">TLS internal</span>');
       if (h.tls_mode === 'custom') b.push('<span class="badge badge-muted">Custom cert</span>');
-      if (h.force_https) b.push('<span class="badge badge-muted">Force HTTPS</span>');
-      if (h.hsts_enabled) b.push('<span class="badge badge-muted">HSTS</span>');
+      // Most hosts force HTTPS and send HSTS, so only the exceptions get a badge.
+      if (h.tls_mode !== 'off' && !h.force_https && !(state.lastStatus || {}).global_force_https) b.push('<span class="badge badge-muted" title="Plain HTTP requests are not redirected to HTTPS">Not Force HTTPS</span>');
+      if (h.tls_mode !== 'off' && !h.hsts_enabled) b.push('<span class="badge badge-muted" title="No Strict-Transport-Security header">Not HSTS</span>');
     }
     // Access features: once each, in the host's colour when the host has it, otherwise in
     // the route colour when only an enabled route has it.
@@ -4052,6 +4068,7 @@
             <input type="search" id="sites-filter" class="input-sm" placeholder="Filter hosts...">
             <div class="menu-wrap feat-filter"><button type="button" class="btn btn-secondary btn-sm menu-btn" id="sites-feat-btn" aria-haspopup="true" aria-expanded="false" aria-controls="sites-feat" title="Show only hosts with all the checked features (on the host or one of its routes)">Features &#9662;</button>
               <div class="menu-pop hidden" id="sites-feat">${[['routes', 'Has routes']].concat(Object.entries(HOST_FEATURES)).map(([k, l]) => `<label class="menu-check"><input type="checkbox" value="${k}" ${checked(state.siteFeatFilter.has(k))}> ${esc(l)}</label>`).join('')}</div></div>
+            <select id="sites-health" class="input-sm" aria-label="Backend status" title="Show only hosts whose backend is in this state">${SITE_HEALTH_FILTERS.map(([k, l]) => opt(k, l, state.siteHealthFilter)).join('')}</select>
             <button type="button" class="btn btn-ghost btn-sm btn-icon" id="sites-clear-filters" title="Clear all filters" aria-label="Clear all filters">&#10005;</button>
             ${editable ? '<button id="btn-add-site" class="btn btn-primary btn-sm">+ Add Host</button>' : ''}
             ${menuHtml('sites-menu', [
@@ -4107,9 +4124,12 @@
       cb.onchange = () => { if (cb.checked) state.siteFeatFilter.add(cb.value); else state.siteFeatFilter.delete(cb.value); syncFeatBtn(); applySiteFilter(); };
     });
     syncFeatBtn();
+    document.getElementById('sites-health').onchange = (e) => { state.siteHealthFilter = e.target.value; applySiteFilter(); };
     document.getElementById('sites-clear-filters').onclick = () => {
       document.getElementById('sites-filter').value = '';
       state.siteFeatFilter.clear();
+      state.siteHealthFilter = '';
+      document.getElementById('sites-health').value = '';
       document.querySelectorAll('#sites-feat input').forEach((cb) => { cb.checked = false; });
       syncFeatBtn();
       applySiteFilter();
@@ -4142,10 +4162,11 @@
     });
     const q = (document.getElementById('sites-filter')?.value || '').trim().toLowerCase();
     const clr = document.getElementById('sites-clear-filters');
-    if (clr) clr.disabled = q === '' && state.siteFeatFilter.size === 0;
+    const hf = state.siteHealthFilter;
+    if (clr) clr.disabled = q === '' && state.siteFeatFilter.size === 0 && !hf;
     document.querySelectorAll('#sites-list .site-card').forEach((c) => {
       const feats = (c.dataset.feats || '').split(' ');
-      const miss = (q !== '' && !c.dataset.search.includes(q)) || [...state.siteFeatFilter].some((k) => !feats.includes(k));
+      const miss = (q !== '' && !c.dataset.search.includes(q)) || [...state.siteFeatFilter].some((k) => !feats.includes(k)) || (hf !== '' && c.dataset.health !== hf);
       const keep = miss && state.selectedHosts.has(Number(c.dataset.id));
       const folded = document.querySelector(`#sites-list .site-group-head[data-group="${c.dataset.group}"]`) && siteGroupFolded(c.dataset.group);
       c.classList.toggle('hidden', (miss && !keep) || Boolean(folded));
@@ -4216,10 +4237,10 @@
       const search = [h.name, h.hostnames, h.notes, h.security_tag, h.dest_host, h.type].join(' ').toLowerCase();
       return `${head}
         <div data-group="${isL4Host(h) ? 'l4' : 'http'}" class="site-card ${h.pending ? 'pending' : ''} ${h.enabled ? '' : 'disabled'} ${h.color ? 'has-color' : ''}" data-id="${h.id}"
-             data-search="${esc(search)}" data-feats="${esc(hostFeatureKeys(h).join(' '))}" style="${h.color ? `--host-color:${esc(h.color)}` : ''}" ${h.can_edit ? 'draggable="true"' : ''}>
+             data-search="${esc(search)}" data-feats="${esc(hostFeatureKeys(h).join(' '))}" data-health="${live ? siteHealthKey((healthMap || {})[h.id]) : ''}" style="${h.color ? `--host-color:${esc(h.color)}` : ''}" ${h.can_edit ? 'draggable="true"' : ''}>
           ${h.can_edit ? `<input type="checkbox" class="bulk-sel" data-id="${h.id}" title="Select for bulk actions" ${live ? checked(state.selectedHosts.has(h.id)) : ''}><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>` : '<span class="drag-spacer"></span>'}
           <div class="site-info">
-            <div class="site-title"><span class="order-num">${idx + 1}</span><span class="site-name">${esc(h.name)}</span>${conflictBadge(conflicts.get(h.id))}${hostBadges(h, show)}<span class="site-live-health">${live ? liveHealth(h) : ''}</span></div>
+            <div class="site-title"><span class="order-num">${idx + 1}</span><span class="site-name">${esc(h.name)}</span>${conflictBadge(conflicts.get(h.id))}${hostBadges(h, show)}${notesBadge(h.notes, show)}<span class="site-live-health">${live ? liveHealth(h) : ''}</span></div>
             <div class="site-meta">
               <span class="mono site-hosts">${h.type !== 'l4' && h.hostnames ? String(h.hostnames).split(/[\s,]+/).filter(Boolean).map((n) => (n.includes('*') ? esc(n) : siteLinkHtml({ ...h, hostnames: n }, esc(n)))).join(', ') : esc(h.hostnames || (h.type === 'l4' ? '(any)' : ':80'))}</span>
               ${show.ports ? `<span class="site-ports">Ports: ${esc(hostPorts(h).join(', ') || 'default')}</span>` : ''}
@@ -4261,7 +4282,9 @@
         const sv = liveStats(h);
         if (hEl && hEl.innerHTML !== hv) hEl.innerHTML = hv;
         if (sEl && sEl.innerHTML !== sv) sEl.innerHTML = sv;
+        card.dataset.health = siteHealthKey((healthMap || {})[h.id]);
       });
+      applySiteFilter();
       return;
     }
     // The host list changed: re-render, reopening the row menu that was open.
@@ -5609,7 +5632,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         crowdsec_enabled: c('#h-crowdsec'), fail2ban_enabled: type !== 'l4' && c('#h-fail2ban'), fail2ban_file: v('#h-fail2ban-file'),
         health: healthIn,
         maintenance: $('#h-maint-box') ? {
-          enabled: c('#h-maint-enabled') || c('#h-maint-on') || Boolean(v('#h-maint-start')),
           on: c('#h-maint-on'), start: fromLocalInput(v('#h-maint-start')), end: fromLocalInput(v('#h-maint-end')),
           message: $('#h-maint-msg').value.trim(), bypass: $('#h-maint-bypass').value.trim(),
         } : (h.maintenance || {}),
@@ -7208,7 +7230,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   // ---------- request history ----------
   const REQ_CATS = {
-    permitted: 'Permitted', client_error: 'Client error (4xx)', server_error: 'Server error (5xx)', auth: 'Sign-in required', outage: 'Backend down page',
+    permitted: 'Permitted', client_error: 'Client error (4xx)', server_error: 'Server error (5xx)', auth: 'Sign-in required', outage: 'Backend down page', maintenance: 'Maintenance page',
     blocked_fail2ban: 'Blocked: fail2ban', blocked_crowdsec: 'Blocked: CrowdSec', blocked_lan: 'Blocked: LAN only', blocked_ip: 'Blocked: IP rule',
     blocked_acl: 'Blocked: access list', blocked_geoip: 'Blocked: GeoIP', blocked_ratelimit: 'Blocked: rate limit', blocked_other: 'Blocked: other',
   };
@@ -7998,7 +8020,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   const fmtMs = (v) => { const n = Number(v) || 0; return n >= 1000 ? `${(n / 1000).toFixed(2)} s` : `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`; };
 
   const REQ_RANGES = [['900', '15 min'], ['3600', '1 hour'], ['21600', '6 hours'], ['86400', '24 hours'], ['604800', '7 days'], ['2592000', '30 days'], ['0', 'All'], ['custom', 'Custom…']];
-  const REQ_OUTCOMES = [['', 'All outcomes'], ['permitted', 'Permitted'], ['blocked', 'Blocked (any)'], ['auth', 'Sign-in required'], ['errors', 'Errors (4xx/5xx)'], ['outage', 'Backend down page'],
+  const REQ_OUTCOMES = [['', 'All outcomes'], ['permitted', 'Permitted'], ['blocked', 'Blocked (any)'], ['auth', 'Sign-in required'], ['errors', 'Errors (4xx/5xx)'], ['outage', 'Backend down page'], ['maintenance', 'Maintenance page'],
     ...Object.keys(REQ_CATS).filter((c) => c.startsWith('blocked_')).map((c) => [c, reqCatLabel(c)])];
 
   // The Outcome select, plus the current value when it is a pick of several outcomes.
@@ -8134,6 +8156,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const series = [
           { key: 'permitted', label: 'Permitted', color: CH.blue, type: 'bar', stack: true },
           { key: 'auth', label: 'Sign-in required', color: CH.aqua, type: 'bar', stack: true },
+          { key: 'maintenance', label: 'Maintenance page', color: CH.ink, type: 'bar', stack: true },
           { key: 'error', label: 'Errors', color: CH.warn, type: 'bar', stack: true },
           { key: 'blocked', label: 'Blocked', color: CH.crit, type: 'bar', stack: true },
         ];
@@ -10621,7 +10644,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
       </div>
       <div class="stats-grid st-tiles">
-        <div class="stat-card"><div class="stat-label">Requests</div><div class="stat-value">${formatNum(t.requests || 0)}</div><div class="stat-sub">peak ${formatNum(peak)} ${esc(per)}${t.down_reqs ? ` · ${formatNum(t.down_reqs)} during outages` : ''}</div></div>
+        <div class="stat-card"><div class="stat-label">Requests</div><div class="stat-value">${formatNum(t.requests || 0)}</div><div class="stat-sub">peak ${formatNum(peak)} ${esc(per)}${t.down_reqs ? ` · ${formatNum(t.down_reqs)} down or maintenance page` : ''}</div></div>
         <div class="stat-card"><div class="stat-label">Errors</div><div class="stat-value">${esc(pct(errRate))}</div><div class="stat-sub">${formatNum(t.s4xx || 0)} client (4xx) · ${formatNum(t.s5xx || 0)} server (5xx)</div></div>
         <div class="stat-card"><div class="stat-label">Bandwidth</div><div class="stat-value">${formatBytes((t.bytes_out || 0) + (t.bytes_in || 0))}</div><div class="stat-sub">Out ${formatBytes(t.bytes_out)} · In ${formatBytes(t.bytes_in)}</div></div>
         <div class="stat-card"><div class="stat-label">Response time</div><div class="stat-value">${formatMs(t.avg_ms || 0)}</div><div class="stat-sub">average · slowest ${formatMs(t.max_ms || 0)}${t.ws_reqs ? ' · WebSockets excluded' : ''}</div></div>
@@ -10633,7 +10656,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="st-charts">
         <div class="st-chart"><h4>Requests <span class="muted small">${esc(per)}</span></h4>${timeChart('ch-req', b, res, [
           { value: (x) => x.requests - (x.down_reqs || 0), label: 'Served', color: CH.blue, type: 'bar', stack: true },
-          { key: 'down_reqs', label: 'During backend outage', color: CH.ink, type: 'bar', stack: true }], formatNum, { title: 'Requests' })}</div>
+          { key: 'down_reqs', label: 'Down or maintenance page', color: CH.ink, type: 'bar', stack: true }], formatNum, { title: 'Requests' })}</div>
         <div class="st-chart"><h4>Errors <span class="muted small">${esc(per)}</span></h4>${timeChart('ch-err', b, res, [
           { key: 's4xx', label: '4xx client errors', color: CH.warn, type: 'bar', stack: true },
           { key: 's5xx', label: '5xx server errors', color: CH.crit, type: 'bar', stack: true }], formatNum, { title: 'Errors' })}</div>
@@ -10659,7 +10682,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <p class="muted small">While a backend is down, its failed requests are counted as "during outage" rather than as errors. Times are shown in your browser's time zone. Older history is condensed into hours, days and weeks (Monitoring → Statistics).</p>`;
 
     const charts = [
-      ['ch-req', [{ value: (x) => x.requests - (x.down_reqs || 0), label: 'Served', color: CH.blue }, { key: 'down_reqs', label: 'During outage', color: CH.ink }], formatNum],
+      ['ch-req', [{ value: (x) => x.requests - (x.down_reqs || 0), label: 'Served', color: CH.blue }, { key: 'down_reqs', label: 'Down or maintenance page', color: CH.ink }], formatNum],
       ['ch-err', [{ key: 's4xx', label: '4xx', color: CH.warn }, { key: 's5xx', label: '5xx', color: CH.crit }], formatNum],
       ['ch-bw', [{ key: 'bytes_out', label: 'Sent', color: CH.blue }, { key: 'bytes_in', label: 'Received', color: CH.aqua }], formatBytes],
       ['ch-lat', [{ value: (x) => (x.requests ? x.avg_ms : null), label: 'Average', color: CH.blue }, { value: (x) => (x.requests ? x.max_ms : null), label: 'Slowest', color: CH.ink }], formatMs],
