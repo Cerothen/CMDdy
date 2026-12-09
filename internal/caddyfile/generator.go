@@ -32,7 +32,12 @@ type Generator struct {
 	missing  missingCollector
 	// protected: more paths sites may not serve (see protect.go).
 	protected []string
+	// askURL is CMDdy's on-demand TLS ask endpoint (internal/ondemand); "" = none.
+	askURL string
 }
+
+// SetOnDemandAsk sets the URL of the on-demand TLS ask endpoint.
+func (g *Generator) SetOnDemandAsk(url string) { g.askURL = url }
 
 // ConfigLine represents a single line in the rendered host Caddyfile preview,
 // including metadata for interactive line-level custom code injection.
@@ -897,6 +902,15 @@ func (g *Generator) writeGlobalOptions(buf *strings.Builder, tc *models.TLSConfi
 	if r := tc.RenewalWindowRatio; r > 0 && r < 1 {
 		opts = append(opts, "\trenewal_window_ratio "+strconv.FormatFloat(r, 'f', -1, 64))
 	}
+	if hostsUseOnDemand(httpHosts, tc) {
+		if g.askURL != "" {
+			// Caddy asks CMDdy before each on-demand certificate; CMDdy approves names of
+			// hosts that use on-demand TLS and applies the global rate limit.
+			opts = append(opts, "\ton_demand_tls {\n\t\task "+g.askURL+"\n\t}")
+		} else {
+			opts = append(opts, "\t# WARNING: on-demand TLS is enabled but CMDdy's ask endpoint is not running; hosts get certificates at startup instead")
+		}
+	}
 	leProfile := ""
 	if publicACME && (tc.CertAuthority == "production" || tc.CertAuthority == "staging" || tc.CertAuthority == "") {
 		switch tc.ACMEProfile {
@@ -1097,6 +1111,9 @@ func (g *Generator) writeHostComment(buf *strings.Builder, host *models.Host, in
 }
 
 // ========== HTTP host rendering ==========
+
+// SiteNames returns a host's hostnames without scheme (bare ":port" addresses left out).
+func SiteNames(host *models.Host) []string { return siteNames(host) }
 
 func siteNames(host *models.Host) []string {
 	var names []string
@@ -1751,8 +1768,9 @@ func (g *Generator) writeRouteBlock(buf *strings.Builder, host *models.Host, rou
 }
 
 func (g *Generator) writeTLSDirective(buf *strings.Builder, host *models.Host, indent string) {
+	tc, _ := g.db.GetTLSConfig()
 	protoLine := ""
-	switch host.TLSProtocols {
+	switch models.HostTLSProtocols(host, tc) {
 	case "tls1.2":
 		protoLine = "protocols tls1.2 tls1.2"
 	case "tls1.3":
@@ -1770,19 +1788,39 @@ func (g *Generator) writeTLSDirective(buf *strings.Builder, host *models.Host, i
 			head = fmt.Sprintf("tls %s %s", quoteIfNeeded(filepath.ToSlash(host.TLSCertFile)), quoteIfNeeded(filepath.ToSlash(host.TLSKeyFile)))
 		}
 	}
-	if head == "" && protoLine == "" {
+	var sub []string
+	if protoLine != "" {
+		sub = append(sub, protoLine)
+	}
+	if models.HostOnDemand(host, tc) && g.askURL != "" {
+		// Obtain the certificate during the first handshake (approved by on_demand_tls ask).
+		sub = append(sub, "on_demand")
+	}
+	if head == "" && len(sub) == 0 {
 		return
 	}
 	if head == "" {
 		head = "tls"
 	}
-	if protoLine == "" {
+	if len(sub) == 0 {
 		buf.WriteString(indent + head + "\n")
 		return
 	}
 	buf.WriteString(indent + head + " {\n")
-	buf.WriteString(indent + "\t" + protoLine + "\n")
+	for _, l := range sub {
+		buf.WriteString(indent + "\t" + l + "\n")
+	}
 	buf.WriteString(indent + "}\n")
+}
+
+// hostsUseOnDemand reports whether an enabled host gets certificates with on-demand TLS.
+func hostsUseOnDemand(hosts []models.Host, tc *models.TLSConfig) bool {
+	for i := range hosts {
+		if hosts[i].Enabled && models.HostOnDemand(&hosts[i], tc) {
+			return true
+		}
+	}
+	return false
 }
 
 // readIPList loads IPs/CIDRs from list files (relative paths resolve within the data dir).

@@ -181,7 +181,7 @@ var hostFieldSections = map[string]string{
 	"custom_ports": "general", "listeners": "general", "upstreams": "general", "load_balance": "general", "dest_scheme": "general", "dest_host": "general", "dest_port": "general", "websocket": "general",
 	"proxy_headers": "general", "root_dir": "general", "browse_enabled": "general", "custom_config": "general",
 	"strip_prefix": "general", "prepend_prefix": "general",
-	"tls_mode": "tls", "tls_protocols": "tls", "tls_cert_file": "tls", "tls_key_file": "tls", "force_https": "tls", "hsts_enabled": "tls",
+	"tls_mode": "tls", "tls_protocols": "tls", "tls_on_demand": "tls", "tls_cert_file": "tls", "tls_key_file": "tls", "force_https": "tls", "hsts_enabled": "tls",
 	"l4_protocol": "l4", "l4_matcher": "l4",
 	"forward_auth_id": "access", "basic_auth_group_id": "access", "security_policy_id": "access", "access_list_id": "access",
 	"auth_bypass_paths": "access", "lan_only": "access", "ip_match_type": "access", "ip_match_not": "access", "ip_match_values": "access",

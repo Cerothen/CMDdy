@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1279,6 +1280,12 @@ func normalizeHost(host *models.Host) error {
 	}
 	if host.TLSMode == "custom" && (strings.TrimSpace(host.TLSCertFile) == "" || strings.TrimSpace(host.TLSKeyFile) == "") {
 		return fmt.Errorf("custom TLS mode requires certificate and key file paths")
+	}
+	if host.TLSProtocols != "default" && !slices.Contains(models.TLSProtocolOptions, host.TLSProtocols) {
+		return fmt.Errorf("invalid TLS versions %q", host.TLSProtocols)
+	}
+	if !slices.Contains([]string{"", "on", "off"}, host.TLSOnDemand) {
+		return fmt.Errorf("invalid on-demand TLS setting %q (inherit, on or off)", host.TLSOnDemand)
 	}
 	if host.Type == "l4" {
 		if host.L4Protocol == "" {

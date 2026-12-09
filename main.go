@@ -25,6 +25,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/config"
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/handlers"
+	"github.com/Cerothen/CMDdy/internal/ondemand"
 	"github.com/Cerothen/CMDdy/internal/plugins"
 	"github.com/Cerothen/CMDdy/internal/service"
 	"github.com/Cerothen/CMDdy/internal/tunnel"
@@ -330,6 +331,12 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	met := caddy.NewMetricsCollector(cfg.CaddyAdminAPI)
 	gen := caddyfile.New(db, dataDir, cfg.CaddyAdminAPI)
 	gen.SetDefaultPorts(cfg.HTTPPort, cfg.HTTPSPort)
+	// Caddy's on-demand TLS asks this loopback endpoint before obtaining a certificate.
+	if askURL, err := ondemand.New(db).Listen(); err != nil {
+		log.Printf("on-demand TLS ask endpoint: %v (on-demand TLS stays off)", err)
+	} else {
+		gen.SetOnDemandAsk(askURL)
+	}
 	plug := plugins.New(db, cfg.GoBin, cfg.XcaddyBin, cfg.CaddyBin, dataDir)
 	aud := audit.New(db)
 

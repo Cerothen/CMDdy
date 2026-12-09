@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -193,6 +194,33 @@ func (h *Handler) handleSaveTLS(w http.ResponseWriter, r *http.Request) {
 		if old, err := h.db.GetTLSConfig(); err == nil {
 			tc.RenewalWindowRatio = old.RenewalWindowRatio
 		}
+	}
+	if old, err := h.db.GetTLSConfig(); err == nil {
+		// Clients that don't send the TLS versions or on-demand settings keep the saved ones.
+		if !jsonHasKey(raw, "tls_protocols") {
+			tc.TLSProtocols = old.TLSProtocols
+		}
+		if !jsonHasKey(raw, "on_demand") {
+			tc.OnDemand = old.OnDemand
+		}
+		if !jsonHasKey(raw, "on_demand_interval") {
+			tc.OnDemandInterval = old.OnDemandInterval
+		}
+		if !jsonHasKey(raw, "on_demand_burst") {
+			tc.OnDemandBurst = old.OnDemandBurst
+		}
+	}
+	if !slices.Contains(models.TLSProtocolOptions, tc.TLSProtocols) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "unknown TLS versions")
+		return
+	}
+	if tc.OnDemandInterval < 0 || tc.OnDemandInterval > 86400 || tc.OnDemandBurst < 0 || tc.OnDemandBurst > 10000 {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "on-demand TLS rate limit: interval must be 0 to 86400 seconds and burst 0 to 10000")
+		return
+	}
+	if (tc.OnDemandInterval == 0) != (tc.OnDemandBurst == 0) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "on-demand TLS rate limit needs both an interval and a burst (or neither)")
+		return
 	}
 	if r := tc.RenewalWindowRatio; r != 0 && (r < 0.05 || r > 0.9) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "renewal window must be between 0.05 and 0.9 of a certificate's lifetime (0 = Caddy's default)")
