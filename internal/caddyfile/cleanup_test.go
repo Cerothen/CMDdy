@@ -70,7 +70,7 @@ func TestWildcardOwnDNSProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"\tacme_dns cloudflare main-token\n", "*.example.org {\n\ttls {\n\t\tdns cloudflare other-token\n\t}\n", "*.example.com {\n\trespond"} {
+	for _, want := range []string{"\tacme_dns cloudflare main-token\n", "*.example.org {\n\ttls {\n\t\tdns cloudflare other-token\n\t}\n", "*.example.com {\n\t# Access log"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

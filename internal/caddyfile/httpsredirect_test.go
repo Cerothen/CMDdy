@@ -1,7 +1,6 @@
 package caddyfile
 
 import (
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -119,10 +118,7 @@ func TestHTTPSRedirectCaddyValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
-	if err != nil {
-		t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
-	}
+	caddyValidate(t, bin, tmp, out)
 }
 
 func mustHosts(t *testing.T, gen *Generator) []models.Host {

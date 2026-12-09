@@ -1,6 +1,7 @@
 package caddyfile
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -159,7 +160,18 @@ func TestCatchAllSitesCaddyValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+	caddyValidate(t, bin, tmp, out)
+}
+
+// caddyValidate writes the generated Caddyfile (Generate keeps it in memory) and has
+// Caddy validate it.
+func caddyValidate(t *testing.T, bin, dir, out string) {
+	t.Helper()
+	file := filepath.Join(dir, "Caddyfile")
+	if err := os.WriteFile(file, []byte(out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := exec.Command(bin, "adapt", "--config", file, "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
 	}
