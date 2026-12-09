@@ -65,10 +65,6 @@ func snippetScenario(t *testing.T) (*Generator, []models.Host) {
 		if h.Type == "l4" {
 			continue
 		}
-		h.Maintenance = models.HostMaintenance{Enabled: true}
-		if err := db.UpdateHost(&h); err != nil {
-			t.Fatal(err)
-		}
 		web = append(web, h)
 	}
 	gen.SetFeatures(func() (Features, bool) { return Features{WAF: true, DNS: map[string]bool{}}, true })

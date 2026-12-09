@@ -33,7 +33,7 @@ var apiSummaries = map[string]string{
 	"POST /api/hosts":                    "Create a host. Body: a host object as returned by GET /api/hosts/{id}.",
 	"PUT /api/hosts/{id}":                "Replace a host's settings. Body: a host object as returned by GET.",
 	"GET /api/hosts/{id}/preview":        "The Caddyfile lines this host generates.",
-	"POST /api/hosts/{id}/maintenance":   "Turn the host's maintenance page on or off: {enabled}.",
+	"POST /api/hosts/{id}/maintenance":   "Turn the host's maintenance page on or off: {on}.",
 	"GET /api/hosts/{id}/routes":         "List the host's routes (path handlers).",
 	"POST /api/hosts/{id}/routes":        "Add a route to the host.",
 	"POST /api/hosts/bulk":               "Apply one action to several hosts: {ids, action}.",

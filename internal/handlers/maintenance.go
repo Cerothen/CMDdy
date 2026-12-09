@@ -152,9 +152,6 @@ func normalizeMaintenance(m *models.HostMaintenance) error {
 		ips = append(ips, v)
 	}
 	m.Bypass = models.JoinLines(ips)
-	if m.On || m.Start != "" {
-		m.Enabled = true
-	}
 	return nil
 }
 
@@ -197,13 +194,16 @@ func (h *Handler) handleHostMaintenance(w http.ResponseWriter, r *http.Request) 
 }
 
 // setMaintenance switches a host's maintenance on or off and stores it. needsApply is
-// true when the maintenance page is not in the Caddyfile yet (the host becomes pending).
-// The caller runs syncMaintenance.
+// true when the running Caddyfile lacks the host's maintenance page (the host was never
+// applied, or not since the page became part of every host). The caller runs
+// syncMaintenance.
 func (h *Handler) setMaintenance(hst *models.Host, on bool) (needsApply bool, err error) {
 	m := hst.Maintenance
 	if on {
-		needsApply = !m.Enabled
-		m.Enabled, m.On = true, true
+		if applied, ok := h.appliedText(); ok {
+			needsApply = !strings.Contains(applied, models.MaintenanceFile(hst.ID))
+		}
+		m.On = true
 		// A manual switch-on ignores an end time that has already passed.
 		if end, ok := m.EndTime(); ok && !end.After(time.Now()) {
 			m.End = ""
@@ -215,9 +215,5 @@ func (h *Handler) setMaintenance(hst *models.Host, on bool) (needsApply bool, er
 			m.Start, m.End = "", ""
 		}
 	}
-	if needsApply {
-		hst.Maintenance = m
-		return true, h.db.UpdateHost(hst)
-	}
-	return false, h.db.SetHostMaintenance(hst.ID, m)
+	return needsApply, h.db.SetHostMaintenance(hst.ID, m)
 }
