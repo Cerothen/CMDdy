@@ -29,8 +29,10 @@ You set:
 - what banned clients get: the **connection closed** (default) or **403 Forbidden**.
 
 Hosts can override the rules. An **external ban file** written by the classic fail2ban daemon can be used too.
-The fail2ban tab lists active bans with the time left, unban and manual ban buttons, ban history, and addresses
-close to a ban.
+The fail2ban tab holds the rules and **Scanner Detection**. The **Overview** tab lists bans with the time left,
+unban and manual ban buttons, an **extend** menu (by 15 minutes up to 30 days, or permanent), filters for status
+(active, lifted or expired), host, source, ban length and a search box, and the addresses close to a ban. The
+bans table does not redraw by itself: when bans change, its **Refresh** button turns on.
 
 ### Scanner detection
 

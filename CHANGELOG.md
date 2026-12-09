@@ -6,6 +6,15 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+- fail2ban bans can be extended from the row menu (15 minutes to 30 days, or permanent), and filtered by status, host, source, ban length and text.
+
+### Changed
+- The fail2ban Bans card moved to Threat Blocking > Overview. It no longer redraws on every refresh; a Refresh button turns on when bans change.
+
+### Fixed
+- The Scanner Detection card did not show on the fail2ban tab.
+
 ## [2026.12.08.2251] - 2026-12-08
 
 ### Added
