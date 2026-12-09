@@ -94,12 +94,12 @@ func TestGlobalSettingsAndAccessMatrixCaddyValidate(t *testing.T) {
 		"ban engine":       {Threat: models.ThreatSettings{EngineEnabled: true, IgnoreLAN: true, IgnoreIPs: "203.0.113.9"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			gen, tmp := accessMatrixDB(t, gs)
+			gen, _ := accessMatrixDB(t, gs)
 			out, err := gen.Generate()
 			if err != nil {
 				t.Fatal(err)
 			}
-			res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+			res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 			if err != nil {
 				t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
 			}

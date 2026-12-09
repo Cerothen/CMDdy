@@ -2,7 +2,6 @@ package caddyfile
 
 import (
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,7 +43,7 @@ func TestL4CatchAll(t *testing.T) {
 // An L4 host on a port the HTTP sites use becomes a layer4 listener wrapper of that
 // server (before tls); its other ports stay layer4 servers.
 func TestL4SharedPortWrapper(t *testing.T) {
-	db, gen, tmp := buildScenario(t)
+	db, gen, _ := buildScenario(t)
 	id, err := db.CreateHost(&models.Host{Name: "SSH via 443", Type: "l4", Enabled: true, L4Protocol: "tcp", Port443: true, CustomPorts: "2222",
 		L4Matcher: "ssh", DestHost: "10.0.0.10", DestPort: "22"})
 	if err != nil {
@@ -84,7 +83,7 @@ func TestL4SharedPortWrapper(t *testing.T) {
 		t.Errorf("catch-all on own port: %v", ps)
 	}
 	if bin := testcaddy.Path(testcaddy.Full, "CADDY_FULL_BIN"); bin != "" {
-		if res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput(); err != nil {
+		if res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput(); err != nil {
 			t.Fatalf("caddy rejects it: %v\n%s\n%s", err, res, out)
 		}
 	}

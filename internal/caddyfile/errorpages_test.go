@@ -2,7 +2,6 @@ package caddyfile
 
 import (
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -70,7 +69,7 @@ func TestErrorPagesInSites(t *testing.T) {
 
 func TestErrorPagesCaddyValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
-	gen, tmp := accessMatrixDB(t, models.GlobalSettings{UnknownHostAction: "page"})
+	gen, _ := accessMatrixDB(t, models.GlobalSettings{UnknownHostAction: "page"})
 	if err := gen.db.SaveErrorPages(errorPagesFixture()); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +77,7 @@ func TestErrorPagesCaddyValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
 	}

@@ -117,7 +117,7 @@ func TestAccessScenarioContent(t *testing.T) {
 }
 
 func TestAccessScenarioStockCaddy(t *testing.T) {
-	gen, tmp := buildAccessScenario(t)
+	gen, _ := buildAccessScenario(t)
 	gen.SetFeatures(func() (Features, bool) { return Features{}, true })
 	out, err := gen.Generate()
 	if err != nil {
@@ -129,7 +129,7 @@ func TestAccessScenarioStockCaddy(t *testing.T) {
 		}
 	}
 	if bin := testcaddy.Path(testcaddy.Stock, "CADDY_STOCK_BIN"); bin != "" {
-		res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+		res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 		if err != nil {
 			t.Fatalf("stock caddy validate failed: %v\n%s\n%s", err, res, out)
 		}
@@ -138,12 +138,12 @@ func TestAccessScenarioStockCaddy(t *testing.T) {
 
 func TestAccessCaddyValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
-	gen, tmp := buildAccessScenario(t)
+	gen, _ := buildAccessScenario(t)
 	out, err := gen.Generate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy validate failed: %v\n%s\n%s", err, res, out)
 	}
@@ -154,19 +154,16 @@ func TestAccessCaddyValidate(t *testing.T) {
 func TestAllScenariosStockCaddy(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Stock, "CADDY_STOCK_BIN")
 	stock := func() (Features, bool) { return Features{DNS: map[string]bool{}}, true }
-	g1, tmp1 := buildSecurityScenario(t)
-	_, g2, tmp2 := buildScenario(t)
-	g3, tmp3 := buildAccessScenario(t)
-	for i, c := range []struct {
-		g   *Generator
-		tmp string
-	}{{g1, tmp1}, {g2, tmp2}, {g3, tmp3}} {
-		c.g.SetFeatures(stock)
-		out, err := c.g.Generate()
+	g1, _ := buildSecurityScenario(t)
+	_, g2, _ := buildScenario(t)
+	g3, _ := buildAccessScenario(t)
+	for i, g := range []*Generator{g1, g2, g3} {
+		g.SetFeatures(stock)
+		out, err := g.Generate()
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := exec.Command(bin, "adapt", "--config", filepath.Join(c.tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+		res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, g), "--adapter", "caddyfile", "--validate").CombinedOutput()
 		if err != nil {
 			t.Errorf("scenario %d: stock caddy validate failed: %v\n%s\n%s", i+1, err, res, out)
 		}

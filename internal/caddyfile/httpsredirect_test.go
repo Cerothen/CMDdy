@@ -1,6 +1,7 @@
 package caddyfile
 
 import (
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -106,7 +107,7 @@ func TestHTTPSRedirectWithoutChecks(t *testing.T) {
 
 func TestHTTPSRedirectCaddyValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
-	gen, tmp := redirectScenario(t)
+	gen, _ := redirectScenario(t)
 	// No GeoIP filter: validating it would need the country database.
 	for _, h := range mustHosts(t, gen) {
 		h.GeoIPMode = "none"
@@ -118,7 +119,10 @@ func TestHTTPSRedirectCaddyValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caddyValidate(t, bin, tmp, out)
+	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
+	if err != nil {
+		t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
+	}
 }
 
 func mustHosts(t *testing.T, gen *Generator) []models.Host {

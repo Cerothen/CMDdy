@@ -2,7 +2,6 @@ package caddyfile
 
 import (
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,7 +11,7 @@ import (
 // Custom main ports: Caddy's global options carry them, bare site addresses use them,
 // and HTTP->HTTPS redirects name the HTTPS port.
 func TestMainPorts(t *testing.T) {
-	db, gen, tmp := buildScenario(t)
+	db, gen, _ := buildScenario(t)
 	gen.SetDefaultPorts(10080, 10443)
 	if hp, sp := gen.MainPorts(); hp != 10080 || sp != 10443 {
 		t.Fatalf("defaults: %d %d", hp, sp)
@@ -39,7 +38,7 @@ func TestMainPorts(t *testing.T) {
 		t.Errorf("still uses 443:\n%s", out)
 	}
 	if bin := testcaddy.Path(testcaddy.Full, "CADDY_FULL_BIN"); bin != "" {
-		res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+		res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 		if err != nil {
 			t.Fatalf("caddy rejects it: %v\n%s\n%s", err, res, out)
 		}
@@ -47,7 +46,7 @@ func TestMainPorts(t *testing.T) {
 }
 
 func TestACMEProfile(t *testing.T) {
-	db, gen, tmp := buildScenario(t)
+	db, gen, _ := buildScenario(t)
 	tc, _ := db.GetTLSConfig()
 	tc.AcmeEmail, tc.CertAuthority, tc.ACMEProfile = "a@example.com", "staging", "shortlived"
 	if err := db.SaveTLSConfig(tc); err != nil {
@@ -61,7 +60,7 @@ func TestACMEProfile(t *testing.T) {
 		t.Fatalf("profile issuer missing:\n%s", out[:600])
 	}
 	if bin := testcaddy.Path(testcaddy.Full, "CADDY_FULL_BIN"); bin != "" {
-		if res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput(); err != nil {
+		if res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput(); err != nil {
 			t.Fatalf("caddy rejects it: %v\n%s", err, res)
 		}
 	}

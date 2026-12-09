@@ -2,7 +2,6 @@ package caddyfile
 
 import (
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -141,7 +140,7 @@ func TestCheckRouteScopes(t *testing.T) {
 
 func TestRouteAccessCaddyValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
-	gen, tmp, _, _ := routeAccessScenario(t)
+	gen, _, _, _ := routeAccessScenario(t)
 	gen.SetFeatures(func() (Features, bool) {
 		return Features{L4: true, GeoIP: true, Fail2Ban: true, CrowdSec: true, RateLimit: true, Security: true}, true
 	})
@@ -149,7 +148,7 @@ func TestRouteAccessCaddyValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy rejects it: %v\n%s\n%s", err, res, out)
 	}

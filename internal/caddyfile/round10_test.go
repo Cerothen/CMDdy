@@ -2,7 +2,6 @@ package caddyfile
 
 import (
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -71,7 +70,7 @@ func TestTunnelProxyPortsParse(t *testing.T) {
 }
 
 func TestTunnelProxyProtocolValidates(t *testing.T) {
-	db, gen, tmp := buildScenario(t)
+	db, gen, _ := buildScenario(t)
 	ts := models.DefaultTunnelSettings()
 	ts.Enabled, ts.Host, ts.User, ts.KeyFile = true, "vps.example.com", "tun", "/k"
 	ts.Forwards = append(ts.Forwards, models.TunnelForward{RemoteBind: "0.0.0.0", RemotePort: 8443, LocalPort: 8443}, models.TunnelForward{RemotePort: 5432, LocalPort: 5432})
@@ -102,7 +101,7 @@ func TestTunnelProxyProtocolValidates(t *testing.T) {
 	if bin == "" {
 		return
 	}
-	res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy rejected the tunnel config: %v\n%s", err, res)
 	}

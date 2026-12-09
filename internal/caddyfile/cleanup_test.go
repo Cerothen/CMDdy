@@ -52,12 +52,12 @@ func TestRenewalWindowRatioGlobalOption(t *testing.T) {
 // TestCertScenarioCaddyValidate checks the certificate options with a real Caddy.
 func TestCertScenarioCaddyValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_L4_BIN")
-	_, gen, tmp := certScenario(t)
+	_, gen, _ := certScenario(t)
 	out, err := gen.Generate()
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate").CombinedOutput()
+	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy adapt --validate failed: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
 	}

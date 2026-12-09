@@ -174,7 +174,7 @@ func TestWildcardHelpers(t *testing.T) {
 func TestSecurityCaddyValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_SEC_BIN")
 	for _, alt := range []bool{false, true} {
-		gen, tmp := buildSecurityScenarioWith(t, func(ts *models.ThreatSettings) {
+		gen, _ := buildSecurityScenarioWith(t, func(ts *models.ThreatSettings) {
 			if alt {
 				ts.Fail2BanResponse, ts.CrowdSecResponse = "403", "abort"
 			}
@@ -183,7 +183,7 @@ func TestSecurityCaddyValidate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate")
+		cmd := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate")
 		res, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("caddy adapt --validate failed (alt=%v): %v\n%s\n--- Caddyfile ---\n%s", alt, err, res, out)

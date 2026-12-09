@@ -1,7 +1,6 @@
 package caddyfile
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -149,7 +148,7 @@ func TestCatchAllSitesCaddyValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	ts := models.DefaultThreatSettings()
 	ts.CrowdSecResponse = "abort"
-	gen, tmp := catchAllScenario(t, ts)
+	gen, _ := catchAllScenario(t, ts)
 	// No GeoIP filter: validating it would need the country database.
 	gs, _ := gen.db.GetGlobalSettings()
 	gs.GeoIPMode = ""
@@ -160,18 +159,7 @@ func TestCatchAllSitesCaddyValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caddyValidate(t, bin, tmp, out)
-}
-
-// caddyValidate writes the generated Caddyfile (Generate keeps it in memory) and has
-// Caddy validate it.
-func caddyValidate(t *testing.T, bin, dir, out string) {
-	t.Helper()
-	file := filepath.Join(dir, "Caddyfile")
-	if err := os.WriteFile(file, []byte(out), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	res, err := exec.Command(bin, "adapt", "--config", file, "--adapter", "caddyfile", "--validate").CombinedOutput()
+	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
 	}

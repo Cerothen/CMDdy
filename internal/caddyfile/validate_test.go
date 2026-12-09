@@ -135,7 +135,7 @@ func TestScenarioContent(t *testing.T) {
 // Set CADDY_L4_BIN to run it.
 func TestCaddyValidate(t *testing.T) {
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_L4_BIN")
-	_, gen, tmp := buildScenario(t)
+	_, gen, _ := buildScenario(t)
 	out, err := gen.Generate()
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestCaddyValidate(t *testing.T) {
 	if dump := os.Getenv("CADDYFILE_DUMP"); dump != "" {
 		_ = os.WriteFile(dump, []byte(out), 0o644)
 	}
-	cmd := exec.Command(bin, "adapt", "--config", filepath.Join(tmp, "Caddyfile"), "--adapter", "caddyfile", "--validate")
+	cmd := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate")
 	res, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("caddy adapt --validate failed: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
