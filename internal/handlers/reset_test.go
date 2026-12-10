@@ -21,7 +21,11 @@ func TestFactoryReset(t *testing.T) {
 	expect(t, mux, ck, "POST", "/api/system/reset", `{}`, http.StatusForbidden)
 
 	// With two-factor on, the password alone is not enough.
-	secret := newTOTPSecret()
+	key, err := newTOTPKey("superadmin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := key.Secret()
 	if err := h.db.SaveUserTOTP(&database.UserTOTP{Username: "superadmin", Secret: secret, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}

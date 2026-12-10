@@ -1,50 +1,43 @@
 package handlers
 
 import (
-	"crypto/hmac"
+	"bytes"
 	"crypto/rand"
-	"crypto/sha1" //nolint:gosec // RFC 6238 TOTP uses HMAC-SHA1, which authenticator apps expect
-	"encoding/base32"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/middleware"
-	qrcode "github.com/skip2/go-qrcode"
+	"github.com/pquerna/otp"
+	"github.com/pquerna/otp/hotp"
+	"github.com/pquerna/otp/totp"
 	"golang.org/x/crypto/bcrypt"
 )
 
-// Two-factor sign-in with an authenticator app (RFC 6238: 30-second steps, 6 digits).
+// Two-factor sign-in with an authenticator app (RFC 6238: 30-second steps, 6 digits,
+// HMAC-SHA1, which authenticator apps expect). The algorithm is github.com/pquerna/otp;
+// CMDdy adds the drift window and refuses a step that was already used.
 
 const totpPeriod = 30
 
-var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
+var totpOpts = hotp.ValidateOpts{Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1}
 
-func newTOTPSecret() string {
-	b := make([]byte, 20)
-	_, _ = rand.Read(b)
-	return b32.EncodeToString(b)
+// newTOTPKey makes a new random secret for username (20 bytes, base32).
+func newTOTPKey(username string) (*otp.Key, error) {
+	return totp.Generate(totp.GenerateOpts{
+		Issuer: "CMDdy", AccountName: username,
+		Period: totpPeriod, Digits: totpOpts.Digits, Algorithm: totpOpts.Algorithm,
+	})
 }
 
+// totpCode is the code for one 30-second step.
 func totpCode(secret string, step int64) (string, error) {
-	key, err := b32.DecodeString(strings.ToUpper(strings.TrimRight(secret, "=")))
-	if err != nil {
-		return "", err
-	}
-	var msg [8]byte
-	binary.BigEndian.PutUint64(msg[:], uint64(step))
-	mac := hmac.New(sha1.New, key)
-	mac.Write(msg[:])
-	sum := mac.Sum(nil)
-	off := sum[len(sum)-1] & 0x0f
-	v := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
-	return fmt.Sprintf("%06d", v%1000000), nil
+	return hotp.GenerateCodeCustom(secret, uint64(step), totpOpts)
 }
 
 // totpMatch checks code against the steps around now (one step of clock drift either
@@ -59,8 +52,8 @@ func totpMatch(secret, code string, now time.Time, notAfter int64) (int64, bool)
 		if st <= notAfter {
 			continue
 		}
-		want, err := totpCode(secret, st)
-		if err == nil && hmac.Equal([]byte(want), []byte(code)) {
+		// hotp compares in constant time.
+		if ok, err := hotp.ValidateCustom(code, uint64(st), secret, totpOpts); err == nil && ok {
 			return st, true
 		}
 	}
@@ -134,19 +127,24 @@ func (h *Handler) handleSetup2FA(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusConflict, "two-factor sign-in is already on; turn it off first to set it up again")
 		return
 	}
-	secret := newTOTPSecret()
+	key, err := newTOTPKey(sess.Username)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	secret := key.Secret()
 	if err := h.db.SaveUserTOTP(&database.UserTOTP{Username: sess.Username, Secret: secret}); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	label := url.PathEscape("CMDdy:" + sess.Username)
-	uri := fmt.Sprintf("otpauth://totp/%s?secret=%s&issuer=%s&period=%d&digits=6&algorithm=SHA1", label, secret, url.QueryEscape("CMDdy"), totpPeriod)
-	png, err := qrcode.Encode(uri, qrcode.Medium, 240)
 	qr := ""
-	if err == nil {
-		qr = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+	if img, err := key.Image(240, 240); err == nil {
+		var buf bytes.Buffer
+		if png.Encode(&buf, img) == nil {
+			qr = "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+		}
 	}
-	middleware.JSONResponse(w, http.StatusOK, map[string]any{"secret": secret, "uri": uri, "qr": qr})
+	middleware.JSONResponse(w, http.StatusOK, map[string]any{"secret": secret, "uri": key.URL(), "qr": qr})
 }
 
 // POST /api/me/2fa/enable {"code": "123456"}: confirms setup, returns recovery codes once.

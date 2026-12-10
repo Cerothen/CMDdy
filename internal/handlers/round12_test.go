@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"encoding/base32"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +13,7 @@ import (
 
 func TestTOTPRFC6238(t *testing.T) {
 	// RFC 6238 test secret "12345678901234567890" (SHA1), time 59 -> 94287082 (last 6: 287082).
-	secret := b32.EncodeToString([]byte("12345678901234567890"))
+	secret := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString([]byte("12345678901234567890"))
 	code, err := totpCode(secret, 59/30)
 	if err != nil || code != "287082" {
 		t.Fatalf("code %q %v", code, err)
@@ -26,6 +28,34 @@ func TestTOTPRFC6238(t *testing.T) {
 	}
 	if _, ok := totpMatch(secret, "000000", now, 0); ok {
 		t.Error("wrong code accepted")
+	}
+}
+
+// New secrets are 20 random bytes and the setup link carries what authenticator apps need.
+func TestTOTPKey(t *testing.T) {
+	key, err := newTOTPKey("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(key.Secret())
+	if err != nil || len(raw) != 20 {
+		t.Fatalf("secret %q: %d bytes, %v", key.Secret(), len(raw), err)
+	}
+	u, err := url.Parse(key.URL())
+	if err != nil || u.Scheme != "otpauth" || u.Host != "totp" {
+		t.Fatalf("uri %q %v", key.URL(), err)
+	}
+	q := u.Query()
+	for k, v := range map[string]string{"secret": key.Secret(), "issuer": "CMDdy", "period": "30", "digits": "6", "algorithm": "SHA1"} {
+		if q.Get(k) != v {
+			t.Errorf("uri %s=%q, want %q", k, q.Get(k), v)
+		}
+	}
+	if !strings.Contains(u.Path, "alice") {
+		t.Errorf("uri path %q has no account name", u.Path)
+	}
+	if other, _ := newTOTPKey("alice"); other.Secret() == key.Secret() {
+		t.Error("two setups made the same secret")
 	}
 }
 
