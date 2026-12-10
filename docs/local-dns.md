@@ -4,6 +4,8 @@
 on your network reach your sites straight at CMDdy's LAN address instead of going out through the router (no
 hairpin NAT needed).
 
+![Local DNS](screenshots/local-dns.png)
+
 For every synced hostname CMDdy keeps one A record (and one AAAA record when an IPv6 address is set) on each
 enabled server. **CMDdy only changes or removes records it created.** It keeps a list of them in its database.
 A record for a synced hostname that someone else made is left alone and listed under **Not Managed by CMDdy**:

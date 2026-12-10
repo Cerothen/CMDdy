@@ -4,6 +4,8 @@
 your DNS host pointing at it. The tab has two tables: **IP Lookup Providers** (how the public IP is found) and
 **DDNS Updaters** (which records are kept up to date, and where).
 
+![Dynamic DNS](screenshots/dynamic-dns.png)
+
 ## Public IP and schedule
 
 The **Public IP** card shows the current IPv4 and IPv6 addresses, with **Check IP now** and **Update all now**.

@@ -6,6 +6,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Changed
+- README and docs screenshots retaken, each in a different theme, with new shots of Local DNS, Dynamic DNS and Error Pages.
+
 ## [2026.12.10.2216] - 2026-12-10
 
 ### Added

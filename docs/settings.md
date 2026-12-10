@@ -67,6 +67,8 @@ Administrators only. CMDdy checks the releases of [github.com/Cerothen/CMDdy](ht
 
 ## Error pages
 
+![Error Pages](screenshots/error-pages.png)
+
 Each page has a **Response** dropdown and a **Preview** button (top right of its card) that shows it with sample
 values. The pages are global: every host uses them.
 

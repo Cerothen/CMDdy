@@ -57,8 +57,10 @@ Japanese, Korean and Hindi.
 | **Request history:** every request, searchable | **Build Center:** build Caddy with the plugins you need |
 | ![Template library](docs/screenshots/templates.png) | ![API tokens](docs/screenshots/api-tokens.png) |
 | **Templates:** reusable hosts and routes | **API tokens** and the built-in API reference |
-| ![Built-in help](docs/screenshots/help.png) | |
-| **Help:** the full documentation, built in and searchable | |
+| ![Built-in help](docs/screenshots/help.png) | ![Local DNS](docs/screenshots/local-dns.png) |
+| **Help:** the full documentation, built in and searchable | **Local DNS:** host overrides on Pi-hole, AdGuard Home, OPNsense, Technitium |
+| ![Dynamic DNS](docs/screenshots/dynamic-dns.png) | ![Error Pages](docs/screenshots/error-pages.png) |
+| **Dynamic DNS:** public IP lookups and DDNS updaters | **Error Pages:** custom 401/403/404/429 and unknown-host pages |
 
 ---
 
