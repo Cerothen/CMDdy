@@ -2,8 +2,7 @@ package ws
 
 import (
 	"bufio"
-	"crypto/sha1"
-	"encoding/base64"
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 func TestSameOrigin(t *testing.T) {
@@ -49,150 +50,124 @@ func TestUpgradeRejects(t *testing.T) {
 		return r
 	}
 	mods := map[string]func(*http.Request){
-		"no upgrade":  func(r *http.Request) { r.Header.Del("Upgrade") },
-		"no conn":     func(r *http.Request) { r.Header.Set("Connection", "keep-alive") },
-		"bad version": func(r *http.Request) { r.Header.Set("Sec-WebSocket-Version", "8") },
-		"no key":      func(r *http.Request) { r.Header.Del("Sec-WebSocket-Key") },
-		"no hijack":   func(*http.Request) {}, // httptest.ResponseRecorder can't hijack
+		"no upgrade":   func(r *http.Request) { r.Header.Del("Upgrade") },
+		"no conn":      func(r *http.Request) { r.Header.Set("Connection", "keep-alive") },
+		"bad version":  func(r *http.Request) { r.Header.Set("Sec-WebSocket-Version", "8") },
+		"no key":       func(r *http.Request) { r.Header.Del("Sec-WebSocket-Key") },
+		"cross origin": func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
+		"no hijack":    func(*http.Request) {}, // httptest.ResponseRecorder can't hijack
 	}
 	for name, m := range mods {
 		r := base()
 		m(r)
-		if _, err := Upgrade(httptest.NewRecorder(), r); err == nil {
+		rec := httptest.NewRecorder()
+		if _, err := Upgrade(rec, r); err == nil {
 			t.Errorf("%s: Upgrade succeeded", name)
+		}
+		if rec.Code < 400 {
+			t.Errorf("%s: status %d, want an error status", name, rec.Code)
 		}
 	}
 }
 
-// dial upgrades a connection to a test server whose handler hands the Conn to got.
-func dial(t *testing.T, got chan<- *Conn) (net.Conn, *bufio.Reader) {
+// serve starts a test server whose handler hands the upgraded Conn to the caller.
+func serve(t *testing.T) (string, <-chan *Conn) {
 	t.Helper()
+	got := make(chan *Conn, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := Upgrade(w, r)
 		if err != nil {
-			http.Error(w, err.Error(), 400)
 			return
 		}
 		got <- c
+		<-c.Done()
 	}))
 	t.Cleanup(srv.Close)
-	nc, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { nc.Close() })
-	key := "dGhlIHNhbXBsZSBub25jZQ=="
-	_, _ = io.WriteString(nc, "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "+key+"\r\n\r\n")
-	br := bufio.NewReader(nc)
-	resp, err := http.ReadResponse(br, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha1.Sum([]byte(key + magic))
-	if resp.StatusCode != 101 || resp.Header.Get("Sec-WebSocket-Accept") != base64.StdEncoding.EncodeToString(sum[:]) {
-		t.Fatalf("handshake: %d %v", resp.StatusCode, resp.Header)
-	}
-	_ = nc.SetDeadline(time.Now().Add(5 * time.Second))
-	return nc, br
+	return srv.URL, got
 }
 
-func clientFrame(op byte, p []byte) []byte {
-	mask := []byte{1, 2, 3, 4}
-	f := []byte{0x80 | op, 0x80 | byte(len(p))}
-	f = append(f, mask...)
-	for i, b := range p {
-		f = append(f, b^mask[i%4])
-	}
-	return f
-}
-
-func readFrame(t *testing.T, br *bufio.Reader) (byte, []byte) {
+func dial(t *testing.T) (*websocket.Conn, *Conn) {
 	t.Helper()
-	h := make([]byte, 2)
-	if _, err := io.ReadFull(br, h); err != nil {
+	u, got := serve(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cc, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(u, "http"), nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	n := int(h[1] & 0x7f)
-	switch n {
-	case 126:
-		b := make([]byte, 2)
-		_, _ = io.ReadFull(br, b)
-		n = int(b[0])<<8 | int(b[1])
-	case 127:
-		b := make([]byte, 8)
-		_, _ = io.ReadFull(br, b)
-		n = 0
-		for _, x := range b {
-			n = n<<8 | int(x)
-		}
-	}
-	p := make([]byte, n)
-	if _, err := io.ReadFull(br, p); err != nil {
-		t.Fatal(err)
-	}
-	return h[0] & 0x0f, p
+	t.Cleanup(func() { _ = cc.CloseNow() })
+	return cc, <-got
 }
 
-func TestWriteTextPingAndClose(t *testing.T) {
-	got := make(chan *Conn, 1)
-	nc, br := dial(t, got)
-	c := <-got
-
-	for _, size := range []int{5, 300, 70000} {
-		msg := []byte(strings.Repeat("x", size))
-		if err := c.WriteText(msg); err != nil {
-			t.Fatal(err)
-		}
-		op, p := readFrame(t, br)
-		if op != 0x1 || len(p) != size {
-			t.Fatalf("text frame: op=%x len=%d want %d", op, len(p), size)
-		}
-	}
-	if err := c.Ping(); err != nil {
-		t.Fatal(err)
-	}
-	if op, _ := readFrame(t, br); op != 0x9 {
-		t.Fatalf("ping op=%x", op)
-	}
-	// Client ping gets a pong with the same payload.
-	_, _ = nc.Write(clientFrame(0x9, []byte("hi")))
-	if op, p := readFrame(t, br); op != 0xA || string(p) != "hi" {
-		t.Fatalf("pong op=%x p=%q", op, p)
-	}
-	// Client close is echoed and the connection ends.
-	_, _ = nc.Write(clientFrame(0x8, []byte{0x03, 0xe8}))
-	if op, _ := readFrame(t, br); op != 0x8 {
-		t.Fatalf("close op=%x", op)
-	}
+func waitDone(t *testing.T, c *Conn) {
+	t.Helper()
 	select {
 	case <-c.Done():
 	case <-time.After(5 * time.Second):
-		t.Fatal("Done not closed after client close")
+		t.Fatal("connection kept open")
 	}
-	// The handler's deferred Close must not send a second close frame.
-	c.Close()
+}
+
+func TestWriteTextPingAndClose(t *testing.T) {
+	cc, c := dial(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cc.SetReadLimit(1 << 20)
+	// The client must keep reading for pongs and the close frame to be handled.
+	msgs := make(chan string, 4)
+	go func() {
+		for {
+			typ, p, err := cc.Read(ctx)
+			if err != nil {
+				close(msgs)
+				return
+			}
+			if typ == websocket.MessageText {
+				msgs <- string(p)
+			}
+		}
+	}()
+	for _, size := range []int{5, 300, 70000} {
+		if err := c.WriteText([]byte(strings.Repeat("x", size))); err != nil {
+			t.Fatal(err)
+		}
+		if m := <-msgs; len(m) != size {
+			t.Fatalf("got %d bytes, want %d", len(m), size)
+		}
+	}
+	if err := c.Ping(); err != nil {
+		t.Fatalf("ping: %v", err)
+	}
+	if err := cc.Ping(ctx); err != nil {
+		t.Fatalf("client ping not answered: %v", err)
+	}
+	_ = cc.Close(websocket.StatusNormalClosure, "")
+	waitDone(t, c)
+	c.Close() // the handler's deferred Close must be harmless
 	if err := c.WriteText([]byte("late")); err == nil {
 		t.Fatal("write after close succeeded")
-	}
-	if _, err := br.ReadByte(); err == nil {
-		t.Fatal("frame sent after the close handshake")
 	}
 }
 
 func TestServerClose(t *testing.T) {
-	got := make(chan *Conn, 1)
-	_, br := dial(t, got)
-	c := <-got
+	cc, c := dial(t)
+	go func() { _, _, _ = cc.Read(context.Background()) }()
 	c.Close()
 	c.Close() // idempotent
-	if op, p := readFrame(t, br); op != 0x8 || len(p) != 2 {
-		t.Fatalf("close frame op=%x p=%v", op, p)
-	}
-	<-c.Done()
+	waitDone(t, c)
 }
 
-// Security: unmasked or oversized client frames drop the connection instead of
-// being buffered.
+// Security: a client that sends data (the socket is push-only) is disconnected.
+func TestDataMessageDisconnects(t *testing.T) {
+	cc, c := dial(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	go func() { _, _, _ = cc.Read(ctx) }()
+	_ = cc.Write(ctx, websocket.MessageText, []byte("hi"))
+	waitDone(t, c)
+}
+
+// Security: unmasked or truncated client frames drop the connection.
 func TestRejectsBadFrames(t *testing.T) {
 	frames := map[string][]byte{
 		"unmasked":  {0x81, 0x02, 'h', 'i'},
@@ -201,18 +176,23 @@ func TestRejectsBadFrames(t *testing.T) {
 	}
 	for name, f := range frames {
 		t.Run(name, func(t *testing.T) {
-			got := make(chan *Conn, 1)
-			nc, _ := dial(t, got)
+			u, got := serve(t)
+			nc, err := net.Dial("tcp", strings.TrimPrefix(u, "http://"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer nc.Close()
+			_, _ = io.WriteString(nc, "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+			resp, err := http.ReadResponse(bufio.NewReader(nc), nil)
+			if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+				t.Fatalf("handshake: %v %v", resp, err)
+			}
 			c := <-got
 			_, _ = nc.Write(f)
 			if name == "truncated" {
 				nc.Close()
 			}
-			select {
-			case <-c.Done():
-			case <-time.After(5 * time.Second):
-				t.Fatal("connection kept open")
-			}
+			waitDone(t, c)
 		})
 	}
 }

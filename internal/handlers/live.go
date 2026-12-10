@@ -87,8 +87,7 @@ func (h *Handler) handleLiveStats(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := ws.Upgrade(w, r)
 	if err != nil {
-		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
-		return
+		return // Upgrade has already answered
 	}
 	defer conn.Close()
 	hub := &h.live
