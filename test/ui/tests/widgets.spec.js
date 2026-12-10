@@ -99,3 +99,29 @@ test('dashboard auto-refresh updates values in place without rebuilding widgets'
   await page.selectOption('#dash-refresh', orig);
   expect(errors).toEqual([]);
 });
+
+test('Local DNS, Dynamic DNS and notification widgets', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const srv = await api(page, 'POST', '/api/localdns/servers', { name: 'Widget AdGuard', provider: 'adguard', enabled: false, url: 'http://127.0.0.1:9', config: { username: 'u', password: 'zz-secret-77' } });
+  expect(srv.status).toBe(200);
+  const got = await api(page, 'GET', '/api/dashboard/integrations');
+  expect(got.status).toBe(200);
+  expect(got.data.localdns.servers.map((x) => x.name)).toContain('Widget AdGuard');
+  expect(JSON.stringify(got.data)).not.toContain('zz-secret-77'); // no secrets
+  expect(Array.isArray(got.data.ddns.updaters)).toBe(true);
+  expect(Array.isArray(got.data.ddns.history)).toBe(true);
+  expect(typeof got.data.notify.sent_24h).toBe('number');
+
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await page.goto('/#/dashboard');
+  await expect(page.locator('#dash-grid')).toBeVisible();
+  const ids = ['g-localdns', 'g-public-ip', 'g-ddns', 'g-ip-history', 'g-notify', 'g-notify-24h'];
+  await showWidgets(page, ids);
+  await expect(page.locator('[data-g="g-localdns"]')).toContainText('Widget AdGuard', { timeout: 15000 });
+  for (const id of ids) await expect(page.locator(`[data-g="${id}"]`)).not.toBeEmpty({ timeout: 15000 });
+  await expect(page.locator('[data-g="g-notify-24h"] .gl-tile')).toHaveCount(2);
+
+  await api(page, 'DELETE', `/api/localdns/servers/${srv.data.id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

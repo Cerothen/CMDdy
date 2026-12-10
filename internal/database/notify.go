@@ -204,6 +204,12 @@ func (db *DB) NotifyHistory(channelID string, limit, offset int) ([]models.Notif
 	return out, total, rows.Err()
 }
 
+// NotifyHistoryCounts returns how many notifications were sent and how many failed since t.
+func (db *DB) NotifyHistoryCounts(since time.Time) (sent, failed int, err error) {
+	err = db.conn.QueryRow(`SELECT COUNT(*), COALESCE(SUM(error <> ''), 0) FROM notify_history WHERE ts >= ?`, since.Unix()).Scan(&sent, &failed)
+	return sent - failed, failed, err
+}
+
 // PruneNotifyHistory deletes notifications sent before t.
 func (db *DB) PruneNotifyHistory(before time.Time) (int64, error) {
 	res, err := db.conn.Exec(`DELETE FROM notify_history WHERE ts < ?`, before.Unix())

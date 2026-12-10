@@ -418,6 +418,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("PUT /api/settings/status-page", adminMw(h.handleSaveStatusPage))
 	mux.Handle("POST /api/settings/status-page/preview", adminMw(h.handleStatusPagePreview))
 	mux.Handle("GET /api/dashboard/stats", authed(h.handleDashboardStats))
+	mux.Handle("GET /api/dashboard/integrations", adminMw(h.handleDashboardIntegrations))
 	mux.Handle("GET /api/settings/tunnel", authed(h.handleGetTunnel))
 	mux.Handle("GET /api/settings/tunnel/status", authed(h.handleTunnelStatus))
 	mux.Handle("GET /api/settings/tunnel/history", authed(h.handleTunnelHistory))

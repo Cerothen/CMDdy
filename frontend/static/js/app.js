@@ -3002,7 +3002,15 @@
     { id: 'g-latency', group: 'Traffic', title: 'Average Latency (Big Number)', w: 4, off: true, html: () => gw('g-latency', 'Average Latency', '<div data-g="g-latency"></div>') },
     { id: 'g-clock', group: 'Host System', title: 'Server Clock', w: 3, off: true, html: () => gw('g-clock', 'Server Time', '<div data-g="g-clock" class="gl-center"></div>') },
     { id: 'g-caddy-up', group: 'Caddy', title: 'Caddy Uptime', w: 3, off: true, html: () => gw('g-caddy-up', 'Caddy', '<div data-g="g-caddy-up" class="gl-center"></div>') },
+    // Admin-only summaries from GET /api/dashboard/integrations (loadDashIntegrations).
+    { id: 'g-localdns', group: 'Local DNS', title: 'Local DNS Servers', w: 6, off: true, admin: true, html: () => gw('g-localdns', 'Local DNS Servers', '<div data-g="g-localdns"></div>') },
+    { id: 'g-public-ip', group: 'Dynamic DNS', title: 'Public IP', w: 4, off: true, admin: true, html: () => gw('g-public-ip', 'Public IP', '<div data-g="g-public-ip" class="gl-center"></div>') },
+    { id: 'g-ddns', group: 'Dynamic DNS', title: 'DDNS Updaters', w: 6, off: true, admin: true, html: () => gw('g-ddns', 'DDNS Updaters', '<div data-g="g-ddns"></div>') },
+    { id: 'g-ip-history', group: 'Dynamic DNS', title: 'Public IP Changes', w: 6, off: true, admin: true, html: () => gw('g-ip-history', 'Public IP Changes', '<div data-g="g-ip-history"></div>') },
+    { id: 'g-notify', group: 'Notifications', title: 'Recent Notifications', w: 6, off: true, admin: true, html: () => gw('g-notify', 'Recent Notifications', '<div data-g="g-notify"></div>') },
+    { id: 'g-notify-24h', group: 'Notifications', title: 'Notifications Sent (24 H)', w: 4, off: true, admin: true, html: () => gw('g-notify-24h', 'Notifications (24 H)', '<div data-g="g-notify-24h"></div>') },
   ];
+  const DASH_INT_WIDGETS = ['g-localdns', 'g-public-ip', 'g-ddns', 'g-ip-history', 'g-notify', 'g-notify-24h'];
   // A glance widget's card: its body is filled by renderGlanceWidgets.
   function gw(id, title, body) { return `<div class="card gl-card" id="gw-${id}"><div class="card-header"><h3>${esc(title)}</h3></div>${body}</div>`; }
   const DASH_WIDTHS = [[3, '¼'], [4, '⅓'], [6, '½'], [8, '⅔'], [9, '¾'], [12, 'Full']];
@@ -3135,6 +3143,7 @@
       const byGroup = {};
       hidden.forEach((x) => {
         const d = DASH_WIDGETS.find((w) => w.id === x.id);
+        if (d.admin && !isAdmin()) return;
         (byGroup[d.group || 'Other'] = byGroup[d.group || 'Other'] || []).push(d);
       });
       const cmp = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
@@ -3158,6 +3167,7 @@
       grid.makeWidget(el, { w: x.w, sizeToContent: x.auto, autoPosition: true });
       fit.observe(el.querySelector('.dw-body'));
       apply(x);
+      if (DASH_INT_WIDGETS.includes(x.id)) loadDashIntegrations();
     };
     const hide = (x) => {
       const el = elOf(x.id);
@@ -3576,6 +3586,7 @@
       const t = st && st.server_time ? new Date(st.server_time) : new Date();
       return `<div class="gl-big">${esc(t.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))}</div><div class="muted small">${esc(t.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</div><div class="muted small">${esc(Intl.DateTimeFormat().resolvedOptions().timeZone || '')}</div>`;
     });
+    renderIntegrationWidgets(fill);
     fill('g-caddy-up', () => (st && st.running
       ? `<div class="gl-big gl-ok">${esc(st.uptime || '0s')}</div><div class="muted small">running · PID ${esc(st.pid)}</div>${st.supervisor && st.supervisor.total_restarts ? `<div class="muted small">${esc(st.supervisor.total_restarts)} automatic restarts</div>` : ''}`
       : '<div class="gl-big gl-bad">Stopped</div><div class="muted small">Caddy is not running</div>'));
@@ -3604,6 +3615,7 @@
     state.dashSites = stats || [];
     loadDashThreats();
     loadDashHealth();
+    loadDashIntegrations();
     loadDashExtra();
     loadDashSystem();
   }
@@ -10942,6 +10954,46 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // Dashboard summary card.
+  // Local DNS, Dynamic DNS and notification widgets: admin only, read every 30 seconds while one is shown.
+  async function loadDashIntegrations() {
+    if (!isAdmin() || !DASH_INT_WIDGETS.some(glVisible)) return;
+    if (state.dashInt && Date.now() - state.dashIntAt < 30000) { renderGlanceWidgets(); return; }
+    try { state.dashInt = await API.get('/api/dashboard/integrations'); state.dashIntAt = Date.now(); } catch { return; }
+    renderGlanceWidgets();
+  }
+  function renderIntegrationWidgets(fill) {
+    const d = state.dashInt;
+    if (!d) return;
+    const none = (text, href, link) => `<p class="muted small">${esc(text)} <a href="${href}">${esc(link)}</a></p>`;
+    const ok = '<span class="badge badge-accent">OK</span>';
+    const bad = (err) => `<span class="badge badge-danger" title="${esc(err)}">Failed</span>`;
+    const when = (t) => (t ? timeHtml(t, relTime(t)) : '<span class="muted">never</span>');
+    const ld = d.localdns || {};
+    fill('g-localdns', () => ((ld.servers || []).length ? `<div class="gl-pair"><span><strong>${formatNum(ld.servers.reduce((n, x) => n + x.records, 0))}</strong> records kept</span>
+        <span>${ld.servers.filter((x) => x.last_error).length ? `<strong class="gl-bad">${ld.servers.filter((x) => x.last_error).length}</strong> failing` : '<span class="gl-ok">all in sync</span>'}</span>
+        ${ld.conflicts ? `<span class="muted small">${formatNum(ld.conflicts)} conflict${ld.conflicts === 1 ? '' : 's'}</span>` : ''}</div>
+      ${ld.servers.map((x) => `<div class="gl-row"><div class="gl-row-head"><span class="small"><strong>${esc(x.name)}</strong>${x.enabled ? '' : ' <span class="badge badge-muted">Disabled</span>'}</span>
+        <span class="small">${formatNum(x.records)} records · ${when(x.last_sync)} ${x.last_sync ? (x.last_error ? bad(x.last_error) : ok) : ''}</span></div></div>`).join('')}`
+      : none('No DNS servers yet.', '#/cmddy/localdns', 'Add one')));
+    const dd = d.ddns || {};
+    const last = (dd.history || [])[0];
+    fill('g-public-ip', () => (dd.ipv4 || dd.ipv6 ? `<div class="gl-big mono">${esc(dd.ipv4 || dd.ipv6)}</div>${dd.ipv4 && dd.ipv6 ? `<div class="mono small">${esc(dd.ipv6)}</div>` : ''}
+        <div class="muted small">${last ? `changed ${relTime(last.time)}` : ''}</div>`
+      : none('Not checked yet.', '#/cmddy/ddns', 'Dynamic DNS')));
+    fill('g-ddns', () => ((dd.updaters || []).length ? dd.updaters.map((u) => `<div class="gl-row"><div class="gl-row-head"><span class="small"><strong>${esc(u.name)}</strong>${u.enabled ? '' : ' <span class="badge badge-muted">Disabled</span>'}</span>
+        <span class="small">${formatNum(u.records)} record${u.records === 1 ? '' : 's'} · ${when(u.last_update)} ${u.last_error ? bad(u.last_error) : (u.last_update ? ok : '')}</span></div>
+        ${u.last_ipv4 || u.last_ipv6 ? `<div class="muted small mono">${esc([u.last_ipv4, u.last_ipv6].filter(Boolean).join(' · '))}</div>` : ''}</div>`).join('')
+      : none('No updaters yet.', '#/cmddy/ddns', 'Add one')));
+    fill('g-ip-history', () => ((dd.history || []).length ? `<ul class="thr-ul">${dd.history.map((h) => `<li><span class="mono">${esc(h.new || 'none')}</span> <span class="muted small">from ${esc(h.old || 'none')} · IPv${h.family} · ${timeHtml(h.time, relTime(h.time))}</span></li>`).join('')}</ul>`
+      : '<p class="muted small">No changes recorded yet.</p>'));
+    const nt = d.notify || {};
+    fill('g-notify', () => ((nt.recent || []).length ? `<ul class="thr-ul">${nt.recent.map((n) => `<li>${n.error ? bad(n.error) : ''} <strong>${esc(n.title || NOTIFY_SHORT[n.kind] || n.kind)}</strong>
+        <span class="muted small">${esc(n.channel)} · ${esc(NOTIFY_SHORT[n.kind] || n.kind)} · ${timeHtml(n.time, relTime(n.time))}</span></li>`).join('')}</ul>`
+      : (nt.channels ? '<p class="muted small">Nothing sent yet.</p>' : none('No notification channels yet.', '#/monitoring/notify', 'Add one'))));
+    fill('g-notify-24h', () => `<div class="gl-tiles">${glTile('Sent', formatNum(nt.sent_24h || 0), `${formatNum(nt.enabled || 0)} of ${formatNum(nt.channels || 0)} channels on`)}
+      ${glTile('Failed', nt.failed_24h ? `<span class="gl-bad">${formatNum(nt.failed_24h)}</span>` : '0', 'could not be delivered')}</div>`);
+  }
+
   async function loadDashThreats() {
     const el = document.getElementById('dash-threats');
     if (!el) return;
