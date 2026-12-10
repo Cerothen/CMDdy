@@ -30,7 +30,7 @@ connecting words (a, an, the, and, but, or, nor, for, so, yet, as, at, by, in, o
 up, via, per, vs, from, with, into, over, than) unless first or last. Words after a hyphen
 are capitalised (`Two-Factor Sign-In`).
 
-Keep technical and brand casing: SSH, TLS, SSL, API, IP, URL, URI, DNS, DNS-01, HTTP,
+Keep technical and brand casing: SSH, TLS, SSL, API, IP, IPv4, IPv6, URL, URI, DNS, DNS-01, HTTP,
 HTTPS, TCP, UDP, L4, WAF, JSON, YAML, PEM, CIDR, SNI, ALPN, ACME, CA, OIDC, SAML, SSO,
 TOTP, LAN, ID, IdP, UI, GeoIP, GeoLite2, MaxMind, SQLite, Caddyfile, CMDdy, CrowdSec,
 Coraza, SecLang, xcaddy, and the lowercase names **fail2ban**, **caddy-security**,

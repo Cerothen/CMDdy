@@ -285,7 +285,7 @@
   // Proper Case for headers and labels: every word capitalised except short connecting
   // words, with technical acronyms and brand names kept as they are written.
   const PC_SMALL = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'so', 'yet', 'as', 'at', 'by', 'in', 'of', 'on', 'to', 'up', 'via', 'per', 'vs', 'from', 'with', 'into', 'over', 'than']);
-  const PC_KEEP = ['SSH', 'TLS', 'SSL', 'API', 'IP', 'IPs', 'URL', 'URLs', 'URI', 'DNS', 'DNS-01', 'HTTP', 'HTTPS', 'TCP', 'UDP', 'L4', 'WAF', 'JSON', 'YAML', 'PEM', 'CIDR', 'SNI', 'ALPN', 'ACME', 'CA', 'OIDC', 'SAML', 'SSO', 'TOTP', 'LAN', 'ID', 'IdP', 'UI', 'CPU', 'CRS', 'XML', 'HTML', 'HSTS', 'PROXY', 'GeoIP', 'GeoLite2', 'MaxMind', 'SQLite', 'Caddyfile', 'CMDdy', 'CrowdSec', 'Coraza', 'SecLang', 'xcaddy', 'fail2ban', 'caddy-security', 'caddy-l4', 'OpenSSH', 'plink.exe', 'WebSocket', 'Let\'s', 'Go', 'ms', '5xx', '4xx', '2FA', 'HTTP(S)', 'forward_auth', 'nginx'];
+  const PC_KEEP = ['SSH', 'TLS', 'SSL', 'API', 'IP', 'IPs', 'IPv4', 'IPv6', 'URL', 'URLs', 'URI', 'DNS', 'DNS-01', 'HTTP', 'HTTPS', 'TCP', 'UDP', 'L4', 'WAF', 'JSON', 'YAML', 'PEM', 'CIDR', 'SNI', 'ALPN', 'ACME', 'CA', 'OIDC', 'SAML', 'SSO', 'TOTP', 'LAN', 'ID', 'IdP', 'UI', 'CPU', 'CRS', 'XML', 'HTML', 'HSTS', 'PROXY', 'GeoIP', 'GeoLite2', 'MaxMind', 'SQLite', 'Caddyfile', 'CMDdy', 'CrowdSec', 'Coraza', 'SecLang', 'xcaddy', 'fail2ban', 'caddy-security', 'caddy-l4', 'OpenSSH', 'plink.exe', 'WebSocket', 'Let\'s', 'Go', 'ms', '5xx', '4xx', '2FA', 'HTTP(S)', 'forward_auth', 'nginx'];
   const PC_MAP = new Map(PC_KEEP.map((w) => [w.toLowerCase(), w]));
   const PC_HYPHEN = PC_KEEP.filter((w) => w.includes('-'));
   function toProperCase(s) {
@@ -2615,6 +2615,7 @@
       { k: 'webui', l: 'Web UI', help: 'docs/settings.md#web-ui', feat: 'settings', src: [{ settings: 'webui' }] },
       { k: 'sso', l: 'Single Sign-On', help: 'docs/settings.md#single-sign-on', feat: 'settings', admin: true, src: [{ settings: 'sso' }] },
       { k: 'history', l: 'History & Backup', help: 'docs/settings.md#history--backup', feat: 'settings', src: [{ settings: 'history' }] },
+      { k: 'localdns', l: 'Local DNS', help: 'docs/local-dns.md', feat: 'settings', admin: true, src: [{ page: 'localdns' }] },
     ],
   };
   // Where the old Global Settings tabs moved (keeps bookmarks and in-app links working).
@@ -2647,7 +2648,7 @@
     apply();
     new window.MutationObserver(apply).observe(box, { childList: true });
   }
-  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats(), updates: () => renderUpdates() };
+  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats(), updates: () => renderUpdates(), localdns: () => renderLocalDNS() };
   function renderCategory(cat) {
     const main = document.getElementById('main-content');
     const tabs = categoryTabs(cat);
@@ -9317,6 +9318,182 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     }, 3000);
   }
 
+  // ========== Local DNS (CMDdy Settings tab) ==========
+  // Host overrides on LAN DNS servers pointing CMDdy's hostnames at its LAN IP (internal/localdns).
+  function ldResultHtml(r) {
+    if (!r) return '';
+    if (r.error) return `<span class="badge badge-danger" title="${esc(r.error)}">Failed</span>`;
+    const n = (r.added || 0) + (r.removed || 0) + (r.restored || 0);
+    return `<span class="badge badge-accent" title="${esc(`${r.added} added, ${r.removed} removed, ${r.restored} restored`)}">${n ? `${n} Changed` : 'In Sync'}</span>`;
+  }
+  function openLocalDNSServer(ctx, srv, done) {
+    const isNew = !srv;
+    const s = srv ? JSON.parse(JSON.stringify(srv)) : { id: '', name: '', provider: '', enabled: true, url: '', config: {}, ipv4: '', ipv6: '', notes: '' };
+    const ov = openOverlay(isNew ? 'Add Server' : `Edit Server: ${esc(s.name)}`, `<form id="lds-form">
+      <div class="form-row">
+        <div class="form-group"><label for="lds-provider">Provider</label>
+          <select id="lds-provider" data-search required><option value="">Pick a provider...</option>${ctx.providers.map((p) => opt(p.key, p.label, s.provider)).join('')}</select></div>
+        <div class="form-group"><label for="lds-name">Name</label><input type="text" id="lds-name" value="${esc(s.name)}" maxlength="100"></div>
+      </div>
+      <label class="toggle-label"><input type="checkbox" id="lds-enabled" ${checked(s.enabled)}> Enabled</label>
+      <div id="lds-fields"></div>
+      ${sectionHtml({ title: 'Address Override', info: 'Leave blank to use the addresses under Sync Settings. Useful when this server serves a different network.', body: `<div class="form-row">
+        <div class="form-group"><label for="lds-ipv4">IPv4 Address</label><input type="text" id="lds-ipv4" class="mono" value="${esc(s.ipv4)}" placeholder="Sync Settings"></div>
+        <div class="form-group"><label for="lds-ipv6">IPv6 Address</label><input type="text" id="lds-ipv6" class="mono" value="${esc(s.ipv6)}" placeholder="Sync Settings"></div></div>` })}
+      ${sectionHtml({ title: 'Notes', body: `<div class="form-group"><label for="lds-notes">Notes</label><textarea id="lds-notes" rows="3" maxlength="4000">${esc(s.notes || '')}</textarea></div>` })}
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="lds-test" data-footer-left>Test connection</button>
+        <button type="button" class="btn btn-secondary" id="lds-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Add server' : 'Save server'}</button></div>
+    </form>`, { large: true });
+    const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
+    const drafts = { [s.provider]: { ...s.config } };
+    let shown = '';
+    const renderFields = () => {
+      if (shown) { drafts[shown] = {}; ov.$$('#lds-fields [data-key]').forEach((el) => { drafts[shown][el.dataset.key] = el.value; }); }
+      const p = byKey[ov.$('#lds-provider').value];
+      const url = ov.$('#lds-url') ? ov.$('#lds-url').value : s.url;
+      shown = p ? p.key : '';
+      const box = ov.$('#lds-fields');
+      if (!p) { box.innerHTML = '<p class="muted">Pick a provider to see its settings.</p>'; return; }
+      const cfg = drafts[p.key] || {};
+      box.innerHTML = sectionHtml({ title: 'Connection', info: p.info, body: `<div class="nc-fields-grid">
+        <div class="form-group"><label for="lds-url">URL${infoHtml('The address of the server\'s web interface.')}</label><input type="url" id="lds-url" class="mono" required value="${esc(url)}" placeholder="${esc(p.url_example)}" autocomplete="off" spellcheck="false"></div>
+        ${p.fields.map((f) => notifyFieldHtml(f, cfg[f.key] ?? f.default ?? '')).join('')}</div>` });
+      ov.$('#lds-name').placeholder = p.label;
+    };
+    ov.$('#lds-provider').addEventListener('change', renderFields);
+    renderFields();
+    ov.$('#lds-cancel').onclick = () => ov.close();
+    const read = () => {
+      const config = {};
+      ov.$$('#lds-fields [data-key]').forEach((el) => { config[el.dataset.key] = el.value; });
+      return { id: s.id, name: ov.$('#lds-name').value.trim(), provider: ov.$('#lds-provider').value, enabled: ov.$('#lds-enabled').checked,
+        url: ov.$('#lds-url') ? ov.$('#lds-url').value.trim() : '', config, ipv4: ov.$('#lds-ipv4').value.trim(), ipv6: ov.$('#lds-ipv6').value.trim(), notes: ov.$('#lds-notes').value };
+    };
+    ov.$('#lds-test').onclick = async () => {
+      const body = read();
+      if (!body.provider) { Toast.show('Pick a provider first', 'warning'); return; }
+      try {
+        const r = await API.post('/api/localdns/test', body);
+        Toast.show(`Connected: the server has ${r.records} A/AAAA record${r.records === 1 ? '' : 's'} for the synced hostnames`, 'success', 6000);
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+    ov.$('#lds-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const body = read();
+        const saved = isNew ? await API.post('/api/localdns/servers', body) : await API.put(`/api/localdns/servers/${encodeURIComponent(s.id)}`, body);
+        Toast.show(`Server "${saved.name}" saved`, 'success');
+        ov.close();
+        done();
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+  }
+  async function renderLocalDNS() {
+    const main = pageRoot('localdns');
+    main.innerHTML = `<div class="card">${skeletonHtml('form', 4)}</div>`;
+    let d;
+    try { d = await API.get('/api/localdns'); } catch (e) { main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    const st = d.settings || {};
+    const det = d.detected || {};
+    const ctx = { providers: d.providers || [] };
+    const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
+    const servers = d.servers || [];
+    const byId = Object.fromEntries(servers.map((x) => [x.id, x]));
+    const results = d.results || {};
+    const records = d.records || [];
+    const count = (id) => records.filter((r) => r.server_id === id).length;
+    const listed = new Set(st.host_ids || []);
+    const conflicts = Object.values(results).flatMap((r) => (r.conflicts || []).map((c) => ({ ...c, server: r.server })));
+    const addBtn = (id) => `<button type="button" class="btn btn-primary btn-sm lds-add" id="${id}">+ Add Server</button>`;
+    main.innerHTML = `
+      <div class="card" id="ld-settings-card">
+        <div class="card-header"><div><h3>Sync Settings</h3><p class="muted">CMDdy keeps an A (and optionally AAAA) host override on each DNS server below for every synced hostname, pointing at this address. It only changes or removes records it created.</p></div></div>
+        <form id="ld-form">
+          ${sectionHtml({ title: 'LAN Address', body: `${det.container && st.ip_mode !== 'manual' ? '<div class="info-banner warn-banner">CMDdy runs in a container, so the detected address is probably the container\'s own. Enter the host\'s LAN address instead.</div>' : ''}
+            <div class="form-row">
+              <div class="form-group"><label for="ld-ipmode">IP Mode${infoHtml('Detected: the address of the network interface CMDdy\'s default route uses, checked on every sync.')}</label>
+                <select id="ld-ipmode">${opt('auto', `Detected (${det.ipv4 || 'none found'})`, st.ip_mode)}${opt('manual', 'Entered', st.ip_mode)}</select></div>
+              <div class="form-group"><label for="ld-ipv4">IPv4 Address</label><input type="text" id="ld-ipv4" class="mono" value="${esc(st.ipv4 || '')}" placeholder="${esc(det.ipv4 || '192.168.1.10')}"></div>
+              <div class="form-group"><label for="ld-ipv6">IPv6 Address${infoHtml('Optional. When set, an AAAA record is kept beside each A record.')}</label><input type="text" id="ld-ipv6" class="mono" value="${esc(st.ipv6 || '')}" placeholder="fd00::10"></div>
+            </div>` })}
+          ${sectionHtml({ title: 'Hosts', info: 'Enabled web hosts only. Wildcards and IP addresses are skipped.', body: `<div class="form-row">
+              <div class="form-group"><label for="ld-hostmode">Host Selection</label>
+                <select id="ld-hostmode">${opt('exclude', 'All Hosts Except Those Ticked', st.host_mode)}${opt('include', 'Only the Hosts Ticked', st.host_mode)}</select></div></div>
+            ${(d.hosts || []).length ? `<div class="check-grid" id="ld-hosts">${d.hosts.map((h) => `<label class="toggle-label"><input type="checkbox" class="ld-host" value="${h.id}" ${checked(listed.has(h.id))}> ${esc(h.name)} <span class="muted small mono">${esc((h.hostnames || '').split(/[\s,]+/).filter(Boolean).slice(0, 2).join(', '))}</span></label>`).join('')}</div>` : emptyHtml('No hosts yet.')}
+            <p class="muted small">Synced now (saved settings): ${badgeList(d.hostnames, { max: 6, empty: '<span class="muted">none</span>' })}${(d.skipped || []).length ? ` · Skipped: ${badgeList(d.skipped, { max: 3, cls: 'badge-muted' })}` : ''}</p>` })}
+          ${sectionHtml({ title: 'Schedule', body: `<div class="form-row">
+              <div class="form-group"><label for="ld-interval">Sync Interval${infoHtml('How often every enabled server is checked and corrected.')}</label>${durField('ld-interval', st.interval_seconds, { zero: 'only by hand and after applying', min: 60, max: 604800, placeholder: '15m' })}</div>
+            </div>
+            <label class="toggle-label"><input type="checkbox" id="ld-onapply" ${checked(st.sync_on_apply)}> Sync After Apply${infoHtml('Sync a few seconds after the Caddy configuration is applied, so new hostnames resolve on the LAN right away.')}</label>` })}
+          <div class="form-actions"><button type="submit" class="btn btn-primary">Save settings</button></div>
+        </form>
+      </div>
+      <div class="card" id="ld-servers-card">
+        <div class="card-header"><div><h3>DNS Servers</h3><p class="muted">Failed syncs send the "${esc(NOTIFY_SHORT.local_dns)}" notification event.</p></div>
+          <div class="btn-row">${servers.length ? '<button type="button" class="btn btn-secondary btn-sm" id="ld-sync-all">Sync all now</button>' : ''}${addBtn('lds-add')}</div></div>
+        ${servers.length ? `<div class="table-wrap"><table class="ld-table">
+          <thead><tr><th>Name</th><th>Provider</th><th>URL</th><th>Records</th><th>Last Sync</th><th>Status</th><th></th></tr></thead>
+          <tbody>${servers.map((x, i) => `<tr data-id="${esc(x.id)}">
+            <td><strong>${esc(x.name)}</strong>${x.notes ? `<div class="muted small">${esc(x.notes.split('\n')[0])}</div>` : ''}</td>
+            <td>${esc(byKey[x.provider] ? byKey[x.provider].label : x.provider)}</td>
+            <td class="mono small">${esc(x.url)}</td>
+            <td>${count(x.id)}</td>
+            <td class="nowrap small">${x.last_sync ? `${timeHtml(x.last_sync, relTime(x.last_sync))} ${x.last_error ? `<span class="badge badge-danger" title="${esc(x.last_error)}">Failed</span>` : ldResultHtml(results[x.id])}` : '<span class="muted">never</span>'}</td>
+            <td>${x.enabled ? '<span class="badge badge-accent">Enabled</span>' : '<span class="badge badge-muted">Disabled</span>'}</td>
+            <td class="nowrap row-actions"><button type="button" class="btn btn-secondary btn-sm lds-sync">Sync now</button><button type="button" class="btn btn-secondary btn-sm lds-edit">Edit</button>
+              ${menuHtml(`lds-menu-${i}`, [{ cls: 'lds-test', label: 'Test Connection' }, { cls: 'lds-toggle', label: x.enabled ? 'Disable' : 'Enable' }, { cls: 'lds-del', label: 'Delete', danger: true }])}</td>
+          </tr>`).join('')}</tbody></table></div>` : emptyHtml('No DNS servers yet: add one to keep its host overrides in sync.', addBtn('lds-add2'))}
+      </div>
+      ${foldCardHtml({ id: 'ld-records-card', title: 'Managed Records', sub: `${records.length} created by CMDdy`, body: records.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>Hostname</th><th>Server</th><th>Type</th><th>Value</th><th>Created</th></tr></thead>
+          <tbody>${records.map((r) => `<tr><td class="mono">${esc(r.hostname)}</td><td>${esc(r.server)}</td><td>${esc(r.type)}</td><td class="mono">${esc(r.value)}</td><td class="nowrap small">${timeHtml(r.created_at, relTime(r.created_at))}</td></tr>`).join('')}</tbody></table></div>` : emptyHtml('CMDdy has not created any records yet.') })}
+      ${conflicts.length ? foldCardHtml({ id: 'ld-conflicts-card', title: 'Not Managed by CMDdy', sub: 'Records for synced hostnames that CMDdy did not create are left alone', open: true, body: `<div class="table-wrap"><table>
+          <thead><tr><th>Hostname</th><th>Server</th><th>Type</th><th>Value</th><th>Status</th></tr></thead>
+          <tbody>${conflicts.map((c) => `<tr><td class="mono">${esc(c.host)}</td><td>${esc(c.server)}</td><td>${esc(c.type)}</td><td class="mono">${esc(c.value)}</td>
+            <td>${c.same ? '<span class="badge badge-muted" title="It already points at CMDdy\'s address">Already Set</span>' : '<span class="badge badge-warning" title="Delete it on the server to let CMDdy manage this hostname">Conflict</span>'}</td></tr>`).join('')}</tbody></table></div>` }) : ''}`;
+    bindMenus(main);
+    bindDurInputs(main);
+    const form = main.querySelector('#ld-form');
+    trackDirty(form);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      let body;
+      try {
+        body = { ip_mode: main.querySelector('#ld-ipmode').value, ipv4: main.querySelector('#ld-ipv4').value.trim(), ipv6: main.querySelector('#ld-ipv6').value.trim(),
+          host_mode: main.querySelector('#ld-hostmode').value, host_ids: [...main.querySelectorAll('.ld-host:checked')].map((x) => Number(x.value)),
+          interval_seconds: readDur(main, 'ld-interval'), sync_on_apply: main.querySelector('#ld-onapply').checked };
+      } catch (err) { Toast.show(err.message, 'error'); return; }
+      try { await API.put('/api/localdns/settings', body); Toast.show('Local DNS settings saved', 'success'); delete form.dataset.dirty; renderLocalDNS(); } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+    const reload = () => renderLocalDNS();
+    const syncMsg = (list) => {
+      const bad = list.filter((r) => r.error);
+      if (bad.length) Toast.show(`${bad[0].server}: ${bad[0].error}`, 'error', 8000);
+      else Toast.show(`Synced ${list.length} server${list.length === 1 ? '' : 's'}`, 'success');
+    };
+    main.querySelectorAll('.lds-add').forEach((b) => { b.onclick = () => openLocalDNSServer(ctx, null, reload); });
+    const all = main.querySelector('#ld-sync-all');
+    if (all) all.onclick = async () => { try { syncMsg((await API.post('/api/localdns/sync', {})).results || []); } catch (err) { Toast.show(err.message, 'error'); } reload(); };
+    main.querySelectorAll('.ld-table tbody tr').forEach((tr) => {
+      const x = byId[tr.dataset.id];
+      const on = (sel, fn) => { const el = tr.querySelector(sel); if (el) el.onclick = fn; };
+      on('.lds-edit', () => openLocalDNSServer(ctx, x, reload));
+      on('.lds-sync', async () => { try { syncMsg((await API.post('/api/localdns/sync', { id: x.id })).results || []); } catch (err) { Toast.show(err.message, 'error'); } reload(); });
+      on('.lds-test', async () => {
+        try { const r = await API.post('/api/localdns/test', x); Toast.show(`Connected to "${x.name}" (${r.records} record${r.records === 1 ? '' : 's'} for the synced hostnames)`, 'success'); } catch (err) { Toast.show(err.message, 'error', 7000); }
+      });
+      on('.lds-toggle', async () => {
+        try { await API.put(`/api/localdns/servers/${encodeURIComponent(x.id)}`, { ...x, enabled: !x.enabled }); Toast.show(`Server "${x.name}" ${x.enabled ? 'disabled' : 'enabled'}`, 'success'); reload(); } catch (err) { Toast.show(err.message, 'error'); }
+      });
+      on('.lds-del', async () => {
+        if (!await confirmAction('Delete this DNS server from CMDdy?', { target: x.name })) return;
+        const n = count(x.id);
+        const purge = n > 0 && await confirmAction(`Remove the ${n} record${n === 1 ? '' : 's'} CMDdy created on it too? Cancel keeps them on the server.`, { target: x.name, ok: 'Remove records' });
+        try { await API.del(`/api/localdns/servers/${encodeURIComponent(x.id)}${purge ? '?purge=1' : ''}`); Toast.show(`Server "${x.name}" deleted`, 'success'); reload(); } catch (err) { Toast.show(err.message, 'error', 7000); }
+      });
+    });
+  }
+
   // ========== Notifications (Monitoring & Alerts tab) ==========
   const NOTIFY_LABELS = {
     backend_down: 'A backend goes down', backend_up: 'A backend comes back up',
@@ -9325,11 +9502,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     caddy_crash: 'Caddy crashes or stops restarting', apply_failed: 'Applying the configuration fails', caddyfile_changed: 'The Caddyfile was changed outside CMDdy', tunnel: 'The SSH tunnel drops, reconnects or is refused',
     error_spike: 'A host suddenly returns many server errors (5xx)', maintenance: 'A host goes into or out of maintenance',
     update_available: 'A new CMDdy release is available (Settings > Updates)',
+    local_dns: 'A Local DNS server sync fails (CMDdy Settings > Local DNS)',
   };
   const NOTIFY_SHORT = {
     backend_down: 'Backend Down', backend_up: 'Backend Up', auth_down: 'Sign-In Down', auth_up: 'Sign-In Up', cert_expiry: 'Certificate Expiry',
     new_ban: 'New Bans', caddy_crash: 'Caddy Crash', apply_failed: 'Apply Failed', caddyfile_changed: 'Caddyfile Changed', tunnel: 'SSH Tunnel',
-    error_spike: '5xx Spike', maintenance: 'Maintenance', update_available: 'Update Available', test: 'Test',
+    error_spike: '5xx Spike', maintenance: 'Maintenance', update_available: 'Update Available', local_dns: 'Local DNS', test: 'Test',
   };
   const NOTIFY_COLOURS = { '': 'None', accent: 'Accent', info: 'Info', warning: 'Warning', danger: 'Danger', pending: 'Pending', muted: 'Muted' };
   const URL_OPTS = esc(JSON.stringify({ isURL: { require_tld: false, require_protocol: true, protocols: ['http', 'https'] } }));
@@ -12526,6 +12704,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { sel: '#sp-admins', list: 'lines', v: ['isEmail'], msg: 'Not an email address: "{item}"' },
     { sel: '#ts-mm-id', strip: /[^0-9]/g, v: ['isInt'], opts: { isInt: { min: 1 } }, msg: 'Enter the numeric MaxMind account ID' },
     { sel: '#rf-country', v: ['isISO31661Alpha2'], msg: 'Enter a two-letter country code, e.g. DE' },
+    { sel: '#ld-ipv4, #lds-ipv4', strip: /\s/g, v: ['isIP'], opts: { isIP: 4 }, msg: 'Enter an IPv4 address, e.g. 192.168.1.10' },
+    { sel: '#ld-ipv6, #lds-ipv6', strip: /\s/g, v: ['isIP'], opts: { isIP: 6 }, msg: 'Enter an IPv6 address, e.g. fd00::10' },
   ];
   const SPLIT = { lines: /\n/, comma: /,/, space: /[\s,]+/ };
   function attrRule(el) {

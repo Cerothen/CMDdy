@@ -13,7 +13,7 @@ test('settings are split into Server Settings and CMDdy Settings; old links move
   await expect(page.locator('.nav-link[data-route="cmddy"]')).toBeVisible();
   await page.locator('.nav-link[data-route="cmddy"]').click();
   await expect(page).toHaveURL(/#\/cmddy\/updates$/);
-  expect(await page.locator('#cat-tabs .tab-btn').evaluateAll((b) => b.map((x) => x.dataset.tab))).toEqual(['updates', 'webui', 'sso', 'history']);
+  expect(await page.locator('#cat-tabs .tab-btn').evaluateAll((b) => b.map((x) => x.dataset.tab))).toEqual(['updates', 'webui', 'sso', 'history', 'localdns']);
   // Bookmarks of the old single settings page still land on the right tab.
   for (const [from, to] of [['settings/history', 'cmddy/history'], ['settings/webui', 'cmddy/webui'], ['settings/requests', 'settings/errors']]) {
     await page.goto(`/#/${from}`);
