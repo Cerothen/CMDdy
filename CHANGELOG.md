@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.10.2347] - 2026-12-10
+
 ### Added
 - Dashboard widgets for Local DNS servers, the public IP, DDNS updaters, public IP changes and recent notifications (admins only).
 - Dynamic DNS records are picked from your hosts' hostnames in a searchable list, and any other host name can be typed in.
