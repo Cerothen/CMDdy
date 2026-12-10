@@ -884,7 +884,7 @@ them are under permissive licenses that allow redistribution, and their full lic
 | golang.org/x/mod (The Go Authors) | BSD-3-Clause | Checking the Go toolchain download against sum.golang.org |
 | modernc.org/sqlite (SQLite translated to Go) | BSD-3-Clause; SQLite itself is public domain | Databases |
 | modernc.org/libc, mathutil, memory | BSD-3-Clause (libc includes musl libc code, MIT) | SQLite runtime |
-| gopkg.in/yaml.v3 (Canonical Ltd. and others) | MIT and Apache-2.0 (NOTICE included) | config.yaml |
+| go.yaml.in/yaml/v3 (The YAML Project, Canonical Ltd. and others) | MIT and Apache-2.0 (NOTICE included) | config.yaml |
 | github.com/oschwald/maxminddb-golang (Gregory J. Oschwald) | ISC | Reading GeoIP databases |
 | github.com/skip2/go-qrcode (Tom Harwood) | MIT | Two-factor QR codes |
 | github.com/go-webauthn/webauthn, go-webauthn/x | BSD-3-Clause | Passkeys |
