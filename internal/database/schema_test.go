@@ -777,3 +777,65 @@ func TestErrorPagesOnDiskMigration(t *testing.T) {
 		t.Error("unknown storage accepted")
 	}
 }
+
+// v12: a v11 database gets the Local DNS tables; servers keep sealed credentials and
+// deleting a host or server cleans up the filter list and ledger.
+func TestLocalDNSMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ld12.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`DROP TABLE localdns_records`, `DROP TABLE localdns_servers`, `DROP TABLE localdns_host_filter`, `DROP TABLE localdns_settings`, `PRAGMA user_version = 11`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	st, err := db.LocalDNSSettings()
+	if err != nil || st.IPMode != models.LocalDNSIPAuto || st.HostMode != models.LocalDNSExclude || st.IntervalSeconds != models.DefaultLocalDNSInterval || !st.SyncOnApply {
+		t.Fatalf("defaults %+v %v", st, err)
+	}
+	hid, err := db.CreateHost(&models.Host{Name: "app", Hostnames: "app.lan", Type: "reverse_proxy", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.HostMode, st.HostIDs = models.LocalDNSInclude, []int64{hid, 999999}
+	if err := db.SaveLocalDNSSettings(st); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.LocalDNSSettings(); len(got.HostIDs) != 1 || got.HostIDs[0] != hid {
+		t.Fatalf("host filter %v", got.HostIDs)
+	}
+	s, err := db.SaveLocalDNSServer(models.LocalDNSServer{Name: "PH", Provider: "pihole", Enabled: true, URL: "http://ph", Config: map[string]string{"password": "hunter2"}})
+	if err != nil || s.Config["password"] != "hunter2" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	var raw string
+	_ = db.conn.QueryRow(`SELECT config FROM localdns_servers WHERE id = ?`, s.ID).Scan(&raw)
+	if strings.Contains(raw, "hunter2") {
+		t.Error("credentials stored in plain text")
+	}
+	if err := db.PutLocalDNSRecord(models.LocalDNSRecord{ServerID: s.ID, Hostname: "app.lan", Type: "A", Value: "10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if recs, _ := db.LocalDNSRecords(""); len(recs) != 1 || recs[0].Server != "PH" {
+		t.Fatalf("records %+v", recs)
+	}
+	if err := db.DeleteHost(hid); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.LocalDNSSettings(); len(got.HostIDs) != 0 {
+		t.Errorf("filter kept a deleted host: %v", got.HostIDs)
+	}
+	if err := db.DeleteLocalDNSServer(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if recs, _ := db.LocalDNSRecords(""); len(recs) != 0 {
+		t.Errorf("ledger kept rows of a deleted server: %+v", recs)
+	}
+}
