@@ -1,12 +1,11 @@
 // Captures the README and docs screenshots (docs/screenshots/*.png) from a running CMDdy.
 // Run by .github/workflows/screenshots.yml; not part of the normal UI test run.
-// Every shot is taken in the dark theme except LIGHT_SHOT, which shows the light theme.
+// Every shot uses a different theme (frontend/static/js/theme.js) to show the range.
 const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { ADMIN, signIn, api } = require('../tests/helpers');
 
 const OUT = path.resolve(__dirname, '../../../docs/screenshots');
-const LIGHT_SHOT = 'sites';
 const BACKEND = process.env.DEMO_BACKEND_PORT || '19001';
 
 const DEMO_HOSTS = [
@@ -20,19 +19,23 @@ const DEMO_HOSTS = [
 ];
 
 const SHOTS = [
-  { file: 'dashboard', route: 'dashboard', wait: 6000 },
-  { file: 'sites', route: 'sites' },
-  { file: 'templates', route: 'templates' },
-  { file: 'threat-blocking', route: 'threats' },
-  { file: 'web-firewall', route: 'threats/waf' },
-  { file: 'certificates-tls', route: 'certs' },
-  { file: 'monitoring', route: 'monitoring', wait: 2000 },
-  { file: 'request-history', route: 'requests', wait: 1500 },
-  { file: 'build-center', route: 'build' },
-  { file: 'api-tokens', route: 'account/tokens' },
-  { file: 'help', route: 'help' },
+  { file: 'dashboard', route: 'dashboard', theme: 'granite', wait: 6000 },
+  { file: 'sites', route: 'sites', theme: 'seafoam' },
+  { file: 'templates', route: 'templates', theme: 'paper' },
+  { file: 'threat-blocking', route: 'threats', theme: 'crimson' },
+  { file: 'web-firewall', route: 'threats/waf', theme: 'terminal' },
+  { file: 'certificates-tls', route: 'certs', theme: 'frost' },
+  { file: 'monitoring', route: 'monitoring', theme: 'canopy', wait: 2000 },
+  { file: 'request-history', route: 'requests', theme: 'obsidian', wait: 1500 },
+  { file: 'build-center', route: 'build', theme: 'mocha' },
+  { file: 'api-tokens', route: 'account/tokens', theme: 'dusk' },
+  { file: 'help', route: 'help', theme: 'glacier' },
+  { file: 'local-dns', route: 'cmddy/localdns', theme: 'amoled' },
+  { file: 'dynamic-dns', route: 'cmddy/ddns', theme: 'blossom', wait: 1500 },
+  { file: 'error-pages', route: 'settings/errors', theme: 'harbour' },
 ];
-
+const LOGIN_THEME = 'abyss';
+const EDITOR_THEME = 'ember';
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(180000);
@@ -61,13 +64,32 @@ test('seed demo data', async ({ page }) => {
   await api(page, 'POST', '/api/tokens', { name: 'Backup script', admin: true });
   await api(page, 'POST', '/api/threat/bans', { ip: '203.0.113.7', duration: 86400, reason: 'too many failed sign-ins' });
   await api(page, 'POST', '/api/threat/bans', { ip: '198.51.100.23', duration: 0, reason: 'scanner' });
+  // Local DNS and Dynamic DNS entries stay disabled: there are no real servers behind them.
+  const ld = await api(page, 'GET', '/api/localdns');
+  await api(page, 'PUT', '/api/localdns/settings', { ...ld.data.settings, ip_mode: 'manual', ipv4: '192.168.1.10' });
+  const ldHave = new Set((ld.data.servers || []).map((x) => x.name));
+  for (const sv of [
+    { name: 'Pi-hole', provider: 'pihole', url: 'http://192.168.1.2', config: { password: 'demo' }, notes: 'Basement rack' },
+    { name: 'AdGuard Home', provider: 'adguard', url: 'http://192.168.1.3:3000', config: { username: 'admin', password: 'demo' } },
+  ]) {
+    if (!ldHave.has(sv.name)) await api(page, 'POST', '/api/localdns/servers', { enabled: false, ...sv });
+  }
+  const dd = await api(page, 'GET', '/api/ddns');
+  if (!(dd.data.lookups || []).some((x) => x.name === 'Router WAN')) {
+    await api(page, 'POST', '/api/ddns/lookups', { name: 'Router WAN', kind: 'http', family: 4, url: 'http://192.168.1.1/status.json',
+      extract: 'json', pattern: 'wan.ip', allow_internal: true, enabled: false });
+  }
+  if (!(dd.data.updaters || []).some((x) => x.name === 'Home IP')) {
+    await api(page, 'POST', '/api/ddns/updaters', { name: 'Home IP', enabled: false, method: 'dyndns2',
+      config: { username: 'demo', password: 'demo' }, records: [{ name: 'home.example.net', type: 'A' }] });
+  }
   // CMDdy starts Caddy itself; reload so it serves the demo hosts.
   let res = await api(page, 'POST', '/api/caddy/reload', { allow_missing: true });
   expect(res.status, JSON.stringify(res.data)).toBeLessThan(300);
 });
 
 test('login page', async ({ page }) => {
-  await useTheme(page, 'dark');
+  await useTheme(page, LOGIN_THEME);
   await page.goto('/');
   await expect(page.locator('#login-form')).toBeVisible();
   await page.fill('#login-username', ADMIN.user);
@@ -76,10 +98,11 @@ test('login page', async ({ page }) => {
 });
 
 test('app pages', async ({ page }) => {
-  await useTheme(page, 'dark');
+  const themes = [LOGIN_THEME, EDITOR_THEME, ...SHOTS.map((s) => s.theme)];
+  expect(new Set(themes).size, 'each screenshot uses its own theme').toBe(themes.length);
   await signIn(page);
   for (const s of SHOTS) {
-    await page.evaluate((t) => window.CMDdyTheme.set(t), s.file === LIGHT_SHOT ? 'light' : 'dark');
+    await page.evaluate((t) => window.CMDdyTheme.set(t), s.theme);
     await page.goto(`/#/${s.route}`);
     await settle(page, s.wait);
     await page.screenshot({ path: `${OUT}/${s.file}.png` });
@@ -87,7 +110,7 @@ test('app pages', async ({ page }) => {
 });
 
 test('host editor', async ({ page }) => {
-  await useTheme(page, 'dark');
+  await useTheme(page, EDITOR_THEME);
   await signIn(page);
   await page.goto('/#/sites');
   await settle(page);
