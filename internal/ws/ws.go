@@ -44,8 +44,17 @@ func Upgrade(w http.ResponseWriter, r *http.Request) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Control frames only: answers pings and close frames, ends on anything else.
-	return &Conn{c: c, done: c.CloseRead(context.Background())}, nil
+	done, cancel := context.WithCancel(context.Background())
+	go func() {
+		defer cancel()
+		// Reading answers pings and close frames. The socket is push-only, so a data
+		// message drops the connection at once. (websocket.CloseRead would send a close
+		// frame and wait for the reply first, which ties the handler up for seconds.)
+		if _, _, err := c.Reader(done); err == nil {
+			_ = c.CloseNow()
+		}
+	}()
+	return &Conn{c: c, done: done}, nil
 }
 
 // Done is closed when the client goes away.
