@@ -839,3 +839,73 @@ func TestLocalDNSMigration(t *testing.T) {
 		t.Errorf("ledger kept rows of a deleted server: %+v", recs)
 	}
 }
+
+// v13: a v12 database gets the Dynamic DNS tables with the seeded IP lookups; updater
+// credentials are sealed and deleting a Certificates DNS provider unlinks its updaters.
+func TestDDNSMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dd13.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`DROP TABLE ddns_records`, `DROP TABLE ddns_updaters`, `DROP TABLE ddns_lookups`, `DROP TABLE ddns_ip_history`, `DROP TABLE ddns_settings`, `PRAGMA user_version = 12`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	st, err := db.DDNSSettings()
+	if err != nil || st.IntervalSeconds != models.DefaultDDNSInterval || st.DriftHours != models.DefaultDDNSDrift || st.HistoryDays != models.DefaultDDNSHistory {
+		t.Fatalf("settings %+v %v", st, err)
+	}
+	lookups, _ := db.ListDDNSLookups()
+	if len(lookups) < 5 || lookups[0].Kind != models.DDNSLookupTunnel || lookups[0].Family != 4 || !lookups[0].Enabled {
+		t.Fatalf("seeded lookups %+v", lookups)
+	}
+	pid, err := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "CF", Provider: "cloudflare", Credentials: `{"api_token":"t"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := db.SaveDDNSUpdater(models.DDNSUpdater{Name: "Home", Enabled: true, Method: models.DDNSMethodLibdns, DNSProviderID: pid,
+		Zone: "example.com", TTL: 300, LookupID: lookups[1].ID, Config: map[string]string{"secret": "hunter2"},
+		Records: []models.DDNSRecord{{Name: "home.example.com", Type: "A"}, {Name: "home.example.com", Type: "AAAA"}}})
+	if err != nil || len(u.Records) != 2 || u.DNSProviderID != pid || u.LookupID != lookups[1].ID {
+		t.Fatalf("%+v %v", u, err)
+	}
+	var raw string
+	_ = db.conn.QueryRow(`SELECT config FROM ddns_updaters WHERE id = ?`, u.ID).Scan(&raw)
+	if strings.Contains(raw, "hunter2") {
+		t.Error("credentials stored in plain text")
+	}
+	if err := db.DeleteDNSProviderConfig(pid); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteDDNSLookup(lookups[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.GetDDNSUpdater(u.ID); got.DNSProviderID != 0 || got.LookupID != "" {
+		t.Errorf("links kept: %+v", got)
+	}
+	if err := db.AddDDNSIPChange(models.DDNSIPChange{Family: 4, New: "203.0.113.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if db.CurrentDDNSIP(4) != "203.0.113.1" || db.CurrentDDNSIP(6) != "" {
+		t.Error("current IP")
+	}
+	_ = db.PruneDDNSIPHistory(time.Now().Add(time.Hour))
+	if db.CurrentDDNSIP(4) != "203.0.113.1" {
+		t.Error("pruning dropped the current IP")
+	}
+	if err := db.DeleteDDNSUpdater(u.ID); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	_ = db.conn.QueryRow(`SELECT COUNT(*) FROM ddns_records`).Scan(&n)
+	if n != 0 {
+		t.Errorf("%d records left", n)
+	}
+}
