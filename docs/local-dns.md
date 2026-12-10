@@ -1,0 +1,57 @@
+# Local DNS
+
+**CMDdy Settings > Local DNS** (administrators only) keeps host overrides on your LAN DNS servers, so devices
+on your network reach your sites straight at CMDdy's LAN address instead of going out through the router (no
+hairpin NAT needed).
+
+For every synced hostname CMDdy keeps one A record (and one AAAA record when an IPv6 address is set) on each
+enabled server. **CMDdy only changes or removes records it created.** It keeps a list of them in its database.
+A record for a synced hostname that someone else made is left alone and listed under **Not Managed by CMDdy**:
+*Already Set* when it already points at CMDdy's address, *Conflict* when it points elsewhere. Delete it on the
+server to let CMDdy manage that hostname.
+
+## Supported servers
+
+| Server | What CMDdy edits | Sign-in |
+| --- | --- | --- |
+| AdGuard Home | DNS rewrites | Admin username and password |
+| Pi-hole v6 or newer | Local DNS records | App password (Settings > Web interface / API), or none |
+| OPNsense Unbound | Unbound host overrides (applied with a reconfigure) | API key and secret of a user allowed to edit Unbound |
+| OPNsense Dnsmasq (25.1+) | Dnsmasq hosts (applied with a reconfigure) | API key and secret of a user allowed to edit Dnsmasq |
+| Technitium DNS | A/AAAA records in an authoritative zone | API token |
+
+Add as many servers as you like with **+ Add Server**. **Test connection** signs in and counts the records the
+server holds for the synced hostnames. Use **Skip TLS Verify** only for a server on your own network that uses
+a self-signed certificate. Credentials are stored encrypted with `secret.key`.
+
+- **OPNsense** stores a name as host and domain, so single-label names (`nas`) are skipped there. Records carry
+  the description `CMDdy`.
+- **Technitium** needs a zone. Set **Zone** to put every record in one zone (for example `home.lan`). Leave it
+  blank to use the closest zone the server is authoritative for. With **Create Zone per Host** on (default), a
+  hostname that no zone holds gets a primary zone named exactly after it, so the rest of its domain still
+  resolves normally. CMDdy deletes such a zone again once it holds only its SOA and NS records.
+
+## Sync settings
+
+- **IP mode:** *Detected* uses the address of the interface CMDdy's default route goes through, checked on every
+  sync. In a container that is usually the container's own address: choose *Entered* and type the host's LAN
+  address. **IPv6 address** is optional.
+- **Address override** (per server): addresses for one server, for example one that serves another VLAN.
+- **Host selection:** *All Hosts Except Those Ticked* (default) or *Only the Hosts Ticked*. Only enabled web
+  hosts count. Wildcards (`*.example.com`), IP addresses and `localhost` are skipped.
+- **Sync interval:** how often every enabled server is checked and corrected (default 15 minutes; 0 = only
+  by hand and after applying). A sync puts back records deleted on the server and moves them when the address
+  changes.
+- **Sync after apply:** sync a few seconds after the Caddy configuration is applied.
+
+**Sync now** syncs one server (even a disabled one), **Sync all now** every enabled server. When you delete
+a server, CMDdy asks whether to remove the records it created there first.
+
+A failed sync sends the **Local DNS** notification event (Monitoring & Alerts > Notifications); new channels
+receive it by default.
+
+## API
+
+`GET /api/localdns`, `PUT /api/localdns/settings`, `POST /api/localdns/servers`, `PUT|DELETE /api/localdns/servers/{id}`
+(`?purge=1` removes CMDdy's records first), `POST /api/localdns/test` and `POST /api/localdns/sync` (`{id}` for one
+server). See `/api/openapi.json`.

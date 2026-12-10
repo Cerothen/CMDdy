@@ -4,8 +4,8 @@ Two sidebar pages hold what applies to the whole installation:
 
 - **Server Settings** (`#/settings`): Caddy itself, how it is reached and what refused or unmatched requests
   get. Tabs **Caddy**, **SSH tunnel** and **Error pages**.
-- **CMDdy Settings** (`#/cmddy`): CMDdy's own options. Tabs **Updates**, **Web UI**, **Single sign-on** and
-  **History & backup**.
+- **CMDdy Settings** (`#/cmddy`): CMDdy's own options. Tabs **Updates**, **Web UI**, **Single sign-on**,
+  **History & backup** and **[Local DNS](local-dns.md)**.
 
 Old links to `#/settings/<tab>` still open the right tab. Settings that
 belong to a feature (fail2ban, health checks, notifications…) live on that feature's page instead, so each

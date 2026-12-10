@@ -6,6 +6,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+- Local DNS sync (CMDdy Settings > Local DNS, admins only): keeps A/AAAA host overrides for your hostnames on any number of AdGuard Home, Pi-hole v6, OPNsense Unbound, OPNsense Dnsmasq and Technitium servers, pointing at the detected or entered LAN address. Include or exclude hosts, sync on an interval, after applying or by hand. CMDdy only changes or removes records it created; others are listed and left alone. Failed syncs send the new Local DNS notification event.
+
 ### Fixed
 - The main-branch release failed when the dev pre-release for the same version already existed; it now promotes that pre-release to the latest full release.
 
