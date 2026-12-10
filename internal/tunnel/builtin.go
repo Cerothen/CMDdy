@@ -338,7 +338,7 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 	}()
 
 	// Server check: which ports the server really listens on (see preflight.go).
-	go m.runPreflight(ctx, s, gen, func(ctx context.Context, cmd string) (string, error) {
+	remote := func(ctx context.Context, cmd string) (string, error) {
 		sess, err := client.NewSession()
 		if err != nil {
 			return "", err
@@ -356,7 +356,10 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 		case <-ctx.Done():
 			return "", ctx.Err()
 		}
-	})
+	}
+	m.setRemote(remote)
+	defer m.setRemote(nil)
+	go m.runPreflight(ctx, s, gen, remote)
 
 	probeStop := make(chan struct{})
 	go m.probeLoop(s, gen, cancel, probeStop, setReason, p)

@@ -139,6 +139,7 @@ type Manager struct {
 	wasUp     bool
 	gen       int
 	done      chan struct{}
+	remote    func(ctx context.Context, cmd string) (string, error) // runs a command on the server while connected
 	ports     map[int]*portCounter
 	lat       latencyWatch
 }
@@ -682,9 +683,10 @@ func (m *Manager) runOnce(s models.TunnelSettings, stop <-chan struct{}) (time.D
 	defer upTimer.Stop()
 
 	// Server check over a second SSH connection with the same login (see preflight.go).
-	go m.runPreflight(ctx, s, gen, func(ctx context.Context, rc string) (string, error) {
-		return m.execRemote(ctx, kind, path, s, rc)
-	})
+	remote := func(ctx context.Context, rc string) (string, error) { return m.execRemote(ctx, kind, path, s, rc) }
+	m.setRemote(remote)
+	defer m.setRemote(nil)
+	go m.runPreflight(ctx, s, gen, remote)
 
 	probeStop := make(chan struct{})
 	go m.probeLoop(s, gen, cancel, probeStop, setReason, p)
@@ -905,6 +907,27 @@ func AskPass() bool {
 	}
 	fmt.Println(os.Getenv("CC_SSH_SECRET"))
 	return true
+}
+
+func (m *Manager) setRemote(f func(ctx context.Context, cmd string) (string, error)) {
+	m.mu.Lock()
+	m.remote = f
+	m.mu.Unlock()
+}
+
+// ErrNotConnected is returned by RunRemote while the tunnel is not connected.
+var ErrNotConnected = errors.New("the SSH tunnel is not connected")
+
+// RunRemote runs one shell command on the tunnel's server (with the tunnel's login)
+// and returns its output. It works only while the tunnel is connected.
+func (m *Manager) RunRemote(ctx context.Context, command string) (string, error) {
+	m.mu.Lock()
+	f, state := m.remote, m.st.State
+	m.mu.Unlock()
+	if f == nil || state != StateConnected {
+		return "", ErrNotConnected
+	}
+	return f(ctx, command)
 }
 
 // execRemote runs one command on the server with the system client (a separate SSH
