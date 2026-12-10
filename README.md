@@ -885,8 +885,10 @@ them are under permissive licenses that allow redistribution, and their full lic
 | modernc.org/sqlite (SQLite translated to Go) | BSD-3-Clause; SQLite itself is public domain | Databases |
 | modernc.org/libc, mathutil, memory | BSD-3-Clause (libc includes musl libc code, MIT) | SQLite runtime |
 | go.yaml.in/yaml/v3 (The YAML Project, Canonical Ltd. and others) | MIT and Apache-2.0 (NOTICE included) | config.yaml |
+| github.com/coder/websocket (Coder) | ISC | Live dashboard updates (WebSocket) |
 | github.com/oschwald/maxminddb-golang (Gregory J. Oschwald) | ISC | Reading GeoIP databases |
-| github.com/skip2/go-qrcode (Tom Harwood) | MIT | Two-factor QR codes |
+| github.com/pquerna/otp (Paul Querna) | Apache-2.0 (NOTICE included) | Two-factor codes (TOTP) |
+| github.com/boombuler/barcode (Florian Sundermann) | MIT | Two-factor QR codes |
 | github.com/go-webauthn/webauthn, go-webauthn/x | BSD-3-Clause | Passkeys |
 | github.com/fxamacker/cbor/v2, github.com/x448/float16 | MIT | Passkeys (CBOR) |
 | github.com/google/go-tpm | Apache-2.0 | Passkeys (TPM attestation) |
