@@ -33,7 +33,7 @@ func featureFor(path string) string {
 	case strings.HasPrefix(p, "metrics"), strings.HasPrefix(p, "profiling"), strings.HasPrefix(p, "stats/sites"), strings.HasPrefix(p, "stats/live"), p == "stats", p == "stats/metrics", strings.HasPrefix(p, "dashboard"):
 		return "dashboard"
 	case strings.HasPrefix(p, "stats/history"), strings.HasPrefix(p, "health/settings"), strings.HasPrefix(p, "health/preview"),
-		strings.HasPrefix(p, "notify"), strings.HasPrefix(p, "geoip"), strings.HasPrefix(p, "settings"),
+		strings.HasPrefix(p, "notify"), strings.HasPrefix(p, "localdns"), strings.HasPrefix(p, "geoip"), strings.HasPrefix(p, "settings"),
 		strings.HasPrefix(p, "snapshots"), p == "backup":
 		return "settings"
 	case strings.HasPrefix(p, "hosts"), strings.HasPrefix(p, "routes"), strings.HasPrefix(p, "templates"), strings.HasPrefix(p, "custom-blocks"),

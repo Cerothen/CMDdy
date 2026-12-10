@@ -26,6 +26,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/hoststats"
+	"github.com/Cerothen/CMDdy/internal/localdns"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/notify"
@@ -67,6 +68,7 @@ type Handler struct {
 	history     *hoststats.Recorder
 	health      *health.Monitor
 	notifier    *notify.Notifier
+	localdns    *localdns.Engine // Local DNS host override sync
 	maint       maintState
 	configFile  string // config.yaml in use, for backups
 	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
@@ -117,6 +119,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	h.health.SetUpstreamSource(met.UpstreamHealth)
 	sup.AddLineHook(h.history.HandleLogLine)
 	h.wireNotifications(sup)
+	h.setupLocalDNS()
 	h.health.OnPageShown = h.autoApplyForPage
 	if err := db.MigrateStatusPageHosts(); err != nil {
 		log.Printf("moving status page hosts onto the hosts: %v", err)
@@ -160,6 +163,7 @@ func (h *Handler) StartThreatEngine() {
 	go h.runAutoApplyWatch(h.stopBg)
 	go h.runBlocklistRefresh(h.stopBg)
 	go h.updates.Run(h.stopBg)
+	go h.localdns.Run(h.stopBg)
 	h.tunStop = make(chan struct{})
 	go h.tunnel.Run(h.tunStop)
 	if h.reqlog != nil {
@@ -426,6 +430,13 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/notify/test", editorMw(h.handleTestNotify))
 	mux.Handle("GET /api/notify/history", authed(h.handleNotifyHistory))
 	mux.Handle("PUT /api/notify/retention", editorMw(h.handleNotifyRetention))
+	mux.Handle("GET /api/localdns", adminMw(h.handleGetLocalDNS))
+	mux.Handle("PUT /api/localdns/settings", adminMw(h.handleSaveLocalDNSSettings))
+	mux.Handle("POST /api/localdns/servers", adminMw(h.handleSaveLocalDNSServer))
+	mux.Handle("PUT /api/localdns/servers/{id}", adminMw(h.handleSaveLocalDNSServer))
+	mux.Handle("DELETE /api/localdns/servers/{id}", adminMw(h.handleDeleteLocalDNSServer))
+	mux.Handle("POST /api/localdns/test", adminMw(h.handleTestLocalDNS))
+	mux.Handle("POST /api/localdns/sync", adminMw(h.handleLocalDNSSync))
 	mux.Handle("GET /api/geoip/status", authed(h.handleGeoIPStatus))
 	mux.Handle("POST /api/geoip/download", editorMw(h.handleGeoIPDownload))
 	mux.Handle("POST /api/hosts/import", h.anyEditMw(h.handleHostImport))
@@ -838,6 +849,7 @@ func (h *Handler) applyConfig(start bool) (string, error) {
 	if err := h.db.RecordAppliedHosts(false); err != nil {
 		log.Printf("recording applied hosts: %v", err)
 	}
+	h.localdns.AfterApply()
 	return content, nil
 }
 
