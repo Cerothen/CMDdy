@@ -12,6 +12,7 @@ test('dynamic DNS: seeded lookups, custom lookup and updater dialogs', async ({ 
   await signIn(page);
   const got = await api(page, 'GET', '/api/ddns');
   expect(got.status).toBe(200);
+  expect(Array.isArray(got.data.hostnames)).toBe(true);
   expect(got.data.lookups[0].kind).toBe('tunnel');
   expect(got.data.providers.map((p) => p.id)).toEqual(expect.arrayContaining(['cloudflare', 'duckdns', 'porkbun', 'route53', 'rfc2136']));
 
@@ -54,6 +55,16 @@ test('dynamic DNS: seeded lookups, custom lookup and updater dialogs', async ({ 
   await expect(dlg.locator('#ncf-api_secret_key')).toHaveAttribute('type', 'password');
   await dlg.locator('#ddu-method').selectOption('http');
   await expect(dlg.locator('#ncf-url')).toBeVisible();
+  // Records come from the hosts' hostnames, plus any typed host name.
+  await dlg.locator('#ddu-a-picker .cp-toggle').click();
+  const search = dlg.locator('#ddu-a-picker .cp-search');
+  await search.fill('not a host');
+  await expect(dlg.locator('#ddu-a-picker .cp-add')).toBeHidden();
+  await search.fill('extra.example.net');
+  await expect(dlg.locator('#ddu-a-picker .cp-add')).toBeVisible();
+  await search.press('Enter');
+  await expect(dlg.locator('#ddu-a')).toHaveValue('extra.example.net');
+  await expect(dlg.locator('#ddu-a-picker .cp-chips .chip')).toHaveCount(1);
   expect(await properCaseProblems(dlg)).toEqual([]);
   await dlg.locator('.modal-x').click();
 

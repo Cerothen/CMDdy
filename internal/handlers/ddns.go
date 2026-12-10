@@ -3,7 +3,9 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -142,14 +144,49 @@ func (h *Handler) handleGetDDNS(w http.ResponseWriter, r *http.Request) {
 	}
 	lres, ures := h.ddns.Results()
 	hist, _ := h.db.DDNSIPHistory(50)
-	tun := ddnsTunnel{h.tunnel}
-	connected := h.tunnel != nil && h.tunnel.Status().State == tunnel.StateConnected
 	middleware.JSONResponse(w, http.StatusOK, map[string]any{
 		"settings": st, "lookups": lookups, "updaters": updaters, "lookup_results": lres, "update_results": ures,
 		"providers": ddns.LibdnsProviders(), "method_fields": ddns.MethodFields, "cert_providers": certs,
 		"ipv4": h.db.CurrentDDNSIP(4), "ipv6": h.db.CurrentDDNSIP(6), "history": hist,
-		"tunnel": map[string]bool{"enabled": tun.Enabled(), "connected": connected},
+		"tunnel": h.ddnsTunnelState(), "hostnames": h.hostHostnames(),
 	})
+}
+
+// hostHostnames lists the hostnames of the web hosts (for record pickers), with the host they belong to.
+func (h *Handler) hostHostnames() []map[string]string {
+	out := []map[string]string{}
+	hosts, err := h.db.ListHosts()
+	if err != nil {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, ho := range hosts {
+		if ho.Type == "l4" {
+			continue
+		}
+		for _, n := range splitHostnames(ho.Hostnames) {
+			n = strings.ToLower(strings.TrimSuffix(n, "."))
+			if i := strings.Index(n, "://"); i >= 0 {
+				n = n[i+3:]
+			}
+			if i := strings.IndexAny(n, ":/"); i >= 0 {
+				n = n[:i]
+			}
+			if n == "" || seen[n] || net.ParseIP(n) != nil || !strings.Contains(n, ".") {
+				continue
+			}
+			seen[n] = true
+			out = append(out, map[string]string{"name": n, "host": ho.Name})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i]["name"] < out[j]["name"] })
+	return out
+}
+
+func (h *Handler) ddnsTunnelState() map[string]bool {
+	tun := ddnsTunnel{h.tunnel}
+	connected := h.tunnel != nil && h.tunnel.Status().State == tunnel.StateConnected
+	return map[string]bool{"enabled": tun.Enabled(), "connected": connected}
 }
 
 func (h *Handler) handleSaveDDNSSettings(w http.ResponseWriter, r *http.Request) {
