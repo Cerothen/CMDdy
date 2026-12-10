@@ -78,6 +78,7 @@ colour in `app.css`.
 | `sectionHtml({title, info, badge, body})` | Boxed section. |
 | `foldCardHtml({id, title, sub, badge, open, body, actions})` | Card that folds to a title bar; state remembered per id. |
 | `select[data-search]` | Searchable select. Use for every select filled from data (hosts, certificates, providers, portals, templates). The native `<select>` keeps the value, so `el.value` and `change` work as usual. |
+| `pickerHtml(id, items, selected, opts)` + `bindPicker(root, id)` | Searchable multi-select with chips (the GeoIP country picker's look) for picking many items from a long list (hosts, hostnames) instead of a wall of checkboxes. `opts.custom` (validator.js `isFQDN` options) lets users type entries that are not listed. Read with `pickerValues(root, id)`. |
 | `input[type=password]` | Gets a show/hide toggle automatically (`data-nosecret` to opt out). |
 | `copyHtml(value)` / `input[readonly][data-copyable]` | Copy-to-clipboard button. Use on read-only paths, IPs, endpoints, tokens, fingerprints. |
 | `timeHtml(ts, text)` | Timestamp: local time shown, full local and ISO date-time on hover. |
