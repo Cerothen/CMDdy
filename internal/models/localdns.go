@@ -13,15 +13,11 @@ const (
 	DefaultLocalDNSInterval = 900
 )
 
-// LocalDNSSettings are the sync settings shared by every server.
+// LocalDNSSettings are the LAN address settings shared by every server.
 type LocalDNSSettings struct {
-	IPMode          string  `json:"ip_mode"`
-	IPv4            string  `json:"ipv4"`
-	IPv6            string  `json:"ipv6"` // optional, always typed (no AAAA records when blank)
-	HostMode        string  `json:"host_mode"`
-	HostIDs         []int64 `json:"host_ids"`
-	IntervalSeconds int     `json:"interval_seconds"` // 0 = manual and after apply only
-	SyncOnApply     bool    `json:"sync_on_apply"`
+	IPMode string `json:"ip_mode"`
+	IPv4   string `json:"ipv4"`
+	IPv6   string `json:"ipv6"` // optional, always typed (no AAAA records when blank)
 }
 
 // LocalDNSServer is one DNS server CMDdy keeps host overrides on.
@@ -35,8 +31,13 @@ type LocalDNSServer struct {
 	IPv4     string            `json:"ipv4"` // overrides the global IPv4 ('' = global)
 	IPv6     string            `json:"ipv6"` // overrides the global IPv6 ('' = global)
 	Notes    string            `json:"notes"`
-	LastSync *time.Time        `json:"last_sync,omitempty"`
-	LastErr  string            `json:"last_error"`
+	// Host selection and schedule, per server.
+	HostMode        string     `json:"host_mode"`
+	HostIDs         []int64    `json:"host_ids"`
+	IntervalSeconds int        `json:"interval_seconds"` // 0 = manual and after apply only
+	SyncOnApply     bool       `json:"sync_on_apply"`
+	LastSync        *time.Time `json:"last_sync,omitempty"`
+	LastErr         string     `json:"last_error"`
 }
 
 // LocalDNSRecord is a record CMDdy created on a server (the ownership ledger):

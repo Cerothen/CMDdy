@@ -786,7 +786,7 @@ func TestLocalDNSMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{`DROP TABLE localdns_records`, `DROP TABLE localdns_servers`, `DROP TABLE localdns_host_filter`, `DROP TABLE localdns_settings`, `PRAGMA user_version = 11`} {
+	for _, s := range []string{`DROP TABLE localdns_records`, `DROP TABLE localdns_server_hosts`, `DROP TABLE localdns_servers`, `DROP TABLE localdns_settings`, `PRAGMA user_version = 11`} {
 		if _, err := db.conn.Exec(s); err != nil {
 			t.Fatal(err)
 		}
@@ -797,22 +797,16 @@ func TestLocalDNSMigration(t *testing.T) {
 	}
 	defer db.Close()
 	st, err := db.LocalDNSSettings()
-	if err != nil || st.IPMode != models.LocalDNSIPAuto || st.HostMode != models.LocalDNSExclude || st.IntervalSeconds != models.DefaultLocalDNSInterval || !st.SyncOnApply {
+	if err != nil || st.IPMode != models.LocalDNSIPAuto {
 		t.Fatalf("defaults %+v %v", st, err)
 	}
 	hid, err := db.CreateHost(&models.Host{Name: "app", Hostnames: "app.lan", Type: "reverse_proxy", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.HostMode, st.HostIDs = models.LocalDNSInclude, []int64{hid, 999999}
-	if err := db.SaveLocalDNSSettings(st); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := db.LocalDNSSettings(); len(got.HostIDs) != 1 || got.HostIDs[0] != hid {
-		t.Fatalf("host filter %v", got.HostIDs)
-	}
-	s, err := db.SaveLocalDNSServer(models.LocalDNSServer{Name: "PH", Provider: "pihole", Enabled: true, URL: "http://ph", Config: map[string]string{"password": "hunter2"}})
-	if err != nil || s.Config["password"] != "hunter2" {
+	s, err := db.SaveLocalDNSServer(models.LocalDNSServer{Name: "PH", Provider: "pihole", Enabled: true, URL: "http://ph", Config: map[string]string{"password": "hunter2"},
+		HostMode: models.LocalDNSInclude, HostIDs: []int64{hid, 999999}, IntervalSeconds: 600})
+	if err != nil || s.Config["password"] != "hunter2" || s.HostMode != models.LocalDNSInclude || s.IntervalSeconds != 600 || len(s.HostIDs) != 1 || s.HostIDs[0] != hid {
 		t.Fatalf("%+v %v", s, err)
 	}
 	var raw string
@@ -829,7 +823,7 @@ func TestLocalDNSMigration(t *testing.T) {
 	if err := db.DeleteHost(hid); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := db.LocalDNSSettings(); len(got.HostIDs) != 0 {
+	if got, _ := db.GetLocalDNSServer(s.ID); len(got.HostIDs) != 0 {
 		t.Errorf("filter kept a deleted host: %v", got.HostIDs)
 	}
 	if err := db.DeleteLocalDNSServer(s.ID); err != nil {
@@ -837,6 +831,57 @@ func TestLocalDNSMigration(t *testing.T) {
 	}
 	if recs, _ := db.LocalDNSRecords(""); len(recs) != 0 {
 		t.Errorf("ledger kept rows of a deleted server: %+v", recs)
+	}
+}
+
+// v14: host selection and the schedule move from the shared settings onto every server.
+func TestLocalDNSPerServerMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ld14.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hid, err := db.CreateHost(&models.Host{Name: "app", Hostnames: "app.lan", Type: "reverse_proxy", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Rebuild the v13 layout with a server and global include list.
+	for _, q := range []string{
+		`DROP TABLE localdns_server_hosts`,
+		`ALTER TABLE localdns_servers DROP COLUMN host_mode`,
+		`ALTER TABLE localdns_servers DROP COLUMN interval_seconds`,
+		`ALTER TABLE localdns_servers DROP COLUMN sync_on_apply`,
+		`ALTER TABLE localdns_settings ADD COLUMN host_mode TEXT NOT NULL DEFAULT 'exclude'`,
+		`ALTER TABLE localdns_settings ADD COLUMN interval_seconds INTEGER NOT NULL DEFAULT 900`,
+		`ALTER TABLE localdns_settings ADD COLUMN sync_on_apply INTEGER NOT NULL DEFAULT 1`,
+		`CREATE TABLE localdns_host_filter (host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE)`,
+		`UPDATE localdns_settings SET host_mode = 'include', interval_seconds = 300, sync_on_apply = 0`,
+		`INSERT INTO localdns_servers (id, name, provider) VALUES ('ld1', 'AG', 'adguard')`,
+		`PRAGMA user_version = 13`,
+	} {
+		if _, err := db.conn.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	if _, err := db.conn.Exec(`INSERT INTO localdns_host_filter (host_id) VALUES (?)`, hid); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s, err := db.GetLocalDNSServer("ld1")
+	if err != nil || s.HostMode != models.LocalDNSInclude || s.IntervalSeconds != 300 || s.SyncOnApply || len(s.HostIDs) != 1 || s.HostIDs[0] != hid {
+		t.Fatalf("server %+v %v", s, err)
+	}
+	var n int
+	_ = db.conn.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'localdns_host_filter'`).Scan(&n)
+	if n != 0 {
+		t.Error("old host filter table kept")
+	}
+	if _, err := db.LocalDNSSettings(); err != nil {
+		t.Fatal(err)
 	}
 }
 

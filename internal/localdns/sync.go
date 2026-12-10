@@ -56,11 +56,10 @@ type Engine struct {
 	newClient func(models.LocalDNSServer) (Client, error)
 	detect    func() string
 
-	mu       sync.Mutex // one sync at a time
-	resMu    sync.Mutex
-	results  map[string]Result
-	lastFull time.Time
-	kick     chan struct{}
+	mu      sync.Mutex // one sync at a time
+	resMu   sync.Mutex
+	results map[string]Result
+	kick    chan struct{}
 }
 
 // New creates an engine.
@@ -79,17 +78,24 @@ func (e *Engine) Results() map[string]Result {
 	return out
 }
 
-// AfterApply queues a sync (debounced) when Sync After Apply is on.
+// AfterApply queues a sync (debounced) of the servers with Sync After Apply on.
 func (e *Engine) AfterApply() {
-	if st, err := e.store.LocalDNSSettings(); err == nil && st.SyncOnApply {
-		select {
-		case e.kick <- struct{}{}:
-		default:
+	servers, err := e.store.ListLocalDNSServers()
+	if err != nil {
+		return
+	}
+	for _, s := range servers {
+		if s.Enabled && s.SyncOnApply {
+			select {
+			case e.kick <- struct{}{}:
+			default:
+			}
+			return
 		}
 	}
 }
 
-// Run syncs shortly after start, on the configured interval and after applies, until stop closes.
+// Run syncs shortly after start, on each server's interval and after applies, until stop closes.
 func (e *Engine) Run(stop <-chan struct{}) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
@@ -105,37 +111,56 @@ func (e *Engine) Run(stop <-chan struct{}) {
 			debounce = time.After(5 * time.Second)
 		case <-debounce:
 			debounce = nil
-			e.SyncAll(context.Background())
+			e.syncWhere(context.Background(), func(s models.LocalDNSServer) bool { return s.SyncOnApply })
 		case <-tick.C:
-			st, err := e.store.LocalDNSSettings()
-			e.resMu.Lock()
-			due := err == nil && st.IntervalSeconds > 0 && time.Since(e.lastFull) >= time.Duration(st.IntervalSeconds)*time.Second
-			e.resMu.Unlock()
-			if due {
-				e.SyncAll(context.Background())
-			}
+			e.syncWhere(context.Background(), e.due)
 		}
 	}
 }
 
+// due reports whether a server's interval has passed since its last sync.
+func (e *Engine) due(s models.LocalDNSServer) bool {
+	if s.IntervalSeconds <= 0 {
+		return false
+	}
+	e.resMu.Lock()
+	r, ok := e.results[s.ID]
+	e.resMu.Unlock()
+	last := r.At
+	if !ok && s.LastSync != nil {
+		last = *s.LastSync
+	}
+	return time.Since(last) >= time.Duration(s.IntervalSeconds)*time.Second
+}
+
 // SyncAll syncs every enabled server.
 func (e *Engine) SyncAll(ctx context.Context) []Result {
+	return e.syncWhere(ctx, func(models.LocalDNSServer) bool { return true })
+}
+
+// syncWhere syncs the enabled servers that match.
+func (e *Engine) syncWhere(ctx context.Context, match func(models.LocalDNSServer) bool) []Result {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.resMu.Lock()
-	e.lastFull = time.Now()
-	e.resMu.Unlock()
-	servers, err := e.store.ListLocalDNSServers()
-	if err != nil || len(servers) == 0 {
-		return []Result{}
-	}
-	st, names, _, err := e.plan()
 	out := []Result{}
+	servers, err := e.store.ListLocalDNSServers()
+	if err != nil {
+		return out
+	}
+	var st models.LocalDNSSettings
+	var hosts []models.Host
+	loaded := false
+	var planErr error
 	for _, s := range servers {
-		if !s.Enabled {
+		if !s.Enabled || !match(s) {
 			continue
 		}
-		out = append(out, e.syncServer(ctx, st, names, s, err))
+		if !loaded {
+			st, hosts, planErr = e.load()
+			loaded = true
+		}
+		names, _ := Hostnames(s, hosts)
+		out = append(out, e.syncServer(ctx, st, names, s, planErr))
 	}
 	return out
 }
@@ -144,34 +169,35 @@ func (e *Engine) SyncAll(ctx context.Context) []Result {
 func (e *Engine) Sync(ctx context.Context, s models.LocalDNSServer) Result {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	st, names, _, err := e.plan()
+	st, hosts, err := e.load()
+	names, _ := Hostnames(s, hosts)
 	return e.syncServer(ctx, st, names, s, err)
 }
 
-// Preview returns the hostnames that would be synced, the ones skipped and the addresses used.
-func (e *Engine) Preview() (names, skipped []string, ipv4 string, err error) {
-	st, names, skipped, err := e.plan()
+// Preview returns the hostnames a server would sync, the ones skipped and the IPv4 address used.
+func (e *Engine) Preview(s models.LocalDNSServer) (names, skipped []string, ipv4 string, err error) {
+	st, hosts, err := e.load()
 	if err != nil {
 		return nil, nil, "", err
 	}
+	names, skipped = Hostnames(s, hosts)
 	ipv4 = st.IPv4
 	if st.IPMode != models.LocalDNSIPManual {
 		ipv4 = e.detect()
 	}
+	if s.IPv4 != "" {
+		ipv4 = s.IPv4
+	}
 	return names, skipped, ipv4, nil
 }
 
-func (e *Engine) plan() (models.LocalDNSSettings, []string, []string, error) {
+func (e *Engine) load() (models.LocalDNSSettings, []models.Host, error) {
 	st, err := e.store.LocalDNSSettings()
 	if err != nil {
-		return st, nil, nil, err
+		return st, nil, err
 	}
 	hosts, err := e.store.ListHosts()
-	if err != nil {
-		return st, nil, nil, err
-	}
-	names, skipped := Hostnames(st, hosts)
-	return st, names, skipped, nil
+	return st, hosts, err
 }
 
 // Purge removes every record CMDdy created on a server (before the server is deleted).
@@ -285,7 +311,7 @@ func (e *Engine) addresses(st models.LocalDNSSettings, s models.LocalDNSServer) 
 		v6 = st.IPv6
 	}
 	if v4 == "" && v6 == "" {
-		return "", "", errors.New("no LAN IP address: none was detected, enter one under Sync Settings")
+		return "", "", errors.New("no LAN IP address: none was detected, enter one under LAN Address")
 	}
 	return v4, v6, nil
 }
@@ -433,17 +459,17 @@ func joinErrs(errs []string) error {
 
 var hostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
-// Hostnames returns the hostnames to sync from enabled web hosts after the include /
-// exclude list, and the entries skipped (wildcards, IP addresses, placeholders).
-func Hostnames(st models.LocalDNSSettings, hosts []models.Host) (names, skipped []string) {
+// Hostnames returns the hostnames a server syncs from enabled web hosts after its
+// include / exclude list, and the entries skipped (wildcards, IP addresses, placeholders).
+func Hostnames(s models.LocalDNSServer, hosts []models.Host) (names, skipped []string) {
 	listed := map[int64]bool{}
-	for _, id := range st.HostIDs {
+	for _, id := range s.HostIDs {
 		listed[id] = true
 	}
 	seen := map[string]bool{}
 	names, skipped = []string{}, []string{}
 	for _, h := range hosts {
-		if !h.Enabled || h.Type == "l4" || listed[h.ID] != (st.HostMode == models.LocalDNSInclude) {
+		if !h.Enabled || h.Type == "l4" || listed[h.ID] != (s.HostMode == models.LocalDNSInclude) {
 			continue
 		}
 		for _, raw := range strings.FieldsFunc(h.Hostnames, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' }) {

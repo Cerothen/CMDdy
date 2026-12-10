@@ -79,8 +79,8 @@ func (f *fakeServer) values() map[string]string {
 
 func newTestEngine(srv *fakeServer, hosts ...models.Host) (*Engine, *memStore) {
 	m := &memStore{
-		st:      models.LocalDNSSettings{IPMode: models.LocalDNSIPManual, IPv4: "192.168.1.10", HostMode: models.LocalDNSExclude},
-		servers: []models.LocalDNSServer{{ID: "s1", Name: "AdGuard", Provider: "adguard", Enabled: true}},
+		st:      models.LocalDNSSettings{IPMode: models.LocalDNSIPManual, IPv4: "192.168.1.10"},
+		servers: []models.LocalDNSServer{{ID: "s1", Name: "AdGuard", Provider: "adguard", Enabled: true, HostMode: models.LocalDNSExclude, IntervalSeconds: 900, SyncOnApply: true}},
 		hosts:   hosts,
 		ledger:  map[string]models.LocalDNSRecord{},
 	}
@@ -129,13 +129,13 @@ func TestSyncIPChangeDriftAndRemoval(t *testing.T) {
 		t.Fatalf("restore %+v %v", res, srv.recs)
 	}
 	// b.lan excluded: its record goes, a.lan stays.
-	m.st.HostIDs = []int64{2}
+	m.servers[0].HostIDs = []int64{2}
 	if res = e.SyncAll(context.Background())[0]; res.Removed != 1 || !reflect.DeepEqual(srv.values(), map[string]string{"a.lan/A": "192.168.1.11"}) {
 		t.Fatalf("exclude %+v %v", res, srv.values())
 	}
 	// A record someone else made with CMDdy's address is not CMDdy's to remove.
 	srv.recs = append(srv.recs, Record{Host: "b.lan", Type: "A", Value: "192.168.1.11"})
-	m.st.HostMode, m.st.HostIDs = models.LocalDNSInclude, []int64{}
+	m.servers[0].HostMode, m.servers[0].HostIDs = models.LocalDNSInclude, []int64{}
 	e.SyncAll(context.Background())
 	if v := srv.values(); v["b.lan/A"] != "192.168.1.11" || v["a.lan/A"] != "" {
 		t.Fatalf("include none %v", v)
@@ -164,13 +164,51 @@ func TestHostnames(t *testing.T) {
 		{ID: 3, Enabled: true, Type: "l4", Hostnames: "l4.example.com"},
 		{ID: 4, Enabled: true, Hostnames: "*.example.com localhost :8080 b.example.com"},
 	}
-	names, skipped := Hostnames(models.LocalDNSSettings{HostMode: models.LocalDNSExclude}, hosts)
+	names, skipped := Hostnames(models.LocalDNSServer{HostMode: models.LocalDNSExclude}, hosts)
 	if !reflect.DeepEqual(names, []string{"b.example.com", "c.example.com", "example.com"}) || len(skipped) != 3 {
 		t.Fatalf("names %v skipped %v", names, skipped)
 	}
-	names, _ = Hostnames(models.LocalDNSSettings{HostMode: models.LocalDNSInclude, HostIDs: []int64{4}}, hosts)
+	names, _ = Hostnames(models.LocalDNSServer{HostMode: models.LocalDNSInclude, HostIDs: []int64{4}}, hosts)
 	if !reflect.DeepEqual(names, []string{"b.example.com"}) {
 		t.Fatalf("include %v", names)
+	}
+}
+
+// Each server has its own host list and schedule.
+func TestSyncPerServerHostsAndSchedule(t *testing.T) {
+	srv := &fakeServer{}
+	e, m := newTestEngine(srv, models.Host{ID: 1, Enabled: true, Hostnames: "a.lan"}, models.Host{ID: 2, Enabled: true, Hostnames: "b.lan"})
+	m.servers = append(m.servers, models.LocalDNSServer{ID: "s2", Name: "Pi-hole", Provider: "pihole", Enabled: true, HostMode: models.LocalDNSInclude, HostIDs: []int64{2}})
+	other := &fakeServer{}
+	e.newClient = func(s models.LocalDNSServer) (Client, error) {
+		if s.ID == "s2" {
+			return other, nil
+		}
+		return srv, nil
+	}
+	e.SyncAll(context.Background())
+	if len(srv.recs) != 2 || !reflect.DeepEqual(other.values(), map[string]string{"b.lan/A": "192.168.1.10"}) {
+		t.Fatalf("s1 %v s2 %v", srv.values(), other.values())
+	}
+	if names, _, ip, _ := e.Preview(m.servers[1]); !reflect.DeepEqual(names, []string{"b.lan"}) || ip != "192.168.1.10" {
+		t.Fatalf("preview %v %s", names, ip)
+	}
+	// s1 just synced; s2 has no interval.
+	if e.due(m.servers[0]) || e.due(m.servers[1]) {
+		t.Fatal("nothing is due right after a sync")
+	}
+	e.resMu.Lock()
+	r := e.results["s1"]
+	r.At = time.Now().Add(-time.Hour)
+	e.results["s1"] = r
+	e.resMu.Unlock()
+	if !e.due(m.servers[0]) {
+		t.Fatal("s1 is due after its interval")
+	}
+	// Only servers with Sync After Apply are synced after an apply.
+	got := e.syncWhere(context.Background(), func(s models.LocalDNSServer) bool { return s.SyncOnApply })
+	if len(got) != 1 || got[0].ServerID != "s1" {
+		t.Fatalf("after apply %+v", got)
 	}
 }
 

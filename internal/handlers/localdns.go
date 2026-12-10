@@ -75,6 +75,15 @@ func (h *Handler) readLocalDNSServer(r *http.Request, id string) (models.LocalDN
 	if len(s.Name) > 100 || len(s.Notes) > 4000 {
 		return s, fmt.Errorf("name or notes too long")
 	}
+	if s.HostMode == "" {
+		s.HostMode = models.LocalDNSExclude
+	}
+	switch {
+	case s.HostMode != models.LocalDNSInclude && s.HostMode != models.LocalDNSExclude:
+		return s, fmt.Errorf("host selection must be include or exclude")
+	case s.IntervalSeconds != 0 && (s.IntervalSeconds < 60 || s.IntervalSeconds > 7*86400):
+		return s, fmt.Errorf("sync interval must be 0 (off) or 1 minute to 7 days")
+	}
 	return s, localdns.Validate(&s)
 }
 
@@ -93,7 +102,15 @@ func (h *Handler) handleGetLocalDNS(w http.ResponseWriter, r *http.Request) {
 		servers[i] = maskLocalDNS(servers[i])
 	}
 	records, _ := h.db.LocalDNSRecords("")
-	names, skipped, _, _ := h.localdns.Preview()
+	type preview struct {
+		Hostnames []string `json:"hostnames"`
+		Skipped   []string `json:"skipped"`
+	}
+	previews := map[string]preview{}
+	for _, s := range servers {
+		names, skipped, _, _ := h.localdns.Preview(s)
+		previews[s.ID] = preview{names, skipped}
+	}
 	hosts, _ := h.db.ListHosts()
 	type hostItem struct {
 		ID        int64  `json:"id"`
@@ -108,7 +125,7 @@ func (h *Handler) handleGetLocalDNS(w http.ResponseWriter, r *http.Request) {
 	}
 	middleware.JSONResponse(w, http.StatusOK, map[string]any{
 		"settings": st, "servers": servers, "providers": localdns.Providers(), "records": records,
-		"results": h.localdns.Results(), "hostnames": names, "skipped": skipped, "hosts": hl,
+		"results": h.localdns.Results(), "previews": previews, "hosts": hl,
 		"detected": map[string]any{"ipv4": localdns.DetectIPv4(), "container": localdns.InContainer()},
 	})
 }
@@ -123,10 +140,6 @@ func (h *Handler) handleSaveLocalDNSSettings(w http.ResponseWriter, r *http.Requ
 	switch {
 	case st.IPMode != models.LocalDNSIPAuto && st.IPMode != models.LocalDNSIPManual:
 		middleware.ErrorResponse(w, http.StatusBadRequest, "IP mode must be auto or manual")
-	case st.HostMode != models.LocalDNSInclude && st.HostMode != models.LocalDNSExclude:
-		middleware.ErrorResponse(w, http.StatusBadRequest, "host selection must be include or exclude")
-	case st.IntervalSeconds != 0 && (st.IntervalSeconds < 60 || st.IntervalSeconds > 7*86400):
-		middleware.ErrorResponse(w, http.StatusBadRequest, "sync interval must be 0 (off) or 1 minute to 7 days")
 	case st.IPv4 != "" && localdns.RecordType(st.IPv4) != "A":
 		middleware.ErrorResponse(w, http.StatusBadRequest, "IPv4 address is not valid")
 	case st.IPv6 != "" && localdns.RecordType(st.IPv6) != "AAAA":
@@ -138,7 +151,7 @@ func (h *Handler) handleSaveLocalDNSSettings(w http.ResponseWriter, r *http.Requ
 			middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		h.auditLog(r, "local_dns", "Local DNS sync settings saved")
+		h.auditLog(r, "local_dns", "Local DNS LAN address saved")
 		saved, _ := h.db.LocalDNSSettings()
 		middleware.JSONResponse(w, http.StatusOK, saved)
 	}
@@ -206,7 +219,7 @@ func (h *Handler) handleTestLocalDNS(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	defer cl.Close(ctx)
-	names, _, _, _ := h.localdns.Preview()
+	names, _, _, _ := h.localdns.Preview(s)
 	recs, err := cl.List(ctx, names)
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusBadGateway, err.Error())
