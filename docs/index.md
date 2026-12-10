@@ -49,6 +49,7 @@ official download page, or a Docker image), as long as that Caddy has the plugin
 | [Build Center and plugins](build-center.md) | Building Caddy, plugins, and how missing plugins are handled |
 | [Importing a Caddyfile or Nginx Proxy Manager](importing.md) | What the importers convert and what they leave for you |
 | [Application settings](settings.md) | Caddy process, ports, HTTPS, the SSH tunnel, the web interface, SSO and backups |
+| [Dynamic DNS](ddns.md) | Keep DNS records pointing at your public IP, found by web lookups or through the SSH tunnel |
 | [Local DNS](local-dns.md) | Keep host overrides on AdGuard Home, Pi-hole, OPNsense and Technitium pointing at CMDdy |
 | [Users and permissions](users-permissions.md) | Roles, groups, two-factor sign-in, passkeys, single sign-on and API tokens |
 | [Using the Caddyfile without CMDdy](standalone-caddyfile.md) | Exporting the Caddyfile and running it on any Caddy |

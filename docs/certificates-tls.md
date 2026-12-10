@@ -30,6 +30,7 @@ and send **HSTS** for this host.
 - **Renewal window:** renew when this share of a certificate's lifetime is left (Caddy's
   `renewal_window_ratio`, default a third). It applies to every certificate Caddy manages.
 - **Default DNS-01 provider:** one of the providers below, used for every automatic certificate.
+  DNS-01 providers on a supported DNS host can also be reused by [Dynamic DNS](ddns.md) updaters.
 - **TLS versions:** the versions every host set to **Inherit global** allows (Caddy's default is TLS 1.2 and 1.3).
   A host can pick its own in its Certificates & TLS tab.
 - **On-demand TLS:** Caddy obtains a host's certificate during the first TLS handshake instead of at startup.
