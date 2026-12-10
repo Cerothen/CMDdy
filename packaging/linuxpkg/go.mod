@@ -1,6 +1,6 @@
 module github.com/Cerothen/CMDdy/packaging/linuxpkg
 
-go 1.27.4
+go 1.27.5
 
 require github.com/goreleaser/nfpm/v2 v2.49.0
 
