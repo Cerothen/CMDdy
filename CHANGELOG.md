@@ -6,15 +6,19 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.10.2216] - 2026-12-10
+
 ### Added
 - Dynamic DNS (CMDdy Settings > Dynamic DNS, admins only): IP lookup providers (ipify, icanhazip, Cloudflare trace, any custom URL read by regex or JSON path, optional internal IPs) and the SSH tunnel's server, asked first while the tunnel is enabled (curl, wget, python3, python2 or python there). DDNS updaters keep A/AAAA records up to date through 13 DNS host APIs (libdns, with credentials from Certificates or entered), DynDNS2 or a custom URL. New IP Changed and DDNS Failed notification events.
 - Local DNS sync (CMDdy Settings > Local DNS, admins only): keeps A/AAAA host overrides for your hostnames on any number of AdGuard Home, Pi-hole v6, OPNsense Unbound, OPNsense Dnsmasq and Technitium servers, pointing at the detected or entered LAN address. Include or exclude hosts, sync on an interval, after applying or by hand. CMDdy only changes or removes records it created; others are listed and left alone. Failed syncs send the new Local DNS notification event.
 
 ### Fixed
 - The main-branch release failed when the dev pre-release for the same version already existed; it now promotes that pre-release to the latest full release.
+- WebSocket clients that send data without waiting for a close reply are dropped.
 
 ### Changed
 - CI and CodeQL skip pushes and pull requests that change only release notes or CHANGELOG.md.
+- The live stats WebSocket, YAML parsing and two-factor codes use maintained libraries: coder/websocket, go.yaml.in/yaml/v3 and pquerna/otp.
 
 ## [2026.12.09.1743] - 2026-12-09
 
