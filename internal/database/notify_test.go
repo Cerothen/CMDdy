@@ -94,6 +94,9 @@ func TestNotifyChannelsAndHistory(t *testing.T) {
 	if err != nil || total != 2 || items[0].Title != "new" || items[0].Channel != "hook" {
 		t.Fatalf("history %+v %d %v", items, total, err)
 	}
+	if sent, failed, err := db.NotifyHistoryCounts(time.Now().Add(-time.Hour)); err != nil || failed != 1 || sent != 0 {
+		t.Fatalf("counts sent %d failed %d %v", sent, failed, err)
+	}
 	got, _ := db.GetNotifyChannel(c.ID)
 	if got.LastSent == nil || got.LastError != "boom" {
 		t.Fatalf("last sent %+v", got)
