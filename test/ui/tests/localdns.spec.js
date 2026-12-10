@@ -57,6 +57,8 @@ test('local DNS: settings, server table and provider dialog', async ({ page }) =
   await expect(dlg.locator('#lds-hosts-picker .cp-search')).toBeFocused();
   await dlg.locator('#lds-hosts-picker .cp-search').fill('zz-no-such-host');
   await expect(dlg.locator('#lds-hosts-picker .cp-item:not(.hidden)')).toHaveCount(0);
+  await dlg.locator('#lds-hosts-picker .cp-toggle').click(); // close the list before switching tabs
+  await expect(dlg.locator('#lds-hosts-picker .cp-panel')).toBeHidden();
   await dlg.locator('#lds-tabs .tab-btn[data-tab="sched"]').click();
   await expect(dlg.locator('#lds-interval')).toBeVisible();
   await expect(dlg.locator('#lds-onapply')).toBeChecked();

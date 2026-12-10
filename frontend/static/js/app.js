@@ -12132,7 +12132,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (addBtn) addBtn.onclick = () => { const t = typed(); if (t) add(t); };
     boxes().forEach((b) => { b.onchange = refresh; });
     wrap.querySelector('.cp-clear').onclick = () => { boxes().forEach((b) => { b.checked = false; }); refresh(); };
-    document.addEventListener('mousedown', (e) => { if (wrap.isConnected && !wrap.contains(e.target)) open(false); });
+    // Close on click (not mousedown): the list collapsing must not move what is being clicked.
+    document.addEventListener('click', (e) => { if (wrap.isConnected && !wrap.contains(e.target)) open(false); });
     refresh(true);
   }
 
