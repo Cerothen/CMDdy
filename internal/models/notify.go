@@ -22,15 +22,17 @@ const (
 	NotifyMaintenance = "maintenance"
 	NotifyUpdate      = "update_available"
 	NotifyLocalDNS    = "local_dns"
+	NotifyIPChanged   = "ip_changed"
+	NotifyDDNSFailed  = "ddns_failed"
 )
 
 // NotifyEventKinds lists every event in display order.
 var NotifyEventKinds = []string{NotifyBackendDown, NotifyBackendUp, NotifyAuthDown, NotifyAuthUp,
-	NotifyCertExpiry, NotifyErrorSpike, NotifyNewBan, NotifyCaddyCrash, NotifyApplyFailed, NotifyConfigDrift, NotifyTunnel, NotifyMaintenance, NotifyUpdate, NotifyLocalDNS}
+	NotifyCertExpiry, NotifyErrorSpike, NotifyNewBan, NotifyCaddyCrash, NotifyApplyFailed, NotifyConfigDrift, NotifyTunnel, NotifyMaintenance, NotifyUpdate, NotifyLocalDNS, NotifyIPChanged, NotifyDDNSFailed}
 
 // DefaultNotifyEvents are the events a new channel is sent.
 var DefaultNotifyEvents = []string{NotifyBackendDown, NotifyBackendUp, NotifyAuthDown, NotifyAuthUp, NotifyCertExpiry,
-	NotifyErrorSpike, NotifyCaddyCrash, NotifyConfigDrift, NotifyTunnel, NotifyUpdate, NotifyLocalDNS}
+	NotifyErrorSpike, NotifyCaddyCrash, NotifyConfigDrift, NotifyTunnel, NotifyUpdate, NotifyLocalDNS, NotifyIPChanged, NotifyDDNSFailed}
 
 // DefaultNotifyHistoryDays is how long sent notifications are kept by default.
 const DefaultNotifyHistoryDays = 30

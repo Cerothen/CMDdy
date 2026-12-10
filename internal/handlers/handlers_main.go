@@ -24,6 +24,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/certs"
 	"github.com/Cerothen/CMDdy/internal/database"
+	"github.com/Cerothen/CMDdy/internal/ddns"
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/hoststats"
 	"github.com/Cerothen/CMDdy/internal/localdns"
@@ -69,6 +70,7 @@ type Handler struct {
 	health      *health.Monitor
 	notifier    *notify.Notifier
 	localdns    *localdns.Engine // Local DNS host override sync
+	ddns        *ddns.Engine     // Dynamic DNS
 	maint       maintState
 	configFile  string // config.yaml in use, for backups
 	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
@@ -133,6 +135,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		sup.SetFileLog(gs.CaddyLogFile)
 	}
 	h.setupUpdater()
+	h.setupDDNS()
 	gen.SetFeatures(func() (caddyfile.Features, bool) {
 		mods, err := plug.ListModules()
 		if err != nil || len(mods) == 0 {
@@ -164,6 +167,7 @@ func (h *Handler) StartThreatEngine() {
 	go h.runBlocklistRefresh(h.stopBg)
 	go h.updates.Run(h.stopBg)
 	go h.localdns.Run(h.stopBg)
+	go h.ddns.Run(h.stopBg)
 	h.tunStop = make(chan struct{})
 	go h.tunnel.Run(h.tunStop)
 	if h.reqlog != nil {
@@ -437,6 +441,19 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("DELETE /api/localdns/servers/{id}", adminMw(h.handleDeleteLocalDNSServer))
 	mux.Handle("POST /api/localdns/test", adminMw(h.handleTestLocalDNS))
 	mux.Handle("POST /api/localdns/sync", adminMw(h.handleLocalDNSSync))
+	mux.Handle("GET /api/ddns", adminMw(h.handleGetDDNS))
+	mux.Handle("PUT /api/ddns/settings", adminMw(h.handleSaveDDNSSettings))
+	mux.Handle("POST /api/ddns/lookups", adminMw(h.handleSaveDDNSLookup))
+	mux.Handle("PUT /api/ddns/lookups/{id}", adminMw(h.handleSaveDDNSLookup))
+	mux.Handle("DELETE /api/ddns/lookups/{id}", adminMw(h.handleDeleteDDNSLookup))
+	mux.Handle("POST /api/ddns/lookups/order", adminMw(h.handleOrderDDNSLookups))
+	mux.Handle("POST /api/ddns/lookups/test", adminMw(h.handleTestDDNSLookup))
+	mux.Handle("POST /api/ddns/updaters", adminMw(h.handleSaveDDNSUpdater))
+	mux.Handle("PUT /api/ddns/updaters/{id}", adminMw(h.handleSaveDDNSUpdater))
+	mux.Handle("DELETE /api/ddns/updaters/{id}", adminMw(h.handleDeleteDDNSUpdater))
+	mux.Handle("POST /api/ddns/updaters/preview", adminMw(h.handlePreviewDDNSUpdater))
+	mux.Handle("POST /api/ddns/check", adminMw(h.handleDDNSCheck))
+	mux.Handle("POST /api/ddns/update", adminMw(h.handleDDNSUpdate))
 	mux.Handle("GET /api/geoip/status", authed(h.handleGeoIPStatus))
 	mux.Handle("POST /api/geoip/download", editorMw(h.handleGeoIPDownload))
 	mux.Handle("POST /api/hosts/import", h.anyEditMw(h.handleHostImport))
