@@ -9327,24 +9327,56 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const n = (r.added || 0) + (r.removed || 0) + (r.restored || 0);
     return `<span class="badge badge-accent" title="${esc(`${r.added} added, ${r.removed} removed, ${r.restored} restored`)}">${n ? `${n} Changed` : 'In Sync'}</span>`;
   }
+  const ldHostsText = (x) => (x.host_mode === 'include' ? `Only ${x.host_ids.length}` : (x.host_ids.length ? `All but ${x.host_ids.length}` : 'All'));
+  // Add or edit a server: Connection, Hosts, Schedule and Notes tabs.
   function openLocalDNSServer(ctx, srv, done) {
     const isNew = !srv;
-    const s = srv ? JSON.parse(JSON.stringify(srv)) : { id: '', name: '', provider: '', enabled: true, url: '', config: {}, ipv4: '', ipv6: '', notes: '' };
+    const s = srv ? JSON.parse(JSON.stringify(srv)) : { id: '', name: '', provider: '', enabled: true, url: '', config: {}, ipv4: '', ipv6: '', notes: '', host_mode: 'exclude', host_ids: [], interval_seconds: 900, sync_on_apply: true };
+    const pv = (ctx.previews || {})[s.id];
+    const hostItems = ctx.hosts.map((h) => ({ value: h.id, label: h.name, sub: (h.hostnames || '').split(/[\s,]+/).filter(Boolean).slice(0, 2).join(', ') }));
+    const tabs = [['conn', 'Connection'], ['hosts', 'Hosts'], ['sched', 'Schedule'], ['notes', 'Notes']];
     const ov = openOverlay(isNew ? 'Add Server' : `Edit Server: ${esc(s.name)}`, `<form id="lds-form">
-      <div class="form-row">
-        <div class="form-group"><label for="lds-provider">Provider</label>
-          <select id="lds-provider" data-search required><option value="">Pick a provider...</option>${ctx.providers.map((p) => opt(p.key, p.label, s.provider)).join('')}</select></div>
-        <div class="form-group"><label for="lds-name">Name</label><input type="text" id="lds-name" value="${esc(s.name)}" maxlength="100"></div>
+      <div class="tabs" id="lds-tabs">${tabs.map(([k, l], i) => `<button type="button" class="tab-btn${i ? '' : ' active'}" data-tab="${k}">${l}</button>`).join('')}</div>
+      <div class="tab-pane active" data-pane="conn">
+        <div class="form-row">
+          <div class="form-group"><label for="lds-provider">Provider</label>
+            <select id="lds-provider" data-search required><option value="">Pick a provider...</option>${ctx.providers.map((p) => opt(p.key, p.label, s.provider)).join('')}</select></div>
+          <div class="form-group"><label for="lds-name">Name</label><input type="text" id="lds-name" value="${esc(s.name)}" maxlength="100"></div>
+        </div>
+        <label class="toggle-label"><input type="checkbox" id="lds-enabled" ${checked(s.enabled)}> Enabled</label>
+        <div id="lds-fields"></div>
+        ${sectionHtml({ title: 'Address Override', info: 'Leave blank to use the LAN Address card. Useful when this server serves a different network.', body: `<div class="form-row">
+          <div class="form-group"><label for="lds-ipv4">IPv4 Address</label><input type="text" id="lds-ipv4" class="mono" value="${esc(s.ipv4)}" placeholder="LAN Address"></div>
+          <div class="form-group"><label for="lds-ipv6">IPv6 Address</label><input type="text" id="lds-ipv6" class="mono" value="${esc(s.ipv6)}" placeholder="LAN Address"></div></div>` })}
       </div>
-      <label class="toggle-label"><input type="checkbox" id="lds-enabled" ${checked(s.enabled)}> Enabled</label>
-      <div id="lds-fields"></div>
-      ${sectionHtml({ title: 'Address Override', info: 'Leave blank to use the addresses under Sync Settings. Useful when this server serves a different network.', body: `<div class="form-row">
-        <div class="form-group"><label for="lds-ipv4">IPv4 Address</label><input type="text" id="lds-ipv4" class="mono" value="${esc(s.ipv4)}" placeholder="Sync Settings"></div>
-        <div class="form-group"><label for="lds-ipv6">IPv6 Address</label><input type="text" id="lds-ipv6" class="mono" value="${esc(s.ipv6)}" placeholder="Sync Settings"></div></div>` })}
-      ${sectionHtml({ title: 'Notes', body: `<div class="form-group"><label for="lds-notes">Notes</label><textarea id="lds-notes" rows="3" maxlength="4000">${esc(s.notes || '')}</textarea></div>` })}
+      <div class="tab-pane" data-pane="hosts">
+        ${sectionHtml({ title: 'Hosts', info: 'Enabled web hosts only. Wildcards and IP addresses are skipped.', body: `<div class="form-row">
+            <div class="form-group"><label for="lds-hostmode">Host Selection</label>
+              <select id="lds-hostmode">${opt('exclude', 'All Hosts Except Those Picked', s.host_mode)}${opt('include', 'Only the Hosts Picked', s.host_mode)}</select></div>
+            <div class="form-group"><label>Hosts</label>${pickerHtml('lds-hosts', hostItems, s.host_ids, { placeholder: 'No hosts picked', search: 'Search by host name or hostname', noun: 'hosts' })}</div>
+          </div>
+          ${pv ? `<p class="muted small">Synced now (saved settings): ${badgeList(pv.hostnames, { max: 6, empty: '<span class="muted">none</span>' })}${(pv.skipped || []).length ? ` · Skipped: ${badgeList(pv.skipped, { max: 3, cls: 'badge-muted' })}` : ''}</p>` : ''}` })}
+      </div>
+      <div class="tab-pane" data-pane="sched">
+        ${sectionHtml({ title: 'Schedule', body: `<div class="form-row">
+            <div class="form-group"><label for="lds-interval">Sync Interval${infoHtml('How often this server is checked and corrected.')}</label>${durField('lds-interval', s.interval_seconds, { zero: 'only by hand and after applying', min: 60, max: 604800, placeholder: '15m' })}</div>
+          </div>
+          <label class="toggle-label"><input type="checkbox" id="lds-onapply" ${checked(s.sync_on_apply)}> Sync After Apply${infoHtml('Sync a few seconds after the Caddy configuration is applied, so new hostnames resolve on the LAN right away.')}</label>` })}
+      </div>
+      <div class="tab-pane" data-pane="notes">
+        ${sectionHtml({ title: 'Notes', body: `<div class="form-group"><label for="lds-notes">Notes</label><textarea id="lds-notes" rows="6" maxlength="4000">${esc(s.notes || '')}</textarea></div>` })}
+      </div>
       <div class="modal-footer"><button type="button" class="btn btn-secondary" id="lds-test" data-footer-left>Test connection</button>
         <button type="button" class="btn btn-secondary" id="lds-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Add server' : 'Save server'}</button></div>
     </form>`, { large: true });
+    const showTab = (k) => {
+      ov.$$('#lds-tabs .tab-btn').forEach((x) => x.classList.toggle('active', x.dataset.tab === k));
+      ov.$$('#lds-form > .tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === k));
+    };
+    ov.$$('#lds-tabs .tab-btn').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
+    ov.$('#lds-form').addEventListener('invalid', (e) => { const p = e.target.closest('.tab-pane'); if (p && !p.classList.contains('active')) showTab(p.dataset.pane); }, true);
+    bindPicker(ov.el, 'lds-hosts');
+    bindDurInputs(ov.el);
     const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
     const drafts = { [s.provider]: { ...s.config } };
     let shown = '';
@@ -9368,10 +9400,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const config = {};
       ov.$$('#lds-fields [data-key]').forEach((el) => { config[el.dataset.key] = el.value; });
       return { id: s.id, name: ov.$('#lds-name').value.trim(), provider: ov.$('#lds-provider').value, enabled: ov.$('#lds-enabled').checked,
-        url: ov.$('#lds-url') ? ov.$('#lds-url').value.trim() : '', config, ipv4: ov.$('#lds-ipv4').value.trim(), ipv6: ov.$('#lds-ipv6').value.trim(), notes: ov.$('#lds-notes').value };
+        url: ov.$('#lds-url') ? ov.$('#lds-url').value.trim() : '', config, ipv4: ov.$('#lds-ipv4').value.trim(), ipv6: ov.$('#lds-ipv6').value.trim(), notes: ov.$('#lds-notes').value,
+        host_mode: ov.$('#lds-hostmode').value, host_ids: pickerValues(ov.el, 'lds-hosts').map(Number),
+        interval_seconds: readDur(ov.el, 'lds-interval'), sync_on_apply: ov.$('#lds-onapply').checked };
     };
     ov.$('#lds-test').onclick = async () => {
-      const body = read();
+      let body;
+      try { body = read(); } catch (err) { Toast.show(err.message, 'error'); return; }
       if (!body.provider) { Toast.show('Pick a provider first', 'warning'); return; }
       try {
         const r = await API.post('/api/localdns/test', body);
@@ -9396,36 +9431,26 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try { d = await API.get('/api/localdns'); } catch (e) { main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
     const st = d.settings || {};
     const det = d.detected || {};
-    const ctx = { providers: d.providers || [] };
+    const ctx = { providers: d.providers || [], hosts: d.hosts || [], previews: d.previews || {} };
     const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
     const servers = d.servers || [];
     const byId = Object.fromEntries(servers.map((x) => [x.id, x]));
     const results = d.results || {};
     const records = d.records || [];
     const count = (id) => records.filter((r) => r.server_id === id).length;
-    const listed = new Set(st.host_ids || []);
     const conflicts = Object.values(results).flatMap((r) => (r.conflicts || []).map((c) => ({ ...c, server: r.server })));
     const addBtn = (id) => `<button type="button" class="btn btn-primary btn-sm lds-add" id="${id}">+ Add Server</button>`;
     main.innerHTML = `
       <div class="card" id="ld-settings-card">
-        <div class="card-header"><div><h3>Sync Settings</h3><p class="muted">CMDdy keeps an A (and optionally AAAA) host override on each DNS server below for every synced hostname, pointing at this address. It only changes or removes records it created.</p></div></div>
+        <div class="card-header"><div><h3>LAN Address</h3><p class="muted">CMDdy keeps an A (and optionally AAAA) host override on each DNS server below for its synced hostnames, pointing at this address. It only changes or removes records it created. Each server picks its own hosts and schedule.</p></div></div>
         <form id="ld-form">
-          ${sectionHtml({ title: 'LAN Address', body: `${det.container && st.ip_mode !== 'manual' ? '<div class="info-banner warn-banner">CMDdy runs in a container, so the detected address is probably the container\'s own. Enter the host\'s LAN address instead.</div>' : ''}
-            <div class="form-row">
-              <div class="form-group"><label for="ld-ipmode">IP Mode${infoHtml('Detected: the address of the network interface CMDdy\'s default route uses, checked on every sync.')}</label>
-                <select id="ld-ipmode">${opt('auto', `Detected (${det.ipv4 || 'none found'})`, st.ip_mode)}${opt('manual', 'Entered', st.ip_mode)}</select></div>
-              <div class="form-group"><label for="ld-ipv4">IPv4 Address</label><input type="text" id="ld-ipv4" class="mono" value="${esc(st.ipv4 || '')}" placeholder="${esc(det.ipv4 || '192.168.1.10')}"></div>
-              <div class="form-group"><label for="ld-ipv6">IPv6 Address${infoHtml('Optional. When set, an AAAA record is kept beside each A record.')}</label><input type="text" id="ld-ipv6" class="mono" value="${esc(st.ipv6 || '')}" placeholder="fd00::10"></div>
-            </div>` })}
-          ${sectionHtml({ title: 'Hosts', info: 'Enabled web hosts only. Wildcards and IP addresses are skipped.', body: `<div class="form-row">
-              <div class="form-group"><label for="ld-hostmode">Host Selection</label>
-                <select id="ld-hostmode">${opt('exclude', 'All Hosts Except Those Ticked', st.host_mode)}${opt('include', 'Only the Hosts Ticked', st.host_mode)}</select></div></div>
-            ${(d.hosts || []).length ? `<div class="check-grid" id="ld-hosts">${d.hosts.map((h) => `<label class="toggle-label"><input type="checkbox" class="ld-host" value="${h.id}" ${checked(listed.has(h.id))}> ${esc(h.name)} <span class="muted small mono">${esc((h.hostnames || '').split(/[\s,]+/).filter(Boolean).slice(0, 2).join(', '))}</span></label>`).join('')}</div>` : emptyHtml('No hosts yet.')}
-            <p class="muted small">Synced now (saved settings): ${badgeList(d.hostnames, { max: 6, empty: '<span class="muted">none</span>' })}${(d.skipped || []).length ? ` · Skipped: ${badgeList(d.skipped, { max: 3, cls: 'badge-muted' })}` : ''}</p>` })}
-          ${sectionHtml({ title: 'Schedule', body: `<div class="form-row">
-              <div class="form-group"><label for="ld-interval">Sync Interval${infoHtml('How often every enabled server is checked and corrected.')}</label>${durField('ld-interval', st.interval_seconds, { zero: 'only by hand and after applying', min: 60, max: 604800, placeholder: '15m' })}</div>
-            </div>
-            <label class="toggle-label"><input type="checkbox" id="ld-onapply" ${checked(st.sync_on_apply)}> Sync After Apply${infoHtml('Sync a few seconds after the Caddy configuration is applied, so new hostnames resolve on the LAN right away.')}</label>` })}
+          ${det.container && st.ip_mode !== 'manual' ? '<div class="info-banner warn-banner">CMDdy runs in a container, so the detected address is probably the container\'s own. Enter the host\'s LAN address instead.</div>' : ''}
+          <div class="form-row">
+            <div class="form-group"><label for="ld-ipmode">IP Mode${infoHtml('Detected: the address of the network interface CMDdy\'s default route uses, checked on every sync.')}</label>
+              <select id="ld-ipmode">${opt('auto', `Detected (${det.ipv4 || 'none found'})`, st.ip_mode)}${opt('manual', 'Entered', st.ip_mode)}</select></div>
+            <div class="form-group"><label for="ld-ipv4">IPv4 Address</label><input type="text" id="ld-ipv4" class="mono" value="${esc(st.ipv4 || '')}" placeholder="${esc(det.ipv4 || '192.168.1.10')}"></div>
+            <div class="form-group"><label for="ld-ipv6">IPv6 Address${infoHtml('Optional. When set, an AAAA record is kept beside each A record.')}</label><input type="text" id="ld-ipv6" class="mono" value="${esc(st.ipv6 || '')}" placeholder="fd00::10"></div>
+          </div>
           <div class="form-actions"><button type="submit" class="btn btn-primary">Save settings</button></div>
         </form>
       </div>
@@ -9433,11 +9458,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="card-header"><div><h3>DNS Servers</h3><p class="muted">Failed syncs send the "${esc(NOTIFY_SHORT.local_dns)}" notification event.</p></div>
           <div class="btn-row">${servers.length ? '<button type="button" class="btn btn-secondary btn-sm" id="ld-sync-all">Sync all now</button>' : ''}${addBtn('lds-add')}</div></div>
         ${servers.length ? `<div class="table-wrap"><table class="ld-table">
-          <thead><tr><th>Name</th><th>Provider</th><th>URL</th><th>Records</th><th>Last Sync</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Provider</th><th>URL</th><th>Hosts</th><th>Records</th><th>Last Sync</th><th>Status</th><th></th></tr></thead>
           <tbody>${servers.map((x, i) => `<tr data-id="${esc(x.id)}">
             <td><strong>${esc(x.name)}</strong>${x.notes ? `<div class="muted small">${esc(x.notes.split('\n')[0])}</div>` : ''}</td>
             <td>${esc(byKey[x.provider] ? byKey[x.provider].label : x.provider)}</td>
             <td class="mono small">${esc(x.url)}</td>
+            <td class="nowrap">${esc(ldHostsText(x))}${x.interval_seconds ? '' : ' <span class="badge badge-muted" title="No sync interval">Manual</span>'}</td>
             <td>${count(x.id)}</td>
             <td class="nowrap small">${x.last_sync ? `${timeHtml(x.last_sync, relTime(x.last_sync))} ${x.last_error ? `<span class="badge badge-danger" title="${esc(x.last_error)}">Failed</span>` : ldResultHtml(results[x.id])}` : '<span class="muted">never</span>'}</td>
             <td>${x.enabled ? '<span class="badge badge-accent">Enabled</span>' : '<span class="badge badge-muted">Disabled</span>'}</td>
@@ -9453,18 +9479,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <tbody>${conflicts.map((c) => `<tr><td class="mono">${esc(c.host)}</td><td>${esc(c.server)}</td><td>${esc(c.type)}</td><td class="mono">${esc(c.value)}</td>
             <td>${c.same ? '<span class="badge badge-muted" title="It already points at CMDdy\'s address">Already Set</span>' : '<span class="badge badge-warning" title="Delete it on the server to let CMDdy manage this hostname">Conflict</span>'}</td></tr>`).join('')}</tbody></table></div>` }) : ''}`;
     bindMenus(main);
-    bindDurInputs(main);
     const form = main.querySelector('#ld-form');
     trackDirty(form);
     form.onsubmit = async (e) => {
       e.preventDefault();
-      let body;
-      try {
-        body = { ip_mode: main.querySelector('#ld-ipmode').value, ipv4: main.querySelector('#ld-ipv4').value.trim(), ipv6: main.querySelector('#ld-ipv6').value.trim(),
-          host_mode: main.querySelector('#ld-hostmode').value, host_ids: [...main.querySelectorAll('.ld-host:checked')].map((x) => Number(x.value)),
-          interval_seconds: readDur(main, 'ld-interval'), sync_on_apply: main.querySelector('#ld-onapply').checked };
-      } catch (err) { Toast.show(err.message, 'error'); return; }
-      try { await API.put('/api/localdns/settings', body); Toast.show('Local DNS settings saved', 'success'); delete form.dataset.dirty; renderLocalDNS(); } catch (err) { Toast.show(err.message, 'error', 7000); }
+      const body = { ip_mode: main.querySelector('#ld-ipmode').value, ipv4: main.querySelector('#ld-ipv4').value.trim(), ipv6: main.querySelector('#ld-ipv6').value.trim() };
+      try { await API.put('/api/localdns/settings', body); Toast.show('LAN address saved', 'success'); delete form.dataset.dirty; renderLocalDNS(); } catch (err) { Toast.show(err.message, 'error', 7000); }
     };
     const reload = () => renderLocalDNS();
     const syncMsg = (list) => {
@@ -9575,8 +9595,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function openDDNSUpdater(ctx, u, done) {
     const isNew = !u;
     const x = u ? JSON.parse(JSON.stringify(u)) : { id: '', name: '', enabled: true, method: 'libdns', dns_provider_id: 0, provider: '', config: {}, zone: '', ttl: 300, lookup_id: '', records: [], notes: '' };
-    const recs = (t) => (x.records || []).filter((r) => r.type === t).map((r) => r.name).join('\n');
-    const recOpts = esc(JSON.stringify({ isFQDN: FQDN_WILD }));
+    const recs = (t) => (x.records || []).filter((r) => r.type === t).map((r) => r.name);
+    const nameItems = (ctx.hostnames || []).map((h) => ({ value: h.name, label: h.name, sub: h.host }));
+    const recPicker = (id, t) => pickerHtml(id, nameItems, recs(t), { placeholder: 'No records', search: 'Search hostnames, or type another and press Enter', noun: 'records', custom: FQDN_WILD });
     const credVal = x.method === 'libdns' && x.dns_provider_id ? `cert:${x.dns_provider_id}` : 'static';
     const ov = openOverlay(isNew ? 'Add Updater' : `Edit Updater: ${esc(x.name)}`, `<form id="ddu-form">
       ${sectionHtml({ title: 'Updater', body: `<div class="form-row">
@@ -9586,9 +9607,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <label class="toggle-label"><input type="checkbox" id="ddu-enabled" ${checked(x.enabled)}> Enabled</label>` })}
       <div id="ddu-conn"></div>
-      ${sectionHtml({ title: 'Records', info: 'Full host names, one per line. CMDdy only writes these records.', body: `<div class="form-row">
-          <div class="form-group"><label for="ddu-a">IPv4 Records${infoHtml('A records.')}</label><textarea id="ddu-a" rows="3" class="mono small" spellcheck="false" data-v="isFQDN" data-v-list="lines" data-v-opts="${recOpts}" data-v-msg='Not a host name: "{item}"'>${esc(recs('A'))}</textarea></div>
-          <div class="form-group"><label for="ddu-aaaa">IPv6 Records${infoHtml('AAAA records.')}</label><textarea id="ddu-aaaa" rows="3" class="mono small" spellcheck="false" data-v="isFQDN" data-v-list="lines" data-v-opts="${recOpts}" data-v-msg='Not a host name: "{item}"'>${esc(recs('AAAA'))}</textarea></div>
+      ${sectionHtml({ title: 'Records', info: 'Pick hostnames of your hosts, or type any other full host name and press Enter. CMDdy only writes these records.', body: `<div class="form-row">
+          <div class="form-group"><label>IPv4 Records${infoHtml('A records.')}</label>${recPicker('ddu-a', 'A')}</div>
+          <div class="form-group"><label>IPv6 Records${infoHtml('AAAA records.')}</label>${recPicker('ddu-aaaa', 'AAAA')}</div>
         </div>
         <div class="form-row">
           <div class="form-group"><label for="ddu-lookup">IP Lookup${infoHtml('Which lookup supplies the address. Default: the lookups in their order (the SSH tunnel\'s server first while the tunnel is enabled).')}</label>
@@ -9600,6 +9621,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="modal-footer"><button type="button" class="btn btn-secondary" id="ddu-test" data-footer-left>Preview</button>
         <button type="button" class="btn btn-secondary" id="ddu-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Add updater' : 'Save updater'}</button></div>
     </form>`, { large: true });
+    bindPicker(ov.el, 'ddu-a');
+    bindPicker(ov.el, 'ddu-aaaa');
     const byKey = Object.fromEntries(ctx.providers.map((p) => [p.id, p]));
     const drafts = {};
     let shown = '';
@@ -9643,13 +9666,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const cred = ov.$('#ddu-cred') ? ov.$('#ddu-cred').value : 'static';
       const config = {};
       ov.$$('#ddu-conn [data-key]').forEach((el) => { config[el.dataset.key] = el.value; });
-      const lines = (id) => ov.$(id).value.split('\n').map((s) => s.trim()).filter(Boolean);
       return { id: x.id, name: ov.$('#ddu-name').value.trim(), enabled: ov.$('#ddu-enabled').checked, method,
         dns_provider_id: method === 'libdns' && cred.startsWith('cert:') ? Number(cred.slice(5)) : 0,
         provider: method === 'libdns' && ov.$('#ddu-provider') ? ov.$('#ddu-provider').value : '',
         config, zone: ov.$('#ddu-zone') ? ov.$('#ddu-zone').value.trim() : '', ttl: Number(ov.$('#ddu-ttl').value) || 300,
         lookup_id: ov.$('#ddu-lookup').value, notes: ov.$('#ddu-notes').value,
-        records: lines('#ddu-a').map((name) => ({ name, type: 'A' })).concat(lines('#ddu-aaaa').map((name) => ({ name, type: 'AAAA' }))) };
+        records: pickerValues(ov.el, 'ddu-a').map((name) => ({ name, type: 'A' })).concat(pickerValues(ov.el, 'ddu-aaaa').map((name) => ({ name, type: 'AAAA' }))) };
     };
     ov.$('#ddu-test').onclick = async () => {
       try {
@@ -9680,7 +9702,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const tun = d.tunnel || {};
     const provName = Object.fromEntries((d.providers || []).map((p) => [p.id, p.name]));
     const certName = Object.fromEntries((d.cert_providers || []).map((c) => [c.id, c.name]));
-    const ctx = { providers: d.providers || [], certs: d.cert_providers || [], methodFields: d.method_fields || {}, lookups };
+    const ctx = { providers: d.providers || [], certs: d.cert_providers || [], methodFields: d.method_fields || {}, lookups, hostnames: d.hostnames || [] };
     const lById = Object.fromEntries(lookups.map((l) => [l.id, l]));
     const uById = Object.fromEntries(updaters.map((u) => [u.id, u]));
     const how = (u) => (u.method === 'libdns' ? (u.dns_provider_id ? `${provName[(d.cert_providers || []).find((c) => c.id === u.dns_provider_id)?.provider] || 'DNS Host'} (Certificates: ${certName[u.dns_provider_id] || '?'})` : provName[u.provider] || u.provider) : DD_METHOD[u.method]);
@@ -11969,6 +11991,97 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     wrap.querySelector('.cp-clear').onclick = () => { boxes.forEach((b) => { b.checked = false; }); refresh(); };
     document.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target)) open(false); });
     refresh();
+  }
+
+  // Searchable multi-select in the country picker's style. items: [{ value, label, sub }].
+  // opts: { placeholder, search, noun, custom: validator.isFQDN options to allow typed entries }.
+  // The selection is kept in a hidden input (#id, comma-joined); read it with pickerValues().
+  function pickerHtml(id, items, selected, opts = {}) {
+    const sel = (selected || []).map(String);
+    const list = items.map((x) => ({ ...x, value: String(x.value) }));
+    sel.filter((v) => !list.some((x) => x.value === v)).forEach((v) => list.push({ value: v, label: v, sub: opts.custom ? 'Custom' : '' }));
+    const item = (x) => `<label class="cp-item" data-code="${esc(x.value)}" data-search="${esc(`${x.label} ${x.sub || ''}`.toLowerCase())}" data-label="${esc(x.label)}">
+        <input type="checkbox" value="${esc(x.value)}" ${checked(sel.includes(x.value))}><span class="cp-name">${esc(x.label)}</span><span class="cp-code mono">${esc(x.sub || '')}</span></label>`;
+    return `<div class="country-picker" id="${id}-picker" data-noun="${esc(opts.noun || 'items')}" data-placeholder="${esc(opts.placeholder || 'Select...')}"${opts.custom ? ` data-custom="${esc(JSON.stringify(opts.custom))}"` : ''}>
+      <input type="hidden" id="${id}" value="${esc(sel.join(','))}">
+      <div class="cp-anchor">
+      <button type="button" class="cp-toggle input-like"><span class="cp-summary"></span><span class="cp-caret">&#9662;</span></button>
+      <div class="cp-panel hidden">
+        <input type="search" class="cp-search" placeholder="${esc(opts.search || 'Search...')}" autocomplete="off" spellcheck="false">
+        <div class="cp-tools"><span class="muted small cp-count"></span><span class="btn-row">${opts.custom ? '<button type="button" class="btn btn-ghost btn-xs cp-add hidden"></button>' : ''}<button type="button" class="btn btn-ghost btn-xs cp-clear">Clear all</button></span></div>
+        <div class="cp-list" role="listbox" aria-multiselectable="true">${list.map(item).join('')}</div>
+        ${list.length || opts.custom ? '' : '<p class="muted small">Nothing to pick yet.</p>'}
+      </div>
+      </div>
+      <div class="cp-chips"></div>
+    </div>`;
+  }
+  const pickerValues = (root, id) => { const el = root.querySelector(`#${id}`); return el && el.value ? el.value.split(',') : []; };
+  function bindPicker(root, id) {
+    const wrap = root.querySelector(`#${id}-picker`);
+    if (!wrap) return;
+    const hidden = wrap.querySelector(`#${id}`);
+    const panel = wrap.querySelector('.cp-panel');
+    const search = wrap.querySelector('.cp-search');
+    const listEl = wrap.querySelector('.cp-list');
+    const addBtn = wrap.querySelector('.cp-add');
+    const custom = wrap.dataset.custom ? JSON.parse(wrap.dataset.custom) : null;
+    const noun = wrap.dataset.noun;
+    const boxes = () => [...wrap.querySelectorAll('.cp-item input')];
+    const labelOf = (v) => { const it = [...wrap.querySelectorAll('.cp-item')].find((x) => x.dataset.code === v); return it ? it.dataset.label : v; };
+    const refresh = (quiet) => {
+      const sel = boxes().filter((b) => b.checked).map((b) => b.value);
+      hidden.value = sel.join(',');
+      if (quiet !== true) hidden.dispatchEvent(new Event('change', { bubbles: true }));
+      wrap.querySelector('.cp-summary').textContent = sel.length === 0 ? wrap.dataset.placeholder
+        : (sel.length <= 3 ? sel.map(labelOf).join(', ') : `${sel.length} ${noun} selected`);
+      wrap.querySelector('.cp-count').textContent = `${sel.length} selected`;
+      wrap.querySelector('.cp-chips').innerHTML = sel.map((v) => `<span class="chip">${esc(labelOf(v))} <button type="button" class="chip-x" data-code="${esc(v)}" aria-label="Remove ${esc(labelOf(v))}">&times;</button></span>`).join('');
+      wrap.querySelectorAll('.chip-x').forEach((x) => {
+        x.onclick = () => { const b = boxes().find((bx) => bx.value === x.dataset.code); if (b) { b.checked = false; refresh(); } };
+      });
+    };
+    // A typed entry that is not in the list can be added when custom entries are allowed.
+    const typed = () => {
+      const q = search.value.trim().toLowerCase().replace(/\.$/, '');
+      if (!custom || !q || boxes().some((b) => b.value === q) || !window.validator.isFQDN(q, custom)) return '';
+      return q;
+    };
+    const filter = () => {
+      const q = search.value.trim().toLowerCase();
+      wrap.querySelectorAll('.cp-item').forEach((it) => { it.classList.toggle('hidden', Boolean(q) && !it.dataset.search.includes(q)); });
+      if (addBtn) { const t = typed(); addBtn.classList.toggle('hidden', !t); addBtn.textContent = t ? `+ Add "${t}"` : ''; }
+    };
+    const add = (v) => {
+      listEl.insertAdjacentHTML('afterbegin', `<label class="cp-item" data-code="${esc(v)}" data-search="${esc(`${v} custom`)}" data-label="${esc(v)}">
+        <input type="checkbox" value="${esc(v)}" checked><span class="cp-name">${esc(v)}</span><span class="cp-code mono">Custom</span></label>`);
+      listEl.querySelector('.cp-item input').onchange = refresh;
+      search.value = '';
+      filter();
+      refresh();
+    };
+    const open = (on) => {
+      panel.classList.toggle('hidden', !on);
+      wrap.classList.toggle('open', on);
+      if (on) search.focus();
+    };
+    wrap.querySelector('.cp-toggle').onclick = () => open(panel.classList.contains('hidden'));
+    search.oninput = filter;
+    search.onkeydown = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); open(false); }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const t = typed();
+        if (t) { add(t); return; }
+        const first = wrap.querySelector('.cp-item:not(.hidden) input');
+        if (first) { first.checked = !first.checked; refresh(); search.select(); }
+      }
+    };
+    if (addBtn) addBtn.onclick = () => { const t = typed(); if (t) add(t); };
+    boxes().forEach((b) => { b.onchange = refresh; });
+    wrap.querySelector('.cp-clear').onclick = () => { boxes().forEach((b) => { b.checked = false; }); refresh(); };
+    document.addEventListener('mousedown', (e) => { if (wrap.isConnected && !wrap.contains(e.target)) open(false); });
+    refresh(true);
   }
 
   // Multi-value fields are edited one entry per line (older comma-separated values are converted).
