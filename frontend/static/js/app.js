@@ -285,7 +285,7 @@
   // Proper Case for headers and labels: every word capitalised except short connecting
   // words, with technical acronyms and brand names kept as they are written.
   const PC_SMALL = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'so', 'yet', 'as', 'at', 'by', 'in', 'of', 'on', 'to', 'up', 'via', 'per', 'vs', 'from', 'with', 'into', 'over', 'than']);
-  const PC_KEEP = ['SSH', 'TLS', 'SSL', 'API', 'IP', 'IPs', 'IPv4', 'IPv6', 'URL', 'URLs', 'URI', 'DNS', 'DNS-01', 'HTTP', 'HTTPS', 'TCP', 'UDP', 'L4', 'WAF', 'JSON', 'YAML', 'PEM', 'CIDR', 'SNI', 'ALPN', 'ACME', 'CA', 'OIDC', 'SAML', 'SSO', 'TOTP', 'LAN', 'ID', 'IdP', 'UI', 'CPU', 'CRS', 'XML', 'HTML', 'HSTS', 'PROXY', 'GeoIP', 'GeoLite2', 'MaxMind', 'SQLite', 'Caddyfile', 'CMDdy', 'CrowdSec', 'Coraza', 'SecLang', 'xcaddy', 'fail2ban', 'caddy-security', 'caddy-l4', 'OpenSSH', 'plink.exe', 'WebSocket', 'Let\'s', 'Go', 'ms', '5xx', '4xx', '2FA', 'HTTP(S)', 'forward_auth', 'nginx'];
+  const PC_KEEP = ['SSH', 'TLS', 'SSL', 'API', 'IP', 'IPs', 'IPv4', 'IPv6', 'TTL', 'DDNS', 'URL', 'URLs', 'URI', 'DNS', 'DNS-01', 'HTTP', 'HTTPS', 'TCP', 'UDP', 'L4', 'WAF', 'JSON', 'YAML', 'PEM', 'CIDR', 'SNI', 'ALPN', 'ACME', 'CA', 'OIDC', 'SAML', 'SSO', 'TOTP', 'LAN', 'ID', 'IdP', 'UI', 'CPU', 'CRS', 'XML', 'HTML', 'HSTS', 'PROXY', 'GeoIP', 'GeoLite2', 'MaxMind', 'SQLite', 'Caddyfile', 'CMDdy', 'CrowdSec', 'Coraza', 'SecLang', 'xcaddy', 'fail2ban', 'caddy-security', 'caddy-l4', 'OpenSSH', 'plink.exe', 'WebSocket', 'Let\'s', 'Go', 'ms', '5xx', '4xx', '2FA', 'HTTP(S)', 'forward_auth', 'nginx'];
   const PC_MAP = new Map(PC_KEEP.map((w) => [w.toLowerCase(), w]));
   const PC_HYPHEN = PC_KEEP.filter((w) => w.includes('-'));
   function toProperCase(s) {
@@ -2616,6 +2616,7 @@
       { k: 'sso', l: 'Single Sign-On', help: 'docs/settings.md#single-sign-on', feat: 'settings', admin: true, src: [{ settings: 'sso' }] },
       { k: 'history', l: 'History & Backup', help: 'docs/settings.md#history--backup', feat: 'settings', src: [{ settings: 'history' }] },
       { k: 'localdns', l: 'Local DNS', help: 'docs/local-dns.md', feat: 'settings', admin: true, src: [{ page: 'localdns' }] },
+      { k: 'ddns', l: 'Dynamic DNS', help: 'docs/ddns.md', feat: 'settings', admin: true, src: [{ page: 'ddns' }] },
     ],
   };
   // Where the old Global Settings tabs moved (keeps bookmarks and in-app links working).
@@ -2648,7 +2649,7 @@
     apply();
     new window.MutationObserver(apply).observe(box, { childList: true });
   }
-  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats(), updates: () => renderUpdates(), localdns: () => renderLocalDNS() };
+  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats(), updates: () => renderUpdates(), localdns: () => renderLocalDNS(), ddns: () => renderDDNS() };
   function renderCategory(cat) {
     const main = document.getElementById('main-content');
     const tabs = categoryTabs(cat);
@@ -9494,6 +9495,316 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     });
   }
 
+  // ========== Dynamic DNS (CMDdy Settings tab) ==========
+  // Public IP lookups (internal/ddns/lookup.go) and DDNS updaters (internal/ddns/updaters.go).
+  const DD_KIND = { http: 'Web Request', tunnel: 'SSH Tunnel End' };
+  const DD_EXTRACT = { auto: 'Auto', regex: 'Regex', json: 'JSON Path' };
+  const DD_METHOD = { libdns: 'DNS Host API', dyndns2: 'DynDNS2', http: 'Custom URL' };
+  const ddField = (f, value) => notifyFieldHtml({ key: f.key, label: toProperCase(f.label), required: !f.optional,
+    type: f.secret && f.key !== 'headers' ? 'password' : (['headers', 'body'].includes(f.key) ? 'textarea' : 'text') }, value);
+  const hdrText = (h) => Object.entries(h || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+  const hdrMap = (t) => Object.fromEntries(String(t || '').split('\n').map((l) => l.split(/:(.*)/s)).filter((p) => p.length > 1 && p[0].trim()).map((p) => [p[0].trim(), p[1].trim()]));
+  function openDDNSLookup(l, done) {
+    const isNew = !l;
+    const x = l ? JSON.parse(JSON.stringify(l)) : { id: '', name: '', kind: 'http', family: 4, url: '', method: 'GET', headers: {}, body: '', extract: 'auto', pattern: '', allow_internal: false, enabled: true, timeout_seconds: 10 };
+    const ov = openOverlay(isNew ? 'Add Lookup' : `Edit Lookup: ${esc(x.name)}`, `<form id="ddl-form">
+      ${sectionHtml({ title: 'Lookup', body: `<div class="form-row">
+          <div class="form-group"><label for="ddl-name">Name</label><input type="text" id="ddl-name" required maxlength="100" value="${esc(x.name)}"></div>
+          <div class="form-group"><label for="ddl-kind">Type${infoHtml('Web Request: CMDdy asks the URL itself. SSH Tunnel End: the tunnel\'s server asks it (curl, wget, python3, python2 or python, whichever it has), so the answer is the public address of the tunnel; without any of them the server\'s own address is used.')}</label>
+            <select id="ddl-kind">${Object.entries(DD_KIND).map(([k, v]) => opt(k, v, x.kind)).join('')}</select></div>
+          <div class="form-group"><label for="ddl-family">IP Version</label><select id="ddl-family">${opt(4, 'IPv4', x.family)}${opt(6, 'IPv6', x.family)}</select></div>
+        </div>
+        <div class="form-group"><label for="ddl-url">URL</label><input type="url" id="ddl-url" class="mono" required value="${esc(x.url)}" placeholder="https://api.ipify.org" autocomplete="off" spellcheck="false"></div>
+        <div class="form-row ddl-web">
+          <div class="form-group"><label for="ddl-method">Method</label><select id="ddl-method">${opt('GET', 'GET', x.method)}${opt('POST', 'POST', x.method)}</select></div>
+          <div class="form-group"><label for="ddl-timeout">Timeout (Seconds)</label><input type="number" id="ddl-timeout" min="1" max="60" step="1" required value="${esc(x.timeout_seconds)}"></div>
+        </div>
+        <div class="form-row ddl-web">
+          <div class="form-group"><label for="ddl-headers">Headers${infoHtml('One per line, e.g. Authorization: Bearer token. Stored encrypted.')}</label><textarea id="ddl-headers" rows="2" class="mono small" spellcheck="false">${esc(hdrText(x.headers))}</textarea></div>
+          <div class="form-group"><label for="ddl-body">Body${infoHtml('Sent with POST.')}</label><textarea id="ddl-body" rows="2" class="mono small" spellcheck="false">${esc(x.body)}</textarea></div>
+        </div>` })}
+      ${sectionHtml({ title: 'Reading the IP', body: `<div class="form-row">
+          <div class="form-group"><label for="ddl-extract">Read IP With${infoHtml('Auto: an answer that is just the IP, a JSON field named ip, query or address, or else the first IP of the right version in the text.')}</label>
+            <select id="ddl-extract">${Object.entries(DD_EXTRACT).map(([k, v]) => opt(k, v, x.extract)).join('')}</select></div>
+          <div class="form-group"><label for="ddl-pattern" id="ddl-pattern-label">Pattern</label><input type="text" id="ddl-pattern" class="mono" value="${esc(x.pattern)}" spellcheck="false" autocomplete="off"></div>
+        </div>
+        <label class="toggle-label"><input type="checkbox" id="ddl-internal" ${checked(x.allow_internal)}> Allow Internal IPs${infoHtml('Off: private, loopback, link-local and carrier-grade NAT (100.64.0.0/10) answers are refused, and the URL may not point at such an address. Turn on for a router status page or a lab network.')}</label>
+        <label class="toggle-label"><input type="checkbox" id="ddl-enabled" ${checked(x.enabled)}> Enabled</label>
+        <div id="ddl-result"></div>` })}
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="ddl-test" data-footer-left>Test lookup</button>
+        <button type="button" class="btn btn-secondary" id="ddl-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Add lookup' : 'Save lookup'}</button></div>
+    </form>`, { large: true });
+    const sync = () => {
+      const web = ov.$('#ddl-kind').value === 'http';
+      ov.$$('.ddl-web').forEach((el) => el.classList.toggle('hidden', !web));
+      const ex = ov.$('#ddl-extract').value;
+      const pat = ov.$('#ddl-pattern');
+      pat.disabled = ex === 'auto';
+      pat.required = ex !== 'auto';
+      pat.placeholder = ex === 'regex' ? 'ip=(\\S+)' : (ex === 'json' ? 'data.ip' : '');
+      ov.$('#ddl-pattern-label').firstChild.nodeValue = ex === 'json' ? 'JSON Path' : (ex === 'regex' ? 'Regex' : 'Pattern');
+    };
+    ov.$('#ddl-kind').onchange = sync;
+    ov.$('#ddl-extract').onchange = sync;
+    sync();
+    ov.$('#ddl-cancel').onclick = () => ov.close();
+    const read = () => ({ id: x.id, name: ov.$('#ddl-name').value.trim(), kind: ov.$('#ddl-kind').value, family: Number(ov.$('#ddl-family').value),
+      url: ov.$('#ddl-url').value.trim(), method: ov.$('#ddl-kind').value === 'http' ? ov.$('#ddl-method').value : 'GET', headers: hdrMap(ov.$('#ddl-headers').value),
+      body: ov.$('#ddl-body').value, extract: ov.$('#ddl-extract').value, pattern: ov.$('#ddl-pattern').value.trim(),
+      allow_internal: ov.$('#ddl-internal').checked, enabled: ov.$('#ddl-enabled').checked, timeout_seconds: Number(ov.$('#ddl-timeout').value) || 10 });
+    ov.$('#ddl-test').onclick = async () => {
+      const box = ov.$('#ddl-result');
+      try {
+        const r = await API.post('/api/ddns/lookups/test', read());
+        box.innerHTML = `<p>${r.error ? `<span class="badge badge-danger">Failed</span> ${esc(r.error)}` : `<span class="badge badge-accent">${esc(r.ip)}</span>`}</p>
+          ${r.raw ? `<details${r.error ? ' open' : ''}><summary class="small">Answer</summary><pre class="mono small">${esc(r.raw)}</pre></details>` : ''}`;
+        Toast.show(r.error ? 'The lookup did not return an IP' : `Lookup returned ${r.ip}`, r.error ? 'warning' : 'success');
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+    ov.$('#ddl-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const body = read();
+        const saved = isNew ? await API.post('/api/ddns/lookups', body) : await API.put(`/api/ddns/lookups/${encodeURIComponent(x.id)}`, body);
+        Toast.show(`Lookup "${saved.name}" saved`, 'success');
+        ov.close();
+        done();
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+  }
+  function openDDNSUpdater(ctx, u, done) {
+    const isNew = !u;
+    const x = u ? JSON.parse(JSON.stringify(u)) : { id: '', name: '', enabled: true, method: 'libdns', dns_provider_id: 0, provider: '', config: {}, zone: '', ttl: 300, lookup_id: '', records: [], notes: '' };
+    const recs = (t) => (x.records || []).filter((r) => r.type === t).map((r) => r.name).join('\n');
+    const recOpts = esc(JSON.stringify({ isFQDN: FQDN_WILD }));
+    const credVal = x.method === 'libdns' && x.dns_provider_id ? `cert:${x.dns_provider_id}` : 'static';
+    const ov = openOverlay(isNew ? 'Add Updater' : `Edit Updater: ${esc(x.name)}`, `<form id="ddu-form">
+      ${sectionHtml({ title: 'Updater', body: `<div class="form-row">
+          <div class="form-group"><label for="ddu-name">Name</label><input type="text" id="ddu-name" required maxlength="100" value="${esc(x.name)}"></div>
+          <div class="form-group"><label for="ddu-method">Method${infoHtml('DNS Host API: the DNS host\'s own API, through the libdns libraries. DynDNS2: the /nic/update protocol (No-IP, Dynu and many others). Custom URL: any web request, with {ip}, {ip4}, {ip6}, {hostname} and {type} filled in.')}</label>
+            <select id="ddu-method">${Object.entries(DD_METHOD).map(([k, v]) => opt(k, v, x.method)).join('')}</select></div>
+        </div>
+        <label class="toggle-label"><input type="checkbox" id="ddu-enabled" ${checked(x.enabled)}> Enabled</label>` })}
+      <div id="ddu-conn"></div>
+      ${sectionHtml({ title: 'Records', info: 'Full host names, one per line. CMDdy only writes these records.', body: `<div class="form-row">
+          <div class="form-group"><label for="ddu-a">IPv4 Records${infoHtml('A records.')}</label><textarea id="ddu-a" rows="3" class="mono small" spellcheck="false" data-v="isFQDN" data-v-list="lines" data-v-opts="${recOpts}" data-v-msg='Not a host name: "{item}"'>${esc(recs('A'))}</textarea></div>
+          <div class="form-group"><label for="ddu-aaaa">IPv6 Records${infoHtml('AAAA records.')}</label><textarea id="ddu-aaaa" rows="3" class="mono small" spellcheck="false" data-v="isFQDN" data-v-list="lines" data-v-opts="${recOpts}" data-v-msg='Not a host name: "{item}"'>${esc(recs('AAAA'))}</textarea></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label for="ddu-lookup">IP Lookup${infoHtml('Which lookup supplies the address. Default: the lookups in their order (the SSH tunnel\'s server first while the tunnel is enabled).')}</label>
+            <select id="ddu-lookup" data-search>${opt('', 'Lookups in Order', x.lookup_id)}${ctx.lookups.map((l) => opt(l.id, `${l.name} (IPv${l.family})`, x.lookup_id)).join('')}</select></div>
+          <div class="form-group ddu-ttl"><label for="ddu-ttl">TTL (Seconds)</label><input type="number" id="ddu-ttl" min="60" max="86400" step="1" required value="${esc(x.ttl)}"></div>
+        </div>` })}
+      ${sectionHtml({ title: 'Notes', body: `<div class="form-group"><label for="ddu-notes">Notes</label><textarea id="ddu-notes" rows="2" maxlength="4000">${esc(x.notes || '')}</textarea></div>` })}
+      <div id="ddu-preview"></div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="ddu-test" data-footer-left>Preview</button>
+        <button type="button" class="btn btn-secondary" id="ddu-cancel">Cancel</button><button type="submit" class="btn btn-primary">${isNew ? 'Add updater' : 'Save updater'}</button></div>
+    </form>`, { large: true });
+    const byKey = Object.fromEntries(ctx.providers.map((p) => [p.id, p]));
+    const drafts = {};
+    let shown = '';
+    const draftKey = () => `${ov.$('#ddu-method').value}/${ov.$('#ddu-provider') ? ov.$('#ddu-provider').value : ''}`;
+    const renderConn = () => {
+      if (shown) { drafts[shown] = {}; ov.$$('#ddu-conn [data-key]').forEach((el) => { drafts[shown][el.dataset.key] = el.value; }); }
+      const method = ov.$('#ddu-method').value;
+      const cred = ov.$('#ddu-cred') ? ov.$('#ddu-cred').value : credVal;
+      const prov = ov.$('#ddu-provider') ? ov.$('#ddu-provider').value : x.provider;
+      const zone = ov.$('#ddu-zone') ? ov.$('#ddu-zone').value : x.zone;
+      const saved = (key) => (method === x.method && (method !== 'libdns' || key === `${method}/${x.provider}`) ? x.config : {});
+      let body = '';
+      if (method === 'libdns') {
+        body = `<div class="form-row">
+          <div class="form-group"><label for="ddu-cred">Credentials${infoHtml('Reuse a DNS provider set up under Certificates (DNS-01), or enter credentials for this updater only.')}</label>
+            <select id="ddu-cred" data-search>${ctx.certs.map((c) => opt(`cert:${c.id}`, `Certificates: ${c.name}`, cred)).join('')}${opt('static', 'Enter Credentials', cred)}</select></div>
+          <div class="form-group"><label for="ddu-zone">Zone${infoHtml('The domain the records are in, e.g. example.com.')}</label><input type="text" id="ddu-zone" class="mono" required value="${esc(zone)}" placeholder="example.com" data-v="isFQDN" spellcheck="false"></div>
+        </div>`;
+        if (cred === 'static') {
+          body += `<div class="form-group"><label for="ddu-provider">DNS Host</label><select id="ddu-provider" data-search required><option value="">Pick a DNS host...</option>${ctx.providers.map((p) => opt(p.id, p.name, prov)).join('')}</select></div>`;
+          const p = byKey[prov];
+          const key = `libdns/${prov}`;
+          const cfg = drafts[key] || saved(key);
+          if (p) body += `<div class="nc-fields-grid">${p.fields.map((f) => ddField(f, cfg[f.key] ?? '')).join('')}</div>`;
+        }
+      } else {
+        const cfg = drafts[`${method}/`] || saved(`${method}/`);
+        body = `<div class="nc-fields-grid">${(ctx.methodFields[method] || []).map((f) => ddField(f, cfg[f.key] ?? (f.key === 'method' ? 'GET' : ''))).join('')}</div>`;
+        if (method === 'dyndns2') body += '<p class="muted small">Server URL blank: No-IP (https://dynupdate.no-ip.com).</p>';
+      }
+      ov.$('#ddu-conn').innerHTML = sectionHtml({ title: 'Connection', body });
+      ov.$('.ddu-ttl').classList.toggle('hidden', method !== 'libdns');
+      shown = draftKey();
+      ['#ddu-cred', '#ddu-provider'].forEach((s) => { const el = ov.$(s); if (el) el.onchange = renderConn; });
+    };
+    ov.$('#ddu-method').onchange = renderConn;
+    renderConn();
+    ov.$('#ddu-cancel').onclick = () => ov.close();
+    const read = () => {
+      const method = ov.$('#ddu-method').value;
+      const cred = ov.$('#ddu-cred') ? ov.$('#ddu-cred').value : 'static';
+      const config = {};
+      ov.$$('#ddu-conn [data-key]').forEach((el) => { config[el.dataset.key] = el.value; });
+      const lines = (id) => ov.$(id).value.split('\n').map((s) => s.trim()).filter(Boolean);
+      return { id: x.id, name: ov.$('#ddu-name').value.trim(), enabled: ov.$('#ddu-enabled').checked, method,
+        dns_provider_id: method === 'libdns' && cred.startsWith('cert:') ? Number(cred.slice(5)) : 0,
+        provider: method === 'libdns' && ov.$('#ddu-provider') ? ov.$('#ddu-provider').value : '',
+        config, zone: ov.$('#ddu-zone') ? ov.$('#ddu-zone').value.trim() : '', ttl: Number(ov.$('#ddu-ttl').value) || 300,
+        lookup_id: ov.$('#ddu-lookup').value, notes: ov.$('#ddu-notes').value,
+        records: lines('#ddu-a').map((name) => ({ name, type: 'A' })).concat(lines('#ddu-aaaa').map((name) => ({ name, type: 'AAAA' }))) };
+    };
+    ov.$('#ddu-test').onclick = async () => {
+      try {
+        const r = await API.post('/api/ddns/updaters/preview', read());
+        ov.$('#ddu-preview').innerHTML = sectionHtml({ title: 'Records It Sets', body: `<pre class="mono small">${esc((r.records || []).join('\n'))}</pre>` });
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+    ov.$('#ddu-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const body = read();
+        const saved = isNew ? await API.post('/api/ddns/updaters', body) : await API.put(`/api/ddns/updaters/${encodeURIComponent(x.id)}`, body);
+        Toast.show(`Updater "${saved.name}" saved`, 'success');
+        ov.close();
+        done();
+      } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+  }
+  async function renderDDNS() {
+    const main = pageRoot('ddns');
+    main.innerHTML = `<div class="card">${skeletonHtml('form', 4)}</div>`;
+    let d;
+    try { d = await API.get('/api/ddns'); } catch (e) { main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    const st = d.settings || {};
+    const lookups = d.lookups || [];
+    const updaters = d.updaters || [];
+    const lres = d.lookup_results || {};
+    const tun = d.tunnel || {};
+    const provName = Object.fromEntries((d.providers || []).map((p) => [p.id, p.name]));
+    const certName = Object.fromEntries((d.cert_providers || []).map((c) => [c.id, c.name]));
+    const ctx = { providers: d.providers || [], certs: d.cert_providers || [], methodFields: d.method_fields || {}, lookups };
+    const lById = Object.fromEntries(lookups.map((l) => [l.id, l]));
+    const uById = Object.fromEntries(updaters.map((u) => [u.id, u]));
+    const how = (u) => (u.method === 'libdns' ? (u.dns_provider_id ? `${provName[(d.cert_providers || []).find((c) => c.id === u.dns_provider_id)?.provider] || 'DNS Host'} (Certificates: ${certName[u.dns_provider_id] || '?'})` : provName[u.provider] || u.provider) : DD_METHOD[u.method]);
+    const addL = (id) => `<button type="button" class="btn btn-primary btn-sm ddl-add" id="${id}">+ Add Lookup</button>`;
+    const addU = (id) => `<button type="button" class="btn btn-primary btn-sm ddu-add" id="${id}">+ Add Updater</button>`;
+    main.innerHTML = `
+      <div class="card" id="dd-status-card">
+        <div class="card-header"><div><h3>Public IP</h3><p class="muted">${tun.enabled ? `The SSH tunnel is enabled, so its server is asked first (${tun.connected ? 'connected' : 'not connected right now'}).` : 'Found with the lookups below, in their order.'}</p></div>
+          <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="dd-check">Check IP now</button><button type="button" class="btn btn-primary btn-sm" id="dd-update-all">Update all now</button></div></div>
+        <div class="form-row">
+          <div><div class="muted small">IPv4</div><div class="mono">${d.ipv4 ? `${esc(d.ipv4)} ${copyHtml(d.ipv4)}` : '–'}</div></div>
+          <div><div class="muted small">IPv6</div><div class="mono">${d.ipv6 ? `${esc(d.ipv6)} ${copyHtml(d.ipv6)}` : '–'}</div></div>
+        </div>
+        <form id="dd-form">
+          ${sectionHtml({ title: 'Schedule', body: `<div class="form-row">
+              <div class="form-group"><label for="dd-interval">Check Interval${infoHtml('How often the public IP is looked up. Records are only sent when it changed.')}</label>${durField('dd-interval', st.interval_seconds, { zero: 'only by hand', min: 60, max: 86400, placeholder: '5m' })}</div>
+              <div class="form-group"><label for="dd-drift">Re-Send Every (Hours)${infoHtml('Send every record again this often, in case it was changed at the DNS host. 0 = never.')}</label><input type="number" id="dd-drift" min="0" max="720" step="1" required value="${esc(st.drift_hours)}"></div>
+              <div class="form-group"><label for="dd-hist">Keep IP History (Days)</label><input type="number" id="dd-hist" min="1" max="3650" step="1" required value="${esc(st.history_days)}"></div>
+            </div>
+            <label class="toggle-label"><input type="checkbox" id="dd-cross" ${checked(st.cross_check)}> Cross-Check${infoHtml('Two lookups must return the same IP before records are updated.')}</label>` })}
+          <div class="form-actions"><button type="submit" class="btn btn-primary">Save settings</button></div>
+        </form>
+      </div>
+      <div class="card" id="dd-lookups-card">
+        <div class="card-header"><div><h3>IP Lookup Providers</h3><p class="muted">Tried top to bottom per IP version; the first good answer wins. SSH Tunnel End lookups are used only while the tunnel is enabled, and then first.</p></div>${addL('ddl-add')}</div>
+        ${lookups.length ? `<div class="table-wrap"><table class="dd-lookups" data-nofilter>
+          <thead><tr><th>Name</th><th>Type</th><th>IP Version</th><th>URL</th><th>Last Answer</th><th>Status</th><th></th></tr></thead>
+          <tbody>${lookups.map((l, i) => { const r = lres[l.id]; return `<tr data-id="${esc(l.id)}">
+            <td><strong>${esc(l.name)}</strong>${l.allow_internal ? ' <span class="badge badge-muted">Internal IPs</span>' : ''}</td><td>${esc(DD_KIND[l.kind] || l.kind)}</td><td>IPv${l.family}</td>
+            <td class="mono small">${esc(l.url)}</td>
+            <td class="nowrap small">${r ? (r.error ? `<span class="badge badge-danger" title="${esc(r.error)}">Failed</span>` : `<span class="mono">${esc(r.ip)}</span>`) : '<span class="muted">–</span>'}</td>
+            <td>${l.enabled ? '<span class="badge badge-accent">Enabled</span>' : '<span class="badge badge-muted">Disabled</span>'}</td>
+            <td class="nowrap row-actions"><button type="button" class="btn btn-secondary btn-sm ddl-test">Test</button><button type="button" class="btn btn-secondary btn-sm ddl-edit">Edit</button>
+              ${menuHtml(`ddl-menu-${i}`, [i > 0 ? { cls: 'ddl-up', label: 'Move Up' } : null, i < lookups.length - 1 ? { cls: 'ddl-down', label: 'Move Down' } : null, { cls: 'ddl-toggle', label: l.enabled ? 'Disable' : 'Enable' }, { cls: 'ddl-del', label: 'Delete', danger: true }])}</td>
+          </tr>`; }).join('')}</tbody></table></div>` : emptyHtml('No IP lookups: add one so CMDdy can find its public IP.', addL('ddl-add2'))}
+      </div>
+      <div class="card" id="dd-updaters-card">
+        <div class="card-header"><div><h3>DDNS Updaters</h3><p class="muted">IP changes send the "${esc(NOTIFY_SHORT.ip_changed)}" notification event; failed updates send "${esc(NOTIFY_SHORT.ddns_failed)}".</p></div>${addU('ddu-add')}</div>
+        ${updaters.length ? `<div class="table-wrap"><table class="dd-updaters">
+          <thead><tr><th>Name</th><th>Method</th><th>Records</th><th>Last Update</th><th>Status</th><th></th></tr></thead>
+          <tbody>${updaters.map((u, i) => `<tr data-id="${esc(u.id)}">
+            <td><strong>${esc(u.name)}</strong>${u.notes ? `<div class="muted small">${esc(u.notes.split('\n')[0])}</div>` : ''}</td>
+            <td>${esc(how(u))}</td>
+            <td>${badgeList((u.records || []).map((r) => `${r.name} ${r.type}`), { max: 3 })}</td>
+            <td class="nowrap small">${u.last_update ? `${timeHtml(u.last_update, relTime(u.last_update))} <span class="mono">${esc([u.last_ipv4, u.last_ipv6].filter(Boolean).join(', '))}</span>` : '<span class="muted">never</span>'}${u.last_error ? ` <span class="badge badge-danger" title="${esc(u.last_error)}">Failed</span>` : ''}</td>
+            <td>${u.enabled ? '<span class="badge badge-accent">Enabled</span>' : '<span class="badge badge-muted">Disabled</span>'}</td>
+            <td class="nowrap row-actions"><button type="button" class="btn btn-secondary btn-sm ddu-run">Update now</button><button type="button" class="btn btn-secondary btn-sm ddu-edit">Edit</button>
+              ${menuHtml(`ddu-menu-${i}`, [{ cls: 'ddu-toggle', label: u.enabled ? 'Disable' : 'Enable' }, { cls: 'ddu-del', label: 'Delete', danger: true }])}</td>
+          </tr>`).join('')}</tbody></table></div>` : emptyHtml('No DDNS updaters yet: add one to keep DNS records pointing at your public IP.', addU('ddu-add2'))}
+      </div>
+      ${foldCardHtml({ id: 'dd-history-card', title: 'Recent IP Changes', body: (d.history || []).length ? `<div class="table-wrap"><table data-nofilter>
+          <thead><tr><th>Time</th><th>IP Version</th><th>Old</th><th>New</th><th>Source</th></tr></thead>
+          <tbody>${d.history.map((h) => `<tr><td class="nowrap small">${timeHtml(h.time, formatTime(h.time))}</td><td>IPv${h.family}</td><td class="mono">${esc(h.old || '–')}</td><td class="mono">${esc(h.new)}</td><td>${esc(h.source)}</td></tr>`).join('')}</tbody></table></div>` : emptyHtml('No IP seen yet.') })}`;
+    bindMenus(main);
+    bindDurInputs(main);
+    const reload = () => renderDDNS();
+    const form = main.querySelector('#dd-form');
+    trackDirty(form);
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      let body;
+      try {
+        body = { interval_seconds: readDur(main, 'dd-interval'), drift_hours: Number(main.querySelector('#dd-drift').value),
+          history_days: Number(main.querySelector('#dd-hist').value), cross_check: main.querySelector('#dd-cross').checked };
+      } catch (err) { Toast.show(err.message, 'error'); return; }
+      try { await API.put('/api/ddns/settings', body); Toast.show('Dynamic DNS settings saved', 'success'); delete form.dataset.dirty; reload(); } catch (err) { Toast.show(err.message, 'error', 7000); }
+    };
+    const runMsg = (list) => {
+      const bad = (list || []).filter((r) => r.error);
+      if (bad.length) Toast.show(`${bad[0].name}: ${bad[0].error}`, 'error', 8000);
+      else Toast.show(list && list.length ? `Updated ${list.length} updater${list.length === 1 ? '' : 's'}` : 'Nothing to update', 'success');
+    };
+    main.querySelector('#dd-check').onclick = async () => {
+      try {
+        const r = await API.post('/api/ddns/check', {});
+        if ((r.errors || []).length) Toast.show(r.errors.join('\n'), 'warning', 8000);
+        else Toast.show(`Public IP: ${[r.ipv4, r.ipv6].filter(Boolean).join(', ') || 'none'}`, 'success');
+      } catch (err) { Toast.show(err.message, 'error'); }
+      reload();
+    };
+    main.querySelector('#dd-update-all').onclick = async () => { try { runMsg((await API.post('/api/ddns/update', {})).results); } catch (err) { Toast.show(err.message, 'error'); } reload(); };
+    main.querySelectorAll('.ddl-add').forEach((b) => { b.onclick = () => openDDNSLookup(null, reload); });
+    main.querySelectorAll('.ddu-add').forEach((b) => { b.onclick = () => openDDNSUpdater(ctx, null, reload); });
+    const order = lookups.map((l) => l.id);
+    const move = async (id, by) => {
+      const i = order.indexOf(id);
+      const j = i + by;
+      if (j < 0 || j >= order.length) return;
+      [order[i], order[j]] = [order[j], order[i]];
+      try { await API.post('/api/ddns/lookups/order', { ids: order }); Toast.show('Lookup order saved', 'success'); } catch (err) { Toast.show(err.message, 'error'); }
+      reload();
+    };
+    main.querySelectorAll('.dd-lookups tbody tr').forEach((tr) => {
+      const l = lById[tr.dataset.id];
+      const on = (sel, fn) => { const el = tr.querySelector(sel); if (el) el.onclick = fn; };
+      on('.ddl-edit', () => openDDNSLookup(l, reload));
+      on('.ddl-test', async () => {
+        try { const r = await API.post('/api/ddns/lookups/test', l); Toast.show(r.error ? `${l.name}: ${r.error}` : `${l.name}: ${r.ip}`, r.error ? 'warning' : 'success', 7000); } catch (err) { Toast.show(err.message, 'error', 7000); }
+      });
+      on('.ddl-up', () => move(l.id, -1));
+      on('.ddl-down', () => move(l.id, 1));
+      on('.ddl-toggle', async () => {
+        try { await API.put(`/api/ddns/lookups/${encodeURIComponent(l.id)}`, { ...l, enabled: !l.enabled }); Toast.show(`Lookup "${l.name}" ${l.enabled ? 'disabled' : 'enabled'}`, 'success'); reload(); } catch (err) { Toast.show(err.message, 'error'); }
+      });
+      on('.ddl-del', async () => {
+        if (!await confirmAction('Delete this IP lookup?', { target: l.name })) return;
+        try { await API.del(`/api/ddns/lookups/${encodeURIComponent(l.id)}`); Toast.show(`Lookup "${l.name}" deleted`, 'success'); reload(); } catch (err) { Toast.show(err.message, 'error'); }
+      });
+    });
+    main.querySelectorAll('.dd-updaters tbody tr').forEach((tr) => {
+      const u = uById[tr.dataset.id];
+      const on = (sel, fn) => { const el = tr.querySelector(sel); if (el) el.onclick = fn; };
+      on('.ddu-edit', () => openDDNSUpdater(ctx, u, reload));
+      on('.ddu-run', async () => { try { runMsg((await API.post('/api/ddns/update', { id: u.id })).results); } catch (err) { Toast.show(err.message, 'error'); } reload(); });
+      on('.ddu-toggle', async () => {
+        try { await API.put(`/api/ddns/updaters/${encodeURIComponent(u.id)}`, { ...u, enabled: !u.enabled }); Toast.show(`Updater "${u.name}" ${u.enabled ? 'disabled' : 'enabled'}`, 'success'); reload(); } catch (err) { Toast.show(err.message, 'error'); }
+      });
+      on('.ddu-del', async () => {
+        if (!await confirmAction('Delete this DDNS updater? Its records stay at the DNS host.', { target: u.name })) return;
+        try { await API.del(`/api/ddns/updaters/${encodeURIComponent(u.id)}`); Toast.show(`Updater "${u.name}" deleted`, 'success'); reload(); } catch (err) { Toast.show(err.message, 'error'); }
+      });
+    });
+  }
+
   // ========== Notifications (Monitoring & Alerts tab) ==========
   const NOTIFY_LABELS = {
     backend_down: 'A backend goes down', backend_up: 'A backend comes back up',
@@ -9503,11 +9814,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     error_spike: 'A host suddenly returns many server errors (5xx)', maintenance: 'A host goes into or out of maintenance',
     update_available: 'A new CMDdy release is available (Settings > Updates)',
     local_dns: 'A Local DNS server sync fails (CMDdy Settings > Local DNS)',
+    ip_changed: 'The public IP changes (CMDdy Settings > Dynamic DNS)', ddns_failed: 'A DDNS update fails',
   };
   const NOTIFY_SHORT = {
     backend_down: 'Backend Down', backend_up: 'Backend Up', auth_down: 'Sign-In Down', auth_up: 'Sign-In Up', cert_expiry: 'Certificate Expiry',
     new_ban: 'New Bans', caddy_crash: 'Caddy Crash', apply_failed: 'Apply Failed', caddyfile_changed: 'Caddyfile Changed', tunnel: 'SSH Tunnel',
-    error_spike: '5xx Spike', maintenance: 'Maintenance', update_available: 'Update Available', local_dns: 'Local DNS', test: 'Test',
+    error_spike: '5xx Spike', maintenance: 'Maintenance', update_available: 'Update Available', local_dns: 'Local DNS', ip_changed: 'IP Changed', ddns_failed: 'DDNS Failed', test: 'Test',
   };
   const NOTIFY_COLOURS = { '': 'None', accent: 'Accent', info: 'Info', warning: 'Warning', danger: 'Danger', pending: 'Pending', muted: 'Muted' };
   const URL_OPTS = esc(JSON.stringify({ isURL: { require_tld: false, require_protocol: true, protocols: ['http', 'https'] } }));
