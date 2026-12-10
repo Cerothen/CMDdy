@@ -33,18 +33,30 @@ a self-signed certificate. Credentials are stored encrypted with `secret.key`.
   hostname that no zone holds gets a primary zone named exactly after it, so the rest of its domain still
   resolves normally. CMDdy deletes such a zone again once it holds only its SOA and NS records.
 
-## Sync settings
+## LAN address
 
-- **IP mode:** *Detected* uses the address of the interface CMDdy's default route goes through, checked on every
-  sync. In a container that is usually the container's own address: choose *Entered* and type the host's LAN
-  address. **IPv6 address** is optional.
-- **Address override** (per server): addresses for one server, for example one that serves another VLAN.
-- **Host selection:** *All Hosts Except Those Ticked* (default) or *Only the Hosts Ticked*. Only enabled web
-  hosts count. Wildcards (`*.example.com`), IP addresses and `localhost` are skipped.
-- **Sync interval:** how often every enabled server is checked and corrected (default 15 minutes; 0 = only
-  by hand and after applying). A sync puts back records deleted on the server and moves them when the address
-  changes.
-- **Sync after apply:** sync a few seconds after the Caddy configuration is applied.
+**IP mode:** *Detected* uses the address of the interface CMDdy's default route goes through, checked on every
+sync. In a container that is usually the container's own address: choose *Entered* and type the host's LAN
+address. **IPv6 address** is optional. These addresses are shared by every server.
+
+## Server settings
+
+Each server's dialog has these tabs:
+
+- **Connection:** provider, URL and sign-in, plus an **Address Override** for this server only (for example one
+  that serves another VLAN).
+- **Hosts:** *All Hosts Except Those Picked* (default) or *Only the Hosts Picked*. Pick hosts from a searchable
+  list (type part of a host's name or hostname; Enter picks the first match). Only enabled web hosts count.
+  Wildcards (`*.example.com`), IP addresses and `localhost` are skipped. The tab lists the hostnames the server
+  syncs now.
+- **Schedule:** **Sync interval** is how often this server is checked and corrected (default 15 minutes; 0 =
+  only by hand and after applying). A sync puts back records deleted on the server and moves them when the
+  address changes. **Sync after apply** syncs it a few seconds after the Caddy configuration is applied.
+- **Notes.**
+
+The server list shows each server's host selection (*All*, *All but N*, *Only N*), and *Manual* when it has no
+interval. Before v14 of the database, host selection and the schedule were shared; upgrading copies them onto
+every existing server.
 
 **Sync now** syncs one server (even a disabled one), **Sync all now** every enabled server. When you delete
 a server, CMDdy asks whether to remove the records it created there first.
@@ -54,6 +66,7 @@ receive it by default.
 
 ## API
 
-`GET /api/localdns`, `PUT /api/localdns/settings`, `POST /api/localdns/servers`, `PUT|DELETE /api/localdns/servers/{id}`
+`GET /api/localdns`, `PUT /api/localdns/settings` (LAN address), `POST /api/localdns/servers` (with `host_mode`,
+`host_ids`, `interval_seconds` and `sync_on_apply`), `PUT|DELETE /api/localdns/servers/{id}`
 (`?purge=1` removes CMDdy's records first), `POST /api/localdns/test` and `POST /api/localdns/sync` (`{id}` for one
 server). See `/api/openapi.json`.

@@ -39,6 +39,8 @@ CMDdy comes with ipify, icanhazip and Cloudflare's trace page (IPv6 ones start d
 ## DDNS updaters
 
 Each updater keeps a list of full host names up to date: **IPv4 records** (A) and **IPv6 records** (AAAA).
+Pick them from your hosts' hostnames in a searchable list, or type any other host name (wildcards allowed) and
+press Enter or **+ Add**.
 CMDdy only writes those records and never deletes any; deleting an updater leaves its records at the DNS host.
 
 | Method | Credentials | Notes |

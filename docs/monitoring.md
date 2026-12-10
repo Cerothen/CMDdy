@@ -20,8 +20,12 @@ Besides the Caddy cards there are glance widgets in several styles:
 | Request outcomes, Backend health | donuts of the last 24 hours' requests and of health-checked backends |
 | Top sites, Certificates | bar chart by requests, segmented valid / expiring / expired meter |
 | Requests per second, Average latency, Server time, Caddy uptime | big numbers with sparklines |
+| Local DNS servers (admins) | records kept, last sync and failures per server |
+| Public IP, DDNS updaters, Public IP changes (admins) | current public IPv4/IPv6, each updater's last update, recent IP changes |
+| Recent notifications, Notifications (24 H) (admins) | the last notifications sent and failures, sent and failed counts for the last day |
 
-Host statistics come from `/api/dashboard/system`. CPU, memory, load, disks, network and uptime are read
+Host statistics come from `/api/dashboard/system`; the Local DNS, Dynamic DNS and notification widgets from
+`/api/dashboard/integrations` (admin only, read every 30 seconds while one is shown). CPU, memory, load, disks, network and uptime are read
 on Linux; Windows has all but load and network; FreeBSD (OPNsense) has CPU, memory, load and disks; macOS has
 load, total memory and disks.
 

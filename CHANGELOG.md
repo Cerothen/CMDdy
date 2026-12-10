@@ -6,7 +6,12 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+- Dashboard widgets for Local DNS servers, the public IP, DDNS updaters, public IP changes and recent notifications (admins only).
+- Dynamic DNS records are picked from your hosts' hostnames in a searchable list, and any other host name can be typed in.
+
 ### Changed
+- Local DNS host selection and sync schedule are set per server, on new Hosts and Schedule tabs of the server dialog; existing servers keep the old shared values (database schema v14). Hosts are picked from a searchable list instead of a wall of checkboxes.
 - README and docs screenshots retaken, each in a different theme, with new shots of Local DNS, Dynamic DNS and Error Pages.
 
 ## [2026.12.10.2216] - 2026-12-10
