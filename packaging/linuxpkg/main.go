@@ -5,7 +5,7 @@
 //
 //	go run -C packaging/linuxpkg . -root ../.. -bin dist/cmddy-linux-amd64 -arch amd64 \
 //	    -version 2026.11.30 -packager rpm -out dist/
-//	go run -C packaging/linuxpkg . -root ../.. -bin dist/cmddy-linux-mipsle -openwrt mipsel \
+//	go run -C packaging/linuxpkg . -root ../.. -bin dist/cmddy-linux-arm -openwrt armv7 \
 //	    -version 2026.11.30 -packager ipk -out dist/
 package main
 
@@ -40,13 +40,11 @@ func main() {
 }
 
 // openwrtCPUs maps the CPU families of the OpenWrt packages to the DISTRIB_ARCH patterns
-// (/etc/openwrt_release) their preinst script accepts. ARMv7 needs a VFP unit (GOARM=7);
-// MIPS executables use software floating point (GOMIPS=softfloat).
+// (/etc/openwrt_release) their preinst script accepts. ARMv7 needs a VFP unit (GOARM=7).
+// There is no MIPS package: modernc.org/sqlite doesn't support linux/mips or mipsle.
 var openwrtCPUs = map[string]string{
 	"aarch64": "aarch64_*",
 	"armv7":   "arm_cortex-a*",
-	"mips":    "mips_*",
-	"mipsel":  "mipsel_*",
 	"x86_64":  "x86_64",
 }
 

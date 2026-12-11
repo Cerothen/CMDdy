@@ -17,15 +17,15 @@ func TestFillScript(t *testing.T) {
 	if err := os.Mkdir(out, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dst, err := fillScript(src, out, "mipsel")
+	dst, err := fillScript(src, out, "armv7")
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(dst)
-	if got := string(b); got != "match='mipsel_*' # mipsel $1" {
+	if got := string(b); got != "match='arm_cortex-a*' # armv7 $1" {
 		t.Errorf("filled script = %q", got)
 	}
-	if p, err := fillScript("", out, "mipsel"); p != "" || err != nil {
+	if p, err := fillScript("", out, "armv7"); p != "" || err != nil {
 		t.Errorf("empty path = %q, %v", p, err)
 	}
 }
@@ -41,7 +41,7 @@ func TestRunRejectsBadOpenWrtTarget(t *testing.T) {
 
 // Every CPU family's pattern must match a real DISTRIB_ARCH of that family and no other.
 func TestOpenWrtPatterns(t *testing.T) {
-	want := map[string]string{"aarch64": "aarch64_cortex-a53", "armv7": "arm_cortex-a7_neon-vfpv4", "mips": "mips_24kc", "mipsel": "mipsel_24kc", "x86_64": "x86_64"}
+	want := map[string]string{"aarch64": "aarch64_cortex-a53", "armv7": "arm_cortex-a7_neon-vfpv4", "x86_64": "x86_64"}
 	for cpu, arch := range want {
 		for other, pat := range openwrtCPUs {
 			ok, err := filepath.Match(pat, arch)
@@ -50,6 +50,14 @@ func TestOpenWrtPatterns(t *testing.T) {
 			}
 			if ok != (cpu == other) {
 				t.Errorf("pattern %q (%s) on %s = %v", pat, other, arch, ok)
+			}
+		}
+	}
+	// MIPS routers get no package (modernc.org/sqlite doesn't support MIPS).
+	for _, arch := range []string{"mips_24kc", "mipsel_24kc"} {
+		for cpu, pat := range openwrtCPUs {
+			if ok, _ := filepath.Match(pat, arch); ok {
+				t.Errorf("pattern %q (%s) matches %s", pat, cpu, arch)
 			}
 		}
 	}

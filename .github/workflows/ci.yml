@@ -356,9 +356,9 @@ jobs:
       - name: Build packages
         run: |
           mkdir -p dist
-          for t in aarch64:arm64 armv7:arm mips:mips mipsel:mipsle x86_64:amd64; do
+          for t in aarch64:arm64 armv7:arm x86_64:amd64; do
             cpu="${t%%:*}"; arch="${t#*:}"; bin="dist/cmddy-linux-${arch}"
-            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOARM=7 GOMIPS=softfloat go build -trimpath -ldflags "-s -w -X main.version=0.0.1" -o "$bin" .
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOARM=7 go build -trimpath -ldflags "-s -w -X main.version=0.0.1" -o "$bin" .
             for p in ipk apk; do
               go run -C packaging/linuxpkg . -root ../.. -bin "$bin" -openwrt "$cpu" -version 0.0.1 -packager "$p" -out dist
             done
@@ -368,7 +368,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD/dist:/pkg:ro" openwrt/rootfs:x86-64-openwrt-24.10 /bin/sh -ec '
             mkdir -p /var/lock
-            if opkg install /pkg/cmddy_0.0.1_openwrt-mipsel.ipk; then echo "wrong CPU package installed"; exit 1; fi
+            if opkg install /pkg/cmddy_0.0.1_openwrt-armv7.ipk; then echo "wrong CPU package installed"; exit 1; fi
             opkg install /pkg/cmddy_0.0.1_openwrt-x86_64.ipk
             /usr/bin/cmddy --version
             grep -q "^cmddy:" /etc/passwd

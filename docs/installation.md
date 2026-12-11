@@ -17,8 +17,8 @@ continue with [Getting started](getting-started.md). Command-line options and `c
 | Alpine Linux 3.17+ (OpenRC) | x86_64, aarch64 | `cmddy_<version>-r1_x86_64.apk` (built by `build.sh`) | Installed and removed in testing |
 | Docker / Podman | amd64, arm64 | `Dockerfile`, `packaging/docker/compose.yaml` | Image built and run in testing |
 | Flatpak (per-user desktop install) | x86_64, aarch64 | `packaging/flatpak/` (built by `build.sh` with flatpak-builder) | **Experimental**: manifest checked, not built in testing |
-| OpenWrt 21.02+ / GL.iNet firmware (opkg) | aarch64, armv7, mips, mipsel, x86_64 | `cmddy_<version>_openwrt-<cpu>.ipk` | **Experimental**: x86_64 installed and removed in testing (OpenWrt 24.10), not yet run on a router |
-| OpenWrt 25.12+ (apk) | aarch64, armv7, mips, mipsel, x86_64 | `cmddy_<version>_openwrt-<cpu>.apk` | **Experimental**: x86_64 installed and removed in testing (OpenWrt 25.12), not yet run on a router |
+| OpenWrt 21.02+ / GL.iNet firmware (opkg) | aarch64, armv7, x86_64 | `cmddy_<version>_openwrt-<cpu>.ipk` | **Experimental**: x86_64 installed and removed in testing (OpenWrt 24.10), not yet run on a router |
+| OpenWrt 25.12+ (apk) | aarch64, armv7, x86_64 | `cmddy_<version>_openwrt-<cpu>.apk` | **Experimental**: x86_64 installed and removed in testing (OpenWrt 25.12), not yet run on a router |
 | OPNsense 26.7+ (FreeBSD 15) / 26.1 (FreeBSD 14) | amd64 | `cmddy-opnsense-amd64.pkg` / `cmddy-opnsense-fbsd14-amd64.pkg` | **Experimental**: package format checked, not yet run on OPNsense |
 | macOS 12 or newer | Apple silicon (arm64) | build from source | **Experimental**: not regularly tested |
 
@@ -278,11 +278,11 @@ shown as `DISTRIB_ARCH` in `/etc/openwrt_release` (GL.iNet: **System → Overvie
 | --- | --- | --- |
 | `aarch64_` | `openwrt-aarch64` | GL.iNet Flint 2, Beryl AX, Slate AX, Brume 2; Raspberry Pi 3/4/5; most Wi-Fi 6/7 routers |
 | `arm_cortex-a` | `openwrt-armv7` | Turris Omnia, Linksys WRT3200ACM, IPQ40xx routers |
-| `mipsel_` | `openwrt-mipsel` | MT7621 routers (GL.iNet MT1300, Xiaomi, Ubiquiti ER-X) |
-| `mips_` | `openwrt-mips` | Atheros / Qualcomm QCA routers (GL.iNet AR300M, AR750S) |
 | `x86_64` | `openwrt-x86_64` | PCs and virtual machines |
 
-The package refuses to install on a router whose CPU doesn't match. Copy it to the router (`scp -O`) and run, as
+The package refuses to install on a router whose CPU doesn't match. There is no MIPS package (`mips_` and
+`mipsel_` routers such as MT7621 or QCA9531 models, including the GL.iNet MT1300, AR300M and AR750S): the
+SQLite library CMDdy uses doesn't support MIPS, and those routers rarely have the memory anyway. Copy the package to the router (`scp -O`) and run, as
 root over SSH:
 
 ```sh
@@ -312,10 +312,9 @@ RAM on OpenWrt. When moving it, copy the old folder over and `chown -R cmddy:cmd
 first start is about as big again, so plan on 100 MB of free storage and at least 256 MB of RAM (512 MB or more
 is comfortable). Routers with 16 or 32 MB of flash need a USB drive set up as
 [extroot](https://openwrt.org/docs/guide-user/additional-software/extroot_configuration), and request history
-writes wear flash, so a USB drive for the data folder is a good idea on any router. MIPS routers are slow and
-seldom have more than 128 MB of RAM: prefer aarch64. The Build Center can't build Caddy on the router (no Go
-toolchain and too little memory): use the official Caddy download, or upload a Caddy built elsewhere (for MIPS
-with `GOMIPS=softfloat`; for ARMv7 with `GOARM=7`). ARMv7 routers without a VFP unit (some older Broadcom
+writes wear flash, so a USB drive for the data folder is a good idea on any router. The Build Center can't build Caddy on the router (no Go
+toolchain and too little memory): use the official Caddy download, or upload a Caddy built elsewhere (for ARMv7
+with `GOARM=7`). ARMv7 routers without a VFP unit (some older Broadcom
 BCM4708/BCM53xx models) can't run it.
 
 `opkg remove cmddy` or `apk del cmddy` stops the service and keeps the config and data. CMDdy doesn't update

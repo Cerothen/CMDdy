@@ -10,7 +10,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 - Request History country map: a note lists the filters the map reflects, and the map is shaded red when the Outcome filter includes a blocked outcome.
 
 ### Added
-- OpenWrt and GL.iNet packages: `.ipk` for opkg (OpenWrt 24.10 and earlier, GL.iNet firmware) and `.apk` for OpenWrt 25.12+, for aarch64, armv7, mips, mipsel and x86_64 routers. They add a procd service with UCI settings (`/etc/config/cmddy`) and use the OPNsense ports: web interface 10440, Caddy 10080 / 10443. Experimental.
+- OpenWrt and GL.iNet packages: `.ipk` for opkg (OpenWrt 24.10 and earlier, GL.iNet firmware) and `.apk` for OpenWrt 25.12+, for aarch64, armv7 and x86_64 routers (no MIPS: the SQLite library doesn't support it). They add a procd service with UCI settings (`/etc/config/cmddy`) and use the OPNsense ports: web interface 10440, Caddy 10080 / 10443. Experimental.
 
 ## [2026.12.11.1943] - 2026-12-11
 

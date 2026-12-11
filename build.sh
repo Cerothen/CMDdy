@@ -5,7 +5,7 @@
 #   - Fedora/RHEL/Rocky/Alma/openSUSE .rpm (x86_64, aarch64)
 #   - Arch Linux .pkg.tar.zst (x86_64, aarch64)
 #   - Alpine .apk (x86_64, aarch64)                   packaging/linuxpkg (nfpm)
-#   - OpenWrt / GL.iNet .ipk and .apk (aarch64, armv7, mips, mipsel, x86_64)
+#   - OpenWrt / GL.iNet .ipk and .apk (aarch64, armv7, x86_64)
 #   - OPNsense .pkg (FreeBSD 14 amd64)                packaging/mkpkg
 #   - Docker image cmddy:<version> (when docker is installed; skip with DOCKER=0)
 #   - Flatpak bundle (when flatpak-builder is installed; skip with FLATPAK=0)
@@ -41,13 +41,13 @@ for arch in amd64 arm64; do
   done
 done
 
-# OpenWrt / GL.iNet: .ipk (opkg) and .apk (apk, OpenWrt 25.12+) per CPU family.
-# MIPS routers seldom have an FPU, so the MIPS builds use software floating point.
-for t in aarch64:arm64 armv7:arm mips:mips mipsel:mipsle x86_64:amd64; do
+# OpenWrt / GL.iNet: .ipk (opkg) and .apk (apk, OpenWrt 25.12+) per CPU family. No MIPS:
+# the pure-Go SQLite driver (modernc.org/sqlite) doesn't support it.
+for t in aarch64:arm64 armv7:arm x86_64:amd64; do
   cpu="${t%%:*}"
   arch="${t#*:}"
   bin="dist/cmddy-linux-${arch}"
-  [ -f "$bin" ] || CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOARM=7 GOMIPS=softfloat \
+  [ -f "$bin" ] || CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOARM=7 \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "$bin" .
   for packager in ipk apk; do
     go run -C packaging/linuxpkg . -root ../.. -bin "$bin" -openwrt "$cpu" -version "$VERSION" \
