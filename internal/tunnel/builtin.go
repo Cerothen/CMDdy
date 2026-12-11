@@ -118,7 +118,7 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 	m.st.Since = time.Time{}
 	m.st.ActiveConns = 0
 	m.st.PassingIPs = s.PassClientIP
-	m.st.EchoPort, m.st.ProbeVia = 0, ""
+	m.st.EchoPort, m.st.EchoSocket, m.st.ProbeVia = 0, "", ""
 	m.st.Preflight = nil
 	ciphers, pref, why := cipherOrder(s.Cipher)
 	m.st.Cipher, m.st.CipherWhy = pref, why
@@ -235,11 +235,12 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 	if savedKey {
 		m.logf("[tunnel] the host key is remembered; later connections must present the same key")
 	}
-	// Round-trip check: an echo forward on the server's loopback (random port), reached
-	// by opening a connection to it through this SSH connection (see echo.go).
+	// Round-trip check: an echo forward on the server (a Unix socket where the server
+	// supports one, else the loopback check port), reached by opening a connection to it
+	// through this SSH connection (see echo.go).
 	var p *prober
 	if s.Probe {
-		eln, lerr := client.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.CheckPort)))
+		eln, sock, lerr := m.listenEcho(ctx, client, s)
 		if lerr != nil {
 			msg := fmt.Sprintf("round-trip checks are off: the server refused the check port 127.0.0.1:%d: %v", s.CheckPort, lerr)
 			m.logf("[tunnel] %s", msg)
@@ -250,14 +251,18 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 			lns = append(lns, eln)
 			go serveEcho(eln)
 			echoPort := 0
-			if a, ok := eln.Addr().(*net.TCPAddr); ok {
-				echoPort = a.Port
+			network, target, via := "unix", sock, "echo through the tunnel (server Unix socket "+sock+")"
+			if sock == "" {
+				if a, ok := eln.Addr().(*net.TCPAddr); ok {
+					echoPort = a.Port
+				}
+				network, target = "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(echoPort))
+				via = fmt.Sprintf("echo through the tunnel (server loopback port %d)", echoPort)
 			}
-			target := net.JoinHostPort("127.0.0.1", strconv.Itoa(echoPort))
 			p = &prober{port: echoPort}
 			p.echo = func(ctx context.Context) (float64, error) {
 				t0 := time.Now()
-				c, err := dialWithTimeout(5*time.Second, func() (net.Conn, error) { return client.Dial("tcp", target) })
+				c, err := dialWithTimeout(5*time.Second, func() (net.Conn, error) { return client.Dial(network, target) })
 				if err != nil {
 					if deniedErr(err) {
 						return msSince(t0), errLocalDenied
@@ -277,8 +282,7 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 				}
 			}
 			m.mu.Lock()
-			m.st.EchoPort = echoPort
-			m.st.ProbeVia = fmt.Sprintf("echo through the tunnel (server loopback port %d)", echoPort)
+			m.st.EchoPort, m.st.EchoSocket, m.st.ProbeVia = echoPort, sock, via
 			m.mu.Unlock()
 		}
 	}
@@ -338,25 +342,7 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 	}()
 
 	// Server check: which ports the server really listens on (see preflight.go).
-	remote := func(ctx context.Context, cmd string) (string, error) {
-		sess, err := client.NewSession()
-		if err != nil {
-			return "", err
-		}
-		defer sess.Close()
-		type res struct {
-			out []byte
-			err error
-		}
-		ch := make(chan res, 1)
-		go func() { o, e := sess.Output(cmd); ch <- res{o, e} }()
-		select {
-		case r := <-ch:
-			return string(r.out), r.err
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-	}
+	remote := func(ctx context.Context, cmd string) (string, error) { return sessionOutput(ctx, client, cmd) }
 	m.setRemote(remote)
 	defer m.setRemote(nil)
 	go m.runPreflight(ctx, s, gen, remote)
@@ -473,6 +459,47 @@ func (m *Manager) serveForward(ctx context.Context, gen int, ln net.Listener, f 
 			m.mu.Unlock()
 		}()
 	}
+}
+
+// sessionOutput runs one command on the server over its own session of the connection.
+func sessionOutput(ctx context.Context, client *ssh.Client, cmd string) (string, error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return "", err
+	}
+	defer sess.Close()
+	type res struct {
+		out []byte
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() { o, e := sess.Output(cmd); ch <- res{o, e} }()
+	select {
+	case r := <-ch:
+		return string(r.out), r.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// listenEcho asks the server for the echo forward. It tries a Unix socket first
+// (OpenSSH streamlocal forwarding: no TCP port is taken on the server and only the SSH
+// user can open it), and falls back to the loopback check port where the server can't
+// (Windows OpenSSH, AllowStreamLocalForwarding no). sock is "" for the TCP fallback.
+func (m *Manager) listenEcho(ctx context.Context, client *ssh.Client, s models.TunnelSettings) (ln net.Listener, sock string, err error) {
+	path := echoSocketPath(s.User, s.CheckPort)
+	// sshd doesn't remove a forwarded socket when the connection ends, and won't bind over
+	// one: clear the one an earlier connection left (fails harmlessly without a shell).
+	rctx, done := context.WithTimeout(ctx, 5*time.Second)
+	_, _ = sessionOutput(rctx, client, "rm -f "+path)
+	done()
+	l, uerr := client.ListenUnix(path)
+	if uerr == nil {
+		return l, path, nil
+	}
+	m.logf("[tunnel] the server can't forward a Unix socket (%v); the health check uses loopback port %d", uerr, s.CheckPort)
+	ln, err = client.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.CheckPort)))
+	return ln, "", err
 }
 
 // ipPortsList is the sorted list of local ports that receive visitors' addresses.

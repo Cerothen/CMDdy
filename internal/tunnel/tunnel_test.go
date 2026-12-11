@@ -122,3 +122,14 @@ func TestWriteProxyHeaderV2(t *testing.T) {
 		t.Fatalf("bad IPv6 header % x", h)
 	}
 }
+
+func TestEchoSocketPath(t *testing.T) {
+	if got := echoSocketPath("deploy", 37583); got != "/tmp/cmddy-check-deploy-37583.sock" {
+		t.Fatalf("got %q", got)
+	}
+	// Anything outside [A-Za-z0-9._-] is replaced, so the path is safe in "rm -f <path>".
+	got := echoSocketPath("a b;rm -rf /$(x)'é", 1)
+	if got != "/tmp/cmddy-check-a_b_rm_-rf____x___-1.sock" {
+		t.Fatalf("got %q", got)
+	}
+}

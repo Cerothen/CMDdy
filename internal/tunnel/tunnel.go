@@ -88,7 +88,8 @@ type Status struct {
 	PassingIPs   bool      `json:"passing_ips"`
 	IPPorts      []int     `json:"ip_ports"` // local ports that get the visitor's address
 	// Round-trip check through the tunnel (see echo.go).
-	EchoPort int `json:"echo_port"` // server loopback port of the echo forward (the check port)
+	EchoPort   int    `json:"echo_port"`   // server loopback port of the echo forward (the check port)
+	EchoSocket string `json:"echo_socket"` // server Unix socket of the echo forward ("" = loopback port)
 	// Preflight is the server-side check of the listening ports (see preflight.go).
 	Preflight *Preflight `json:"preflight"`
 	// Traffic per forwarded port (built-in client), and the total rate right now.
@@ -565,7 +566,7 @@ func (m *Manager) runOnce(s models.TunnelSettings, stop <-chan struct{}) (time.D
 	m.st.Client, m.st.ClientPath, m.st.PID = kind, path, cmd.Process.Pid
 	m.st.Forwards = fwd
 	m.st.Since = time.Time{}
-	m.st.EchoPort = echoPort
+	m.st.EchoPort, m.st.EchoSocket = echoPort, ""
 	m.st.Preflight = nil
 	m.st.Socket = "TCP keep-alive (OpenSSH TCPKeepAlive)"
 	if kind == "plink" {

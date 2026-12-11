@@ -17,16 +17,33 @@ import (
 )
 
 // The tunnel check never leaves the tunnel. Besides the forwarded ports, the client asks
-// the SSH server for one more remote forward on the server's loopback (the tunnel check
-// port, 37583 unless changed) whose far end is a small echo service in CMDdy.
-// A check opens a
-// connection on the server to that loopback port through the SSH connection (direct-tcpip
-// for the built-in client, an -L forward for the system client); the server hands it back
+// the SSH server for one more remote forward whose far end is a small echo service in
+// CMDdy: with the built-in client a Unix socket on the server (echoSocketPath) where the
+// server supports it, else the server's loopback (the tunnel check port, 37583 unless
+// changed). The system clients always use the loopback port, since a refused socket
+// forward would end their whole session.
+// A check opens a connection on the server to that socket or port through the SSH
+// connection (direct-streamlocal or direct-tcpip for the built-in client, an -L forward
+// for the system client); the server hands it back
 // down the tunnel as a forwarded connection, the echo service sends the bytes back, and
 // they return the same way. So a check covers both directions of the tunnel and the
 // server's port forwarding, and nothing is exposed to the internet.
 
 const echoMagic = "CMDDYPING"
+
+// echoSocketPath is the server-side Unix socket of the echo forward for this SSH user and
+// check port. Only [A-Za-z0-9._-] is kept, so it is safe in a shell command.
+func echoSocketPath(user string, port int) string {
+	var b strings.Builder
+	for _, r := range user {
+		if r < 128 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return fmt.Sprintf("/tmp/cmddy-check-%s-%d.sock", b.String(), port)
+}
 
 // randomPort picks a port in 20000-60999 for the remote echo forward.
 func randomPort() int {
