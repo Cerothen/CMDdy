@@ -59,6 +59,8 @@ test('requests summary country map shows totals and blocked per country', async 
   await expect(dlg.locator('.rq-map-svg path.has')).toHaveCount(2);
   await expect(dlg.locator('path[data-id="fr"]')).not.toHaveClass(/has/);
   await expect(dlg).toContainText('10 requests have no known country');
+  await expect(dlg.locator('.rq-map-note')).toHaveText('Based on the current filters: Time: 24 hours');
+  await expect(dlg.locator('.rq-map')).not.toHaveClass(/rq-map-blocked/);
   // More requests, deeper shade.
   const shade = (id) => dlg.locator(`path[data-id="${id}"]`).evaluate((el) => parseFloat(el.style.getPropertyValue('--p')));
   expect(await shade('br')).toBeGreaterThan(await shade('de'));
@@ -73,6 +75,16 @@ test('requests summary country map shows totals and blocked per country', async 
   await expect(dlg).toHaveCount(0);
   await expect(page.locator('#rf-country')).toHaveValue('BR');
   await expect.poll(() => queries[queries.length - 1].get('country')).toBe('BR');
+  // A blocked outcome filter shades the map in the danger colour, and the note lists the filters.
+  await page.locator('#rf-outcome').selectOption('blocked');
+  await page.locator('#rq-filters button[type="submit"]').click();
+  await expect.poll(() => queries[queries.length - 1].get('blocked')).toBe('1');
+  await list.locator('.rq-map-btn').click();
+  const bdlg = page.locator('.modal-card', { hasText: 'Requests by Country' });
+  await expect(bdlg.locator('.rq-map')).toHaveClass(/rq-map-blocked/);
+  await expect(bdlg.locator('.rq-map-note')).toContainText('Outcome: Blocked (any)');
+  await expect(bdlg.locator('.rq-map-note')).toContainText('Country: BR');
+  await bdlg.locator('.modal-x').click();
   await page.evaluate(() => localStorage.removeItem('cmddy_req_filter'));
   expect(errors, errors.join('\n')).toEqual([]);
 });

@@ -144,7 +144,8 @@ Client IP, Country, Path, User and Hostname filters take comma-separated lists: 
 
 Click &#127760; beside **Countries** for a world map of the requests that match the current filters. Countries
 are shaded from light to the theme's accent colour by request count (log scale); hover one to see its requests
-and how many were blocked, and click it to filter on that country. Requests from addresses with no known
+and how many were blocked, and click it to filter on that country. A note above the map lists the filters it
+reflects; when the Outcome filter includes a blocked outcome, the map is shaded red instead. Requests from addresses with no known
 country (private ranges, or no GeoIP database) are counted below the map instead.
 
 ![Request history](screenshots/request-history.png)

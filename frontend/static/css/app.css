@@ -991,16 +991,19 @@ option:disabled { color: var(--text-muted); }
 .rq-top h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 0.85rem; color: var(--text-muted); font-weight: 600; }
 .rq-top h4 .rq-more { padding: 0 6px; line-height: 1.4; font-size: 0.85rem; }
 .rq-picker-filter { width: 100%; margin-bottom: 8px; }
-/* Requests by Country map: --p (set per country) mixes the accent into the empty-land colour. */
+/* Requests by Country map: --p (set per country) mixes --map-c (accent, or danger for blocked outcomes) into the empty-land colour. */
+.rq-map { --map-c: var(--accent); }
+.rq-map.rq-map-blocked { --map-c: var(--danger); }
+.rq-map-note { margin: 0 0 8px; }
 .rq-map-wrap { position: relative; }
 .rq-map-svg { display: block; width: 100%; height: auto; }
 .rq-map-svg path { fill: var(--input-bg); stroke: var(--border); stroke-width: 0.4; }
-.rq-map-svg path.has { fill: color-mix(in srgb, var(--accent) var(--p), var(--input-bg)); cursor: pointer; }
+.rq-map-svg path.has { fill: color-mix(in srgb, var(--map-c) var(--p), var(--input-bg)); cursor: pointer; }
 .rq-map-svg path:hover { stroke: var(--text); stroke-width: 0.8; }
 .rq-map-tip { position: absolute; pointer-events: none; padding: 6px 10px; font-size: 0.8rem; background: var(--surface-popover); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); white-space: nowrap; }
 .rq-map-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-top: 10px; }
 .rq-map-legend { display: flex; align-items: center; gap: 8px; }
-.rq-map-scale { width: 160px; height: 10px; border-radius: var(--radius); background: linear-gradient(to right, color-mix(in srgb, var(--accent) 15%, var(--input-bg)), var(--accent)); }
+.rq-map-scale { width: 160px; height: 10px; border-radius: var(--radius); background: linear-gradient(to right, color-mix(in srgb, var(--map-c) 15%, var(--input-bg)), var(--map-c)); }
 .rq-picker-list { max-height: min(60vh, 480px); overflow-y: auto; }
 .rq-top ul { list-style: none; margin: 0; padding: 0; }
 .rq-top li { display: flex; justify-content: space-between; gap: 8px; font-size: 0.85rem; padding: 2px 0; border-bottom: 1px solid var(--border); }

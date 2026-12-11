@@ -8191,17 +8191,30 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         if (vals.length) applyPick(k, vals); else clearPick(k);
       };
     };
+    // The active filters in words, e.g. "Time: 24 hours · Outcome: Blocked (any)".
+    const reqFilterText = () => {
+      const label = (list, k) => (list.find(([x]) => x === k) || [k, k])[1];
+      const parts = [`Time: ${f.range === 'custom' ? `${f.from || 'start'} to ${f.to || 'now'}` : label(REQ_RANGES, f.range)}`];
+      if (f.host) parts.push(`Host: ${(httpHosts.find((h) => String(h.id) === String(f.host)) || { name: f.host }).name}`);
+      if (f.outcome) parts.push(`Outcome: ${f.outcome.split(',').map((o) => (REQ_OUTCOMES.some(([x]) => x === o) ? label(REQ_OUTCOMES, o) : reqCatLabel(o))).join(', ')}`);
+      for (const [k, l] of [['hostname', 'Hostname'], ['status', 'Status'], ['method', 'Method'], ['ip', 'Client IP'], ['country', 'Country'], ['path', 'Path'], ['user', 'User'], ['q', 'Search']]) if (f[k]) parts.push(`${l}: ${f[k]}`);
+      if (f.min_ms) parts.push(`Slower than ${f.min_ms} ms`);
+      return parts.join(' · ');
+    };
     // Country map: land shaded from the input colour to the accent by requests (log scale), under the current filters.
     const openCountryMap = async () => {
       const counts = new Map(countryMap.map((c) => [String(c.key).toLowerCase(), c]));
       const max = countryMap.reduce((a, c) => Math.max(a, c.count), 0);
       const known = countryMap.reduce((a, c) => a + c.count, 0);
-      const ov = openOverlay('Requests by Country', `<div class="rq-map">${skeletonHtml('card', 1)}</div>`, { large: true });
+      // Blocked outcomes are drawn in the danger colour instead of the accent.
+      const blocked = String(f.outcome || '').split(',').some((o) => o === 'blocked' || o.startsWith('blocked_'));
+      const ov = openOverlay('Requests by Country', `<div class="rq-map${blocked ? ' rq-map-blocked' : ''}">${skeletonHtml('card', 1)}</div>`, { large: true });
       const box = ov.el.querySelector('.rq-map');
       let world;
       try { world = await loadWorldMap(); } catch (e) { box.innerHTML = `<p class="form-error">Could not load the world map: ${esc(e.message)}</p>`; return; }
       const shade = (n) => (n > 0 ? Math.round(15 + (85 * Math.log1p(n)) / Math.log1p(max)) : 0);
-      box.innerHTML = `<div class="rq-map-wrap">
+      box.innerHTML = `<p class="muted small rq-map-note">Based on the current filters: ${esc(reqFilterText())}</p>
+        <div class="rq-map-wrap">
           <svg class="rq-map-svg" viewBox="${esc(world.viewBox)}" role="img" aria-label="World map of requests by country">
             ${world.locations.map((l) => { const c = counts.get(l.id); return `<path d="${esc(l.path)}" data-id="${esc(l.id)}" data-name="${esc(l.name)}"${c ? ` class="has" style="--p:${shade(c.count)}%"` : ''}></path>`; }).join('')}
           </svg>
