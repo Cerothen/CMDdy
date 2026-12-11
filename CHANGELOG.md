@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.11.2110] - 2026-12-11
+
 ### Changed
 - Request History country map: a note lists the filters the map reflects, and the map is shaded red when the Outcome filter includes a blocked outcome.
 
