@@ -84,7 +84,16 @@ jobs:
         run: |
           pkgs="${{ matrix.pkgs }}"
           [ -n "$pkgs" ] || pkgs="$(go list ./... | grep -vE '/internal/(caddyfile|handlers)$')"
-          go test -race -timeout 20m -count=1 -covermode=atomic -coverpkg=./... -coverprofile=coverage-${{ matrix.shard }}.out $pkgs
+          set +e
+          go test -v -race -timeout 20m -count=1 -covermode=atomic -coverpkg=./... -coverprofile=coverage-${{ matrix.shard }}.out $pkgs > test.log 2>&1
+          status=$?
+          set -e
+          # The log keeps everything but passing-test lines; the summary lists the slowest tests.
+          grep -vE '^(=== (RUN|PAUSE|CONT)|\s*--- PASS)' test.log || true
+          { echo "### Slowest tests (${{ matrix.shard }})"; echo '```'
+            grep -E '^\s*--- (PASS|FAIL): ' test.log | sed -E 's/^\s*--- (PASS|FAIL): (\S+) \(([0-9.]+)s\)/\3s \2/' | sort -rn | sed -n 1,15p
+            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
         env:
           CMDDY_TEST_CADDY_REQUIRED: "1"
         if: runner.os == 'Linux'
