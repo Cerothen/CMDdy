@@ -334,3 +334,64 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: go build -trimpath -ldflags "-s -w" -o /dev/null .
+
+  openwrt:
+    name: OpenWrt packages
+    # Builds the .ipk and .apk for every CPU family, then installs the x86_64 ones in real
+    # OpenWrt root filesystems: 24.10 (opkg) and 25.12 (apk).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            packaging/linuxpkg/go.sum
+      - name: Packager tests
+        working-directory: packaging/linuxpkg
+        run: go test -count=1 ./...
+      - name: Shell syntax
+        run: for f in packaging/openwrt/preinst packaging/openwrt/postinst packaging/openwrt/prerm packaging/openwrt/cmddy.init; do sh -n "$f"; done
+      - name: Build packages
+        run: |
+          mkdir -p dist
+          for t in aarch64:arm64 armv7:arm mips:mips mipsel:mipsle x86_64:amd64; do
+            cpu="${t%%:*}"; arch="${t#*:}"; bin="dist/cmddy-linux-${arch}"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOARM=7 GOMIPS=softfloat go build -trimpath -ldflags "-s -w -X main.version=0.0.1" -o "$bin" .
+            for p in ipk apk; do
+              go run -C packaging/linuxpkg . -root ../.. -bin "$bin" -openwrt "$cpu" -version 0.0.1 -packager "$p" -out dist
+            done
+          done
+          ls -la dist/*.ipk dist/*.apk
+      - name: Install with opkg (OpenWrt 24.10)
+        run: |
+          docker run --rm -v "$PWD/dist:/pkg:ro" openwrt/rootfs:x86-64-openwrt-24.10 /bin/sh -ec '
+            mkdir -p /var/lock
+            if opkg install /pkg/cmddy_0.0.1_openwrt-mipsel.ipk; then echo "wrong CPU package installed"; exit 1; fi
+            opkg install /pkg/cmddy_0.0.1_openwrt-x86_64.ipk
+            /usr/bin/cmddy --version
+            grep -q "^cmddy:" /etc/passwd
+            grep -q "10440" /etc/cmddy/config.yaml
+            grep -q "10443" /etc/cmddy/config.yaml
+            ls -l /etc/rc.d/S99cmddy
+            [ "$(uci get cmddy.main.datadir)" = /opt/cmddy ]
+            [ "$(ls -ld /opt/cmddy | awk "{print \$3}")" = cmddy ]
+            opkg remove cmddy
+            [ ! -e /etc/rc.d/S99cmddy ]
+            [ -e /etc/cmddy/config.yaml ]
+          '
+      - name: Install with apk (OpenWrt 25.12)
+        run: |
+          docker run --rm -v "$PWD/dist:/pkg:ro" openwrt/rootfs:x86-64-openwrt-25.12 /bin/sh -ec '
+            mkdir -p /var/lock
+            if apk add --allow-untrusted /pkg/cmddy_0.0.1_openwrt-aarch64.apk; then echo "wrong CPU package installed"; exit 1; fi
+            apk add --allow-untrusted /pkg/cmddy_0.0.1_openwrt-x86_64.apk
+            /usr/bin/cmddy --version
+            grep -q "^cmddy:" /etc/passwd
+            grep -q "10440" /etc/cmddy/config.yaml
+            ls -l /etc/rc.d/S99cmddy
+            [ "$(ls -ld /opt/cmddy | awk "{print \$3}")" = cmddy ]
+            apk del cmddy
+            [ ! -e /etc/rc.d/S99cmddy ]
+          '
