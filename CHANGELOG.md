@@ -9,6 +9,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Added
 - Request History: a globe button beside **Countries** opens a world map of the filtered requests, shaded by request count, with each country's requests and blocked requests on hover; click a country to filter on it.
 
+### Fixed
+- The **DNS** sidebar page opened an empty view instead of its Local DNS and Dynamic DNS tabs.
+
 ## [2026.12.11.1845] - 2026-12-11
 
 ### Added
