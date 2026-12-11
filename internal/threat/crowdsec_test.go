@@ -16,6 +16,11 @@ func fakeLAPI(t *testing.T) (*httptest.Server, *[]string) {
 		calls = append(calls, r.Method+" "+r.URL.RequestURI())
 		switch {
 		case r.URL.Path == "/v1/watchers/login":
+			// Like the real LAPI: a User-Agent without exactly one slash fails the login.
+			if len(strings.Split(r.UserAgent(), "/")) != 2 {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			var body map[string]interface{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			if body["machine_id"] != "cc" || body["password"] != "pw" {
@@ -56,6 +61,22 @@ func fakeLAPI(t *testing.T) (*httptest.Server, *[]string) {
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &calls
+}
+
+func TestSetVersionUserAgent(t *testing.T) {
+	defer SetVersion("dev")
+	SetVersion("v2026.12.11.1411")
+	if userAgent != "cmddy/v2026.12.11.1411" {
+		t.Errorf("user agent %q", userAgent)
+	}
+	SetVersion(" feature/x ")
+	if userAgent != "cmddy/feature-x" {
+		t.Errorf("slash in version must not break the user agent: %q", userAgent)
+	}
+	SetVersion("")
+	if userAgent != "cmddy/dev" {
+		t.Errorf("empty version: %q", userAgent)
+	}
 }
 
 func TestCrowdSecClient(t *testing.T) {

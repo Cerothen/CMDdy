@@ -6,6 +6,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Fixed
+- CrowdSec machine logins with correct credentials were refused: the Local API requires a `name/version` User-Agent, which CMDdy now sends. Refused logins also show the Local API's own message.
+
 ## [2026.12.11.1411] - 2026-12-11
 
 ### Added

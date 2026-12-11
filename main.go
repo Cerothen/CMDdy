@@ -28,6 +28,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/ondemand"
 	"github.com/Cerothen/CMDdy/internal/plugins"
 	"github.com/Cerothen/CMDdy/internal/service"
+	"github.com/Cerothen/CMDdy/internal/threat"
 	"github.com/Cerothen/CMDdy/internal/tunnel"
 	"github.com/Cerothen/CMDdy/internal/updater"
 	"github.com/Cerothen/CMDdy/internal/webtls"
@@ -344,6 +345,7 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 
 	uiTLS := uiTLSFor(cfg, dataDir)
 	handlers.AppVersion = version
+	threat.SetVersion(version)
 	mux := http.NewServeMux()
 	h := handlers.New(db, authSvc, sup, met, gen, plug, aud)
 	h.SetUITLS(uiTLS)

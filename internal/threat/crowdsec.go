@@ -50,6 +50,19 @@ type Decision struct {
 
 var clients sync.Map // url+key+machine -> *CrowdSec (keeps login tokens)
 
+// userAgent is sent on every LAPI request. CrowdSec refuses a watcher login unless the
+// User-Agent is exactly "name/version" (one slash), reporting it as a bad password.
+var userAgent = "cmddy/dev"
+
+// SetVersion sets the version reported in the User-Agent sent to CrowdSec.
+func SetVersion(v string) {
+	v = strings.NewReplacer("/", "-", " ", "-").Replace(strings.TrimSpace(v))
+	if v == "" {
+		v = "dev"
+	}
+	userAgent = "cmddy/" + v
+}
+
 // NewCrowdSec returns a (cached) client for the given settings.
 func NewCrowdSec(apiURL, apiKey, machineID, password string) *CrowdSec {
 	apiURL = strings.TrimRight(strings.TrimSpace(apiURL), "/")
@@ -81,7 +94,7 @@ func (c *CrowdSec) do(ctx context.Context, method, path string, body interface{}
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "cmddy")
+	req.Header.Set("User-Agent", userAgent)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -101,23 +114,23 @@ func (c *CrowdSec) do(ctx context.Context, method, path string, body interface{}
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	msg := strings.TrimSpace(string(data))
+	var e struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(data, &e) == nil && e.Message != "" {
+		msg = e.Message
+	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		if auth == "machine" || auth == "login" {
 			c.mu.Lock()
 			c.token = ""
 			c.mu.Unlock()
-			return fmt.Errorf("CrowdSec refused the machine login (HTTP %d): check the machine ID and password", resp.StatusCode)
+			return fmt.Errorf("CrowdSec refused the machine login (HTTP %d %s): check the machine ID and password", resp.StatusCode, msg)
 		}
-		return fmt.Errorf("CrowdSec refused the bouncer API key (HTTP %d)", resp.StatusCode)
+		return fmt.Errorf("CrowdSec refused the bouncer API key (HTTP %d %s)", resp.StatusCode, msg)
 	}
 	if resp.StatusCode >= 300 {
-		msg := strings.TrimSpace(string(data))
-		var e struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(data, &e) == nil && e.Message != "" {
-			msg = e.Message
-		}
 		return fmt.Errorf("CrowdSec %s %s: HTTP %d %s", method, path, resp.StatusCode, msg)
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 && string(bytes.TrimSpace(data)) != "null" {
