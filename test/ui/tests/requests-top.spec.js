@@ -38,3 +38,41 @@ test('requests summary shows the top 5 and picks several of the top 100', async 
   await page.evaluate(() => localStorage.removeItem('cmddy_req_filter'));
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+// The globe beside Countries opens a world map shaded by requests, with totals and blocks on hover.
+test('requests summary country map shows totals and blocked per country', async ({ page }) => {
+  const errors = watchErrors(page);
+  const summary = { total: 130, avg_ms: 5, p95_ms: 9, bucket_sec: 3600, buckets: [{ ts: Date.now(), by_group: { permitted: 130 } }],
+    categories: [{ key: 'permitted', count: 120 }, { key: 'blocked_acl', count: 10 }], hosts: [{ key: 'app.example.com', count: 130 }],
+    ips: [{ key: '203.0.113.1', count: 130 }], paths: [{ key: '/', count: 130 }], statuses: [{ key: '200', count: 130 }],
+    countries: [{ key: 'BR', count: 100 }, { key: 'DE', count: 20 }],
+    country_map: [{ key: 'BR', count: 100, blocked: 8 }, { key: 'DE', count: 20, blocked: 2 }] };
+  const queries = [];
+  await page.route(/\/api\/requests\/summary\?/, (route) => { queries.push(new URL(route.request().url()).searchParams); route.fulfill({ json: summary }); });
+  await page.route(/\/api\/requests\?/, (route) => route.fulfill({ json: { total: 0, rows: [] } }));
+  await signIn(page);
+  await page.evaluate(() => localStorage.removeItem('cmddy_req_filter'));
+  await page.goto('/#/requests');
+  const list = page.locator('.rq-top', { has: page.locator('h4', { hasText: 'Countries' }) });
+  await list.locator('.rq-map-btn').click();
+  const dlg = page.locator('.modal-card', { hasText: 'Requests by Country' });
+  await expect(dlg.locator('.rq-map-svg path.has')).toHaveCount(2);
+  await expect(dlg.locator('path[data-id="fr"]')).not.toHaveClass(/has/);
+  await expect(dlg).toContainText('10 requests have no known country');
+  // More requests, deeper shade.
+  const shade = (id) => dlg.locator(`path[data-id="${id}"]`).evaluate((el) => parseFloat(el.style.getPropertyValue('--p')));
+  expect(await shade('br')).toBeGreaterThan(await shade('de'));
+  await dlg.locator('path[data-id="de"]').dispatchEvent('pointermove', { clientX: 10, clientY: 10 });
+  const tip = dlg.locator('.rq-map-tip');
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText('Germany');
+  await expect(tip).toContainText('Requests: 20');
+  await expect(tip).toContainText('Blocked: 2 (10.0%)');
+  // Clicking a country filters on it.
+  await dlg.locator('path[data-id="br"]').dispatchEvent('click');
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('#rf-country')).toHaveValue('BR');
+  await expect.poll(() => queries[queries.length - 1].get('country')).toBe('BR');
+  await page.evaluate(() => localStorage.removeItem('cmddy_req_filter'));
+  expect(errors, errors.join('\n')).toEqual([]);
+});

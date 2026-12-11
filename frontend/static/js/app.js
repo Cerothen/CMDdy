@@ -8083,6 +8083,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return q.toString();
   }
 
+  // The vendored world map (@svg-maps/world) is about 1 MB, so it loads the first time the country map opens.
+  let worldMapP = null;
+  const loadWorldMap = () => {
+    worldMapP = worldMapP || import('/static/vendor/svg-maps-world/world.js').then((m) => m.default).catch((e) => { worldMapP = null; throw e; });
+    return worldMapP;
+  };
+
   async function renderRequests() {
     const main = document.getElementById('main-content');
     const hosts = await API.get('/api/hosts').catch(() => []);
@@ -8129,6 +8136,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       $f('rf-json').href = `/api/requests/export?${reqQuery(f, { format: 'json' })}`;
     };
     let tops = {};
+    let countryMap = [];
+    let summaryTotal = 0;
     const topLabel = (k, v) => (k === 'outcome' ? reqCatLabel(v) : v);
     // applyPick filters on one or more values from a top list (comma-separated: any of them).
     const applyPick = (k, vals) => {
@@ -8182,6 +8191,47 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         if (vals.length) applyPick(k, vals); else clearPick(k);
       };
     };
+    // Country map: land shaded from the input colour to the accent by requests (log scale), under the current filters.
+    const openCountryMap = async () => {
+      const counts = new Map(countryMap.map((c) => [String(c.key).toLowerCase(), c]));
+      const max = countryMap.reduce((a, c) => Math.max(a, c.count), 0);
+      const known = countryMap.reduce((a, c) => a + c.count, 0);
+      const ov = openOverlay('Requests by Country', `<div class="rq-map">${skeletonHtml('card', 1)}</div>`, { large: true });
+      const box = ov.el.querySelector('.rq-map');
+      let world;
+      try { world = await loadWorldMap(); } catch (e) { box.innerHTML = `<p class="form-error">Could not load the world map: ${esc(e.message)}</p>`; return; }
+      const shade = (n) => (n > 0 ? Math.round(15 + (85 * Math.log1p(n)) / Math.log1p(max)) : 0);
+      box.innerHTML = `<div class="rq-map-wrap">
+          <svg class="rq-map-svg" viewBox="${esc(world.viewBox)}" role="img" aria-label="World map of requests by country">
+            ${world.locations.map((l) => { const c = counts.get(l.id); return `<path d="${esc(l.path)}" data-id="${esc(l.id)}" data-name="${esc(l.name)}"${c ? ` class="has" style="--p:${shade(c.count)}%"` : ''}></path>`; }).join('')}
+          </svg>
+          <div class="rq-map-tip hidden" role="status"></div></div>
+        <div class="rq-map-foot">
+          <div class="rq-map-legend"><span class="muted small">${max ? '1' : '0'}</span><span class="rq-map-scale" aria-hidden="true"></span><span class="muted small">${max.toLocaleString()} requests</span></div>
+          <span class="muted small">Click a country to filter by it.${summaryTotal > known ? ` ${(summaryTotal - known).toLocaleString()} requests have no known country.` : ''}</span></div>`;
+      const wrap = box.querySelector('.rq-map-wrap');
+      const tip = box.querySelector('.rq-map-tip');
+      const show = (e) => {
+        const p = e.target.closest('path');
+        if (!p) { tip.classList.add('hidden'); return; }
+        const c = counts.get(p.dataset.id);
+        tip.innerHTML = `<strong>${esc(p.dataset.name)}</strong>
+          <div>Requests: ${c ? c.count.toLocaleString() : 0}</div>
+          <div>Blocked: ${c ? `${c.blocked.toLocaleString()} (${pct((c.blocked / c.count) * 100)})` : 0}</div>`;
+        tip.classList.remove('hidden');
+        const r = wrap.getBoundingClientRect();
+        tip.style.left = `${Math.max(4, Math.min(e.clientX - r.left + 12, r.width - tip.offsetWidth - 4))}px`;
+        tip.style.top = `${Math.max(4, e.clientY - r.top - tip.offsetHeight - 12)}px`;
+      };
+      wrap.addEventListener('pointermove', show);
+      wrap.addEventListener('pointerleave', () => tip.classList.add('hidden'));
+      wrap.querySelector('svg').addEventListener('click', (e) => {
+        const p = e.target.closest('path');
+        if (!p || !counts.has(p.dataset.id)) return;
+        ov.close();
+        applyPick('country', [p.dataset.id.toUpperCase()]);
+      });
+    };
     const loadSummary = async () => {
       const box = $f('rq-summary');
       if (!box) return;
@@ -8199,8 +8249,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           { key: 'blocked', label: 'Blocked', color: CH.crit, type: 'bar', stack: true },
         ];
         tops = { outcome: s.categories, hostname: s.hosts, ip: s.ips, path: s.paths, status: s.statuses, country: s.countries, user: s.users };
+        countryMap = s.country_map || [];
+        summaryTotal = Number(s.total) || 0;
         // Each list shows its top 5; the button beside the title picks one or more of the top 100.
-        const topList = (title, list, key, fmt) => `<div class="rq-top"><h4>${title}${(list || []).length ? ` <button type="button" class="btn btn-ghost btn-icon btn-sm rq-more" data-k="${key}" data-title="${esc(title)}" title="Choose from the top ${Math.min(list.length, 100)}" aria-label="Choose from the top ${Math.min(list.length, 100)}">&#9776;</button>` : ''}</h4>${(list || []).length ? `<ul>${list.slice(0, 5).map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}">${fmt ? fmt(c.key) : esc(c.key)}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
+        const topList = (title, list, key, fmt) => `<div class="rq-top"><h4>${title}${(list || []).length ? ` <button type="button" class="btn btn-ghost btn-icon btn-sm rq-more" data-k="${key}" data-title="${esc(title)}" title="Choose from the top ${Math.min(list.length, 100)}" aria-label="Choose from the top ${Math.min(list.length, 100)}">&#9776;</button>${key === 'country' ? '<button type="button" class="btn btn-ghost btn-icon btn-sm rq-more rq-map-btn" title="Show on a world map" aria-label="Show on a world map">&#127760;</button>' : ''}` : ''}</h4>${(list || []).length ? `<ul>${list.slice(0, 5).map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}">${fmt ? fmt(c.key) : esc(c.key)}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
         box.innerHTML = `<div class="card">
           <div class="stat-tiles">
             <div class="stat-tile"><span class="muted small">Requests</span><strong>${Number(s.total).toLocaleString()}</strong></div>
@@ -8221,7 +8273,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </div>` : ''}</div>`;
         if (s.total) bindTimeChart(box, 'rq-chart', buckets, res, series, (v) => Number(v).toLocaleString());
         box.querySelectorAll('.rq-pick').forEach((b) => { b.onclick = () => applyPick(b.dataset.k, [b.dataset.v]); });
-        box.querySelectorAll('.rq-more').forEach((b) => { b.onclick = () => openTopPicker(b.dataset.k, b.dataset.title); });
+        box.querySelectorAll('.rq-more:not(.rq-map-btn)').forEach((b) => { b.onclick = () => openTopPicker(b.dataset.k, b.dataset.title); });
+        box.querySelectorAll('.rq-map-btn').forEach((b) => { b.onclick = openCountryMap; });
       } catch (e) { box.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; }
     };
     const loadTable = async () => {
