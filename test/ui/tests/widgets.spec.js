@@ -35,7 +35,9 @@ test('host system stats are served and the glance widgets render', async ({ page
   for (const id of ids) await page.selectOption('#dash-add', id);
   for (const id of ids) {
     await expect(grid.locator(`.dw[data-w="${id}"]`)).toBeVisible();
-    await expect(page.locator(`[data-g="${id}"]`)).not.toBeEmpty({ timeout: 15000 });
+    // The country map is drawn without text (its details are in the hover box).
+    if (id === 'g-country-map') await expect(page.locator(`[data-g="${id}"]`).locator('svg.rq-map-svg, p')).toHaveCount(1, { timeout: 15000 });
+    else await expect(page.locator(`[data-g="${id}"]`)).not.toBeEmpty({ timeout: 15000 });
   }
   await expect(page.locator('[data-g="sys-cpu"] svg.gl-gauge')).toBeVisible();
   await expect(page.locator('[data-g="sys-disk"] .gl-meter').first()).toBeVisible();

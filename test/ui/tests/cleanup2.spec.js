@@ -1,6 +1,6 @@
 // UI checks for the second December 2026 cleanup list.
+const { test, expect } = require('@playwright/test');
 const { signIn, api, watchErrors, resetDashboard } = require('./helpers');
-const { signIn, api, watchErrors } = require('./helpers');
 
 test('Build Center links to the binary picker in Settings > Caddy instead of listing builds', async ({ page }) => {
   await signIn(page);
