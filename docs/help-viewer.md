@@ -32,7 +32,7 @@ The documents are plain Markdown in the `docs` folder of the source code, with r
 same in CMDdy, on GitHub and in any editor:
 
 ```markdown
-See [Layer 4 hosts](layer4.md#match-protocols) and the [README](../README.md#installation).
+See [Layer 4 hosts](layer4.md#match-protocols) and [Installation](installation.md#docker).
 ![Sites & Routes](screenshots/sites.png)
 ```
 

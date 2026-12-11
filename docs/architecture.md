@@ -111,7 +111,7 @@ The web UI's layout, components and rules are described in [STYLEGUIDE.md](../ST
 
 ## Where things are kept
 
-See [The data folder](../README.md#the-data-folder) in the README. The important points: back the folder up,
+See [The data folder](configuration.md#the-data-folder). The important points: back the folder up,
 and keep backups private, because it holds private keys, password hashes and API secrets
 ([Security](security.md)).
 

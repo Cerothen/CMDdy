@@ -21,8 +21,8 @@ library and the Go modules listed below. Their copyright notices and license ter
 reproduced in full in this file, as their licenses require for redistribution in binary form.
 
 Software that CMDdy **downloads or builds on your machine** (Caddy, Caddy plugins,
-xcaddy, the Go toolchain, GeoIP databases) is not included in the download; see the
-"Third-party software and services" section of README.md.
+xcaddy, the Go toolchain, GeoIP databases) is not included in the download; see
+docs/legal.md.
 
 | Component | Version |
 | --- | --- |

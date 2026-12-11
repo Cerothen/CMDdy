@@ -30,7 +30,9 @@ official download page, or a Docker image), as long as that Caddy has the plugin
 
 ## Start here
 
-- [Getting started](getting-started.md): install, first sign-in, the setup guide and your first site.
+- [Features](features.md): what CMDdy can do, the status of each area, and screenshots.
+- [Installation](installation.md): supported systems, installing on each one, building from source and upgrading.
+- [Getting started](getting-started.md): first sign-in, the setup guide, your first site and a tour of the pages.
 - [How CMDdy is designed](architecture.md): the parts of CMDdy, what happens on Apply, and where data is kept.
 - [Configuration examples](examples.md): ready-to-copy recipes for common setups.
 
@@ -51,8 +53,10 @@ official download page, or a Docker image), as long as that Caddy has the plugin
 | [Application settings](settings.md) | Caddy process, ports, HTTPS, the SSH tunnel, the web interface, SSO and backups |
 | [Dynamic DNS](ddns.md) | Keep DNS records pointing at your public IP, found by web lookups or through the SSH tunnel |
 | [Local DNS](local-dns.md) | Keep host overrides on AdGuard Home, Pi-hole, OPNsense and Technitium pointing at CMDdy |
+| [Configuration](configuration.md) | Command-line options, `config.yaml`, the data folder and network ports |
 | [Users and permissions](users-permissions.md) | Roles, groups, two-factor sign-in, passkeys, single sign-on and API tokens |
 | [Using the Caddyfile without CMDdy](standalone-caddyfile.md) | Exporting the Caddyfile and running it on any Caddy |
+| [Host JSON format](host-json-format.md) | The portable `.host.json` format for exporting and importing hosts |
 | [Using the Help page](help-viewer.md) | How this viewer works, linking to a page, and adding your own documents |
 
 ## Security
@@ -67,7 +71,8 @@ official download page, or a Docker image), as long as that Caddy has the plugin
 
 ## Other documents
 
-- [README](../README.md): features, installation on every supported system, command-line options and
-  `config.yaml`.
+- [README](../README.md): a short overview of CMDdy with links to these pages.
+- [Third-party software and legal notices](legal.md): included and downloaded software, data sources,
+  disclaimers and trademarks.
 - [Linux notes](../README-linux.md): Linux packages and services.
 - [Change log](../CHANGELOG.md): what changed in each update.
