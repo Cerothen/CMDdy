@@ -7,6 +7,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.55.1",
+    "@svg-maps/world": "2.0.0",
     "gridstack": "14.1.1",
     "validator": "13.15.35"
   }

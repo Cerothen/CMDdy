@@ -286,8 +286,10 @@ jobs:
           cmp node_modules/validator/validator.min.js ../../frontend/static/vendor/validator/validator.min.js
           cmp node_modules/gridstack/dist/gridstack-all.js ../../frontend/static/vendor/gridstack/gridstack-all.js
           cmp node_modules/gridstack/dist/gridstack.min.css ../../frontend/static/vendor/gridstack/gridstack.min.css
+          cmp node_modules/@svg-maps/world/index.js ../../frontend/static/vendor/svg-maps-world/world.js
           test "$(node -p "require('validator/package.json').version")" = "$(cat ../../frontend/static/vendor/validator/VERSION)"
           test "$(node -p "require('gridstack/package.json').version")" = "$(cat ../../frontend/static/vendor/gridstack/VERSION)"
+          test "$(node -p "require('@svg-maps/world/package.json').version")" = "$(cat ../../frontend/static/vendor/svg-maps-world/VERSION)"
       - name: Run UI tests
         working-directory: test/ui
         env:
