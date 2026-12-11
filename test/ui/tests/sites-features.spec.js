@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { watchErrors, signIn, api } = require('./helpers');
+const { watchErrors, signIn, api, setRefresh } = require('./helpers');
 
 test('host list: route-only features get a route badge, a feature filter finds them, groups fold, hostnames open the site', async ({ page }) => {
   const errors = watchErrors(page);
@@ -62,8 +62,8 @@ test('host list: route-only features get a route badge, a feature filter finds t
 
 test('dashboard Backend Health updates rows in place, keeps its filter across refreshes and opens sites in a new tab', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.addInitScript(() => localStorage.setItem('cmddy_refresh_ms', '2000'));
   await signIn(page);
+  await setRefresh(page, 2000);
   const stamp = Date.now();
   // The table's rows come from a stub: whether real checks have run yet depends on Caddy.
   const rows = Array.from({ length: 11 }, (_, i) => ({ id: 9000 + i, name: `hc-${i}-${stamp}`, kind: 'host', type: 'reverse_proxy', enabled: true,
@@ -96,6 +96,7 @@ test('dashboard Backend Health updates rows in place, keeps its filter across re
   await expect(page.locator('#dash-health .table-toolbar')).toHaveCount(1);
   await expect(page.locator('#dash-health .tt-search')).toHaveValue(`hc-3-${stamp}`);
   await expect(page.locator('#dash-health tbody tr:not(.hidden)')).toHaveCount(1);
+  await setRefresh(page, 5000);
   expect(errors, errors.join('\n')).toEqual([]);
 });
 

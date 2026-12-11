@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { ADMIN, watchErrors, signIn, setInstalled, api } = require('./helpers');
+const { ADMIN, watchErrors, signIn, setInstalled, api, setRefresh } = require('./helpers');
 
 const ROUTES = ['dashboard', 'sites', 'templates', 'access', 'threats', 'certs', 'monitoring', 'logs',
   'requests', 'build', 'users', 'audit', 'settings', 'help', 'account'];
@@ -653,8 +653,8 @@ test('layer 4 UDP hosts only offer off and L4 passive', async ({ page }) => {
 
 test('a row menu on Sites & Routes stays open across background refreshes', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.addInitScript(() => localStorage.setItem('cmddy_refresh_ms', '2000'));
   await signIn(page);
+  await setRefresh(page, 2000);
   const r = await api(page, 'POST', '/api/hosts', { name: 'menu-host', hostnames: `menu-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
   const id = r.data.id;
   let polls = 0;
@@ -675,6 +675,7 @@ test('a row menu on Sites & Routes stays open across background refreshes', asyn
   await expect(menu).toBeVisible();
   await expect(card.locator('.menu-btn')).toHaveAttribute('aria-expanded', 'true');
   await api(page, 'DELETE', `/api/hosts/${id}`);
+  await setRefresh(page, 5000);
   expect(errors, errors.join('\n')).toEqual([]);
 });
 

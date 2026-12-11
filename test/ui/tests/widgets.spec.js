@@ -1,6 +1,6 @@
 // Dashboard glance widgets: host system statistics and the other compact views.
 const { test, expect } = require('@playwright/test');
-const { signIn, api, watchErrors, showWidgets } = require('./helpers');
+const { signIn, api, watchErrors, showWidgets, resetDashboard } = require('./helpers');
 
 test('host system stats are served and the glance widgets render', async ({ page }) => {
   const errors = watchErrors(page);
@@ -11,7 +11,7 @@ test('host system stats are served and the glance widgets render', async ({ page
   expect(sys.data.disks.length).toBeGreaterThan(0); // CI runs on Linux
   expect(sys.data.mem_available).toBe(true);
 
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await resetDashboard(page);
   await page.goto('/#/dashboard');
   const grid = page.locator('#dash-grid');
   // By default only Caddy, the host (glance and information) and backend health are shown.
@@ -59,7 +59,7 @@ test('dashboard SSH tunnel log widget shows the tunnel log while a tunnel is set
   });
   await page.route('**/api/settings/tunnel/status', (route) => route.fulfill({ json: { state: 'connected', logs: [{ time: new Date().toISOString(), text: 'tunnel-log-marker connected' }] } }));
   await signIn(page);
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await resetDashboard(page);
   await page.goto('/#/dashboard');
   await showWidgets(page, ['tunnel-log']);
   const w = page.locator('#dash-grid .dw[data-w="tunnel-log"]');
@@ -113,7 +113,7 @@ test('Local DNS, Dynamic DNS and notification widgets', async ({ page }) => {
   expect(Array.isArray(got.data.ddns.history)).toBe(true);
   expect(typeof got.data.notify.sent_24h).toBe('number');
 
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await resetDashboard(page);
   await page.goto('/#/dashboard');
   await expect(page.locator('#dash-grid')).toBeVisible();
   const ids = ['g-localdns', 'g-public-ip', 'g-ddns', 'g-ip-history', 'g-notify', 'g-notify-24h'];
@@ -135,7 +135,7 @@ test('country map widget shades countries and keeps its settings', async ({ page
     route.fulfill({ json: { countries: [{ key: 'BR', count: 50, blocked: 5 }, { key: 'DE', count: 5, blocked: 0 }] } });
   });
   await signIn(page);
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await resetDashboard(page);
   await page.goto('/#/dashboard');
   await showWidgets(page, ['g-country-map']);
   const box = page.locator('[data-g="g-country-map"]');
@@ -167,9 +167,13 @@ test('country map widget shades countries and keeps its settings', async ({ page
   await expect.poll(() => queries[queries.length - 1].get('blocked')).toBe('1');
   expect(Math.abs(Date.now() - 604800000 - Number(queries[queries.length - 1].get('from')))).toBeLessThan(120000);
   await expect(box).toHaveClass(/rq-map-blocked/);
-  // Kept after a reload.
+  // Kept with the user's dashboard in the database, so they survive a reload.
+  await page.evaluate(() => window.cmddyFlushDashboard());
+  const saved = await api(page, 'GET', '/api/me/dashboard');
+  expect(saved.data.settings['g-country-map']).toEqual({ range: '604800', outcome: 'blocked' });
+  expect(saved.data.widgets.find((x) => x.id === 'g-country-map').hidden).toBe(false);
   await page.reload();
   await expect(page.locator('[data-g="g-country-map"]')).toHaveClass(/rq-map-blocked/);
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await resetDashboard(page);
   expect(errors, errors.join('\n')).toEqual([]);
 });

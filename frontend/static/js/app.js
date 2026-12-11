@@ -135,7 +135,8 @@
     logAutoScroll: true,
     logStreaming: true,
     hideAccessLogs: localStorage.getItem('cmddy_hide_access') !== '0',
-    refreshMs: Number(localStorage.getItem('cmddy_refresh_ms') || 5000),
+    refreshMs: 5000, // the user's Auto-Refresh choice, from their dashboard configuration
+    dashCfg: { widgets: [], settings: {} }, // GET /api/me/dashboard (kept per user in the database)
     auditOffset: 0,
     auditLimit: 30,
     perfHistory: [],
@@ -2318,6 +2319,7 @@
       try { saved = window.localStorage.getItem('cmddy_lang') || ''; } catch { /* storage blocked */ }
       if (saved) API.put('/api/me/language', { language: saved }).then(() => { user.language = saved; }).catch(() => {});
     }
+    await loadDashCfg(true);
     document.getElementById('login-overlay').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
     document.getElementById('current-user-name').textContent = user.username;
@@ -2801,7 +2803,7 @@
     if (!sel) return;
     sel.onchange = () => {
       state.refreshMs = Number(sel.value);
-      localStorage.setItem('cmddy_refresh_ms', String(state.refreshMs));
+      saveDashCfg({ refresh_ms: state.refreshMs });
       startPageTimer(route, fn);
     };
   }
@@ -3043,18 +3045,64 @@
   }
   // Dashboard layout: GridStack.js (vendored) places widgets on a 12-column grid that
   // drops to 6 columns on tablets and 1 on phones. Each widget is sized to its content
-  // ("auto height") until the user resizes it. The layout is kept per user in this browser.
+  // ("auto height") until the user resizes it. The layout, widget settings and Auto-Refresh
+  // choice are kept per user in the database (GET/PUT/DELETE /api/me/dashboard).
   const DASH_CELL = 10;
-  function dashLayoutKey() { return `cmddy_dash_grid:${(state.user && state.user.username) || ''}`; }
-  function dashLayout() {
+  const DASH_REFRESH = [2000, 5000, 10000, 30000, 0];
+  // A layout this browser kept before dashboards moved to the database (moved there once).
+  function localDashLayout() {
+    const u = (state.user && state.user.username) || '';
     let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(dashLayoutKey()) || 'null'); } catch { saved = null; }
-    if (!Array.isArray(saved)) {
-      // Older layouts (ordered list with pixel heights) are carried over.
-      let old = [];
-      try { old = JSON.parse(localStorage.getItem(`cmddy_dash_layout:${(state.user && state.user.username) || ''}`) || '[]'); } catch { old = []; }
-      saved = Array.isArray(old) ? old.map((x) => x && ({ id: x.id, w: x.w, h: x.h ? Math.round(x.h / DASH_CELL) : 0, auto: !x.h, hidden: x.hidden })) : [];
+    try { saved = JSON.parse(localStorage.getItem(`cmddy_dash_grid:${u}`) || 'null'); } catch { saved = null; }
+    if (Array.isArray(saved)) return saved;
+    // Older layouts (ordered list with pixel heights) are carried over too.
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(`cmddy_dash_layout:${u}`) || 'null'); } catch { old = null; }
+    return Array.isArray(old) ? old.map((x) => x && ({ id: x.id, w: x.w, h: x.h ? Math.round(x.h / DASH_CELL) : 0, auto: !x.h, hidden: x.hidden })) : null;
+  }
+  async function loadDashCfg(first) {
+    let d;
+    try { d = await API.get('/api/me/dashboard'); } catch { return; }
+    state.dashCfg = { widgets: d.widgets || [], settings: d.settings || {}, refresh_ms: d.refresh_ms };
+    if (first) {
+      const u = (state.user && state.user.username) || '';
+      const part = {};
+      let ms = null;
+      try { ms = localStorage.getItem('cmddy_refresh_ms'); } catch { /* storage blocked */ }
+      if (d.refresh_ms == null && ms !== null && DASH_REFRESH.includes(Number(ms))) part.refresh_ms = Number(ms);
+      const loc = localDashLayout();
+      if (!state.dashCfg.widgets.length && loc && loc.length) part.widgets = dashWidgetsOut(dashLayout(loc));
+      if (Object.keys(part).length) saveDashCfg(part);
+      try { ['cmddy_refresh_ms', `cmddy_dash_grid:${u}`, `cmddy_dash_layout:${u}`, `cmddy_dash_cmap:${u}`].forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
     }
+    if (state.dashCfg.refresh_ms != null) state.refreshMs = state.dashCfg.refresh_ms;
+  }
+  // saveDashCfg changes parts of the dashboard configuration (widgets, refresh_ms, settings by
+  // widget) and sends them shortly after, so a drag that fires many changes saves once.
+  let dashSaveTimer = null;
+  let dashPending = {};
+  function saveDashCfg(part) {
+    const c = state.dashCfg;
+    if (part.widgets) c.widgets = part.widgets;
+    if (part.refresh_ms !== undefined) c.refresh_ms = part.refresh_ms;
+    if (part.settings) c.settings = { ...(c.settings || {}), ...part.settings };
+    dashPending = { ...dashPending, ...part, settings: part.settings ? { ...(dashPending.settings || {}), ...part.settings } : dashPending.settings };
+    clearTimeout(dashSaveTimer);
+    dashSaveTimer = setTimeout(flushDashCfg, 400);
+  }
+  function flushDashCfg(keepalive) {
+    clearTimeout(dashSaveTimer);
+    dashSaveTimer = null;
+    const body = dashPending;
+    dashPending = {};
+    if (!Object.keys(body).length) return Promise.resolve();
+    if (keepalive === true) return fetch('/api/me/dashboard', { method: 'PUT', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+    return API.put('/api/me/dashboard', body).catch((e) => Toast.show(`Dashboard changes not saved: ${e.message}`, 'error'));
+  }
+  window.addEventListener('pagehide', () => { if (dashSaveTimer) flushDashCfg(true); });
+  window.cmddyFlushDashboard = () => flushDashCfg();
+  function dashLayout(from) {
+    const saved = from || state.dashCfg.widgets || [];
     const byId = Object.fromEntries(DASH_WIDGETS.map((w) => [w.id, w]));
     const num = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : undefined);
     const out = [];
@@ -3066,8 +3114,11 @@
     DASH_WIDGETS.forEach((d) => { if (!out.some((o) => o.id === d.id)) out.push({ id: d.id, w: d.w, auto: true, hidden: Boolean(d.off) }); });
     return out;
   }
+  const dashWidgetsOut = (layout) => layout.map(({ id, x, y, w, h, auto, hidden }) => ({ id, x, y, w, h: auto ? undefined : h, auto, hidden }));
   function saveDashLayout(layout) {
-    try { localStorage.setItem(dashLayoutKey(), JSON.stringify(layout)); } catch { /* storage off: layout lasts for this page only */ }
+    const widgets = dashWidgetsOut(layout);
+    if (JSON.stringify(widgets) === JSON.stringify(state.dashCfg.widgets)) return;
+    saveDashCfg({ widgets });
   }
   function dashWidgetHtml(x) {
     const d = DASH_WIDGETS.find((w) => w.id === x.id);
@@ -3203,7 +3254,7 @@
     };
     document.getElementById('dash-reset').onclick = async () => {
       if (!await confirmAction('Reset the dashboard to the default widgets and layout?', { ok: 'Reset' })) return;
-      try { localStorage.removeItem(dashLayoutKey()); } catch { /* ignore */ }
+      state.dashCfg.widgets = [];
       layout = dashLayout();
       grid.batchUpdate();
       layout.forEach((x) => {
@@ -3240,6 +3291,9 @@
   }
 
   async function renderDashboard() {
+    // Read the configuration again (another tab or device may have changed it) unless a save is pending.
+    if (!dashSaveTimer) await loadDashCfg();
+    if (state.currentRoute !== 'dashboard') return;
     const main = document.getElementById('main-content');
     const fullControl = canEditGlobal();
     const layout = dashLayout();
@@ -11083,12 +11137,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // Dashboard summary card.
-  // Country map widget: its time range and outcome are kept per user in this browser; read once an hour (or when the settings change).
+  // Country map widget: its time range and outcome are kept with the user's dashboard; read once an hour (or when the settings change).
   const DASH_MAP_RANGES = [['21600', '6 hours'], ['86400', '24 hours'], ['604800', '7 days'], ['2592000', '30 days']];
-  const dashMapKey = () => `cmddy_dash_cmap:${(state.user && state.user.username) || ''}`;
   function dashMapCfg() {
-    let c = {};
-    try { c = JSON.parse(localStorage.getItem(dashMapKey()) || '{}') || {}; } catch { c = {}; }
+    const c = (state.dashCfg.settings || {})['g-country-map'] || {};
     return {
       range: DASH_MAP_RANGES.some(([k]) => k === c.range) ? c.range : '86400',
       outcome: REQ_OUTCOMES.some(([k]) => k === c.outcome) ? c.outcome : '',
@@ -11127,7 +11179,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="modal-footer"><button type="button" class="btn btn-secondary cm-cancel">Cancel</button><button type="button" class="btn btn-primary cm-save">Save</button></div>`);
     ov.el.querySelector('.cm-cancel').onclick = () => ov.close();
     ov.el.querySelector('.cm-save').onclick = () => {
-      localStorage.setItem(dashMapKey(), JSON.stringify({ range: ov.el.querySelector('#cm-range').value, outcome: ov.el.querySelector('#cm-outcome').value }));
+      saveDashCfg({ settings: { 'g-country-map': { range: ov.el.querySelector('#cm-range').value, outcome: ov.el.querySelector('#cm-outcome').value } } });
       ov.close();
       loadDashCountryMap(true);
     };
