@@ -8584,7 +8584,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
   function geoStatusHtml(geo) {
     if (!geo || !geo.exists) return '<p class="muted small">No country database yet.</p>';
-    return `<div class="info-banner">&#10003; Country database ready: <span class="mono">${esc(geo.path)}</span> (${esc(formatBytes(geo.size))}, updated ${esc(relTime(geo.modified))})</div>`;
+    const src = { dbip: 'DB-IP Lite', maxmind: 'MaxMind GeoLite2' }[geo.source];
+    // A file CMDdy downloaded can be fetched again from the same source, then Caddy reloads it.
+    const refresh = src ? `<div class="btn-row"><button type="button" id="geo-refresh" class="btn btn-secondary btn-sm" data-source="${esc(geo.source)}" title="Download the latest ${esc(src)} database again and reload Caddy">&#8635; Refresh database</button>
+      <span class="muted small">From ${esc(src)}.</span></div>` : '';
+    return `<div class="info-banner">&#10003; Country database ready: <span class="mono">${esc(geo.path)}</span> (${esc(formatBytes(geo.size))}, updated ${esc(relTime(geo.modified))})</div>${refresh}`;
   }
 
   // ========== Global Settings ==========
@@ -9074,20 +9078,22 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       maxmind_account_id: document.getElementById('ts-mm-id').value.trim(),
       maxmind_license_key: document.getElementById('ts-mm-key').value.trim(),
     });
-    const geoDownload = async (btn, source) => {
+    const geoDownload = async (btn, source, reload = false) => {
       btn.disabled = true;
       const label = btn.textContent;
       btn.textContent = 'Downloading...';
       try {
         if (source === 'maxmind') await API.put('/api/threat/settings', readThreat());
-        const st = await API.post('/api/geoip/download', { source });
+        const st = await API.post('/api/geoip/download', { source, reload });
         document.getElementById('geo-status').innerHTML = geoStatusHtml(st);
         document.getElementById('geo-db-banner').innerHTML = geoMissingBanner(st);
         const gp = document.getElementById('gs-geoip');
         const cur = await API.get('/api/settings').catch(() => null);
         if (cur) gp.value = cur.geoip_db_path || '';
         state.caps.geoip_db = st;
-        Toast.show('GeoIP database downloaded. Apply to use it.', 'success');
+        if (st.reload_error) Toast.show(`GeoIP database downloaded, but Caddy did not reload: ${st.reload_error}`, 'warning', 9000);
+        else if (st.reloaded) Toast.show('GeoIP database refreshed and Caddy reloaded.', 'success');
+        else Toast.show(reload ? 'GeoIP database refreshed. Caddy reads it when it next starts or applies.' : 'GeoIP database downloaded. Apply to use it.', 'success');
         refreshTopbarStatus();
       } catch (err) { Toast.show(err.message, 'error', 9000); }
       btn.disabled = false;
@@ -9140,6 +9146,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       btn.disabled = false;
     };
     document.getElementById('geo-dl-dbip').onclick = (e) => geoDownload(e.target, 'dbip');
+    document.getElementById('geo-status').onclick = (e) => {
+      const btn = e.target.closest('#geo-refresh');
+      if (btn) geoDownload(btn, btn.dataset.source, true);
+    };
     bindCountryPicker(document, 'gs-geoip-countries');
     document.getElementById('geo-dl-mm').onclick = (e) => geoDownload(e.target, 'maxmind');
     const csTest = document.getElementById('cs-test');

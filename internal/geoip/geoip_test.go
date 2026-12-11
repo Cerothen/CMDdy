@@ -98,3 +98,16 @@ func TestRejectsNonMMDB(t *testing.T) {
 		t.Fatal("bad download should not be saved")
 	}
 }
+
+func TestSourceOf(t *testing.T) {
+	for path, want := range map[string]string{
+		filepath.Join("data", "geoip", "dbip-country-lite.mmdb"): SourceDBIP,
+		filepath.Join("geoip", "GeoLite2-Country.mmdb"):          SourceMaxMind,
+		"/srv/custom/countries.mmdb":                             "",
+		"":                                                       "",
+	} {
+		if got := SourceOf(path); got != want {
+			t.Errorf("SourceOf(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

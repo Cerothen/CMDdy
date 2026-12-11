@@ -45,6 +45,18 @@ func FileName(source string) string {
 	return "dbip-country-lite.mmdb"
 }
 
+// SourceOf names the source a database file was downloaded from, by its file name, or ""
+// for a file CMDdy did not download (which it can't refresh).
+func SourceOf(path string) string {
+	switch filepath.Base(path) {
+	case FileName(SourceMaxMind):
+		return SourceMaxMind
+	case FileName(SourceDBIP):
+		return SourceDBIP
+	}
+	return ""
+}
+
 // Download fetches a country database into dir and returns where it was saved.
 func Download(ctx context.Context, source, dir, accountID, licenseKey string) (Result, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {

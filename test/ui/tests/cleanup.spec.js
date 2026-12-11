@@ -117,6 +117,27 @@ test('GeoIP tab: missing database is a top banner and the global country filter 
   await expect(page.locator('#gs-geo-filter-card fieldset.fieldset > legend')).toHaveText([/^Country Filter/]);
 });
 
+test('GeoIP tab: a downloaded database can be refreshed from its source, reloading Caddy', async ({ page }) => {
+  const geo = { exists: true, path: '/data/geoip/dbip-country-lite.mmdb', size: 4096, modified: new Date().toISOString(), source: 'dbip' };
+  await page.route('**/api/geoip/status', (route) => route.fulfill({ json: geo }));
+  await withoutPlugins(page, [], { geoip_db: geo });
+  let sent = null;
+  await page.route('**/api/geoip/download', (route) => { sent = route.request().postDataJSON(); return route.fulfill({ json: { ...geo, reloaded: true } }); });
+  await signIn(page);
+  await page.goto('/#/threats/geoip');
+  const btn = page.locator('#geo-status #geo-refresh');
+  await expect(btn).toBeVisible();
+  await btn.click();
+  await expect(page.locator('.toast', { hasText: 'refreshed and Caddy reloaded' })).toBeVisible();
+  expect(sent).toEqual({ source: 'dbip', reload: true });
+  // A database CMDdy didn't download has nothing to refresh from.
+  geo.source = '';
+  geo.path = '/srv/custom.mmdb';
+  await page.reload();
+  await expect(page.locator('#geo-status .info-banner')).toBeVisible();
+  await expect(page.locator('#geo-refresh')).toHaveCount(0);
+});
+
 test('certificates tab offers importing certificates, and hosts pick a custom certificate from a list', async ({ page }) => {
   await signIn(page);
   await page.goto('/#/certs/certs');

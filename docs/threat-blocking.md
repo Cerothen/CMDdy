@@ -132,7 +132,9 @@ request, so events can name the host: Coraza's own lines only carry the server a
 ## GeoIP country filters
 
 Allow or block countries per host or route, using the free **DB-IP** country database or **MaxMind GeoLite2**
-(needs a free licence key). The database is downloaded into `data/geoip` and kept up to date.
+(needs a free licence key). The database is downloaded into `data/geoip`.
+**Refresh database** (Threat Blocking → GeoIP → Database File) downloads the latest copy from the same source
+and reloads Caddy so it reads the new file; pending edits stay unapplied. DB-IP publishes a new file monthly.
 
 A **global country filter** (Threat Blocking → GeoIP) applies to every host. Each host or route picks one of:
 **Inherit global** (the default), **None** (no country filter), **Only allow listed** or **Block listed** with its own

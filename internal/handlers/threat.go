@@ -668,6 +668,7 @@ func (h *Handler) geoipStatus() map[string]interface{} {
 	st := map[string]interface{}{"path": p, "exists": false}
 	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 		st["exists"], st["size"], st["modified"] = true, fi.Size(), fi.ModTime()
+		st["source"] = geoip.SourceOf(p)
 	}
 	return st
 }
@@ -679,6 +680,7 @@ func (h *Handler) handleGeoIPStatus(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleGeoIPDownload(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Source string `json:"source"`
+		Reload bool   `json:"reload"` // reload Caddy afterwards so it reads the new file
 	}
 	_ = decodeJSON(r, &req)
 	ts, gs := h.threatSettings()
@@ -701,6 +703,15 @@ func (h *Handler) handleGeoIPDownload(w http.ResponseWriter, r *http.Request) {
 	h.auditLog(r, "geoip_download", fmt.Sprintf("Downloaded %s GeoIP database (%d bytes) to %s", res.Source, res.Size, res.Path))
 	st := h.geoipStatus()
 	st["source"] = res.Source
+	// Caddy reads the database when it loads its configuration: a refresh of the file in
+	// use takes effect after a reload of the applied configuration (pending edits stay pending).
+	if req.Reload && h.supervisor.Status().Running && filepath.Clean(res.Path) == filepath.Clean(h.generator.GeoIPDBPath()) {
+		if err := h.reloadOrRestart(); err != nil {
+			st["reload_error"] = err.Error()
+		} else {
+			st["reloaded"] = true
+		}
+	}
 	middleware.JSONResponse(w, http.StatusOK, st)
 }
 
