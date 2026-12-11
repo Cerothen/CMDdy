@@ -8,7 +8,9 @@ The **Monitoring & Alerts** page has the tabs **Health checks**, **Notifications
 
 ## Dashboard widgets
 
-**Customize** on the dashboard adds, removes, moves and resizes widgets (saved per user in the browser).
+**Customize** on the dashboard adds, removes, moves and resizes widgets. The layout, each widget's settings and the
+Auto-Refresh choice are saved per user in the database, so they follow the user to any browser
+(`GET`/`PUT`/`DELETE /api/me/dashboard`). Layouts this browser kept before are moved there at the next sign-in.
 Besides the Caddy cards there are glance widgets in several styles:
 
 | Widget | Shows |
@@ -19,6 +21,7 @@ Besides the Caddy cards there are glance widgets in several styles:
 | Load average, Host, CMDdy process | load per core, host details, CMDdy's own memory and goroutines |
 | Request outcomes, Backend health | donuts of the last 24 hours' requests and of health-checked backends |
 | Top sites, Certificates | bar chart by requests, segmented valid / expiring / expired meter |
+| Requests by country (map) | world map shaded by request count (red when the outcome is a blocked one); hover a country for its requests and blocked requests. The gear sets the time range (6 hours, 24 hours, 7 days, 30 days) and outcome, saved with the user's dashboard. Read from `/api/requests/countries` once an hour, or right away when its settings change |
 | Requests per second, Average latency, Server time, Caddy uptime | big numbers with sparklines |
 | Local DNS servers (admins) | records kept, last sync and failures per server |
 | Public IP, DDNS updaters, Public IP changes (admins) | current public IPv4/IPv6, each updater's last update, recent IP changes |

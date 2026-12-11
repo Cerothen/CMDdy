@@ -1000,6 +1000,7 @@ option:disabled { color: var(--text-muted); }
 .rq-map-svg path { fill: var(--input-bg); stroke: var(--border); stroke-width: 0.4; }
 .rq-map-svg path.has { fill: color-mix(in srgb, var(--map-c) var(--p), var(--input-bg)); cursor: pointer; }
 .rq-map-svg path:hover { stroke: var(--text); stroke-width: 0.8; }
+.rq-map-dash .rq-map-svg path.has { cursor: default; }
 .rq-map-tip { position: absolute; pointer-events: none; padding: 6px 10px; font-size: 0.8rem; background: var(--surface-popover); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); white-space: nowrap; }
 .rq-map-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-top: 10px; }
 .rq-map-legend { display: flex; align-items: center; gap: 8px; }

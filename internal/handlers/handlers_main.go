@@ -222,6 +222,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/me", authed(h.handleMe))
 	mux.Handle("PUT /api/me/theme", authMw(http.HandlerFunc(h.handleSetTheme)))
 	mux.Handle("PUT /api/me/language", authMw(http.HandlerFunc(h.handleSetLanguage)))
+	mux.Handle("GET /api/me/dashboard", authMw(http.HandlerFunc(h.handleDashboardPrefs)))
+	mux.Handle("PUT /api/me/dashboard", authMw(http.HandlerFunc(h.handleDashboardPrefs)))
+	mux.Handle("DELETE /api/me/dashboard", authMw(http.HandlerFunc(h.handleDashboardPrefs)))
 	mux.Handle("GET /api/settings/sso", adminMw(h.handleGetSSOSettings))
 	mux.Handle("PUT /api/settings/sso", adminMw(h.handleSaveSSOSettings))
 	mux.Handle("GET /api/updates", adminMw(h.handleGetUpdates))
@@ -324,6 +327,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	// Basic auth groups
 	mux.Handle("GET /api/requests", authed(h.handleSearchRequests))
 	mux.Handle("GET /api/requests/summary", authed(h.handleRequestSummary))
+	mux.Handle("GET /api/requests/countries", authed(h.handleRequestCountries))
 	mux.Handle("GET /api/requests/export", authed(h.handleExportRequests))
 	mux.Handle("GET /api/requests/settings", authed(h.handleGetRequestSettings))
 	mux.Handle("PUT /api/requests/settings", adminMw(h.handleSaveRequestSettings))

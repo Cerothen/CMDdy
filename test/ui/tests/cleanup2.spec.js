@@ -1,6 +1,6 @@
 // UI checks for the second December 2026 cleanup list.
 const { test, expect } = require('@playwright/test');
-const { signIn, api, watchErrors } = require('./helpers');
+const { signIn, api, watchErrors, resetDashboard } = require('./helpers');
 
 test('Build Center links to the binary picker in Settings > Caddy instead of listing builds', async ({ page }) => {
   await signIn(page);
@@ -74,7 +74,7 @@ test('host dialog: route changes enable Save and are only stored with the host',
 test('dashboard widgets can be removed, added back, resized and reordered, and the layout is kept', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await resetDashboard(page);
   await page.goto('/#/dashboard');
   const grid = page.locator('#dash-grid');
   const w = (id) => grid.locator(`.dw[data-w="${id}"]`);
@@ -119,6 +119,11 @@ test('dashboard widgets can be removed, added back, resized and reordered, and t
   for (let i = 0; i < at; i++) await w('logs').locator('.dw-prev').click();
   await expect.poll(() => grid.locator('.dw').first().getAttribute('data-w')).toBe('logs');
 
+  // The layout is kept in the database, so it survives a reload (and another browser).
+  await page.evaluate(() => window.cmddyFlushDashboard());
+  const saved = await api(page, 'GET', '/api/me/dashboard');
+  expect(saved.data.widgets.find((x) => x.id === 'perf').hidden).toBe(true);
+  expect(saved.data.widgets.find((x) => x.id === 'binary').auto).toBe(false);
   await page.reload();
   await expect(grid.locator('.dw').first()).toHaveAttribute('data-w', 'logs');
   await expect(w('perf')).toBeHidden();

@@ -23,6 +23,7 @@ func TestFeatureFor(t *testing.T) {
 		"/api/ratelimit":            "access",
 		"/api/security":             "access",
 		"/api/requests/search":      "requests",
+		"/api/requests/countries":   "requests",
 		"/api/settings":             "settings",
 		"/api/threat/unban":         "threats",
 		"/api/audit":                "audit",

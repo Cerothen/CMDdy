@@ -861,6 +861,13 @@ func (s *Store) countryMap(where string, args []interface{}) []CountryCount {
 	return out
 }
 
+// CountryCounts is the country map alone (the dashboard widget), without the rest of a summary.
+func (s *Store) CountryCounts(f Filter) []CountryCount {
+	_ = s.Flush()
+	where, args := f.where()
+	return s.countryMap(where, args)
+}
+
 // SummaryTop is how many entries each top list of a summary holds.
 const SummaryTop = 100
 

@@ -1,6 +1,6 @@
 // Dashboard glance widgets: host system statistics and the other compact views.
 const { test, expect } = require('@playwright/test');
-const { signIn, api, watchErrors, showWidgets } = require('./helpers');
+const { signIn, api, watchErrors, showWidgets, resetDashboard } = require('./helpers');
 
 test('host system stats are served and the glance widgets render', async ({ page }) => {
   const errors = watchErrors(page);
@@ -11,7 +11,7 @@ test('host system stats are served and the glance widgets render', async ({ page
   expect(sys.data.disks.length).toBeGreaterThan(0); // CI runs on Linux
   expect(sys.data.mem_available).toBe(true);
 
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await resetDashboard(page);
   await page.goto('/#/dashboard');
   const grid = page.locator('#dash-grid');
   // By default only Caddy, the host (glance and information) and backend health are shown.
@@ -35,7 +35,9 @@ test('host system stats are served and the glance widgets render', async ({ page
   for (const id of ids) await page.selectOption('#dash-add', id);
   for (const id of ids) {
     await expect(grid.locator(`.dw[data-w="${id}"]`)).toBeVisible();
-    await expect(page.locator(`[data-g="${id}"]`)).not.toBeEmpty({ timeout: 15000 });
+    // The country map is drawn without text (its details are in the hover box).
+    if (id === 'g-country-map') await expect(page.locator(`[data-g="${id}"]`).locator('svg.rq-map-svg, p')).toHaveCount(1, { timeout: 15000 });
+    else await expect(page.locator(`[data-g="${id}"]`)).not.toBeEmpty({ timeout: 15000 });
   }
   await expect(page.locator('[data-g="sys-cpu"] svg.gl-gauge')).toBeVisible();
   await expect(page.locator('[data-g="sys-disk"] .gl-meter').first()).toBeVisible();
@@ -59,7 +61,7 @@ test('dashboard SSH tunnel log widget shows the tunnel log while a tunnel is set
   });
   await page.route('**/api/settings/tunnel/status', (route) => route.fulfill({ json: { state: 'connected', logs: [{ time: new Date().toISOString(), text: 'tunnel-log-marker connected' }] } }));
   await signIn(page);
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await resetDashboard(page);
   await page.goto('/#/dashboard');
   await showWidgets(page, ['tunnel-log']);
   const w = page.locator('#dash-grid .dw[data-w="tunnel-log"]');
@@ -113,7 +115,7 @@ test('Local DNS, Dynamic DNS and notification widgets', async ({ page }) => {
   expect(Array.isArray(got.data.ddns.history)).toBe(true);
   expect(typeof got.data.notify.sent_24h).toBe('number');
 
-  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await resetDashboard(page);
   await page.goto('/#/dashboard');
   await expect(page.locator('#dash-grid')).toBeVisible();
   const ids = ['g-localdns', 'g-public-ip', 'g-ddns', 'g-ip-history', 'g-notify', 'g-notify-24h'];
@@ -123,5 +125,57 @@ test('Local DNS, Dynamic DNS and notification widgets', async ({ page }) => {
   await expect(page.locator('[data-g="g-notify-24h"] .gl-tile')).toHaveCount(2);
 
   await api(page, 'DELETE', `/api/localdns/servers/${srv.data.id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+// Country map widget: the gear picks the time range and outcome; info appears only on hover; clicks do nothing.
+test('country map widget shades countries and keeps its settings', async ({ page }) => {
+  const errors = watchErrors(page);
+  const queries = [];
+  await page.route(/\/api\/requests\/countries\?/, (route) => {
+    queries.push(new URL(route.request().url()).searchParams);
+    route.fulfill({ json: { countries: [{ key: 'BR', count: 50, blocked: 5 }, { key: 'DE', count: 5, blocked: 0 }] } });
+  });
+  await signIn(page);
+  await resetDashboard(page);
+  await page.goto('/#/dashboard');
+  await showWidgets(page, ['g-country-map']);
+  const box = page.locator('[data-g="g-country-map"]');
+  await expect(box.locator('path.has')).toHaveCount(2);
+  await expect(box).not.toHaveClass(/rq-map-blocked/);
+  // Default: last 24 hours, all outcomes.
+  const from = Number(queries[queries.length - 1].get('from'));
+  expect(Math.abs(Date.now() - 86400000 - from)).toBeLessThan(120000);
+  expect(queries[queries.length - 1].get('blocked')).toBeNull();
+  // No legend or notes on the widget itself.
+  await expect(box.locator('.rq-map-note, .rq-map-foot')).toHaveCount(0);
+  await box.locator('path[data-id="br"]').dispatchEvent('pointermove', { clientX: 10, clientY: 10 });
+  const tip = box.locator('.rq-map-tip');
+  await expect(tip).toContainText('Brazil');
+  await expect(tip).toContainText('Requests: 50');
+  await expect(tip).toContainText('Blocked: 5 (10.0%)');
+  await expect(tip).toContainText('Last 24 hours · All outcomes');
+  // Clicking a country stays on the dashboard.
+  await box.locator('path[data-id="br"]').dispatchEvent('click');
+  await expect(page).toHaveURL(/#\/dashboard/);
+  await expect(page.locator('.modal-card')).toHaveCount(0);
+
+  await page.locator('#gw-g-country-map .cm-gear').click();
+  const dlg = page.locator('.modal-card', { hasText: 'Map Settings' });
+  expect(await dlg.locator('#cm-range option').evaluateAll((os) => os.map((o) => o.textContent))).toEqual(['6 hours', '24 hours', '7 days', '30 days']);
+  await dlg.locator('#cm-range').selectOption('604800');
+  await dlg.locator('#cm-outcome').selectOption('blocked');
+  await dlg.locator('.cm-save').click();
+  await expect.poll(() => queries[queries.length - 1].get('blocked')).toBe('1');
+  expect(Math.abs(Date.now() - 604800000 - Number(queries[queries.length - 1].get('from')))).toBeLessThan(120000);
+  await expect(box).toHaveClass(/rq-map-blocked/);
+  // Kept with the user's dashboard in the database, so they survive a reload.
+  await page.evaluate(() => window.cmddyFlushDashboard());
+  const saved = await api(page, 'GET', '/api/me/dashboard');
+  expect(saved.data.settings['g-country-map']).toEqual({ range: '604800', outcome: 'blocked' });
+  expect(saved.data.widgets.find((x) => x.id === 'g-country-map').hidden).toBe(false);
+  await page.reload();
+  await expect(page.locator('[data-g="g-country-map"]')).toHaveClass(/rq-map-blocked/);
+  await resetDashboard(page);
   expect(errors, errors.join('\n')).toEqual([]);
 });

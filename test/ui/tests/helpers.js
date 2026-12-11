@@ -51,6 +51,25 @@ async function api(page, method, path, body) {
   }, [method, path, body]);
 }
 
+// Resets the signed-in user's dashboard (kept in the database) to the defaults, after any
+// change the page has not sent yet. Open the dashboard (page.goto('/#/dashboard')) afterwards.
+async function resetDashboard(page) {
+  // Leave the dashboard first so a layout it is still drawing is not saved over the reset.
+  await page.goto('/#/account');
+  await page.evaluate(() => (window.cmddyFlushDashboard ? window.cmddyFlushDashboard() : null));
+  const r = await api(page, 'DELETE', '/api/me/dashboard');
+  expect(r.status).toBe(200);
+}
+
+// setRefresh saves the user's Auto-Refresh interval and reloads the page so it applies.
+async function setRefresh(page, ms) {
+  await page.evaluate(() => (window.cmddyFlushDashboard ? window.cmddyFlushDashboard() : null));
+  const r = await api(page, 'PUT', '/api/me/dashboard', { refresh_ms: ms });
+  expect(r.status).toBe(200);
+  await page.reload();
+  await expect(page.locator('#app-shell')).toBeVisible();
+}
+
 // Adds dashboard widgets that are hidden by default (the dashboard must be open).
 async function showWidgets(page, ids) {
   await page.click('#dash-edit');
@@ -58,4 +77,4 @@ async function showWidgets(page, ids) {
   await page.click('#dash-edit');
 }
 
-module.exports = { ADMIN, watchErrors, signIn, setInstalled, api, showWidgets };
+module.exports = { ADMIN, watchErrors, signIn, setInstalled, api, showWidgets, resetDashboard, setRefresh };
