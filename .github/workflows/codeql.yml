@@ -16,6 +16,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Fall back to fetching from the source repository when the module proxy drops a
+  # download mid-stream (a "," list only falls back on 404/410).
+  GOPROXY: https://proxy.golang.org|direct
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
@@ -26,19 +35,29 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [go, javascript-typescript, actions]
+        include:
+          # Go is built by hand: autobuild runs ./build.sh, which cross-compiles every
+          # platform and builds all the packages under the CodeQL tracer.
+          - { language: go, build-mode: manual }
+          - { language: javascript-typescript, build-mode: none }
+          - { language: actions, build-mode: none }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         if: matrix.language == 'go'
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.*
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
           queries: security-extended
-      - uses: github/codeql-action/autobuild@v4
+      - name: Build Go packages
         if: matrix.language == 'go'
+        run: |
+          go build ./...
+          go build -C packaging/linuxpkg ./...
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
