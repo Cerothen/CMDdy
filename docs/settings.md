@@ -13,7 +13,7 @@ setting has one home. Every tab is split into titled sections, and sections that
 their title.
 
 Some settings are only in `config.yaml` because CMDdy needs them before the database opens (listen address,
-paths, the superuser). See [config.yaml](../README.md#configyaml) in the README.
+paths, the superuser). See [config.yaml](configuration.md#configyaml).
 
 The colour theme is not a setting: each user picks it under **My account** (the username badge at the bottom
 of the sidebar). There are sixteen named themes, including AMOLED Black, Obsidian and Granite, plus System,
@@ -112,7 +112,21 @@ For servers without a public IP. CMDdy signs in to a server that has one and ask
   dashboard widgets show the same live.
 
 The server needs `AllowTcpForwarding yes` and `GatewayPorts clientspecified` in `sshd_config`. See
-[SSH tunnel: remote server setup](../README.md#ssh-tunnel-remote-server-setup).
+[Remote server setup](#remote-server-setup).
+
+### Remote server setup
+
+On the server with the public address, in `/etc/ssh/sshd_config`:
+
+```text
+AllowTcpForwarding yes          # or "remote"; "yes" also enables the health check
+GatewayPorts clientspecified    # so forwards bound to 0.0.0.0 listen on the public address
+```
+
+Restart sshd (`sudo systemctl restart ssh` on Debian/Ubuntu, `sudo systemctl restart sshd` elsewhere), open the
+forwarded ports in the server's firewall and any cloud security group, and point your DNS records at the server.
+Ports below 1024 need a root login on the server, or forward a higher port and redirect it with the firewall.
+When the tunnel connects, the server check tells you if anything is still missing.
 
 ## Web UI
 
