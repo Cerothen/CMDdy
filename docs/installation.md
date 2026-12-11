@@ -17,6 +17,8 @@ continue with [Getting started](getting-started.md). Command-line options and `c
 | Alpine Linux 3.17+ (OpenRC) | x86_64, aarch64 | `cmddy_<version>-r1_x86_64.apk` (built by `build.sh`) | Installed and removed in testing |
 | Docker / Podman | amd64, arm64 | `Dockerfile`, `packaging/docker/compose.yaml` | Image built and run in testing |
 | Flatpak (per-user desktop install) | x86_64, aarch64 | `packaging/flatpak/` (built by `build.sh` with flatpak-builder) | **Experimental**: manifest checked, not built in testing |
+| OpenWrt 21.02+ / GL.iNet firmware (opkg) | aarch64, armv7, mips, mipsel, x86_64 | `cmddy_<version>_openwrt-<cpu>.ipk` | **Experimental**: x86_64 installed and removed in testing (OpenWrt 24.10), not yet run on a router |
+| OpenWrt 25.12+ (apk) | aarch64, armv7, mips, mipsel, x86_64 | `cmddy_<version>_openwrt-<cpu>.apk` | **Experimental**: x86_64 installed and removed in testing (OpenWrt 25.12), not yet run on a router |
 | OPNsense 26.7+ (FreeBSD 15) / 26.1 (FreeBSD 14) | amd64 | `cmddy-opnsense-amd64.pkg` / `cmddy-opnsense-fbsd14-amd64.pkg` | **Experimental**: package format checked, not yet run on OPNsense |
 | macOS 12 or newer | Apple silicon (arm64) | build from source | **Experimental**: not regularly tested |
 
@@ -264,13 +266,68 @@ data. Details: `/usr/local/share/doc/cmddy/README-opnsense.md`.
 
 On plain FreeBSD, `cmddy --install-service` writes an rc.d script that does the same.
 
+## OpenWrt and GL.iNet
+
+> **Experimental.** The x86_64 packages are installed and removed on OpenWrt 24.10 and 25.12 in testing; they
+> have not yet been run on a router.
+
+GL.iNet firmware is OpenWrt, so the same packages cover both. Pick the package for the router's CPU family,
+shown as `DISTRIB_ARCH` in `/etc/openwrt_release` (GL.iNet: **System → Overview** or SSH):
+
+| `DISTRIB_ARCH` starts with | Package | Example routers |
+| --- | --- | --- |
+| `aarch64_` | `openwrt-aarch64` | GL.iNet Flint 2, Beryl AX, Slate AX, Brume 2; Raspberry Pi 3/4/5; most Wi-Fi 6/7 routers |
+| `arm_cortex-a` | `openwrt-armv7` | Turris Omnia, Linksys WRT3200ACM, IPQ40xx routers |
+| `mipsel_` | `openwrt-mipsel` | MT7621 routers (GL.iNet MT1300, Xiaomi, Ubiquiti ER-X) |
+| `mips_` | `openwrt-mips` | Atheros / Qualcomm QCA routers (GL.iNet AR300M, AR750S) |
+| `x86_64` | `openwrt-x86_64` | PCs and virtual machines |
+
+The package refuses to install on a router whose CPU doesn't match. Copy it to the router (`scp -O`) and run, as
+root over SSH:
+
+```sh
+opkg install /tmp/cmddy_<version>_openwrt-aarch64.ipk                     # OpenWrt 24.10 and earlier, GL.iNet
+apk add --allow-untrusted /tmp/cmddy_<version>_openwrt-aarch64.apk        # OpenWrt 25.12 and later
+```
+
+The package creates the `cmddy` account and a first `/etc/cmddy/config.yaml` (the admin password is printed
+once), then starts the procd service and enables it at boot. As on OPNsense, the router's own web interface keeps
+80 and 443, so the **web interface is on port 10440** and Caddy serves hosts on **10080 (HTTP) and 10443 (HTTPS)**;
+change Caddy's ports later in Settings → Caddy. Allow 10440 from your LAN only. To serve sites to the internet,
+add firewall port forwards from WAN 80/443 to the router's 10080/10443 (Network → Firewall → Port Forwards).
+CMDdy doesn't change firewall rules.
+
+Service settings are in UCI (`/etc/config/cmddy`, kept on upgrade):
+
+```sh
+uci set cmddy.main.datadir=/mnt/sda1/cmddy && uci commit cmddy   # data on a USB drive
+/etc/init.d/cmddy restart                                        # or start | stop | enable | disable
+logread -e cmddy                                                 # log
+```
+
+The data folder (default `/opt/cmddy`) must be on flash or USB storage, never under `/tmp` or `/var`, which are
+RAM on OpenWrt. When moving it, copy the old folder over and `chown -R cmddy:cmddy` it.
+
+**Router resources are tight.** CMDdy is a single static program of about 40 MB, and the Caddy it downloads on
+first start is about as big again, so plan on 100 MB of free storage and at least 256 MB of RAM (512 MB or more
+is comfortable). Routers with 16 or 32 MB of flash need a USB drive set up as
+[extroot](https://openwrt.org/docs/guide-user/additional-software/extroot_configuration), and request history
+writes wear flash, so a USB drive for the data folder is a good idea on any router. MIPS routers are slow and
+seldom have more than 128 MB of RAM: prefer aarch64. The Build Center can't build Caddy on the router (no Go
+toolchain and too little memory): use the official Caddy download, or upload a Caddy built elsewhere (for MIPS
+with `GOMIPS=softfloat`; for ARMv7 with `GOARM=7`). ARMv7 routers without a VFP unit (some older Broadcom
+BCM4708/BCM53xx models) can't run it.
+
+`opkg remove cmddy` or `apk del cmddy` stops the service and keeps the config and data. CMDdy doesn't update
+itself on OpenWrt: install the new package from the release the same way.
+
 ## Building from source
 
 You need [Go](https://go.dev/dl/) 1.24 or newer. The module asks for a newer toolchain, which Go downloads
 automatically with the default `GOTOOLCHAIN=auto`. No C compiler is needed.
 
 ```sh
-./build.sh                 # executables, .deb, .rpm, Arch, Alpine and OPNsense packages, Docker image, Flatpak
+./build.sh                 # executables, .deb, .rpm, Arch, Alpine, OpenWrt and OPNsense packages, Docker image, Flatpak
 VERSION=2026.11.30 ./build.sh
 DOCKER=0 FLATPAK=0 ./build.sh                          # skip the Docker image and the Flatpak
 DOCKER_PLATFORMS=linux/amd64,linux/arm64 ./build.sh   # multi-arch image with docker buildx
@@ -286,7 +343,8 @@ $env:CGO_ENABLED = "0"; go build -trimpath -ldflags "-s -w" -o cmddy.exe .
 
 The packages are written by Go programs, so no `dpkg-deb`, `rpmbuild`, `makepkg`, `abuild` or FreeBSD machine
 is needed: `packaging/mkpkg` makes the Debian and OPNsense packages, and `packaging/linuxpkg` makes the RPM,
-Arch and Alpine packages from `packaging/linux/nfpm.yaml` with [nfpm](https://nfpm.goreleaser.com) (its own Go
+Arch and Alpine packages from `packaging/linux/nfpm.yaml`, and the OpenWrt `.ipk` and `.apk` from
+`packaging/openwrt/nfpm.yaml`, with [nfpm](https://nfpm.goreleaser.com) (its own Go
 module, so it isn't part of CMDdy's dependencies). The Docker image needs Docker, and the Flatpak needs
 `flatpak-builder`; `build.sh` skips them when those are not installed.
 
@@ -297,7 +355,7 @@ To regenerate the third-party notices after changing dependencies, run
 ## Upgrading
 
 1. Download a full backup first: **Settings → History & backup → Full backup**. (Packages: `apt`, `dnf`,
-   `pacman` and `apk` upgrades keep the config and data and restart the service.)
+   `pacman`, `apk` and `opkg` upgrades keep the config and data and restart the service.)
 2. Stop CMDdy, replace the executable (keep the `data` folder), and start it again.
 3. The database upgrades itself on start. Changes only add columns and never remove data.
 4. Read the [change log](../CHANGELOG.md). Some updates ask for one **Apply** to bring the running Caddy configuration up to date.

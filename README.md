@@ -33,7 +33,7 @@ keeps Caddy running.
 
 It is a single executable with the web interface built in. It needs no database server and no C compiler,
 and it keeps everything it stores in one data folder. Packages are available for Debian/Ubuntu, Fedora/RHEL,
-openSUSE, Arch Linux, Alpine and OPNsense, plus a Docker image and a Flatpak.
+openSUSE, Arch Linux, Alpine, OpenWrt / GL.iNet and OPNsense, plus a Docker image and a Flatpak.
 
 The interface is available in English, French, German, Italian, Spanish, Dutch, Polish, Russian, Chinese,
 Japanese, Korean and Hindi.
@@ -89,7 +89,7 @@ sudo apt install ./cmddy-debian-amd64.deb
 ```
 
 On Windows, extract `cmddy-windows.zip` to a folder such as `C:\CMDdy` and run `.\cmddy.exe` from PowerShell.
-RPM, Arch, Alpine, Flatpak, macOS, OPNsense, the Windows service and building from source are covered in
+RPM, Arch, Alpine, Flatpak, macOS, OpenWrt / GL.iNet, OPNsense, the Windows service and building from source are covered in
 [Installation](docs/installation.md). Then follow [Getting started](docs/getting-started.md).
 
 ## Documentation
@@ -100,7 +100,7 @@ The same pages are built into the app (the **Help** page in the sidebar). Start 
 | Topic | What it covers |
 | --- | --- |
 | [Features](docs/features.md) | Everything CMDdy can do, project status and screenshots |
-| [Installation](docs/installation.md) | Supported systems, Windows, Linux packages, Docker, Flatpak, macOS, OPNsense, building from source, upgrading |
+| [Installation](docs/installation.md) | Supported systems, Windows, Linux packages, Docker, Flatpak, macOS, OpenWrt / GL.iNet, OPNsense, building from source, upgrading |
 | [Getting started](docs/getting-started.md) | First start, the setup guide, your first site, a tour of the pages and the API |
 | [Configuration](docs/configuration.md) | Command-line options, `config.yaml`, the data folder and network ports |
 | [How CMDdy is designed](docs/architecture.md) | The parts of CMDdy, what happens on Apply, and where data is kept |
