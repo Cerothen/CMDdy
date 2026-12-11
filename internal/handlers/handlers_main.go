@@ -165,6 +165,7 @@ func (h *Handler) StartThreatEngine() {
 	go h.runStatusPage(h.stopBg)
 	go h.runAutoApplyWatch(h.stopBg)
 	go h.runBlocklistRefresh(h.stopBg)
+	go h.runGeoIPUpdates(h.stopBg)
 	go h.updates.Run(h.stopBg)
 	go h.localdns.Run(h.stopBg)
 	go h.ddns.Run(h.stopBg)

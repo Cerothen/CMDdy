@@ -3,10 +3,12 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -184,6 +186,10 @@ func (h *Handler) handleSaveThreatSettings(w http.ResponseWriter, r *http.Reques
 	}
 	ts.CrowdSecMachineID = strings.TrimSpace(ts.CrowdSecMachineID)
 	ts.MaxMindAccountID = strings.TrimSpace(ts.MaxMindAccountID)
+	if !slices.Contains(models.GeoIPUpdateChoices, ts.GeoIPUpdateDays) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "GeoIP updates: pick every 1, 4, 7, 14 or 30 days, or never")
+		return
+	}
 	// Whitelists and the engine switch are written into the Caddyfile.
 	caddyfileChanged := ts.IgnoreIPs != prev.IgnoreIPs || ts.IgnoreLAN != prev.IgnoreLAN ||
 		ts.CrowdSecIgnoreIPs != prev.CrowdSecIgnoreIPs || ts.EngineEnabled != prev.EngineEnabled ||
@@ -683,15 +689,33 @@ func (h *Handler) handleGeoIPDownload(w http.ResponseWriter, r *http.Request) {
 		Reload bool   `json:"reload"` // reload Caddy afterwards so it reads the new file
 	}
 	_ = decodeJSON(r, &req)
-	ts, gs := h.threatSettings()
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	res, err := geoip.Download(ctx, req.Source, filepath.Join(h.dataDir, "geoip"), ts.MaxMindAccountID, ts.MaxMindLicenseKey)
+	res, reloaded, reloadErr, err := h.downloadGeoIP(ctx, req.Source, req.Reload)
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusBadGateway, "GeoIP download failed: "+err.Error())
 		return
 	}
-	// Point the GeoIP filters at the new file when no path (or the old default) was set.
+	h.auditLog(r, "geoip_download", fmt.Sprintf("Downloaded %s GeoIP database (%d bytes) to %s", res.Source, res.Size, res.Path))
+	st := h.geoipStatus()
+	st["source"] = res.Source
+	if reloadErr != nil {
+		st["reload_error"] = reloadErr.Error()
+	} else if reloaded {
+		st["reloaded"] = true
+	}
+	middleware.JSONResponse(w, http.StatusOK, st)
+}
+
+// downloadGeoIP fetches a country database, points the GeoIP filters at it when no other
+// file was chosen, and with reload loads the applied configuration again so a running
+// Caddy reads the new file (pending edits stay pending).
+func (h *Handler) downloadGeoIP(ctx context.Context, source string, reload bool) (res geoip.Result, reloaded bool, reloadErr, err error) {
+	ts, gs := h.threatSettings()
+	res, err = geoip.Download(ctx, source, filepath.Join(h.dataDir, "geoip"), ts.MaxMindAccountID, ts.MaxMindLicenseKey)
+	if err != nil {
+		return res, false, nil, err
+	}
 	rel := filepath.ToSlash(filepath.Join("geoip", filepath.Base(res.Path)))
 	if gs != nil && gs.GeoIPDBPath != rel {
 		cur := strings.TrimSpace(gs.GeoIPDBPath)
@@ -700,19 +724,62 @@ func (h *Handler) handleGeoIPDownload(w http.ResponseWriter, r *http.Request) {
 			_ = h.db.SaveGlobalSettings(gs)
 		}
 	}
-	h.auditLog(r, "geoip_download", fmt.Sprintf("Downloaded %s GeoIP database (%d bytes) to %s", res.Source, res.Size, res.Path))
-	st := h.geoipStatus()
-	st["source"] = res.Source
-	// Caddy reads the database when it loads its configuration: a refresh of the file in
-	// use takes effect after a reload of the applied configuration (pending edits stay pending).
-	if req.Reload && h.supervisor.Status().Running && filepath.Clean(res.Path) == filepath.Clean(h.generator.GeoIPDBPath()) {
-		if err := h.reloadOrRestart(); err != nil {
-			st["reload_error"] = err.Error()
-		} else {
-			st["reloaded"] = true
+	if reload && h.supervisor.Status().Running && filepath.Clean(res.Path) == filepath.Clean(h.generator.GeoIPDBPath()) {
+		if reloadErr = h.reloadOrRestart(); reloadErr == nil {
+			reloaded = true
 		}
 	}
-	middleware.JSONResponse(w, http.StatusOK, st)
+	return res, reloaded, reloadErr, nil
+}
+
+// geoipUpdateDue reports which source the database in use should be downloaded from again
+// now ("" = not due): automatic updates are on, CMDdy downloaded the file, it is older than
+// the interval and the last attempt was over 6 hours ago.
+func geoipUpdateDue(days int, path string, modified, lastTry, now time.Time) string {
+	src := geoip.SourceOf(path)
+	if days <= 0 || src == "" || modified.IsZero() || now.Sub(modified) < time.Duration(days)*24*time.Hour || now.Sub(lastTry) < 6*time.Hour {
+		return ""
+	}
+	return src
+}
+
+// runGeoIPUpdates downloads the GeoIP database again when it is older than the chosen
+// interval (Threat Blocking > GeoIP > Automatic Updates) and reloads Caddy.
+func (h *Handler) runGeoIPUpdates(stop <-chan struct{}) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	var lastTry time.Time
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		ts, _ := h.threatSettings()
+		p := h.generator.GeoIPDBPath()
+		fi, err := os.Stat(p)
+		if err != nil || fi.IsDir() {
+			continue
+		}
+		now := time.Now()
+		src := geoipUpdateDue(ts.GeoIPUpdateDays, p, fi.ModTime(), lastTry, now)
+		if src == "" {
+			continue
+		}
+		lastTry = now
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		res, _, reloadErr, err := h.downloadGeoIP(ctx, src, true)
+		cancel()
+		switch {
+		case err != nil:
+			log.Printf("GeoIP update: %v (keeping the current database)", err)
+			_ = h.audit.LogSystem("geoip_update_failed", "Automatic GeoIP database update failed: "+err.Error())
+		case reloadErr != nil:
+			_ = h.audit.LogSystem("geoip_update", fmt.Sprintf("Updated the %s GeoIP database (%d bytes); Caddy did not reload: %v", res.Source, res.Size, reloadErr))
+		default:
+			_ = h.audit.LogSystem("geoip_update", fmt.Sprintf("Updated the %s GeoIP database (%d bytes)", res.Source, res.Size))
+		}
+	}
 }
 
 func fileExists(p string) bool {

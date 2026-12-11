@@ -40,7 +40,13 @@ type ThreatSettings struct {
 
 	MaxMindAccountID  string `json:"maxmind_account_id"`
 	MaxMindLicenseKey string `json:"maxmind_license_key"` // masked in API responses
+	// GeoIPUpdateDays downloads a database CMDdy downloaded again once it is this many days
+	// old (one of GeoIPUpdateChoices; 0 = never).
+	GeoIPUpdateDays int `json:"geoip_update_days"`
 }
+
+// GeoIPUpdateChoices are the allowed automatic GeoIP database update intervals, in days.
+var GeoIPUpdateChoices = []int{0, 1, 4, 7, 14, 30}
 
 // ScannerPolicy is the scanner detection of the built-in ban engine. It watches every HTTP
 // host (and unknown hostnames) and bans offenders on every fail2ban host. A threshold of 0
