@@ -11083,7 +11083,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // Dashboard summary card.
-  // Country map widget: its time range and outcome are kept per user in this browser; read every minute.
+  // Country map widget: its time range and outcome are kept per user in this browser; read once an hour (or when the settings change).
   const DASH_MAP_RANGES = [['21600', '6 hours'], ['86400', '24 hours'], ['604800', '7 days'], ['2592000', '30 days']];
   const dashMapKey = () => `cmddy_dash_cmap:${(state.user && state.user.username) || ''}`;
   function dashMapCfg() {
@@ -11101,7 +11101,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (gear && !gear.cmBound) { gear.cmBound = true; gear.onclick = openDashMapSettings; }
     const cfg = dashMapCfg();
     const key = JSON.stringify(cfg);
-    if (!force && box.cmKey === key && Date.now() - box.cmAt < 60000) return;
+    if (!force && box.cmKey === key && Date.now() - box.cmAt < 3600000) return;
     box.cmKey = key;
     box.cmAt = Date.now();
     let world;
