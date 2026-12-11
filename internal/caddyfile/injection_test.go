@@ -1,6 +1,7 @@
 package caddyfile
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -84,9 +85,19 @@ func TestHostileFieldsStayInsideHost(t *testing.T) {
 		"tls cert":      func(h *models.Host, v string) { h.TLSMode = "custom"; h.TLSCertFile = v; h.TLSKeyFile = "/k.pem" },
 		"fail2ban file": func(h *models.Host, v string) { h.Fail2BanEnabled = true; h.Fail2BanFile = v },
 	}
+	// 190 cases: copy one migrated database instead of migrating a new one for each.
+	tpl := t.TempDir()
+	db0, err := database.New(filepath.Join(tpl, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	db0.Close()
 	for name, set := range fields {
 		for i, v := range hostileValues {
 			tmp := t.TempDir()
+			if err := os.CopyFS(tmp, os.DirFS(tpl)); err != nil {
+				t.Fatal(err)
+			}
 			db, err := database.New(filepath.Join(tmp, "t.db"))
 			if err != nil {
 				t.Fatal(err)
