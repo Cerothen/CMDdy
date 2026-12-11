@@ -195,6 +195,20 @@ func (h *Handler) handleRequestSummary(w http.ResponseWriter, r *http.Request) {
 	middleware.JSONResponse(w, http.StatusOK, s)
 }
 
+// handleRequestCountries serves requests and blocked requests per country for the same
+// filters as GET /api/requests (the dashboard's country map widget).
+func (h *Handler) handleRequestCountries(w http.ResponseWriter, r *http.Request) {
+	if !h.reqlogReady(w) {
+		return
+	}
+	f, ok := h.requestFilter(r)
+	if !ok {
+		middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{"countries": []reqlog.CountryCount{}})
+		return
+	}
+	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{"countries": h.reqlog.CountryCounts(f)})
+}
+
 func (h *Handler) handleGetRequest(w http.ResponseWriter, r *http.Request) {
 	if !h.reqlogReady(w) {
 		return

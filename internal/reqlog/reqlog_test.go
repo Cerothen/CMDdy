@@ -255,4 +255,11 @@ func TestSummaryCountryMap(t *testing.T) {
 	if fmt.Sprint(sum.CountryMap) != fmt.Sprint(want) {
 		t.Errorf("filtered country map %v, want %v", sum.CountryMap, want)
 	}
+	// The dashboard widget reads the same counts without the rest of the summary.
+	if got := st.CountryCounts(Filter{Path: "/a,/d,/e"}); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("country counts %v, want %v", got, want)
+	}
+	if got := st.CountryCounts(Filter{Blocked: true}); fmt.Sprint(got) != fmt.Sprint([]CountryCount{{"CA", 1, 1}, {"DE", 1, 1}}) {
+		t.Errorf("blocked country counts %v", got)
+	}
 }

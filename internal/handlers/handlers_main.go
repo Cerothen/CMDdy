@@ -324,6 +324,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	// Basic auth groups
 	mux.Handle("GET /api/requests", authed(h.handleSearchRequests))
 	mux.Handle("GET /api/requests/summary", authed(h.handleRequestSummary))
+	mux.Handle("GET /api/requests/countries", authed(h.handleRequestCountries))
 	mux.Handle("GET /api/requests/export", authed(h.handleExportRequests))
 	mux.Handle("GET /api/requests/settings", authed(h.handleGetRequestSettings))
 	mux.Handle("PUT /api/requests/settings", adminMw(h.handleSaveRequestSettings))
