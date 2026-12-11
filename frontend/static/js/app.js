@@ -11654,10 +11654,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <div class="card" id="certs-wild-card">
         <div class="card-header">
           <div><h3>Wildcard Certificates</h3>
-            <p class="muted">One <span class="mono">*.domain</span> certificate, issued with the DNS-01 challenge, shared by every host that is a direct subdomain (e.g. <span class="mono">app.example.com</span> under <span class="mono">*.example.com</span>). Needs a DNS provider on the <a href="#/certs/acme">ACME &amp; DNS-01 tab</a> and its caddy-dns plugin in your build.</p></div>
+            <p class="muted">One <span class="mono">*.domain</span> certificate, issued with the DNS-01 challenge, shared by every host that is a direct subdomain (e.g. <span class="mono">app.example.com</span> under <span class="mono">*.example.com</span>). The bare domain (<span class="mono">example.com</span>) gets a certificate from the same DNS-01 provider too, unless a host serves it. Needs a DNS provider on the <a href="#/certs/acme">ACME &amp; DNS-01 tab</a> and its caddy-dns plugin in your build.</p></div>
         </div>
         ${editor ? `<form id="wild-form" class="form-row inline-form">
-          <div class="form-group"><label>Domain</label><input type="text" id="wild-domain" required placeholder="example.com (gives *.example.com)"></div>
+          <div class="form-group"><label>Domain</label><input type="text" id="wild-domain" required placeholder="example.com (gives *.example.com and example.com)"></div>
           <div class="form-group"><label>Notes (Optional)</label><input type="text" id="wild-notes" placeholder="What it's for"></div>
           <div class="form-group"><label for="wild-dns">DNS-01 Provider</label><select id="wild-dns" data-search>${dnsProvOptions(0)}</select></div>
           <div><button type="submit" class="btn btn-primary">Add wildcard certificate</button></div>
@@ -13190,7 +13190,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { sel: '#h-hostnames', list: 'lines', port: true, v: ['isFQDN', 'isIP', 'isURL'], opts: { isFQDN: FQDN_WILD, isURL: { require_tld: false, allow_underscores: true } },
       alt: [PLACEHOLDER, /^:\d{1,5}$/, /^\*$/], msg: 'Not a host name: "{item}" (one per line, no spaces)' },
     { sel: '#wild-domain', strip: /[\s/]/g, v: ['isFQDN'], pattern: /^(?!\*\.)/,
-      msg: 'Enter the domain only, e.g. example.com (it becomes *.example.com)' },
+      msg: 'Enter the domain only, e.g. example.com (it covers *.example.com and example.com)' },
     { sel: '[id$="-l4-sni"], [id$="-l4-httphost"]', list: 'comma', v: ['isFQDN'], opts: { isFQDN: FQDN_WILD },
       msg: 'Host names, comma separated (wildcards like *.example.com allowed)' },
     { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"], #ts-ignore, #ts-cs-ignore, #h-maint-bypass, #sa-ips, input[id$="-ip"][data-ban]',

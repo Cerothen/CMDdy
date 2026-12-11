@@ -249,7 +249,7 @@ func (g *Generator) renderBody(ctx *renderCtx) (string, error) {
 	g.writeInternalAuthSites(&buf)
 
 	// 4. Wildcard certificate site blocks (*.domain via DNS-01)
-	g.writeWildcardSites(&buf, g.planWildcards(ctx.tls, ctx.http), ctx.gs)
+	g.writeWildcardSites(&buf, g.planWildcards(ctx.tls, ctx.http, usedNames), ctx.gs)
 
 	// 5. Unknown host catch-all block
 	g.writeUnknownHostBlock(&buf, ctx.gs, ctx.bareUsed)

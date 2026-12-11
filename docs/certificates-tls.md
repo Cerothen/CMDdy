@@ -64,7 +64,10 @@ default; each wildcard certificate can pick another.
 ## Wildcards
 
 A wildcard certificate (`*.example.com`) covers every direct subdomain. Add the domain on the **Wildcards** tab;
-hosts that are direct subdomains share the certificate instead of getting one each (Caddy 2.10 and newer). Each wildcard shows the first
+hosts that are direct subdomains share the certificate instead of getting one each (Caddy 2.10 and newer).
+`*.example.com` doesn't match `example.com` itself, so the wildcard's site block also obtains the bare domain (a
+second certificate from the same DNS-01 provider) when no host serves it; a host on the bare domain keeps its own
+certificate from the global ACME settings. Each wildcard shows the first
 four hosts that use it; **+N more** opens the full list. Pick the DNS-01 provider per wildcard, **Renew** one on
 demand, or **Delete** it (its issued certificate is moved to `cert-backups/`).
 

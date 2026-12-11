@@ -91,7 +91,7 @@ func TestSecurityScenarioContent(t *testing.T) {
 		"abort @cmddy_fail2ban_2\n",
 		"@h3_wl {\n\t\t\t\tssh\n\t\t\t\tremote_ip 198.51.100.0/24\n\t\t\t}",
 		"ssh\n",
-		"*.example.com {\n",
+		"*.example.com, example.com {\n",
 		"\t\trespond \"404 Not Found\" 404\n\t}\n}",
 	}
 	for _, w := range want {
@@ -189,5 +189,38 @@ func TestSecurityCaddyValidate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("caddy adapt --validate failed (alt=%v): %v\n%s\n--- Caddyfile ---\n%s", alt, err, res, out)
 		}
+	}
+}
+
+// A wildcard certificate also covers its bare domain, unless a host serves that name.
+func TestWildcardCoversApex(t *testing.T) {
+	tmp := t.TempDir()
+	db, err := database.New(filepath.Join(tmp, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SaveTLSConfig(&models.TLSConfig{AcmeEmail: "ops@example.com", CertAuthority: "production",
+		DNSProvider: "cloudflare", DNSCredentials: `{"api_token":"Abcdefghijklmnopqrstuvwxyz0123456789ABCD"}`}); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"example.com", "example.org"} {
+		if _, err := db.CreateWildcardCert(&models.WildcardCert{Domain: d, Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.CreateHost(&models.Host{Name: "Apex", Hostnames: "example.org", Type: "reverse_proxy", Enabled: true, Port443: true,
+		DestHost: "127.0.0.1", DestPort: "3000"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := New(db, tmp, "http://localhost:2019").Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "\n*.example.com, example.com {\n") {
+		t.Errorf("bare domain not added to the wildcard block:\n%s", out)
+	}
+	if !strings.Contains(out, "\n*.example.org {\n") || strings.Contains(out, "*.example.org, example.org") {
+		t.Errorf("bare domain served by a host must stay in the host's block:\n%s", out)
 	}
 }

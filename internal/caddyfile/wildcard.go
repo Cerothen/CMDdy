@@ -55,16 +55,21 @@ type wildcardPlan struct {
 type wildcardEntry struct {
 	models.WildcardCert
 	ownDNS string // formatted dns line(s), "" = the global acme_dns
+	apex   bool   // also obtain the bare domain (example.com), which no host or portal uses
 }
 
-// planWildcards decides which wildcard certificate site blocks can be generated.
-func (g *Generator) planWildcards(tc *models.TLSConfig, httpHosts []models.Host) wildcardPlan {
+// planWildcards decides which wildcard certificate site blocks can be generated. taken
+// holds other site names already written (sign-in portals).
+func (g *Generator) planWildcards(tc *models.TLSConfig, httpHosts []models.Host, taken map[string]bool) wildcardPlan {
 	var plan wildcardPlan
 	list, err := g.db.ListWildcardCerts()
 	if err != nil {
 		return plan
 	}
 	used := map[string]bool{}
+	for n := range taken {
+		used[strings.ToLower(n)] = true
+	}
 	for i := range httpHosts {
 		for _, n := range siteNames(&httpHosts[i]) {
 			used[strings.ToLower(n)] = true
@@ -94,9 +99,14 @@ func (g *Generator) planWildcards(tc *models.TLSConfig, httpHosts []models.Host)
 		case used["*."+w.Domain]:
 			plan.warnings = append(plan.warnings, fmt.Sprintf("# NOTE: *.%s is already a host's hostname, so that host's block provides the wildcard certificate", w.Domain))
 		default:
-			e := wildcardEntry{WildcardCert: w}
+			// *.example.com doesn't match example.com itself: the same block obtains the bare
+			// domain too (its own certificate, same DNS-01 provider) unless a host serves it.
+			e := wildcardEntry{WildcardCert: w, apex: !used[w.Domain]}
 			if own {
 				e.ownDNS = formatTLSDNS(provider, creds)
+			}
+			if !e.apex && own {
+				plan.warnings = append(plan.warnings, fmt.Sprintf("# NOTE: %s is a host's hostname, so that host gets its own certificate with the global ACME settings, not the wildcard's DNS-01 provider", w.Domain))
 			}
 			plan.active = append(plan.active, e)
 		}
@@ -107,19 +117,26 @@ func (g *Generator) planWildcards(tc *models.TLSConfig, httpHosts []models.Host)
 // writeWildcardSites emits one site block per wildcard certificate. Caddy 2.10+ then
 // serves every host that is a direct subdomain with this certificate instead of
 // obtaining one per host. Subdomains without their own host fall through to this block
-// and get a 404 (or a dropped connection).
+// and get a 404 (or a dropped connection). The bare domain is added to the block when no
+// host serves it, so example.com gets a certificate along with *.example.com.
 func (g *Generator) writeWildcardSites(buf *strings.Builder, plan wildcardPlan, gs *models.GlobalSettings) {
 	for _, w := range plan.warnings {
 		buf.WriteString(w + "\n\n")
 	}
 	for _, w := range plan.active {
-		buf.WriteString(fmt.Sprintf("# Wildcard certificate for *.%s (DNS-01). Hosts under %s reuse it.\n", w.Domain, w.Domain))
+		addr := "*." + w.Domain
+		if w.apex {
+			addr += ", " + w.Domain
+			buf.WriteString(fmt.Sprintf("# Wildcard certificate for *.%s and %s (DNS-01). Hosts under %s reuse it.\n", w.Domain, w.Domain, w.Domain))
+		} else {
+			buf.WriteString(fmt.Sprintf("# Wildcard certificate for *.%s (DNS-01). Hosts under %s reuse it.\n", w.Domain, w.Domain))
+		}
 		if n := strings.TrimSpace(w.Notes); n != "" {
 			for _, l := range strings.Split(n, "\n") {
 				buf.WriteString("#   " + sanitizeComment(l) + "\n")
 			}
 		}
-		buf.WriteString("*." + w.Domain + " {\n")
+		buf.WriteString(addr + " {\n")
 		if w.ownDNS != "" {
 			buf.WriteString("\ttls {\n" + w.ownDNS + "\n\t}\n")
 		}
