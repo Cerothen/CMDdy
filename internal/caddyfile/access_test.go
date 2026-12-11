@@ -70,7 +70,6 @@ func buildAccessScenario(t *testing.T) (*Generator, string) {
 }
 
 func TestAccessScenarioContent(t *testing.T) {
-	t.Parallel()
 	gen, _ := buildAccessScenario(t)
 	out, err := gen.Render()
 	if err != nil {

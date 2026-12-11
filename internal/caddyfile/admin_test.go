@@ -3,7 +3,6 @@ package caddyfile
 import "testing"
 
 func TestPatchAdminLine(t *testing.T) {
-	t.Parallel()
 	in := "# generated\n{\n\tadmin localhost:2019\n\temail a@b.c\n}\n\nexample.com {\n\tadmin foo\n}\n"
 	out, changed := PatchAdminLine(in, "\tadmin unix//var/lib/cmddy/caddy/admin.sock")
 	if !changed {
@@ -25,7 +24,6 @@ func TestPatchAdminLine(t *testing.T) {
 }
 
 func TestAdminLineSocket(t *testing.T) {
-	t.Parallel()
 	g := &Generator{adminAPI: "unix//tmp/x/admin.sock"}
 	if got := g.AdminLine(); got != "\tadmin unix//tmp/x/admin.sock" {
 		t.Fatalf("got %q", got)

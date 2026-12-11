@@ -11,7 +11,6 @@ import (
 )
 
 func TestCheckSnippet(t *testing.T) {
-	t.Parallel()
 	ok := []string{"header X-Test 1", "handle /a {\n\trespond 200\n}", "respond \"}\" 200", "respond `{ unbalanced in quotes` 200", "# comment with }"}
 	for _, s := range ok {
 		if err := CheckSnippet(s); err != nil {
@@ -27,7 +26,6 @@ func TestCheckSnippet(t *testing.T) {
 }
 
 func TestCheckHostText(t *testing.T) {
-	t.Parallel()
 	allowed := map[string]bool{"app.example.com": true}
 	if err := checkHostText("app.example.com {\n\trespond 200\n}\n", allowed); err != nil {
 		t.Fatalf("own host rejected: %v", err)
@@ -38,7 +36,6 @@ func TestCheckHostText(t *testing.T) {
 }
 
 func TestQuoteIfNeededNewline(t *testing.T) {
-	t.Parallel()
 	q := quoteIfNeeded("https://x.example/\n}\nevil {")
 	if !strings.HasPrefix(q, "`") {
 		t.Fatalf("value with a newline was not quoted: %q", q)
@@ -49,7 +46,6 @@ func TestQuoteIfNeededNewline(t *testing.T) {
 }
 
 func TestFormatACMEDNSQuotes(t *testing.T) {
-	t.Parallel()
 	out := formatACMEDNS("cloudflare", `{"api_token":"abc }\nevil"}`)
 	if err := CheckSnippet(out); err != nil {
 		t.Fatalf("acme_dns output unsafe: %v\n%s", err, out)
@@ -57,7 +53,6 @@ func TestFormatACMEDNSQuotes(t *testing.T) {
 }
 
 func TestIsBcryptHash(t *testing.T) {
-	t.Parallel()
 	if !IsBcryptHash("$2a$14$" + strings.Repeat("a", 53)) {
 		t.Fatal("valid hash rejected")
 	}
@@ -67,7 +62,6 @@ func TestIsBcryptHash(t *testing.T) {
 }
 
 func TestTunnelProxyPortsParse(t *testing.T) {
-	t.Parallel()
 	cf := "{\n\tservers :443 {\n\t\t" + TunnelProxyMarker + "\n\t\tlistener_wrappers {\n\t\t}\n\t}\n\tservers :8443 {\n\t\tlistener_wrappers {\n\t\t}\n\t}\n}\n"
 	p := TunnelProxyPorts(cf)
 	if !p[443] || p[8443] {
@@ -115,7 +109,6 @@ func TestTunnelProxyProtocolValidates(t *testing.T) {
 }
 
 func TestFormatACMEDNSCatalogue(t *testing.T) {
-	t.Parallel()
 	// Keys left over from another provider are dropped; the provider's own keys stay.
 	out := formatACMEDNS("ovh", `{"endpoint":"ovh-eu","application_key":"ak","application_secret":"as","consumer_key":"ck","api_token":"stale"}`)
 	for _, want := range []string{"acme_dns ovh {", "endpoint ovh-eu", "application_key ak", "application_secret as", "consumer_key ck"} {

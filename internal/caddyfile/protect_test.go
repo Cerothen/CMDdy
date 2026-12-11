@@ -24,7 +24,6 @@ func protectGen(t *testing.T, adminAPI string) (*Generator, string) {
 // certificate keys), whether it is that folder, inside it, a parent of it, relative
 // (Caddy runs inside it) or reaches it through a symlink.
 func TestCheckSiteFolderProtectsDataDir(t *testing.T) {
-	t.Parallel()
 	g, data := protectGen(t, "http://localhost:2019")
 	outside := t.TempDir()
 	link := filepath.Join(outside, "link")
@@ -47,7 +46,6 @@ func TestCheckSiteFolderProtectsDataDir(t *testing.T) {
 
 // Security: upstreams can't be Caddy's admin API, on TCP or on its Unix socket.
 func TestCheckUpstreamRefusesAdminAPI(t *testing.T) {
-	t.Parallel()
 	g, _ := protectGen(t, "http://localhost:2019")
 	for _, c := range [][2]string{{"localhost", "2019"}, {"127.0.0.1:2019", ""}, {"[::1]:2019", ""}, {"0.0.0.0", "2019"}, {"http://localhost:2019", ""}} {
 		if err := g.CheckUpstream(c[0], c[1]); err == nil {
@@ -73,7 +71,6 @@ func TestCheckUpstreamRefusesAdminAPI(t *testing.T) {
 
 // Security: custom code can't serve, read ({file.*}) or proxy into protected places.
 func TestCheckCodeRefs(t *testing.T) {
-	t.Parallel()
 	g, data := protectGen(t, "http://localhost:2019")
 	d := filepath.ToSlash(data)
 	bad := []string{
@@ -97,7 +94,6 @@ func TestCheckCodeRefs(t *testing.T) {
 // Security: a static host saved before the check (no folder, browse on) must not make
 // Caddy list its working folder, which holds the certificate keys.
 func TestStaticSiteWithoutFolderNotServed(t *testing.T) {
-	t.Parallel()
 	g, data := protectGen(t, "http://localhost:2019")
 	for _, root := range []string{"", "..", data} {
 		var b strings.Builder

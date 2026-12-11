@@ -11,7 +11,6 @@ import (
 // A route's request history choice also covers requests the host's own access rules
 // reject before any route runs: its tag is set ahead of those rules.
 func TestRouteLogTagBeforeHostAccessRules(t *testing.T) {
-	t.Parallel()
 	g, _ := protectGen(t, "http://localhost:2019")
 	hid, err := g.db.CreateHost(&models.Host{Name: "M", Hostnames: "m.example.com", Type: "reverse_proxy", Enabled: true,
 		Port443: true, DestHost: "10.0.0.1", DestPort: "80", LANOnly: true})
@@ -38,7 +37,6 @@ func itoaT(n int64) string { return strconv.FormatInt(n, 10) }
 
 // A route can match the path with a regular expression (a named path_regexp matcher).
 func TestRouteRegexMatcher(t *testing.T) {
-	t.Parallel()
 	g, _ := protectGen(t, "http://localhost:2019")
 	hid, err := g.db.CreateHost(&models.Host{Name: "R", Hostnames: "r.example.com", Type: "reverse_proxy", Enabled: true,
 		Port443: true, DestHost: "10.0.0.1", DestPort: "80"})

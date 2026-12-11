@@ -10,7 +10,6 @@ import (
 // Caddy rejects http:// on port 443 and https:// on port 80, so such upstreams are
 // written without a scheme (with TLS turned on by the transport for HTTPS on 80).
 func TestReverseProxySchemePortClash(t *testing.T) {
-	t.Parallel()
 	g := &Generator{}
 	ph := models.ProxyHeaders{XForwardedFor: true, XForwardedProto: true, XForwardedHost: true, TLSInsecureSkipVerify: true}
 	cases := []struct {

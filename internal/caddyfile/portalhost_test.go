@@ -12,7 +12,6 @@ import (
 // A portal with a linked host is served by that host (with its settings), not by the
 // standalone portal site block; a disabled host takes the portal off.
 func TestPortalServedByLinkedHost(t *testing.T) {
-	t.Parallel()
 	tmp := t.TempDir()
 	db, err := database.New(filepath.Join(tmp, "test.db"))
 	if err != nil {

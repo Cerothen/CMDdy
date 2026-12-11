@@ -6,7 +6,6 @@ import (
 )
 
 func TestRedact(t *testing.T) {
-	t.Parallel()
 	in := strings.Join([]string{
 		"{",
 		"\tacme_dns cloudflare abcdefTOKEN123",
