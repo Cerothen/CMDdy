@@ -13,7 +13,8 @@ import (
 )
 
 // The preflight runs once the tunnel is up: a short shell script on the SSH server lists
-// the TCP ports it listens on (ss, or netstat, /proc/net/tcp or lsof when ss is missing)
+// the TCP ports it listens on (ss, or netstat, /proc/net/tcp or lsof when ss is missing;
+// netstat under cmd on a Windows server without sh)
 // and the GatewayPorts/AllowTcpForwarding lines of sshd_config. Each forwarded port must
 // listen where it was asked to: a forward bound to 0.0.0.0 (or a public address) that
 // only listens on the server's loopback can't be reached by visitors, which is what
@@ -42,7 +43,7 @@ type PreflightItem struct {
 type Preflight struct {
 	Time   time.Time       `json:"time"`
 	State  string          `json:"state"`
-	Tool   string          `json:"tool"` // ss, netstat, lsof, proc
+	Tool   string          `json:"tool"` // ss, netstat, lsof, proc, netstat-win
 	Items  []PreflightItem `json:"items"`
 	Fixes  []string        `json:"fixes"`
 	Note   string          `json:"note"`
@@ -65,6 +66,12 @@ echo "@@end"`
 
 // preflightCommand is the command sent to the server.
 func preflightCommand() string { return "sh -c '" + preflightScript + "'" }
+
+// windowsPreflightCommand is sent when the server has no sh (Windows OpenSSH, whose
+// default shell is cmd.exe or PowerShell; both can start cmd /c). It has no quotes
+// inside, so either shell passes it to cmd unchanged.
+const windowsPreflightCommand = `cmd /c "echo @@cmddy-preflight& echo @@tool netstat-win& netstat -an& echo @@sshd& ` +
+	`findstr /i /c:GatewayPorts /c:AllowTcpForwarding %ProgramData%\ssh\sshd_config& echo @@end"`
 
 type listener struct {
 	addr string
@@ -157,7 +164,9 @@ func parsePreflight(out string) (tool string, ls []listener, sshd []string, ran 
 			continue
 		}
 		if section == "sshd" {
-			sshd = append(sshd, line)
+			if tool != "netstat-win" || !strings.HasPrefix(line, "#") {
+				sshd = append(sshd, line)
+			}
 			continue
 		}
 		if section != "tool" {
@@ -165,6 +174,13 @@ func parsePreflight(out string) (tool string, ls []listener, sshd []string, ran 
 		}
 		f := strings.Fields(line)
 		switch tool {
+		case "netstat-win":
+			// "  TCP    0.0.0.0:443    0.0.0.0:0    LISTENING"
+			if len(f) >= 4 && strings.EqualFold(f[0], "TCP") && f[len(f)-1] == "LISTENING" {
+				if a, p, ok := parseHostPort(f[1]); ok {
+					ls = append(ls, listener{a, p})
+				}
+			}
 		case "proc":
 			if len(f) > 3 && f[3] == "0A" {
 				if a, p, ok := parseProcAddr(f[1]); ok {
@@ -284,23 +300,36 @@ func evaluatePreflight(s models.TunnelSettings, tool string, ls []listener, sshd
 				cur = l
 			}
 		}
-		fix := "On the server, set `GatewayPorts clientspecified` in /etc/ssh/sshd_config (above any Match block"
+		win := tool == "netstat-win"
+		conf, restart := "/etc/ssh/sshd_config", "`sudo systemctl restart ssh` (Debian/Ubuntu) or `sudo systemctl restart sshd`"
+		if win {
+			conf, restart = `C:\ProgramData\ssh\sshd_config`, "`Restart-Service sshd` in an administrator PowerShell"
+		}
+		fix := "On the server, set `GatewayPorts clientspecified` in " + conf + " (above any Match block"
 		if cur != "" {
 			fix += "; it currently has `" + cur + "`"
 		}
-		fix += "), then restart sshd with `sudo systemctl restart ssh` (Debian/Ubuntu) or `sudo systemctl restart sshd`, and choose Reconnect now (it also reconnects by itself every 5 minutes while this check fails)."
+		fix += "), then restart sshd with " + restart + ", and choose Reconnect now (it also reconnects by itself every 5 minutes while this check fails)."
 		var ports []string
 		for _, it := range pf.Items {
 			if !it.OK && !it.Check {
 				ports = append(ports, strconv.Itoa(it.Port))
 			}
 		}
+		fw := "`sudo ufw allow " + strings.Join(ports, ",") + "/tcp`"
+		if win {
+			fw = "`New-NetFirewallRule -DisplayName CMDdy -Direction Inbound -Protocol TCP -LocalPort " + strings.Join(ports, ",") + " -Action Allow`"
+		}
 		pf.Fixes = append(pf.Fixes, fix,
-			"Open the ports in the server's firewall too, for example `sudo ufw allow "+strings.Join(ports, ",")+"/tcp`, and in any cloud firewall or security group.")
+			"Open the ports in the server's firewall too, for example "+fw+", and in any cloud firewall or security group.")
 	}
 	if missing {
+		who := "`sudo ss -ltnp` or `sudo lsof -iTCP -sTCP:LISTEN`"
+		if tool == "netstat-win" {
+			who = "`netstat -ano | findstr LISTENING`"
+		}
 		pf.Fixes = append(pf.Fixes,
-			"Check that no other program holds the port on the server (`sudo ss -ltnp` or `sudo lsof -iTCP -sTCP:LISTEN`). Ports below 1024 need a root login, or forward a higher port and redirect it with the firewall.")
+			"Check that no other program holds the port on the server ("+who+"). Ports below 1024 need a root login, or forward a higher port and redirect it with the firewall.")
 	}
 	for _, it := range pf.Items {
 		if it.Check && !it.OK {
@@ -348,6 +377,14 @@ func (m *Manager) runPreflight(ctx context.Context, s models.TunnelSettings, gen
 			return
 		}
 		tool, ls, sshd, ran := parsePreflight(out)
+		if !ran && ctx.Err() == nil {
+			wctx, wdone := context.WithTimeout(ctx, 30*time.Second)
+			wout, werr := run(wctx, windowsPreflightCommand)
+			wdone()
+			if t, l, d, ok := parsePreflight(wout); ok {
+				tool, ls, sshd, ran, err = t, l, d, ok, werr
+			}
+		}
 		var pf Preflight
 		switch {
 		case !ran || tool == "" || tool == "none":
@@ -361,7 +398,13 @@ func (m *Manager) runPreflight(ctx context.Context, s models.TunnelSettings, gen
 				Note:  "Couldn't check which ports the server listens on (" + why + "). The health checks run anyway.",
 				Fixes: []string{"If the SSH account is limited to port forwarding (a command=, restrict or no-pty option in authorized_keys, or ForceCommand in sshd_config), allowing it to run commands lets this check run."}}
 		default:
-			pf = evaluatePreflight(s, tool, ls, sshd)
+			es := s
+			m.mu.Lock()
+			if m.st.EchoSocket != "" {
+				es.CheckPort = 0 // the echo forward is a Unix socket, not a port to look for
+			}
+			m.mu.Unlock()
+			pf = evaluatePreflight(es, tool, ls, sshd)
 		}
 		pf.Checks = pf.State != PreflightWarning
 		m.mu.Lock()

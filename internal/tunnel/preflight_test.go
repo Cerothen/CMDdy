@@ -115,3 +115,52 @@ func TestPreflightCommandQuoting(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePreflightWindows(t *testing.T) {
+	out := "@@cmddy-preflight\r\n@@tool netstat-win\r\n\r\nActive Connections\r\n\r\n" +
+		"  Proto  Local Address          Foreign Address        State\r\n" +
+		"  TCP    0.0.0.0:443            0.0.0.0:0              LISTENING\r\n" +
+		"  TCP    127.0.0.1:80           0.0.0.0:0              LISTENING\r\n" +
+		"  TCP    10.0.0.5:22            10.0.0.9:51000         ESTABLISHED\r\n" +
+		"  TCP    [::]:443               [::]:0                 LISTENING\r\n" +
+		"  UDP    0.0.0.0:500            *:*                    \r\n" +
+		"@@sshd\r\n#GatewayPorts no\r\nGatewayPorts clientspecified\r\n@@end\r\n"
+	tool, ls, sshd, ran := parsePreflight(out)
+	if !ran || tool != "netstat-win" {
+		t.Fatalf("tool %q ran %v", tool, ran)
+	}
+	got := listenSet(ls)
+	if len(ls) != 3 || !got["0.0.0.0|443"] || !got["127.0.0.1|80"] || !got["::|443"] {
+		t.Fatalf("listeners: %+v", ls)
+	}
+	if len(sshd) != 1 || sshd[0] != "GatewayPorts clientspecified" {
+		t.Fatalf("sshd lines: %q", sshd)
+	}
+	s := models.TunnelSettings{Forwards: []models.TunnelForward{{RemoteBind: "0.0.0.0", RemotePort: 80, LocalPort: 80}}}
+	pf := evaluatePreflight(s, tool, ls, sshd)
+	if pf.State != PreflightWarning || len(pf.Fixes) < 2 || !strings.Contains(pf.Fixes[0], `C:\ProgramData\ssh\sshd_config`) ||
+		!strings.Contains(pf.Fixes[0], "Restart-Service sshd") || !strings.Contains(pf.Fixes[1], "New-NetFirewallRule") {
+		t.Fatalf("windows fixes: %+v", pf)
+	}
+}
+
+func TestWindowsPreflightCommand(t *testing.T) {
+	inner := strings.TrimSuffix(strings.TrimPrefix(windowsPreflightCommand, `cmd /c "`), `"`)
+	if inner == windowsPreflightCommand || strings.ContainsAny(inner, `"'`) {
+		t.Fatalf("command must be cmd /c \"...\" with no quotes inside: %s", windowsPreflightCommand)
+	}
+	for _, want := range []string{"@@cmddy-preflight", "@@tool netstat-win", "netstat -an", "@@sshd", `%ProgramData%\ssh\sshd_config`, "@@end"} {
+		if !strings.Contains(inner, want) {
+			t.Fatalf("missing %q", want)
+		}
+	}
+}
+
+func TestEvaluatePreflightSkipsCheckPortWithoutOne(t *testing.T) {
+	// With the echo forward on a Unix socket the check port is 0 and isn't looked for.
+	s := models.TunnelSettings{Probe: true, Forwards: []models.TunnelForward{{RemoteBind: "0.0.0.0", RemotePort: 443, LocalPort: 443}}}
+	pf := evaluatePreflight(s, "ss", []listener{{"0.0.0.0", 443}}, nil)
+	if pf.State != PreflightOK || len(pf.Items) != 1 {
+		t.Fatalf("no check-port item expected: %+v", pf)
+	}
+}
