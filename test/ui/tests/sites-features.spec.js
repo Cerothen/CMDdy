@@ -60,7 +60,7 @@ test('host list: route-only features get a route badge, a feature filter finds t
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('dashboard Backend Health keeps its filter across refreshes and opens sites in a new tab', async ({ page }) => {
+test('dashboard Backend Health updates rows in place, keeps its filter across refreshes and opens sites in a new tab', async ({ page }) => {
   const errors = watchErrors(page);
   await page.addInitScript(() => localStorage.setItem('cmddy_refresh_ms', '2000'));
   await signIn(page);
@@ -68,7 +68,14 @@ test('dashboard Backend Health keeps its filter across refreshes and opens sites
   // The table's rows come from a stub: whether real checks have run yet depends on Caddy.
   const rows = Array.from({ length: 11 }, (_, i) => ({ id: 9000 + i, name: `hc-${i}-${stamp}`, kind: 'host', type: 'reverse_proxy', enabled: true,
     hostnames: `hc${i}-${stamp}.example.com`, status: { state: 'up', overall: 'up', mode: 'tcp', target: '127.0.0.1:9', last_ms: 5, failures: 0 }, outages: 0, down_seconds: 0 }));
-  await page.route('**/api/health/summary*', (route) => route.fulfill({ json: { hours: 24, rows } }));
+  let calls = 0;
+  await page.route('**/api/health/summary*', (route) => {
+    calls += 1;
+    // Later refreshes: one backend's response time changes, one host is removed and one added.
+    const now = calls < 3 ? rows : [...rows.slice(0, 10).map((r, i) => (i === 3 ? { ...r, status: { ...r.status, last_ms: 77 } } : r)),
+      { ...rows[0], id: 9100, name: `hc-new-${stamp}`, hostnames: `hcnew-${stamp}.example.com` }];
+    return route.fulfill({ json: { hours: 24, rows: now } });
+  });
   await page.goto('/#/dashboard');
   const box = page.locator('#dash-health .tt-search');
   await expect(box).toBeVisible();
@@ -77,9 +84,16 @@ test('dashboard Backend Health keeps its filter across refreshes and opens sites
   const open = page.locator('#dash-health tbody tr:not(.hidden) .dh-open');
   await expect(open).toHaveAttribute('href', `https://hc3-${stamp}.example.com`);
   await expect(open).toHaveAttribute('target', '_blank');
-  // A refresh redraws the table; the filter stays.
+  // Refreshes keep the table and its unchanged rows; values change in place and only the
+  // removed and added hosts' rows go and come. The filter stays.
   await page.locator('#dash-health table').evaluate((t) => { t.dataset.old = '1'; });
-  await expect(page.locator('#dash-health table[data-old]')).toHaveCount(0, { timeout: 15000 });
+  await page.locator('#dash-health tr[data-key="host-9003"]').evaluate((tr) => { tr.dataset.old = '1'; });
+  await expect(page.locator('#dash-health tr[data-key="host-9100"]')).toHaveCount(1, { timeout: 15000 });
+  await expect(page.locator('#dash-health table[data-old]')).toHaveCount(1);
+  await expect(page.locator('#dash-health tr[data-key="host-9003"][data-old]')).toContainText('77');
+  await expect(page.locator('#dash-health tr[data-key="host-9010"]')).toHaveCount(0);
+  await expect(page.locator('#dash-health tbody tr')).toHaveCount(11);
+  await expect(page.locator('#dash-health .table-toolbar')).toHaveCount(1);
   await expect(page.locator('#dash-health .tt-search')).toHaveValue(`hc-3-${stamp}`);
   await expect(page.locator('#dash-health tbody tr:not(.hidden)')).toHaveCount(1);
   expect(errors, errors.join('\n')).toEqual([]);

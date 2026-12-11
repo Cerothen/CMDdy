@@ -355,7 +355,8 @@
     if ((o.getAttribute('class') || '') !== cls) { if (cls) o.setAttribute('class', cls); else o.removeAttribute('class'); }
   }
   function morphChildren(cur, next) {
-    const a = [...cur.childNodes];
+    // A row filter box that enhanceTables put before a table is not part of the markup: keep it.
+    const a = [...cur.childNodes].filter((n) => !(n.nodeType === 1 && n.classList.contains('table-toolbar')));
     const b = [...next.childNodes];
     b.forEach((n, i) => {
       const o = a[i];
@@ -3705,23 +3706,41 @@
     rows.sort((a, b) => rank(a) - rank(b) || b.outages - a.outages || a.name.localeCompare(b.name));
     const down = rows.filter((r) => r.status.state === 'down').length;
     const up = rows.filter((r) => r.status.state === 'up').length;
-    el.morphHTML = `
-      <div class="health-sum">
-        <span class="health-sum-item"><span class="health-sum-num">${up}</span> up</span>
+    const sumHtml = `<span class="health-sum-item"><span class="health-sum-num">${up}</span> up</span>
         <span class="health-sum-item ${down ? 'is-down' : ''}"><span class="health-sum-num">${down}</span> down</span>
-        <span class="health-sum-item"><span class="health-sum-num">${rows.reduce((n, r) => n + r.outages, 0)}</span> outages in 24h</span>
-      </div>
-      <div class="table-wrap"><table class="health-table">
-        <thead><tr><th>Name</th><th>State</th><th>Response</th><th>Outages (24h)</th><th>Down time (24h)</th><th>Last outage</th><th></th></tr></thead>
-        <tbody>${rows.map((r) => `<tr class="${r.status.state === 'down' ? 'row-down' : ''}">
-          <td>${r.kind === 'auth' ? '<span class="badge badge-muted" title="Forward auth server">Sign-in</span> ' : ''}${r.kind === 'host' ? `<a href="#/sites" class="dh-host" data-id="${r.id}">${esc(r.name)}</a>` : esc(r.name)}${r.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
+        <span class="health-sum-item"><span class="health-sum-num">${rows.reduce((n, r) => n + r.outages, 0)}</span> outages in 24h</span>`;
+    const cells = (r) => `<td>${r.kind === 'auth' ? '<span class="badge badge-muted" title="Forward auth server">Sign-in</span> ' : ''}${r.kind === 'host' ? `<a href="#/sites" class="dh-host" data-id="${r.id}">${esc(r.name)}</a>` : esc(r.name)}${r.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
           <td class="nowrap">${healthBadge(r.status, true, r.kind === 'auth' ? 'Server' : 'Backend')}</td>
           <td class="nowrap">${r.status.state === 'up' ? esc(formatMs(r.status.last_ms)) : `<span class="small muted" title="${esc(r.status.last_error || '')}">${esc((r.status.last_error || '').slice(0, 60))}</span>`}</td>
           <td>${r.outages ? `<strong>${formatNum(r.outages)}</strong>` : '<span class="muted">0</span>'}</td>
           <td class="nowrap">${r.down_seconds ? esc(durText(r.down_seconds)) : '<span class="muted">–</span>'}</td>
           <td class="nowrap small">${r.last_outage ? `<span title="${esc(formatTime(r.last_outage))}">${esc(relTime(r.last_outage))}</span>` : '<span class="muted">none</span>'}</td>
-          <td>${r.kind === 'host' && siteUrl(r) ? `<a class="btn btn-secondary btn-sm dh-open" href="${esc(siteUrl(r))}" target="_blank" rel="noopener noreferrer" title="Open the site in a new tab">Open</a>` : ''}</td>
-        </tr>`).join('')}</tbody></table></div>`;
+          <td>${r.kind === 'host' && siteUrl(r) ? `<a class="btn btn-secondary btn-sm dh-open" href="${esc(siteUrl(r))}" target="_blank" rel="noopener noreferrer" title="Open the site in a new tab">Open</a>` : ''}</td>`;
+    // The table is built once; refreshes change values in place and only add, remove or
+    // move the rows of backends that changed, so the page doesn't jump.
+    let tbody = el.querySelector('tbody.dh-rows');
+    if (!tbody) {
+      el.innerHTML = `<div class="health-sum"></div>
+      <div class="table-wrap"><table class="health-table">
+        <thead><tr><th>Name</th><th>State</th><th>Response</th><th>Outages (24h)</th><th>Down time (24h)</th><th>Last outage</th><th></th></tr></thead>
+        <tbody class="dh-rows"></tbody></table></div>`;
+      tbody = el.querySelector('tbody.dh-rows');
+    }
+    el.querySelector('.health-sum').morphHTML = sumHtml;
+    const keep = new Set();
+    rows.forEach((r, i) => {
+      const key = `${r.kind}-${r.id}`;
+      keep.add(key);
+      let tr = [...tbody.children].find((x) => x.dataset.key === key);
+      if (!tr) { tr = document.createElement('tr'); tr.dataset.key = key; }
+      tr.classList.toggle('row-down', r.status.state === 'down');
+      tr.morphHTML = cells(r);
+      if (tbody.children[i] !== tr) tbody.insertBefore(tr, tbody.children[i] || null);
+    });
+    [...tbody.children].forEach((tr) => { if (!keep.has(tr.dataset.key)) tr.remove(); });
+    const table = tbody.closest('table');
+    const bar = table.closest('.table-wrap').previousElementSibling;
+    if (bar && bar.classList.contains('table-toolbar')) filterRows(table, bar);
     el.querySelectorAll('.dh-host').forEach((a) => {
       a.onclick = async (e) => {
         e.preventDefault();
