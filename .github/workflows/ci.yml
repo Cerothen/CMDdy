@@ -48,7 +48,9 @@ jobs:
       - uses: ./.github/actions/test-caddy
         if: runner.os == 'Linux'
       - name: go vet
+        # golangci-lint (Lint job) already runs govet on Linux.
         run: go vet ./...
+        if: runner.os != 'Linux'
       - name: go test
         # Linux runs the Caddy validation tests against the prebuilt test Caddy
         # and records per-package coverage for the job summary.
@@ -242,7 +244,7 @@ jobs:
 
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
-    needs: test
+    # Cross-builds start straight away instead of waiting on the test jobs.
     runs-on: ubuntu-latest
     strategy:
       matrix:
