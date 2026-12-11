@@ -3007,6 +3007,9 @@
     { id: 'g-rps', group: 'Traffic', title: 'Requests per Second (Big Number)', w: 4, off: true, html: () => gw('g-rps', 'Requests per Second', '<div data-g="g-rps"></div>') },
     { id: 'g-latency', group: 'Traffic', title: 'Average Latency (Big Number)', w: 4, off: true, html: () => gw('g-latency', 'Average Latency', '<div data-g="g-latency"></div>') },
     { id: 'g-clock', group: 'Host System', title: 'Server Clock', w: 3, off: true, html: () => gw('g-clock', 'Server Time', '<div data-g="g-clock" class="gl-center"></div>') },
+    { id: 'g-country-map', group: 'Traffic', title: 'Requests by Country (Map)', w: 6, off: true, html: () => `<div class="card gl-card" id="gw-g-country-map"><div class="card-header"><h3>Requests by Country</h3>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm cm-gear" title="Map settings" aria-label="Map settings">&#9881;</button></div>
+        <div class="rq-map rq-map-dash" data-g="g-country-map"></div></div>` },
     { id: 'g-caddy-up', group: 'Caddy', title: 'Caddy Uptime', w: 3, off: true, html: () => gw('g-caddy-up', 'Caddy', '<div data-g="g-caddy-up" class="gl-center"></div>') },
     // Admin-only summaries from GET /api/dashboard/integrations (loadDashIntegrations).
     { id: 'g-localdns', group: 'Local DNS', title: 'Local DNS Servers', w: 6, off: true, admin: true, html: () => gw('g-localdns', 'Local DNS Servers', '<div data-g="g-localdns"></div>') },
@@ -3174,6 +3177,7 @@
       fit.observe(el.querySelector('.dw-body'));
       apply(x);
       if (DASH_INT_WIDGETS.includes(x.id)) loadDashIntegrations();
+      if (x.id === 'g-country-map') loadDashCountryMap(true);
     };
     const hide = (x) => {
       const el = elOf(x.id);
@@ -3622,6 +3626,7 @@
     loadDashThreats();
     loadDashHealth();
     loadDashIntegrations();
+    loadDashCountryMap();
     loadDashExtra();
     loadDashSystem();
   }
@@ -8089,6 +8094,46 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     worldMapP = worldMapP || import('/static/vendor/svg-maps-world/world.js').then((m) => m.default).catch((e) => { worldMapP = null; throw e; });
     return worldMapP;
   };
+  // A country map (Request History popup and dashboard widget): land shaded from the input colour to
+  // the accent, or to red when only blocked outcomes are counted, by requests on a log scale.
+  const isBlockedOutcome = (outcome) => String(outcome || '').split(',').some((o) => o === 'blocked' || o.startsWith('blocked_'));
+  const countryMapHtml = (world) => `<div class="rq-map-wrap">
+      <svg class="rq-map-svg" viewBox="${esc(world.viewBox)}" role="img" aria-label="World map of requests by country">
+        ${world.locations.map((l) => `<path d="${esc(l.path)}" data-id="${esc(l.id)}" data-name="${esc(l.name)}"></path>`).join('')}
+      </svg>
+      <div class="rq-map-tip hidden" role="status"></div></div>`;
+  // shadeCountryMap colours root's map from [{key, count, blocked}] and returns the counts by lower-case code.
+  function shadeCountryMap(root, list, blocked) {
+    const counts = new Map((list || []).map((c) => [String(c.key).toLowerCase(), c]));
+    const max = (list || []).reduce((a, c) => Math.max(a, c.count), 0);
+    root.classList.toggle('rq-map-blocked', Boolean(blocked));
+    root.querySelectorAll('.rq-map-svg path').forEach((p) => {
+      const c = counts.get(p.dataset.id);
+      p.classList.toggle('has', Boolean(c));
+      if (c) p.style.setProperty('--p', `${Math.round(15 + (85 * Math.log1p(c.count)) / Math.log1p(max))}%`);
+      else p.style.removeProperty('--p');
+    });
+    return counts;
+  }
+  // bindCountryMapTip shows a country's requests and blocked requests on hover; note() adds a muted last line.
+  function bindCountryMapTip(root, getCounts, note) {
+    const wrap = root.querySelector('.rq-map-wrap');
+    const tip = root.querySelector('.rq-map-tip');
+    wrap.addEventListener('pointermove', (e) => {
+      const p = e.target.closest('path');
+      if (!p) { tip.classList.add('hidden'); return; }
+      const c = getCounts().get(p.dataset.id);
+      const extra = note ? note() : '';
+      tip.innerHTML = `<strong>${esc(p.dataset.name)}</strong>
+        <div>Requests: ${c ? c.count.toLocaleString() : 0}</div>
+        <div>Blocked: ${c ? `${c.blocked.toLocaleString()} (${pct((c.blocked / c.count) * 100)})` : 0}</div>${extra ? `<div class="muted">${esc(extra)}</div>` : ''}`;
+      tip.classList.remove('hidden');
+      const r = wrap.getBoundingClientRect();
+      tip.style.left = `${Math.max(4, Math.min(e.clientX - r.left + 12, r.width - tip.offsetWidth - 4))}px`;
+      tip.style.top = `${Math.max(4, e.clientY - r.top - tip.offsetHeight - 12)}px`;
+    });
+    wrap.addEventListener('pointerleave', () => tip.classList.add('hidden'));
+  }
 
   async function renderRequests() {
     const main = document.getElementById('main-content');
@@ -8201,44 +8246,22 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       if (f.min_ms) parts.push(`Slower than ${f.min_ms} ms`);
       return parts.join(' · ');
     };
-    // Country map: land shaded from the input colour to the accent by requests (log scale), under the current filters.
+    // Country map of the requests that match the current filters.
     const openCountryMap = async () => {
-      const counts = new Map(countryMap.map((c) => [String(c.key).toLowerCase(), c]));
       const max = countryMap.reduce((a, c) => Math.max(a, c.count), 0);
       const known = countryMap.reduce((a, c) => a + c.count, 0);
-      // Blocked outcomes are drawn in the danger colour instead of the accent.
-      const blocked = String(f.outcome || '').split(',').some((o) => o === 'blocked' || o.startsWith('blocked_'));
-      const ov = openOverlay('Requests by Country', `<div class="rq-map${blocked ? ' rq-map-blocked' : ''}">${skeletonHtml('card', 1)}</div>`, { large: true });
+      const ov = openOverlay('Requests by Country', `<div class="rq-map">${skeletonHtml('card', 1)}</div>`, { large: true });
       const box = ov.el.querySelector('.rq-map');
       let world;
       try { world = await loadWorldMap(); } catch (e) { box.innerHTML = `<p class="form-error">Could not load the world map: ${esc(e.message)}</p>`; return; }
-      const shade = (n) => (n > 0 ? Math.round(15 + (85 * Math.log1p(n)) / Math.log1p(max)) : 0);
       box.innerHTML = `<p class="muted small rq-map-note">Based on the current filters: ${esc(reqFilterText())}</p>
-        <div class="rq-map-wrap">
-          <svg class="rq-map-svg" viewBox="${esc(world.viewBox)}" role="img" aria-label="World map of requests by country">
-            ${world.locations.map((l) => { const c = counts.get(l.id); return `<path d="${esc(l.path)}" data-id="${esc(l.id)}" data-name="${esc(l.name)}"${c ? ` class="has" style="--p:${shade(c.count)}%"` : ''}></path>`; }).join('')}
-          </svg>
-          <div class="rq-map-tip hidden" role="status"></div></div>
+        ${countryMapHtml(world)}
         <div class="rq-map-foot">
           <div class="rq-map-legend"><span class="muted small">${max ? '1' : '0'}</span><span class="rq-map-scale" aria-hidden="true"></span><span class="muted small">${max.toLocaleString()} requests</span></div>
           <span class="muted small">Click a country to filter by it.${summaryTotal > known ? ` ${(summaryTotal - known).toLocaleString()} requests have no known country.` : ''}</span></div>`;
-      const wrap = box.querySelector('.rq-map-wrap');
-      const tip = box.querySelector('.rq-map-tip');
-      const show = (e) => {
-        const p = e.target.closest('path');
-        if (!p) { tip.classList.add('hidden'); return; }
-        const c = counts.get(p.dataset.id);
-        tip.innerHTML = `<strong>${esc(p.dataset.name)}</strong>
-          <div>Requests: ${c ? c.count.toLocaleString() : 0}</div>
-          <div>Blocked: ${c ? `${c.blocked.toLocaleString()} (${pct((c.blocked / c.count) * 100)})` : 0}</div>`;
-        tip.classList.remove('hidden');
-        const r = wrap.getBoundingClientRect();
-        tip.style.left = `${Math.max(4, Math.min(e.clientX - r.left + 12, r.width - tip.offsetWidth - 4))}px`;
-        tip.style.top = `${Math.max(4, e.clientY - r.top - tip.offsetHeight - 12)}px`;
-      };
-      wrap.addEventListener('pointermove', show);
-      wrap.addEventListener('pointerleave', () => tip.classList.add('hidden'));
-      wrap.querySelector('svg').addEventListener('click', (e) => {
+      const counts = shadeCountryMap(box, countryMap, isBlockedOutcome(f.outcome));
+      bindCountryMapTip(box, () => counts);
+      box.querySelector('.rq-map-svg').addEventListener('click', (e) => {
         const p = e.target.closest('path');
         if (!p || !counts.has(p.dataset.id)) return;
         ov.close();
@@ -11060,6 +11083,56 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // Dashboard summary card.
+  // Country map widget: its time range and outcome are kept per user in this browser; read every minute.
+  const DASH_MAP_RANGES = [['21600', '6 hours'], ['86400', '24 hours'], ['604800', '7 days'], ['2592000', '30 days']];
+  const dashMapKey = () => `cmddy_dash_cmap:${(state.user && state.user.username) || ''}`;
+  function dashMapCfg() {
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem(dashMapKey()) || '{}') || {}; } catch { c = {}; }
+    return {
+      range: DASH_MAP_RANGES.some(([k]) => k === c.range) ? c.range : '86400',
+      outcome: REQ_OUTCOMES.some(([k]) => k === c.outcome) ? c.outcome : '',
+    };
+  }
+  async function loadDashCountryMap(force) {
+    if (!glVisible('g-country-map')) return;
+    const box = document.querySelector('[data-g="g-country-map"]');
+    const gear = document.querySelector('#gw-g-country-map .cm-gear');
+    if (gear && !gear.cmBound) { gear.cmBound = true; gear.onclick = openDashMapSettings; }
+    const cfg = dashMapCfg();
+    const key = JSON.stringify(cfg);
+    if (!force && box.cmKey === key && Date.now() - box.cmAt < 60000) return;
+    box.cmKey = key;
+    box.cmAt = Date.now();
+    let world;
+    let data;
+    try {
+      [world, data] = await Promise.all([loadWorldMap(), API.get(`/api/requests/countries?${reqQuery({ range: cfg.range, outcome: cfg.outcome })}`)]);
+    } catch (e) { box.cmKey = ''; box.innerHTML = `<p class="muted small">${esc(e.message)}</p>`; return; }
+    if (!box.isConnected || box.cmKey !== key) return;
+    if (!box.querySelector('.rq-map-svg')) {
+      box.innerHTML = countryMapHtml(world);
+      // The time range and outcome are shown only in the hover box, not on the widget.
+      bindCountryMapTip(box, () => box.cmCounts || new Map(), () => {
+        const c = dashMapCfg();
+        return `Last ${(DASH_MAP_RANGES.find(([k]) => k === c.range) || [])[1]} · ${(REQ_OUTCOMES.find(([k]) => k === c.outcome) || [])[1]}`;
+      });
+    }
+    box.cmCounts = shadeCountryMap(box, data.countries, isBlockedOutcome(cfg.outcome));
+  }
+  function openDashMapSettings() {
+    const cfg = dashMapCfg();
+    const ov = openOverlay('Map Settings', `<div class="form-group"><label for="cm-range">Time Range</label><select id="cm-range">${DASH_MAP_RANGES.map(([k, l]) => opt(k, l, cfg.range)).join('')}</select></div>
+      <div class="form-group"><label for="cm-outcome">Outcome</label><select id="cm-outcome">${REQ_OUTCOMES.map(([k, l]) => opt(k, l, cfg.outcome)).join('')}</select></div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary cm-cancel">Cancel</button><button type="button" class="btn btn-primary cm-save">Save</button></div>`);
+    ov.el.querySelector('.cm-cancel').onclick = () => ov.close();
+    ov.el.querySelector('.cm-save').onclick = () => {
+      localStorage.setItem(dashMapKey(), JSON.stringify({ range: ov.el.querySelector('#cm-range').value, outcome: ov.el.querySelector('#cm-outcome').value }));
+      ov.close();
+      loadDashCountryMap(true);
+    };
+  }
+
   // Local DNS, Dynamic DNS and notification widgets: admin only, read every 30 seconds while one is shown.
   async function loadDashIntegrations() {
     if (!isAdmin() || !DASH_INT_WIDGETS.some(glVisible)) return;

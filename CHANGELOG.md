@@ -6,6 +6,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+- Dashboard: **Requests by Country (Map)** widget. Its gear picks the time range (6 hours to 30 days) and outcome; hover a country for its requests and blocked requests.
+
 ## [2026.12.11.2110] - 2026-12-11
 
 ### Changed

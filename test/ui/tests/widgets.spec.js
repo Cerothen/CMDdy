@@ -125,3 +125,51 @@ test('Local DNS, Dynamic DNS and notification widgets', async ({ page }) => {
   await api(page, 'DELETE', `/api/localdns/servers/${srv.data.id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+// Country map widget: the gear picks the time range and outcome; info appears only on hover; clicks do nothing.
+test('country map widget shades countries and keeps its settings', async ({ page }) => {
+  const errors = watchErrors(page);
+  const queries = [];
+  await page.route(/\/api\/requests\/countries\?/, (route) => {
+    queries.push(new URL(route.request().url()).searchParams);
+    route.fulfill({ json: { countries: [{ key: 'BR', count: 50, blocked: 5 }, { key: 'DE', count: 5, blocked: 0 }] } });
+  });
+  await signIn(page);
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  await page.goto('/#/dashboard');
+  await showWidgets(page, ['g-country-map']);
+  const box = page.locator('[data-g="g-country-map"]');
+  await expect(box.locator('path.has')).toHaveCount(2);
+  await expect(box).not.toHaveClass(/rq-map-blocked/);
+  // Default: last 24 hours, all outcomes.
+  const from = Number(queries[queries.length - 1].get('from'));
+  expect(Math.abs(Date.now() - 86400000 - from)).toBeLessThan(120000);
+  expect(queries[queries.length - 1].get('blocked')).toBeNull();
+  // No legend or notes on the widget itself.
+  await expect(box.locator('.rq-map-note, .rq-map-foot')).toHaveCount(0);
+  await box.locator('path[data-id="br"]').dispatchEvent('pointermove', { clientX: 10, clientY: 10 });
+  const tip = box.locator('.rq-map-tip');
+  await expect(tip).toContainText('Brazil');
+  await expect(tip).toContainText('Requests: 50');
+  await expect(tip).toContainText('Blocked: 5 (10.0%)');
+  await expect(tip).toContainText('Last 24 hours · All outcomes');
+  // Clicking a country stays on the dashboard.
+  await box.locator('path[data-id="br"]').dispatchEvent('click');
+  await expect(page).toHaveURL(/#\/dashboard/);
+  await expect(page.locator('.modal-card')).toHaveCount(0);
+
+  await page.locator('#gw-g-country-map .cm-gear').click();
+  const dlg = page.locator('.modal-card', { hasText: 'Map Settings' });
+  expect(await dlg.locator('#cm-range option').evaluateAll((os) => os.map((o) => o.textContent))).toEqual(['6 hours', '24 hours', '7 days', '30 days']);
+  await dlg.locator('#cm-range').selectOption('604800');
+  await dlg.locator('#cm-outcome').selectOption('blocked');
+  await dlg.locator('.cm-save').click();
+  await expect.poll(() => queries[queries.length - 1].get('blocked')).toBe('1');
+  expect(Math.abs(Date.now() - 604800000 - Number(queries[queries.length - 1].get('from')))).toBeLessThan(120000);
+  await expect(box).toHaveClass(/rq-map-blocked/);
+  // Kept after a reload.
+  await page.reload();
+  await expect(page.locator('[data-g="g-country-map"]')).toHaveClass(/rq-map-blocked/);
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cmddy_dash_')).forEach((k) => localStorage.removeItem(k)));
+  expect(errors, errors.join('\n')).toEqual([]);
+});
