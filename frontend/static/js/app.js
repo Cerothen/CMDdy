@@ -8995,7 +8995,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <fieldset class="plain-fieldset" ${geoOk ? '' : `disabled ${needsAttr('geoip', false)}`}>
           ${sectionHtml({ title: 'Database File', body: `<div id="geo-status">${geoStatusHtml(geo)}</div>
           <div class="form-group"><label>Database Path <button type="button" class="info-btn" data-info="Relative paths are inside the data directory. Leave blank to use the database downloaded below." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-            <input type="text" id="gs-geoip" class="mono" value="${esc(gs.geoip_db_path)}" placeholder="blank = geoip folder in the data directory"></div>` })}
+            <input type="text" id="gs-geoip" class="mono" value="${esc(gs.geoip_db_path)}" placeholder="blank = geoip folder in the data directory"></div>
+          <div class="form-group"><label for="ts-geo-update">Automatic Updates${infoHtml('Download a database that CMDdy downloaded (DB-IP Lite or MaxMind GeoLite2) again once it is this old, then reload Caddy so it uses it. Pending edits stay unapplied. A file at your own path is never replaced. DB-IP publishes a new file monthly; MaxMind twice a week.')}</label>
+            <select id="ts-geo-update">${[[0, 'Never'], [1, 'Every day'], [4, 'Every 4 days'], [7, 'Every 7 days'], [14, 'Every 14 days'], [30, 'Every 30 days']].map(([d, l]) => opt(String(d), l, String(ts.geoip_update_days || 0))).join('')}</select></div>` })}
           ${sectionHtml({ title: 'DB-IP Lite', info: 'Free, no account needed (CC BY 4.0, updated monthly).', body: `<div class="btn-row">
             <button type="button" id="geo-dl-dbip" class="btn btn-primary btn-sm">Download DB-IP Lite</button>
             <span class="muted small">No account needed.</span></div>` })}
@@ -9097,6 +9099,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       crowdsec_ban_duration: document.getElementById('ts-cs-dur').value,
       crowdsec_response: document.getElementById('ts-cs-resp').value,
       geoip_response: document.getElementById('ts-geo-resp').value,
+      geoip_update_days: Number(document.getElementById('ts-geo-update').value) || 0,
       maxmind_account_id: document.getElementById('ts-mm-id').value.trim(),
       maxmind_license_key: document.getElementById('ts-mm-key').value.trim(),
     });

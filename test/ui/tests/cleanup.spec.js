@@ -138,6 +138,23 @@ test('GeoIP tab: a downloaded database can be refreshed from its source, reloadi
   await expect(page.locator('#geo-refresh')).toHaveCount(0);
 });
 
+test('GeoIP tab: automatic database updates offer 1 to 30 days or never and save', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const before = (await api(page, 'GET', '/api/threat/settings')).data;
+  await page.goto('/#/threats/geoip');
+  const sel = page.locator('#ts-geo-update');
+  await expect(sel.locator('option')).toHaveText(['Never', 'Every day', 'Every 4 days', 'Every 7 days', 'Every 14 days', 'Every 30 days']);
+  await expect(sel).toHaveValue(String(before.geoip_update_days || 0));
+  await expect(page.locator('fieldset.fieldset', { hasText: 'Database File' }).locator('#ts-geo-update')).toHaveCount(1);
+  await sel.selectOption('7');
+  await page.locator('#settings-form button[type=submit]').click();
+  await expect.poll(async () => (await api(page, 'GET', '/api/threat/settings')).data.geoip_update_days).toBe(7);
+  expect((await api(page, 'PUT', '/api/threat/settings', { geoip_update_days: 3 })).status).toBe(400);
+  await api(page, 'PUT', '/api/threat/settings', { geoip_update_days: before.geoip_update_days || 0 });
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('certificates tab offers importing certificates, and hosts pick a custom certificate from a list', async ({ page }) => {
   await signIn(page);
   await page.goto('/#/certs/certs');
