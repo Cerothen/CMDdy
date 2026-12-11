@@ -117,6 +117,7 @@ func TestAccessScenarioContent(t *testing.T) {
 }
 
 func TestAccessScenarioStockCaddy(t *testing.T) {
+	t.Parallel()
 	gen, _ := buildAccessScenario(t)
 	gen.SetFeatures(func() (Features, bool) { return Features{}, true })
 	out, err := gen.Generate()
@@ -137,6 +138,7 @@ func TestAccessScenarioStockCaddy(t *testing.T) {
 }
 
 func TestAccessCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	gen, _ := buildAccessScenario(t)
 	out, err := gen.Generate()
@@ -152,6 +154,7 @@ func TestAccessCaddyValidate(t *testing.T) {
 // Every earlier scenario (fail2ban, CrowdSec, GeoIP, layer 4, DNS-01) must load on stock Caddy
 // once the generator knows the plugins are missing.
 func TestAllScenariosStockCaddy(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Stock, "CADDY_STOCK_BIN")
 	stock := func() (Features, bool) { return Features{DNS: map[string]bool{}}, true }
 	g1, _ := buildSecurityScenario(t)

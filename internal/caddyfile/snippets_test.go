@@ -133,6 +133,7 @@ func TestSharedSnippetsInHostPreview(t *testing.T) {
 }
 
 func TestSharedSnippetsCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	gen, _ := snippetScenario(t)
 	p := renderedFile(t, gen)

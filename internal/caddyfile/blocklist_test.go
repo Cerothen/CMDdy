@@ -15,6 +15,7 @@ import (
 
 // A URL rule reads the downloaded copy; a list not downloaded yet is skipped with a warning.
 func TestAccessListURLRule(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	db, err := database.New(filepath.Join(tmp, "test.db"))
 	if err != nil {

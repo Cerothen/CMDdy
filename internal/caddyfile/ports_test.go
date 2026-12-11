@@ -11,6 +11,7 @@ import (
 // Custom main ports: Caddy's global options carry them, bare site addresses use them,
 // and HTTP->HTTPS redirects name the HTTPS port.
 func TestMainPorts(t *testing.T) {
+	t.Parallel()
 	db, gen, _ := buildScenario(t)
 	gen.SetDefaultPorts(10080, 10443)
 	if hp, sp := gen.MainPorts(); hp != 10080 || sp != 10443 {
@@ -46,6 +47,7 @@ func TestMainPorts(t *testing.T) {
 }
 
 func TestACMEProfile(t *testing.T) {
+	t.Parallel()
 	db, gen, _ := buildScenario(t)
 	tc, _ := db.GetTLSConfig()
 	tc.AcmeEmail, tc.CertAuthority, tc.ACMEProfile = "a@example.com", "staging", "shortlived"

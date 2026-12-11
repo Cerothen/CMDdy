@@ -122,6 +122,7 @@ func TestRouteHealthConfig(t *testing.T) {
 }
 
 func TestCaddyHealthValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Stock, "CADDY_STOCK_BIN")
 	_, gen, _, _, _ := healthScenario(t)
 	res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput()

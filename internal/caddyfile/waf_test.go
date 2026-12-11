@@ -103,6 +103,7 @@ func TestWAFMissingPlugin(t *testing.T) {
 }
 
 func TestWAFCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_WAF_BIN")
 	gen, _ := wafScenario(t)
 	gen.SetFeatures(func() (Features, bool) { return Features{WAF: true, DNS: map[string]bool{}}, true })

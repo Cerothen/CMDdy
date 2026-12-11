@@ -106,6 +106,7 @@ func TestHTTPSRedirectWithoutChecks(t *testing.T) {
 }
 
 func TestHTTPSRedirectCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	gen, _ := redirectScenario(t)
 	// No GeoIP filter: validating it would need the country database.

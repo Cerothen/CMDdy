@@ -70,6 +70,7 @@ func TestErrorPagesInSites(t *testing.T) {
 }
 
 func TestErrorPagesCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	gen, _ := accessMatrixDB(t, models.GlobalSettings{UnknownHostAction: "page"})
 	if err := gen.db.SaveErrorPages(errorPagesFixture()); err != nil {

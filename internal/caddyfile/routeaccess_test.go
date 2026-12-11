@@ -139,6 +139,7 @@ func TestCheckRouteScopes(t *testing.T) {
 }
 
 func TestRouteAccessCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	gen, _, _, _ := routeAccessScenario(t)
 	gen.SetFeatures(func() (Features, bool) {

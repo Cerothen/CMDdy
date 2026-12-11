@@ -135,6 +135,7 @@ func foreignTopLevel(content string) string {
 
 // Security, against real Caddy: hostile values never make Caddy serve the attacker's site.
 func TestHostileFieldsCaddyAdapt(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Stock, "CADDY_STOCK_BIN")
 	tmp := t.TempDir()
 	db, err := database.New(filepath.Join(tmp, "t.db"))

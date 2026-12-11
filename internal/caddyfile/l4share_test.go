@@ -43,6 +43,7 @@ func TestL4CatchAll(t *testing.T) {
 // An L4 host on a port the HTTP sites use becomes a layer4 listener wrapper of that
 // server (before tls); its other ports stay layer4 servers.
 func TestL4SharedPortWrapper(t *testing.T) {
+	t.Parallel()
 	db, gen, _ := buildScenario(t)
 	id, err := db.CreateHost(&models.Host{Name: "SSH via 443", Type: "l4", Enabled: true, L4Protocol: "tcp", Port443: true, CustomPorts: "2222",
 		L4Matcher: "ssh", DestHost: "10.0.0.10", DestPort: "22"})

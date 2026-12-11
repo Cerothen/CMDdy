@@ -57,6 +57,7 @@ func TestRenewalWindowRatioGlobalOption(t *testing.T) {
 
 // TestCertScenarioCaddyValidate checks the certificate options with a real Caddy.
 func TestCertScenarioCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_L4_BIN")
 	_, gen, _ := certScenario(t)
 	out, err := gen.Generate()

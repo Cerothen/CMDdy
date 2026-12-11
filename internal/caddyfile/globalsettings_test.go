@@ -80,6 +80,7 @@ func accessMatrixDB(t *testing.T, gs models.GlobalSettings) (*Generator, string)
 // TestGlobalSettingsAndAccessMatrixCaddyValidate generates the access-control matrix under
 // each global setting and has the prebuilt Caddy (with every plugin) validate it.
 func TestGlobalSettingsAndAccessMatrixCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	for name, gs := range map[string]models.GlobalSettings{
 		"defaults":         {},
@@ -94,6 +95,7 @@ func TestGlobalSettingsAndAccessMatrixCaddyValidate(t *testing.T) {
 		"ban engine":       {Threat: models.ThreatSettings{EngineEnabled: true, IgnoreLAN: true, IgnoreIPs: "203.0.113.9"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			gen, _ := accessMatrixDB(t, gs)
 			out, err := gen.Generate()
 			if err != nil {

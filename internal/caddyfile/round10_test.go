@@ -70,6 +70,7 @@ func TestTunnelProxyPortsParse(t *testing.T) {
 }
 
 func TestTunnelProxyProtocolValidates(t *testing.T) {
+	t.Parallel()
 	db, gen, _ := buildScenario(t)
 	ts := models.DefaultTunnelSettings()
 	ts.Enabled, ts.Host, ts.User, ts.KeyFile = true, "vps.example.com", "tun", "/k"

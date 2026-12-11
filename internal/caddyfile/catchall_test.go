@@ -145,6 +145,7 @@ func TestCatchAllSitesWithoutChecks(t *testing.T) {
 // TestCatchAllSitesCaddyValidate has the prebuilt Caddy validate the catch-all sites with
 // every global check on.
 func TestCatchAllSitesCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
 	ts := models.DefaultThreatSettings()
 	ts.CrowdSecResponse = "abort"

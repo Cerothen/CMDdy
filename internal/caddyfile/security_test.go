@@ -172,6 +172,7 @@ func TestWildcardHelpers(t *testing.T) {
 // TestSecurityCaddyValidate validates the scenario with a Caddy built with caddy-l4,
 // caddy-fail2ban and the CrowdSec bouncer (http + layer4). Set CADDY_SEC_BIN to run it.
 func TestSecurityCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_SEC_BIN")
 	for _, alt := range []bool{false, true} {
 		gen, _ := buildSecurityScenarioWith(t, func(ts *models.ThreatSettings) {

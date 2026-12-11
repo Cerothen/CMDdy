@@ -134,6 +134,7 @@ func TestScenarioContent(t *testing.T) {
 // TestCaddyValidate adapts and validates the scenario with a real Caddy binary built with caddy-l4.
 // Set CADDY_L4_BIN to run it.
 func TestCaddyValidate(t *testing.T) {
+	t.Parallel()
 	bin := testcaddy.Require(t, testcaddy.Full, "CADDY_L4_BIN")
 	_, gen, _ := buildScenario(t)
 	out, err := gen.Generate()
