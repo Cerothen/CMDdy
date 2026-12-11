@@ -9,6 +9,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Added
 - The SSH tunnel's built-in client runs its health check through a Unix socket on the server where it can, so no TCP port is taken there and only the SSH user can reach it; it falls back to the loopback check port otherwise.
 - The SSH tunnel's server check works with Windows OpenSSH servers (netstat under cmd), with Windows-specific fixes for sshd_config, restarting sshd and the firewall.
+- Dynamic DNS lookups through the SSH tunnel work on Windows OpenSSH servers, with curl.exe under cmd.
 
 ### Changed
 - README trimmed to an overview, quick install and a documentation table of contents; its detail moved to new Features, Installation, Configuration and Third-party software and legal notices pages, and into Getting started, Security and Application settings.

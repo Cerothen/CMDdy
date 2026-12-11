@@ -138,8 +138,9 @@ same two lines in `C:\ProgramData\ssh\sshd_config`, restart with `Restart-Servic
 PowerShell, and open the ports with, for example,
 `New-NetFirewallRule -DisplayName CMDdy -Direction Inbound -Protocol TCP -LocalPort 80,443 -Action Allow`.
 The server check runs `netstat` under `cmd` there, and the health check uses the loopback check port, because
-Windows OpenSSH doesn't forward Unix sockets. Dynamic DNS lookups through the tunnel need `sh` with curl, wget
-or Python on the server; on Windows they fall back to the server's own address.
+Windows OpenSSH doesn't forward Unix sockets. Dynamic DNS lookups through the tunnel use `curl.exe` under `cmd`
+there (built into Windows 10 1803 and newer) for lookup URLs made only of letters, digits and `. _ ~ : / ? = - [ ]`;
+other URLs fall back to the server's own address.
 
 ## Web UI
 
