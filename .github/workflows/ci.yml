@@ -52,6 +52,17 @@ jobs:
           go-version-file: go.mod
       - uses: ./.github/actions/test-caddy
         if: runner.os == 'Linux'
+      - name: Race and coverage build cache
+        # setup-go's shared cache holds plain builds only; the -race -coverpkg compile
+        # of every package is cached here instead of redone on each run.
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/go-build
+          key: go-race-build-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-race-build-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-race-build-${{ runner.os }}-
       - name: go vet
         # golangci-lint (Lint job) already runs govet on Linux.
         run: go vet ./...
@@ -100,6 +111,13 @@ jobs:
           out="$(gofmt -l .)"
           if [ -n "$out" ]; then echo "Not gofmt-formatted:"; echo "$out"; exit 1; fi
       - uses: ./.github/actions/go-tools
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            golangci-lint-${{ hashFiles('go.sum') }}-
+            golangci-lint-
       - name: golangci-lint
         # Built from source (cached) so it matches the Go version in go.mod.
         run: golangci-lint run ./...
