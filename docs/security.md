@@ -69,7 +69,8 @@ The **Audit Log** tab of the **Logs** page records changes, sign-ins, key and Ca
 
 ## What you should do
 
-1. **Do not expose port 8443 to the internet.** Use it over your LAN or a VPN, or publish it through Caddy as a
+1. **Do not expose port 8443 to the internet.** The web interface uses HTTPS (trust the local CA from
+   **CMDdy Settings → Web UI**, or set your own certificate). Use it over your LAN or a VPN, or publish it through Caddy as a
    host with HTTPS and an access rule (LAN only, an IP list, or a sign-in provider), then bind CMDdy to localhost
    with `--listen 127.0.0.1:8443`. See [the example](examples.md#publishing-cmddy-itself-safely).
 2. **Turn on two-factor sign-in** for every admin, and give each person their own account with the least access
@@ -80,6 +81,14 @@ The **Audit Log** tab of the **Logs** page records changes, sign-ins, key and Ca
    security fixes, and keep CMDdy up to date.
 5. **Use API tokens with the smallest scope** and an expiry.
 6. **Prefer SSH keys** for the tunnel, with a dedicated account on the server.
+7. **Back up `secret.key` with the database.** DNS credentials and other stored secrets are encrypted with it;
+   without it they must be entered again. Full backups include it.
+8. **Check dependencies for known vulnerabilities** when building from source: `go install
+   golang.org/x/vuln/cmd/govulncheck@latest && govulncheck ./...`.
+
+The Go toolchain that the Build Center downloads is checked against the Go checksum database
+(sum.golang.org) before it is used. Set `GOSUMDB=off` only if that server is unreachable and you trust your
+`GOPROXY`.
 
 ## Known trade-offs
 
