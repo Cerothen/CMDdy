@@ -142,6 +142,11 @@ The summary above the list shows the top 5 outcomes, hosts, client IPs, paths, s
 Click one to filter on it, or click &#9776; beside a list's title to pick one or more of its top 100. The Status,
 Client IP, Country, Path, User and Hostname filters take comma-separated lists: a request matches any entry.
 
+Click &#127760; beside **Countries** for a world map of the requests that match the current filters. Countries
+are shaded from light to the theme's accent colour by request count (log scale); hover one to see its requests
+and how many were blocked, and click it to filter on that country. Requests from addresses with no known
+country (private ranges, or no GeoIP database) are counted below the map instead.
+
 ![Request history](screenshots/request-history.png)
 
 ## Logs

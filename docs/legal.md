@@ -35,7 +35,11 @@ them are under permissive licenses that allow redistribution, and their full lic
 | github.com/mattn/go-isatty (Yasuhiro Matsumoto) | MIT | SQLite dependency (Windows, macOS) |
 | github.com/ncruces/go-strftime (Nuno Cruces) | MIT | SQLite dependency (Windows, macOS) |
 
-The web interface (HTML, CSS and JavaScript) is CMDdy's own code and loads nothing from other sites.
+The web interface (HTML, CSS and JavaScript) is CMDdy's own code and loads nothing from other sites. It embeds
+validator.js (MIT), GridStack.js (MIT) and the Request History country map from
+[@svg-maps/world](https://github.com/VictorCazanave/svg-maps/tree/master/packages/world) by Victor Cazanave,
+based on the [MapSVG](https://mapsvg.com/maps/world) world map (CC BY 4.0, unmodified); see
+`frontend/static/vendor/README.md`.
 
 ## Downloaded or built on your machine (not included in the download)
 
