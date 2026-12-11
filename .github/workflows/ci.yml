@@ -35,6 +35,9 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          # This job finishes first and downloads nothing on a cache hit, so letting it
+          # save would leave every other job an empty module and build cache.
+          cache: false
       - uses: ./.github/actions/test-caddy
 
   test:
@@ -56,6 +59,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.*
       - uses: ./.github/actions/test-caddy
         if: runner.os == 'Linux'
       - name: Race and coverage build cache
@@ -130,6 +134,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.*
       - name: gofmt
         run: |
           out="$(gofmt -l .)"
@@ -180,6 +185,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.*
       - uses: ./.github/actions/go-tools
       - run: govulncheck ./...
 
@@ -194,6 +200,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.*
       - uses: ./.github/actions/go-tools
       - name: gosec
         # Findings go to the Security tab for triage; they don't fail the build.
@@ -213,6 +220,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.*
       - uses: ./.github/actions/test-caddy
       - name: End-to-end tests
         env:
@@ -228,6 +236,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.*
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -307,6 +316,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+          cache-dependency-path: go.*
       - name: Build
         env:
           CGO_ENABLED: "0"
