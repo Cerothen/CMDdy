@@ -72,3 +72,29 @@ test('host TLS tab inherits the global TLS versions and on-demand issuance', asy
   expect(bad.status).toBe(400);
   await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
 });
+
+test('Certificates in Use: long hostname lists collapse to a count that opens the list', async ({ page }) => {
+  const errors = watchErrors(page);
+  const names = ['*.example.com', 'example.com', ...Array.from({ length: 10 }, (_, i) => `h${i}.example.com`)];
+  const soon = new Date(Date.now() + 60 * 86400000).toISOString();
+  await page.route('**/api/certs/in-use', (route) => route.fulfill({ json: { checked_at: new Date().toISOString(), certs: [
+    { hostnames: names, hosts: ['A', 'B', 'C', 'D', 'E'], status: 'ok', issuer: 'Test CA', not_after: soon, lifetime_hours: 2160, auto_renews: true },
+    { hostnames: ['one.example.com', 'two.example.com'], hosts: ['One'], status: 'ok', issuer: 'Test CA', not_after: soon, lifetime_hours: 2160, auto_renews: true },
+  ] } }));
+  await signIn(page);
+  await page.goto('/#/certs/certs');
+  const cells = page.locator('#certs-inuse td.inuse-names');
+  await expect(cells).toHaveCount(2);
+  const more = cells.first().locator('.badge-more').first();
+  await expect(more).toHaveText('12 hostnames');
+  await expect(cells.first().locator('.badge-more').nth(1)).toHaveText('5 hosts');
+  await expect(cells.first()).not.toContainText('h9.example.com');
+  await more.click();
+  await expect(page.locator('.ui-pop-list.mono li')).toHaveCount(12);
+  await expect(page.locator('.ui-pop-list li').first()).toHaveText('*.example.com');
+  await page.keyboard.press('Escape');
+  // Short lists stay inline.
+  await expect(cells.nth(1)).toContainText('one.example.com, two.example.com');
+  await expect(cells.nth(1).locator('.badge-more')).toHaveCount(0);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

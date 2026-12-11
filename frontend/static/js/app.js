@@ -454,7 +454,7 @@
     if (btn.dataset.info !== undefined) return `<div class="ui-pop-text">${esc(t(btn.dataset.info))}</div>`;
     let list = [];
     try { list = JSON.parse(btn.dataset.more || '[]'); } catch { /* bad data */ }
-    return `<ul class="ui-pop-list">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    return `<ul class="ui-pop-list${btn.dataset.mono !== undefined ? ' mono' : ''}">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
   }
 
   // Searchable select: the native <select> stays the value holder (so every reader keeps
@@ -11760,6 +11760,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       if (c.status === 'not_issued') return `<div class="muted small">Caddy has logged no attempt for this name. ${esc(ISSUE_HINT)}</div>`;
       return '';
     };
+    // Long name lists (wildcards, many-name hosts) collapse to "N hostnames"; click lists them.
+    const namesCell = (names, unit, mono) => {
+      const list = names || [];
+      if (list.length <= 3) return list.map((n) => (mono ? `<span class="mono">${esc(n)}</span>` : esc(n))).join(', ');
+      return `<button type="button" class="badge badge-more" data-more="${esc(JSON.stringify(list))}"${mono ? ' data-mono' : ''} title="Show all ${list.length} ${unit}">${list.length} ${unit}</button>`;
+    };
     const drawInUse = (d) => {
       const box = document.getElementById('certs-inuse');
       if (!box) return;
@@ -11771,7 +11777,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const lifetime = (h) => (h >= 48 ? `${Math.round(h / 24)} days` : `${h} hours`);
       box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Hostnames</th><th>Status</th><th>Issuer</th><th>Expires</th><th>Lifetime</th><th>Renewal</th></tr></thead><tbody>
         ${rows.map((c) => { const [cls, label] = INUSE_STATUS[c.status] || ['badge-muted', c.status]; return `<tr>
-          <td>${c.hostnames.map((n) => `<span class="mono">${esc(n)}</span>`).join(', ')}<div class="muted small">${esc((c.hosts || []).join(', '))}</div></td>
+          <td class="inuse-names">${namesCell(c.hostnames, 'hostnames', true)}${(c.hosts || []).length ? `<div class="muted small">${namesCell(c.hosts, 'hosts', false)}</div>` : ''}</td>
           <td><span class="badge ${cls}">${esc(label)}</span>${issueCell(c)}</td>
           <td class="small">${esc(c.issuer || '')}</td>
           <td class="nowrap">${noCert(c) ? '—' : esc(formatTime(c.not_after))}</td>
