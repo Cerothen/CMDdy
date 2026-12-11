@@ -2768,7 +2768,7 @@
       case 'dashboard': renderDashboard(); break;
       case 'sites': renderSites(); break;
       case 'access': renderAccessControl(); break;
-      case 'threats': case 'settings': case 'cmddy': case 'monitoring': case 'certs': renderCategory(route); break;
+      case 'threats': case 'settings': case 'cmddy': case 'dns': case 'monitoring': case 'certs': renderCategory(route); break;
       case 'logs': renderLogs(); break;
       case 'requests': renderRequests(); break;
       case 'build': renderPlugins(); break;
