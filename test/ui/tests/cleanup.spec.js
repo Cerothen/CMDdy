@@ -1,6 +1,6 @@
 // UI checks for the December 2026 cleanup list.
 const { test, expect } = require('@playwright/test');
-const { signIn, api, showWidgets } = require('./helpers');
+const { signIn, api, showWidgets, watchErrors } = require('./helpers');
 
 test('dashboard live log colours lines by severity, not by stream', async ({ page }) => {
   await signIn(page);

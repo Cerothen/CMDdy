@@ -81,7 +81,7 @@ func TestCatchAllSitesGetGlobalBlocking(t *testing.T) {
 		t.Errorf("global crowdsec app missing")
 	}
 	banFile := quoteIfNeeded(filepath.Join(tmp, "fail2ban", "host-0.ips"))
-	for _, head := range []string{":80, :443 {", "*.example.com {"} {
+	for _, head := range []string{":80, :443 {", "*.example.com, example.com {"} {
 		b := siteBlock(t, out, head)
 		order := []string{
 			"\tlog\n",
@@ -134,7 +134,7 @@ func TestCatchAllSitesWithoutChecks(t *testing.T) {
 	if b := siteBlock(t, out, ":80, :443 {"); b != ":80, :443 {\n\t# 444-style: close the connection without a response\n\tabort\n}\n" {
 		t.Errorf("fallback = %q", b)
 	}
-	if b := siteBlock(t, out, "*.example.com {"); b != "*.example.com {\n\t# 444-style: close the connection without a response\n\tabort\n}\n" {
+	if b := siteBlock(t, out, "*.example.com, example.com {"); b != "*.example.com, example.com {\n\t# 444-style: close the connection without a response\n\tabort\n}\n" {
 		t.Errorf("wildcard = %q", b)
 	}
 	if strings.Contains(out, "\tcrowdsec {") {
