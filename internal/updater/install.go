@@ -58,7 +58,7 @@ var built = map[string]bool{
 // Detect works out how the executable at exe was installed.
 func Detect(exe string) InstallInfo {
 	in := detect(exe, runtime.GOOS, runtime.GOARCH, os.Getenv, fileExists)
-	if in.Kind == KindPackage {
+	if in.Kind == KindPackage && in.Reason != openwrtReason {
 		pm := packageManager(runtime.GOOS, fileExists, filepath.Glob, os.ReadFile, func(n string) bool { _, err := exec.LookPath(n); return err == nil })
 		return packageInfo(in, pm, pm != "" && CanAdminister(), HelperReady(SpoolDir), currentUser())
 	}
@@ -71,6 +71,10 @@ func Detect(exe string) InstallInfo {
 	return in
 }
 
+// openwrtReason explains updates of the OpenWrt / GL.iNet package, which CMDdy leaves to
+// opkg or apk: the router picks the package for its CPU.
+const openwrtReason = "Installed as an OpenWrt package: install the new .ipk (opkg) or .apk (apk) for this router's CPU from the release."
+
 func detect(exe, goos, goarch string, getenv func(string) string, exists func(string) bool) InstallInfo {
 	in := InstallInfo{Kind: KindPortable, SelfUpdate: true, OS: goos, Arch: goarch, Exe: exe}
 	slash := filepath.ToSlash(exe)
@@ -79,6 +83,8 @@ func detect(exe, goos, goarch string, getenv func(string) string, exists func(st
 		in.Kind, in.Reason = KindFlatpak, "Installed as a Flatpak: install the new .flatpak bundle from the release (or run flatpak update)."
 	case goos == "linux" && (exists("/.dockerenv") || exists("/run/.containerenv")):
 		in.Kind, in.Reason = KindContainer, "Running in a container: pull the new image (ghcr.io/cerothen/cmddy) and recreate the container."
+	case goos == "linux" && slash == "/usr/bin/cmddy" && exists("/etc/openwrt_release"):
+		in.Kind, in.Reason = KindPackage, openwrtReason
 	case goos == "linux" && (slash == "/bin/cmddy" || slash == "/usr/bin/cmddy" || slash == "/usr/sbin/cmddy" || slash == "/sbin/cmddy"):
 		in.Kind, in.Reason = KindPackage, "Installed by the system package manager: install the new .deb, .rpm, Arch or Alpine package from the release."
 	case goos == "freebsd" && slash == "/usr/local/bin/cmddy":

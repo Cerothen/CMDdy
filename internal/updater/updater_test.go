@@ -108,9 +108,13 @@ func TestDetect(t *testing.T) {
 		{"/usr/bin/cmddy", "linux", "amd64", none, func(p string) bool { return p == "/.dockerenv" }, KindContainer},
 		{"/opt/cmddy", "darwin", "amd64", none, no, KindUnsupported},
 		{"/opt/cmddy", "linux", "386", none, no, KindUnsupported},
+		{"/usr/bin/cmddy", "linux", "mipsle", none, func(p string) bool { return p == "/etc/openwrt_release" }, KindPackage},
 	}
 	for _, c := range cases {
 		in := detect(c.exe, c.goos, c.goarch, c.env, c.exists)
+		if c.goarch == "mipsle" && in.Reason != openwrtReason {
+			t.Errorf("OpenWrt reason = %q", in.Reason)
+		}
 		if in.Kind != c.kind || in.SelfUpdate != (c.kind == KindPortable) || (in.Reason == "") != in.SelfUpdate {
 			t.Errorf("detect(%s, %s/%s) = %+v, want kind %s", c.exe, c.goos, c.goarch, in, c.kind)
 		}
@@ -319,7 +323,8 @@ func TestPackageManagerAndAssets(t *testing.T) {
 	}
 	r := Release{Tag: "v2026.12.01.0512", Assets: []Asset{
 		{Name: "cmddy_2026.12.01.0512_amd64.deb"}, {Name: "cmddy-2026.12.01.0512-1.x86_64.rpm"},
-		{Name: "cmddy-2026.12.01.0512-1-x86_64.pkg.tar.zst"}, {Name: "cmddy_2026.12.01.0512-r1_x86_64.apk"},
+		{Name: "cmddy-2026.12.01.0512-1-x86_64.pkg.tar.zst"}, {Name: "cmddy_2026.12.01.0512_openwrt-x86_64.apk"},
+		{Name: "cmddy_2026.12.01.0512-r1_x86_64.apk"},
 		{Name: "cmddy-2026.12.01.0512-opnsense-amd64.pkg"},
 	}}
 	for pm, want := range map[string]string{

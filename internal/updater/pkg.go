@@ -94,7 +94,7 @@ func (r *Release) PackageAsset(pm, goarch string) (Asset, bool) {
 		case PMPacman:
 			ok = strings.HasSuffix(n, ".pkg.tar.zst") && strings.Contains(n, alt)
 		case PMApk:
-			ok = strings.HasSuffix(n, ".apk") && strings.Contains(n, alt)
+			ok = strings.HasSuffix(n, "_"+alt+".apk") // not the OpenWrt _openwrt-<cpu>.apk
 		case PMPkg:
 			ok = strings.HasSuffix(n, "-opnsense-"+goarch+".pkg")
 		}
