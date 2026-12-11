@@ -39,7 +39,7 @@ var apiSummaries = map[string]string{
 	"POST /api/hosts/bulk":               "Apply one action to several hosts: {ids, action}.",
 	"POST /api/hosts/import":             "Import hosts from a Caddyfile or a bundle.",
 	"GET /api/requests":                  "Search request history (query: host, status, ip, from, to, limit...).",
-	"GET /api/requests/summary":          "Request history totals and top lists for the same filters as GET /api/requests.",
+	"GET /api/requests/summary":          "Request history totals, top lists and per-country counts (with blocked) for the same filters as GET /api/requests.",
 	"GET /api/requests/export":           "Request history as CSV or JSON.",
 	"GET /api/tls":                       "ACME / DNS-01 settings (secrets masked).",
 	"PUT /api/tls":                       "Save ACME / DNS-01 settings, including acme_profile (classic, tlsserver, shortlived), tls_protocols and on-demand TLS (on_demand, on_demand_interval seconds, on_demand_burst).",

@@ -769,6 +769,13 @@ type Count struct {
 	Count int64  `json:"count"`
 }
 
+// CountryCount is one country's requests, and how many of them were blocked.
+type CountryCount struct {
+	Key     string `json:"key"`
+	Count   int64  `json:"count"`
+	Blocked int64  `json:"blocked"`
+}
+
 // Bucket is one time slice of the summary chart.
 type Bucket struct {
 	TS      int64            `json:"ts"`
@@ -792,6 +799,8 @@ type Summary struct {
 	Buckets    []Bucket `json:"buckets"`
 	BucketSec  int64    `json:"bucket_sec"`
 	Oldest     int64    `json:"oldest"`
+	// CountryMap counts every country (not only the top ones) for the world map.
+	CountryMap []CountryCount `json:"country_map"`
 }
 
 // Group maps a category to the chart group it is drawn in.
@@ -831,6 +840,27 @@ func (s *Store) top(where string, args []interface{}, col string, n int) []Count
 	return out
 }
 
+// countryMap counts the matching rows of every known country, with the blocked ones.
+func (s *Store) countryMap(where string, args []interface{}) []CountryCount {
+	out := []CountryCount{}
+	cond := " WHERE country <> ''"
+	if where != "" {
+		cond = where + " AND country <> ''"
+	}
+	rows, err := s.db.Query(`SELECT country, COUNT(*), COALESCE(SUM(category LIKE 'blocked_%'),0) FROM requests`+cond+` GROUP BY 1 ORDER BY 2 DESC, 1`, args...)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c CountryCount
+		if rows.Scan(&c.Key, &c.Count, &c.Blocked) == nil {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // SummaryTop is how many entries each top list of a summary holds.
 const SummaryTop = 100
 
@@ -856,6 +886,7 @@ func (s *Store) Summarize(f Filter) (*Summary, error) {
 	sum.IPs = s.top(where, args, "ip", SummaryTop)
 	sum.Paths = s.top(where, args, "path", SummaryTop)
 	sum.Countries = s.top(where, args, "country", SummaryTop)
+	sum.CountryMap = s.countryMap(where, args)
 	sum.Statuses = s.top(where, args, "status", SummaryTop)
 	sum.Users = s.top(where, args, "user", SummaryTop)
 

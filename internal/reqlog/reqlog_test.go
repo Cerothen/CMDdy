@@ -220,3 +220,39 @@ func TestMaintenancePageNotAnError(t *testing.T) {
 		}
 	}
 }
+
+// The world map gets every country with its total and blocked counts, under the page's filters.
+func TestSummaryCountryMap(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	st.Settings = models.DefaultRequestLogSettings
+	st.HostID = func(string) int64 { return 7 }
+	st.Country = func(ip string) string {
+		return map[string]string{"203.0.113.1": "CA", "203.0.113.2": "DE"}[ip]
+	}
+	st.HandleLogLine(line(200, "/a", "203.0.113.1", ``))
+	st.HandleLogLine(line(403, "/b", "203.0.113.1", `,"cmddy_block":"acl"`))
+	st.HandleLogLine(line(200, "/c", "203.0.113.1", ``))
+	st.HandleLogLine(line(403, "/d", "203.0.113.2", `,"cmddy_block":"acl"`))
+	st.HandleLogLine(line(200, "/e", "192.0.2.1", ``)) // no country: left off the map
+
+	sum, err := st.Summarize(Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []CountryCount{{"CA", 3, 1}, {"DE", 1, 1}}
+	if fmt.Sprint(sum.CountryMap) != fmt.Sprint(want) {
+		t.Errorf("country map %v, want %v", sum.CountryMap, want)
+	}
+	sum, err = st.Summarize(Filter{Path: "/a,/d,/e"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []CountryCount{{"CA", 1, 0}, {"DE", 1, 1}}
+	if fmt.Sprint(sum.CountryMap) != fmt.Sprint(want) {
+		t.Errorf("filtered country map %v, want %v", sum.CountryMap, want)
+	}
+}
