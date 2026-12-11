@@ -96,11 +96,15 @@ type fakeTunnel struct {
 	out  string
 	err  error
 	cmd  string
+	win  string // output for the cmd /c fallback (a Windows server)
 }
 
 func (f *fakeTunnel) Enabled() bool { return f.on }
 func (f *fakeTunnel) Host() string  { return f.host }
 func (f *fakeTunnel) RunRemote(_ context.Context, cmd string) (string, error) {
+	if strings.HasPrefix(cmd, "cmd /c ") {
+		return f.win, nil
+	}
 	f.cmd = cmd
 	return f.out, f.err
 }
@@ -125,6 +129,29 @@ func TestTunnelLookup(t *testing.T) {
 	tun.on = false
 	if _, err = Lookup(context.Background(), l, tun); err == nil {
 		t.Fatal("disabled tunnel used")
+	}
+}
+
+func TestTunnelLookupWindows(t *testing.T) {
+	l := models.DDNSLookup{Name: "SSH Tunnel End", Kind: "tunnel", Family: 4, URL: "https://api.ipify.org/", Timeout: 5}
+	tun := &fakeTunnel{on: true, host: "198.51.100.5", err: errors.New("'sh' is not recognized"), win: "203.0.113.31\r\n"}
+	ans, err := Lookup(context.Background(), l, tun)
+	if err != nil || ans.IP != "203.0.113.31" || ans.Source != "SSH Tunnel End" {
+		t.Fatalf("%+v %v", ans, err)
+	}
+	if c, ok := WindowsTunnelCommand(l.URL, 6); !ok || c != `cmd /c "curl.exe -fsS -6 -m 10 https://api.ipify.org/"` {
+		t.Fatalf("command %q %v", c, ok)
+	}
+	// URLs with characters cmd interprets are never put on its command line.
+	for _, bad := range []string{"https://x/?a=1&b=2", "https://x/%PATH%", `https://x/"`, "https://x/|calc", "https://x/^", "ftp://x/", "https://x/ a"} {
+		if _, ok := WindowsTunnelCommand(bad, 4); ok {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	// Unsafe URL on a Windows server: the server's address stands in.
+	l.URL = "https://x/?a=1&b=2"
+	if ans, err = Lookup(context.Background(), l, tun); err != nil || ans.IP != "198.51.100.5" {
+		t.Fatalf("fallback %+v %v", ans, err)
 	}
 }
 

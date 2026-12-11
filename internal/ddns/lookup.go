@@ -254,8 +254,23 @@ func TunnelCommand(url string, family int) string {
 	return "sh -c " + shellQuote(chain)
 }
 
-// tunnelLookup fetches the lookup URL on the tunnel's server; when that server has none
-// of the tools, the server's own address stands in.
+// cmdSafeURL limits the URLs put on a cmd.exe command line to characters cmd treats as
+// plain text (no % ^ & | < > " ! or spaces).
+var cmdSafeURL = regexp.MustCompile(`^https?://[A-Za-z0-9._~:/?=\[\]-]+$`)
+
+// WindowsTunnelCommand fetches url with curl.exe (built into Windows 10 1803 and newer)
+// on a Windows OpenSSH server, whose default shell is cmd.exe or PowerShell (both start
+// cmd /c). ok is false for a URL that isn't safe on a cmd command line.
+func WindowsTunnelCommand(url string, family int) (cmd string, ok bool) {
+	if !cmdSafeURL.MatchString(url) {
+		return "", false
+	}
+	return fmt.Sprintf(`cmd /c "curl.exe -fsS -%d -m 10 %s"`, family, url), true
+}
+
+// tunnelLookup fetches the lookup URL on the tunnel's server (with sh, else with cmd on a
+// Windows server); when that server has none of the tools, the server's own address
+// stands in.
 func tunnelLookup(ctx context.Context, l models.DDNSLookup, tun Tunnel) (Answer, error) {
 	if tun == nil || !tun.Enabled() {
 		return Answer{}, errors.New("the SSH tunnel is not enabled")
@@ -263,6 +278,11 @@ func tunnelLookup(ctx context.Context, l models.DDNSLookup, tun Tunnel) (Answer,
 	out, err := tun.RunRemote(ctx, TunnelCommand(l.URL, l.Family))
 	if err == nil && strings.TrimSpace(out) != "" {
 		return finish(Answer{Raw: clip(out), Source: l.Name}, out, l)
+	}
+	if wc, ok := WindowsTunnelCommand(l.URL, l.Family); ok && ctx.Err() == nil {
+		if wout, werr := tun.RunRemote(ctx, wc); werr == nil && strings.TrimSpace(wout) != "" {
+			return finish(Answer{Raw: clip(wout), Source: l.Name}, wout, l)
+		}
 	}
 	host := tun.Host()
 	ans := Answer{Source: l.Name + " (server address)"}
