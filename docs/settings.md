@@ -105,8 +105,11 @@ For servers without a public IP. CMDdy signs in to a server that has one and ask
 - **Key or password** sign-in; the server's host key is remembered on first connect.
 - **Server check:** on connect, CMDdy checks over SSH that each forwarded port listens on the public address and
   explains how to fix it if not.
-- **Health check through the tunnel:** a round-trip echo through a loopback-only port on the server (37583 by
-  default) and a check that Caddy answers.
+- **Health check through the tunnel:** a round-trip echo and a check that Caddy answers. With the built-in
+  client the echo goes through a Unix socket on the server (`/tmp/cmddy-check-<user>-<port>.sock`, readable only
+  by the SSH user), so it takes no TCP port there; where the server can't forward Unix sockets (Windows OpenSSH,
+  or `AllowStreamLocalForwarding no`) and with the system clients it uses a loopback-only port (37583 by default).
+  The forwarded ports themselves are always TCP, since visitors connect to them over the network.
 - **Status at a glance:** the SSH Tunnel card shows a status light, the SSH client's process ID and a
   **Tunnel stats** button (status and history). The tunnel's log is on the **Logs** page; the SSH Tunnel
   dashboard widgets show the same live.
@@ -127,6 +130,16 @@ Restart sshd (`sudo systemctl restart ssh` on Debian/Ubuntu, `sudo systemctl res
 forwarded ports in the server's firewall and any cloud security group, and point your DNS records at the server.
 Ports below 1024 need a root login on the server, or forward a higher port and redirect it with the firewall.
 When the tunnel connects, the server check tells you if anything is still missing.
+
+#### Windows server
+
+Windows 10/11 and Windows Server 2019 or newer with the OpenSSH Server feature work as the tunnel server. Set the
+same two lines in `C:\ProgramData\ssh\sshd_config`, restart with `Restart-Service sshd` in an administrator
+PowerShell, and open the ports with, for example,
+`New-NetFirewallRule -DisplayName CMDdy -Direction Inbound -Protocol TCP -LocalPort 80,443 -Action Allow`.
+The server check runs `netstat` under `cmd` there, and the health check uses the loopback check port, because
+Windows OpenSSH doesn't forward Unix sockets. Dynamic DNS lookups through the tunnel need `sh` with curl, wget
+or Python on the server; on Windows they fall back to the server's own address.
 
 ## Web UI
 
