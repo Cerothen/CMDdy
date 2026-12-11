@@ -1,22 +1,42 @@
 # Getting started
 
 This page takes you from a fresh install to a working site. For installation on each system (Windows, Linux
-packages, Docker, Flatpak, macOS, OPNsense) see the [README](../README.md#installation).
+packages, Docker, Flatpak, macOS, OPNsense) see [Installation](installation.md).
 
 > **Note:** CMDdy manages Caddy; Caddy serves your sites. If you are new to that split, read
 > [What CMDdy is](index.md#what-cmddy-is-and-what-it-is-not) first.
 
 ## 1. Start CMDdy and sign in
 
-On the first start CMDdy creates its data folder and a `config.yaml` with the user `admin` and a random
-password. The password is printed **once** in the terminal or service log; only its bcrypt hash is saved.
+When CMDdy starts without `--config` and finds no `config.yaml` in any of the
+[usual places](configuration.md#configyaml), it:
+
+1. creates the data folder (`data` next to the program, or the one given with `--datadir`);
+2. writes `data/config.yaml` with the user `admin` and a new random password, storing **only its bcrypt hash**;
+3. prints the password **once** in the terminal (or service log):
+
+```text
+================================================================
+ First start: created /opt/cmddy/data/config.yaml
+ Sign in with  user: admin   password: xxxxxxxxxxxxxxxxxxxx
+ This password is shown only now; only its hash is saved.
+ Change it later with --hash-password and edit config.yaml.
+================================================================
+```
 
 Open the web interface at `https://<this machine>:8443`. The certificate comes from CMDdy's own local CA, so
 your browser warns the first time. You can trust the CA later from
 **CMDdy Settings → Web UI** (see [Application settings](settings.md#web-ui)).
 
-Forgot the password? Run `cmddy --hash-password 'new-password'`, paste the hash into `password_hash` in
-`config.yaml`, and restart CMDdy.
+**Changing the admin password or recovering access:**
+
+```sh
+cmddy --hash-password 'new-password'
+```
+
+Paste the printed hash into `password_hash` in `config.yaml` and restart CMDdy. You can also delete
+`config.yaml` (keep a copy if you changed other settings) and restart to get a new random password. Other users
+are managed on the Users page.
 
 ## 2. Make sure there is a Caddy to manage
 
@@ -71,7 +91,50 @@ DNS provider for the DNS-01 challenge. See [Certificates and TLS](certificates-t
 
 On the host's **Access Control** and **Threat Blocking** tabs you can add LAN only, IP lists, a sign-in
 provider, fail2ban, CrowdSec, the web firewall or a country filter. See [Access control](access-control.md),
-[Threat blocking](threat-blocking.md) and [Caddy security practices](caddy-security-practices.md).
+[Threat blocking](threat-blocking.md) and [Caddy security practices](caddy-security-practices.md). On its
+**Monitoring** tab you can set a health check.
+
+## Finding your way around
+
+The sidebar groups everything by what it is about. Each page has a few tabs, and the host and route editors use
+the same categories, so a setting is in the same place globally and per host.
+
+| Page | Tabs | What you do there |
+| --- | --- | --- |
+| **Dashboard** | | Caddy status (start, stop, apply), live traffic, backend health, certificates, bans, performance |
+| **Sites & Routes** | | Add, edit, reorder, enable or disable hosts, bulk actions, per-host statistics, import from a Caddyfile or Nginx Proxy Manager |
+| **Templates** | | Built-in and your own host and route templates; export and import them |
+| **Access Control** | Forward auth, Basic auth, IP access lists, caddy-security, Rate limits | Sign-in providers, user groups, reusable allow/deny lists, rate limit zones |
+| **Threat Blocking** | Overview, fail2ban, CrowdSec, Web firewall, GeoIP | Test why a request is blocked, bans and ban rules, CrowdSec decisions and connection, firewall defaults, country database |
+| **Certificates & TLS** | Certificates, ACME & DNS-01, Wildcards, Storage, Local CA | Certificates in use, ACME email and CA, Let's Encrypt lifetime, DNS provider, wildcard certificates, the local CA |
+| **Monitoring & Alerts** | Health checks, Notifications, Statistics, Request history, Statistics API, Status page | Backend checks and down pages, alert channels and events, history retention, the JSON/Prometheus API, the public status page |
+| **Server Settings** | Caddy, SSH tunnel, Error pages | Caddy process, ports and HTTPS upgrade, the tunnel, the unknown-host page and custom 401/403/404/429 pages |
+| **CMDdy Settings** | Updates, Web UI, Single sign-on, History & backup | CMDdy updates, the web interface certificate, SSO, configuration history and full backups |
+| **Build Center** | | Build Caddy with plugins, switch between builds |
+| **Users** | | Users, groups, roles and per-area permissions (admins) |
+| **Requests**, **Logs** | | Request history; the audit trail, live Caddy logs and tunnel logs |
+| **Help** | | The built-in documentation viewer (the files in [docs](index.md)) |
+| **My account** (lock icon) | Sign-in security, API tokens, API reference | Two-factor sign-in, passkeys, language, personal API tokens and the REST API reference |
+
+The host editor has the tabs **General, Routes, Certificates & TLS** (HTTP hosts),
+**Access Control, Threat Blocking, Monitoring, Notes & Tags** and **Advanced (Code)**. Every option sits in a
+titled section. **General** has the sections General (name, enabled, type, hostnames, or the match protocol for
+layer-4 hosts), Listeners, Load balancer (policy and the upstreams table) and the options of the host type. The route editor has
+**General, Access Control, Threat Blocking, Notes** and **Advanced (Code)**; a route inherits its host's access
+control and threat blocking unless you give it its own.
+
+## Automating with the API
+
+Create a token on **My account → API tokens** and send it as
+`Authorization: Bearer cmddy_pat_…`. For example, list hosts and apply the configuration:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" https://cmddy.lan:8443/api/hosts
+curl -X POST -H "Authorization: Bearer $TOKEN" https://cmddy.lan:8443/api/caddy/reload
+```
+
+The OpenAPI 3.1 description is at `https://<host>:8443/api/openapi.json` (import it into Postman, Insomnia or a
+code generator).
 
 ## Next steps
 
