@@ -33,6 +33,11 @@ permissions:
   contents: write
   packages: write
 
+env:
+  # Fall back to fetching from the source repository when the module proxy drops a
+  # download mid-stream (a "," list only falls back on 404/410).
+  GOPROXY: https://proxy.golang.org|direct
+
 jobs:
   plan:
     name: Decide what to release
