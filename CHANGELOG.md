@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.11.1845] - 2026-12-11
+
 ### Added
 - GeoIP **Automatic Updates**: download the DB-IP Lite or MaxMind GeoLite2 database again every 1, 4, 7, 14 or 30 days (default never) and reload Caddy.
 
