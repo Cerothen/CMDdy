@@ -1,13 +1,14 @@
 # Application settings
 
-Two sidebar pages hold what applies to the whole installation:
+Three sidebar pages hold what applies to the whole installation:
 
-- **Server Settings** (`#/settings`): Caddy itself, how it is reached and what refused or unmatched requests
+- **Proxy Settings** (`#/settings`): Caddy itself, how it is reached and what refused or unmatched requests
   get. Tabs **Caddy**, **SSH tunnel** and **Error pages**.
 - **CMDdy Settings** (`#/cmddy`): CMDdy's own options. Tabs **Updates**, **Web UI**, **Single sign-on**,
-  **History & backup**, **[Local DNS](local-dns.md)** and **[Dynamic DNS](ddns.md)**.
+  and **History & backup**.
+- **DNS** (`#/dns`, administrators only): **[Local DNS](local-dns.md)** and **[Dynamic DNS](ddns.md)**.
 
-Old links to `#/settings/<tab>` still open the right tab. Settings that
+Old links to `#/settings/<tab>`, `#/cmddy/localdns` and `#/cmddy/ddns` still open the right tab. Settings that
 belong to a feature (fail2ban, health checks, notifications…) live on that feature's page instead, so each
 setting has one home. Every tab is split into titled sections, and sections that need a plugin say so in
 their title.

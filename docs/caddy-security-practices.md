@@ -12,7 +12,7 @@ Caddy gets certificates automatically and redirects HTTP to HTTPS by default. Ke
 | Use public ACME certificates for public names | **Certificates & TLS → ACME & DNS-01**: set an ACME email |
 | Use the local CA for internal names, and trust it on your devices | Host → **Certificates & TLS → Internal**; **Certificates & TLS → Local CA** to download the root |
 | Use DNS-01 when ports 80/443 can't be opened, and for wildcards | **ACME & DNS-01 → DNS provider** (needs the caddy-dns plugin) |
-| Force HTTPS | **Server Settings → Caddy → Listening ports → HTTPS upgrade**, or per host |
+| Force HTTPS | **Proxy Settings → Caddy → Listening ports → HTTPS upgrade**, or per host |
 | Send HSTS once HTTPS works everywhere | Host → **Certificates & TLS → HSTS** |
 | Allow only modern TLS | Host → **Certificates & TLS → TLS versions** (1.2 and 1.3, or 1.3 only) |
 | Test against Let's Encrypt staging first | **ACME & DNS-01 → CA → staging** |
@@ -24,7 +24,7 @@ Caddy gets certificates automatically and redirects HTTP to HTTPS by default. Ke
 
 | Practice | In CMDdy |
 | --- | --- |
-| Don't answer for names you didn't configure | **Server Settings → Error pages → Unknown hosts → No response** or 404 |
+| Don't answer for names you didn't configure | **Proxy Settings → Error pages → Unknown hosts → No response** or 404 |
 | Keep admin panels off the internet | Host → **Access Control → LAN only**, or an [IP access list](access-control.md#ip-access-lists) |
 | Put a sign-in in front of apps without their own | Host → **Access Control →** forward auth, basic auth or caddy-security |
 | Protect only the sensitive part of an app | A [route](routes.md) for `/admin/*` with its own access control |

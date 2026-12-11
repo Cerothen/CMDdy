@@ -1,6 +1,6 @@
 # Local DNS
 
-**CMDdy Settings > Local DNS** (administrators only) keeps host overrides on your LAN DNS servers, so devices
+**DNS > Local DNS** (administrators only) keeps host overrides on your LAN DNS servers, so devices
 on your network reach your sites straight at CMDdy's LAN address instead of going out through the router (no
 hairpin NAT needed).
 

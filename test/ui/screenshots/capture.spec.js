@@ -30,8 +30,8 @@ const SHOTS = [
   { file: 'build-center', route: 'build', theme: 'mocha' },
   { file: 'api-tokens', route: 'account/tokens', theme: 'dusk' },
   { file: 'help', route: 'help', theme: 'glacier' },
-  { file: 'local-dns', route: 'cmddy/localdns', theme: 'amoled' },
-  { file: 'dynamic-dns', route: 'cmddy/ddns', theme: 'blossom', wait: 1500 },
+  { file: 'local-dns', route: 'dns/localdns', theme: 'amoled' },
+  { file: 'dynamic-dns', route: 'dns/ddns', theme: 'blossom', wait: 1500 },
   { file: 'error-pages', route: 'settings/errors', theme: 'harbour' },
 ];
 const LOGIN_THEME = 'abyss';

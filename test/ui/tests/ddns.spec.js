@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { signIn, watchErrors, api } = require('./helpers');
 
-// CMDdy Settings > Dynamic DNS: IP lookups (custom regex / JSON path, internal IPs) and updaters.
+// DNS > Dynamic DNS: IP lookups (custom regex / JSON path, internal IPs) and updaters.
 
 const properCaseProblems = (dlg) => dlg.evaluate((d) => [...d.querySelectorAll('.form-group > label, fieldset.fieldset > legend')]
   .map((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(' ').replace(/\s+/g, ' ').trim())
@@ -28,7 +28,7 @@ test('dynamic DNS: seeded lookups, custom lookup and updater dialogs', async ({ 
   expect(upd.status).toBe(200);
   expect(upd.data.config.password).not.toBe('pw');
 
-  await page.goto('/#/cmddy/ddns');
+  await page.goto('/#/dns/ddns');
   const lrow = page.locator('.dd-lookups tbody tr', { hasText: 'Router WAN' });
   await expect(lrow).toBeVisible();
   await expect(lrow.locator('.row-actions > .btn')).toHaveCount(2);

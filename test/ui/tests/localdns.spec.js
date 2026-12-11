@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { signIn, watchErrors, api } = require('./helpers');
 
-// CMDdy Settings > Local DNS: LAN address, server table and the add-server dialog (per-server hosts and schedule).
+// DNS > Local DNS: LAN address, server table and the add-server dialog (per-server hosts and schedule).
 
 test('local DNS: settings, server table and provider dialog', async ({ page }) => {
   const errors = watchErrors(page);
@@ -31,7 +31,7 @@ test('local DNS: settings, server table and provider dialog', async ({ page }) =
   expect(again.status).toBe(200);
   expect(again.data.config.password).toBe(made.data.config.password);
 
-  await page.goto('/#/cmddy/localdns');
+  await page.goto('/#/dns/localdns');
   await expect(page.locator('#ld-ipv4')).toHaveValue('192.168.1.10');
   const row = page.locator('.ld-table tbody tr', { hasText: 'UI Pi-hole' });
   await expect(row).toBeVisible();

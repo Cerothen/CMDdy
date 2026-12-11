@@ -108,7 +108,8 @@ the same categories, so a setting is in the same place globally and per host.
 | **Threat Blocking** | Overview, fail2ban, CrowdSec, Web firewall, GeoIP | Test why a request is blocked, bans and ban rules, CrowdSec decisions and connection, firewall defaults, country database |
 | **Certificates & TLS** | Certificates, ACME & DNS-01, Wildcards, Storage, Local CA | Certificates in use, ACME email and CA, Let's Encrypt lifetime, DNS provider, wildcard certificates, the local CA |
 | **Monitoring & Alerts** | Health checks, Notifications, Statistics, Request history, Statistics API, Status page | Backend checks and down pages, alert channels and events, history retention, the JSON/Prometheus API, the public status page |
-| **Server Settings** | Caddy, SSH tunnel, Error pages | Caddy process, ports and HTTPS upgrade, the tunnel, the unknown-host page and custom 401/403/404/429 pages |
+| **DNS** | Local DNS, Dynamic DNS | Host overrides on LAN DNS servers and public DNS records kept on your public IP (admins) |
+| **Proxy Settings** | Caddy, SSH tunnel, Error pages | Caddy process, ports and HTTPS upgrade, the tunnel, the unknown-host page and custom 401/403/404/429 pages |
 | **CMDdy Settings** | Updates, Web UI, Single sign-on, History & backup | CMDdy updates, the web interface certificate, SSO, configuration history and full backups |
 | **Build Center** | | Build Caddy with plugins, switch between builds |
 | **Users** | | Users, groups, roles and per-area permissions (admins) |

@@ -1,6 +1,6 @@
 # Dynamic DNS
 
-**CMDdy Settings > Dynamic DNS** (administrators only) finds CMDdy's public IP address and keeps DNS records at
+**DNS > Dynamic DNS** (administrators only) finds CMDdy's public IP address and keeps DNS records at
 your DNS host pointing at it. The tab has two tables: **IP Lookup Providers** (how the public IP is found) and
 **DDNS Updaters** (which records are kept up to date, and where).
 

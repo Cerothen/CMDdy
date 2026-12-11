@@ -202,7 +202,7 @@
   // Which permission feature each page belongs to.
   const ROUTE_FEATURE = {
     dashboard: 'dashboard', sites: 'hosts', templates: 'hosts', access: 'access', threats: 'threats', tls: 'tls', certs: 'certs',
-    settings: 'settings', cmddy: 'settings', monitoring: 'settings', build: 'build', logs: 'logs', requests: 'requests',
+    settings: 'settings', cmddy: 'settings', dns: 'settings', monitoring: 'settings', build: 'build', logs: 'logs', requests: 'requests',
   };
   // featLevel returns none, view or edit for a feature, from the server's effective permissions.
   const featLevel = (f) => {
@@ -2563,7 +2563,8 @@
     access: 'Access Control',
     threats: 'Threat Blocking',
     monitoring: 'Monitoring & Alerts',
-    settings: 'Server Settings',
+    settings: 'Proxy Settings',
+    dns: 'DNS',
     cmddy: 'CMDdy Settings',
     logs: 'Logs',
     requests: 'Request History',
@@ -2603,7 +2604,7 @@
       { k: 'status', l: 'Status Page', help: 'docs/monitoring.md#status-page', feat: 'settings', src: [{ settings: 'status' }] },
       { k: 'reqlog', l: 'Request History', help: 'docs/monitoring.md#request-history', feat: 'settings', src: [{ settings: 'reqlog' }] },
     ],
-    // Server Settings: Caddy, how it is reached, and what unmatched or refused requests get.
+    // Proxy Settings: Caddy, how it is reached, and what unmatched or refused requests get.
     settings: [
       { k: 'caddy', l: 'Caddy', help: 'docs/settings.md#caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
       { k: 'tunnel', l: 'SSH Tunnel', help: 'docs/settings.md#ssh-tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
@@ -2615,6 +2616,9 @@
       { k: 'webui', l: 'Web UI', help: 'docs/settings.md#web-ui', feat: 'settings', src: [{ settings: 'webui' }] },
       { k: 'sso', l: 'Single Sign-On', help: 'docs/settings.md#single-sign-on', feat: 'settings', admin: true, src: [{ settings: 'sso' }] },
       { k: 'history', l: 'History & Backup', help: 'docs/settings.md#history--backup', feat: 'settings', src: [{ settings: 'history' }] },
+    ],
+    // DNS: records CMDdy keeps on LAN DNS servers and at public DNS hosts.
+    dns: [
       { k: 'localdns', l: 'Local DNS', help: 'docs/local-dns.md', feat: 'settings', admin: true, src: [{ page: 'localdns' }] },
       { k: 'ddns', l: 'Dynamic DNS', help: 'docs/ddns.md', feat: 'settings', admin: true, src: [{ page: 'ddns' }] },
     ],
@@ -2727,6 +2731,7 @@
     if (clean === 'tls') moved = 'certs/acme';
     else if (clean === 'audit') moved = 'logs/audit';
     else if (clean === 'settings' && SETTINGS_TAB_HOME[state.subRoute]) moved = SETTINGS_TAB_HOME[state.subRoute];
+    else if (clean === 'cmddy' && (state.subRoute === 'localdns' || state.subRoute === 'ddns')) moved = `dns/${state.subRoute}`;
     if (moved) {
       [clean, state.subRoute] = moved.split('/');
       window.history.replaceState(null, '', `#/${moved}`);
@@ -8603,7 +8608,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     state.settingsCaddyTimer = setInterval(() => { if (!document.hidden) poll(); }, 5000);
   }
 
-  // ========== Error pages (Server Settings tab) ==========
+  // ========== Error pages (Proxy Settings tab) ==========
   // A storage card (Custom HTML in the Caddyfile or in files on disk), then one card per page,
   // each with a mode dropdown and a Preview button. The pages are global: every host's
   // refusals (and names no host matches) use them.
@@ -10974,16 +10979,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${ld.conflicts ? `<span class="muted small">${formatNum(ld.conflicts)} conflict${ld.conflicts === 1 ? '' : 's'}</span>` : ''}</div>
       ${ld.servers.map((x) => `<div class="gl-row"><div class="gl-row-head"><span class="small"><strong>${esc(x.name)}</strong>${x.enabled ? '' : ' <span class="badge badge-muted">Disabled</span>'}</span>
         <span class="small">${formatNum(x.records)} records · ${when(x.last_sync)} ${x.last_sync ? (x.last_error ? bad(x.last_error) : ok) : ''}</span></div></div>`).join('')}`
-      : none('No DNS servers yet.', '#/cmddy/localdns', 'Add one')));
+      : none('No DNS servers yet.', '#/dns/localdns', 'Add one')));
     const dd = d.ddns || {};
     const last = (dd.history || [])[0];
     fill('g-public-ip', () => (dd.ipv4 || dd.ipv6 ? `<div class="gl-big mono">${esc(dd.ipv4 || dd.ipv6)}</div>${dd.ipv4 && dd.ipv6 ? `<div class="mono small">${esc(dd.ipv6)}</div>` : ''}
         <div class="muted small">${last ? `changed ${relTime(last.time)}` : ''}</div>`
-      : none('Not checked yet.', '#/cmddy/ddns', 'Dynamic DNS')));
+      : none('Not checked yet.', '#/dns/ddns', 'Dynamic DNS')));
     fill('g-ddns', () => ((dd.updaters || []).length ? dd.updaters.map((u) => `<div class="gl-row"><div class="gl-row-head"><span class="small"><strong>${esc(u.name)}</strong>${u.enabled ? '' : ' <span class="badge badge-muted">Disabled</span>'}</span>
         <span class="small">${formatNum(u.records)} record${u.records === 1 ? '' : 's'} · ${when(u.last_update)} ${u.last_error ? bad(u.last_error) : (u.last_update ? ok : '')}</span></div>
         ${u.last_ipv4 || u.last_ipv6 ? `<div class="muted small mono">${esc([u.last_ipv4, u.last_ipv6].filter(Boolean).join(' · '))}</div>` : ''}</div>`).join('')
-      : none('No updaters yet.', '#/cmddy/ddns', 'Add one')));
+      : none('No updaters yet.', '#/dns/ddns', 'Add one')));
     fill('g-ip-history', () => ((dd.history || []).length ? `<ul class="thr-ul">${dd.history.map((h) => `<li><span class="mono">${esc(h.new || 'none')}</span> <span class="muted small">from ${esc(h.old || 'none')} · IPv${h.family} · ${timeHtml(h.time, relTime(h.time))}</span></li>`).join('')}</ul>`
       : '<p class="muted small">No changes recorded yet.</p>'));
     const nt = d.notify || {};
