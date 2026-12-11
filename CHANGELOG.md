@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.11.2209] - 2026-12-11
+
 ### Changed
 - Dashboard layouts, widget settings and the Auto-Refresh choice are saved per user in the database instead of the browser, so they follow you to any device. Layouts saved in a browser before are moved over at the next sign-in.
 
