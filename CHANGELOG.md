@@ -6,6 +6,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Changed
+- README trimmed to an overview, quick install and a documentation table of contents; its detail moved to new Features, Installation, Configuration and Third-party software and legal notices pages, and into Getting started, Security and Application settings.
+
 ## [2026.12.10.2347] - 2026-12-10
 
 ### Added
