@@ -73,6 +73,7 @@ func buildSecurityScenarioWith(t *testing.T, edit func(*models.ThreatSettings)) 
 }
 
 func TestSecurityScenarioContent(t *testing.T) {
+	t.Parallel()
 	gen, tmp := buildSecurityScenario(t)
 	out, err := gen.Render()
 	if err != nil {
@@ -116,6 +117,7 @@ func TestSecurityScenarioContent(t *testing.T) {
 
 // TestBlockResponses checks the 403 / abort choice for fail2ban and CrowdSec.
 func TestBlockResponses(t *testing.T) {
+	t.Parallel()
 	gen, _ := buildSecurityScenarioWith(t, func(ts *models.ThreatSettings) {
 		ts.Fail2BanResponse = "403"
 		ts.CrowdSecResponse = "abort"
@@ -151,6 +153,7 @@ func TestBlockResponses(t *testing.T) {
 }
 
 func TestWildcardHelpers(t *testing.T) {
+	t.Parallel()
 	if d := WildcardDomainOf("https://app.example.com:8443"); d != "example.com" {
 		t.Errorf("WildcardDomainOf = %q", d)
 	}

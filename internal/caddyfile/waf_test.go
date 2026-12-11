@@ -49,6 +49,7 @@ func wafScenario(t *testing.T) (*Generator, string) {
 }
 
 func TestWAFRender(t *testing.T) {
+	t.Parallel()
 	gen, _ := wafScenario(t)
 	out, err := gen.Render()
 	if err != nil {
@@ -82,6 +83,7 @@ func TestWAFRender(t *testing.T) {
 }
 
 func TestWAFMissingPlugin(t *testing.T) {
+	t.Parallel()
 	gen, _ := wafScenario(t)
 	gen.SetFeatures(func() (Features, bool) { return Features{}, true })
 	out, err := gen.Render()

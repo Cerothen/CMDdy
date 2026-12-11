@@ -72,6 +72,7 @@ func assertOrder(t *testing.T, block string, markers ...string) {
 
 // Blocking checks go from the most restrictive response (abort) to 403/404, then 429.
 func TestBlockOrderBySeverity(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		edit  func(*models.ThreatSettings)
@@ -120,6 +121,7 @@ func TestBlockOrderBySeverity(t *testing.T) {
 // A route with its own access control keeps the same order, inside a route block so
 // Caddy does not re-sort the directives of the handle block.
 func TestBlockOrderInRoute(t *testing.T) {
+	t.Parallel()
 	gen := blockOrderScenario(t, func(ts *models.ThreatSettings) { ts.GeoIPResponse = "abort" }, "403")
 	hosts, _ := gen.db.ListHosts()
 	for _, h := range hosts {
@@ -151,6 +153,7 @@ func TestBlockOrderInRoute(t *testing.T) {
 }
 
 func TestBlockTier(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]int{"abort": tierAbort, "403": tierDeny, "404": tierDeny, "": tierDeny} {
 		if got := blockTier(in); got != want {
 			t.Errorf("blockTier(%q) = %d, want %d", in, got, want)
@@ -160,6 +163,7 @@ func TestBlockTier(t *testing.T) {
 
 // CheckOrder moves abort checks to the front and keeps rate limits last.
 func TestCheckOrder(t *testing.T) {
+	t.Parallel()
 	gen := blockOrderScenario(t, func(ts *models.ThreatSettings) {
 		ts.Fail2BanResponse, ts.GeoIPResponse = "403", "abort"
 	}, "abort")

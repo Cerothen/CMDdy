@@ -9,6 +9,7 @@ import (
 
 // An "inherit" route serves the host's own target under the route's access control.
 func TestInheritRoute(t *testing.T) {
+	t.Parallel()
 	db, gen, _ := buildScenario(t)
 	hosts, _ := db.ListHosts()
 	var app models.Host

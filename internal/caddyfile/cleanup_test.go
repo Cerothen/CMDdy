@@ -45,6 +45,7 @@ func certScenario(t *testing.T) (*database.DB, *Generator, string) {
 }
 
 func TestRenewalWindowRatioGlobalOption(t *testing.T) {
+	t.Parallel()
 	_, gen, _ := certScenario(t)
 	out, err := gen.Generate()
 	if err != nil {
@@ -72,6 +73,7 @@ func TestCertScenarioCaddyValidate(t *testing.T) {
 
 // The default provider is Caddy's acme_dns; a wildcard with its own provider gets tls { dns ... }.
 func TestWildcardOwnDNSProvider(t *testing.T) {
+	t.Parallel()
 	_, gen, _ := certScenario(t)
 	out, err := gen.Generate()
 	if err != nil {

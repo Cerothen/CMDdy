@@ -10,6 +10,7 @@ import (
 // A global country filter applies to every host that inherits it; a host set to
 // "none" drops it and a host with its own list uses that instead.
 func TestGlobalGeoIPInheritance(t *testing.T) {
+	t.Parallel()
 	db, gen, _ := buildScenario(t)
 	gs, err := db.GetGlobalSettings()
 	if err != nil {
@@ -50,6 +51,7 @@ func TestGlobalGeoIPInheritance(t *testing.T) {
 }
 
 func TestEffectiveGeoIP(t *testing.T) {
+	t.Parallel()
 	gs := &models.GlobalSettings{GeoIPMode: "blacklist", GeoIPCountries: "RU"}
 	for _, c := range []struct{ mode, countries, wantMode, wantC string }{
 		{"", "", "blacklist", "RU"},

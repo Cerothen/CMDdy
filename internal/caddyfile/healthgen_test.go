@@ -54,6 +54,7 @@ func healthScenario(t *testing.T) (*database.DB, *Generator, string, int64, int6
 }
 
 func TestCaddyHealthChecksGenerated(t *testing.T) {
+	t.Parallel()
 	_, gen, out, app, _ := healthScenario(t)
 	_, sock, _ := health.InternalAuthAddr(gen.DataDir(), 1)
 	for _, want := range []string{
@@ -94,6 +95,7 @@ func TestCaddyHealthChecksGenerated(t *testing.T) {
 }
 
 func TestRouteHealthConfig(t *testing.T) {
+	t.Parallel()
 	db, _, _, app, other := healthScenario(t)
 	host, _ := db.GetHost(app)
 	routes, _ := db.ListRoutesByHost(app)
@@ -134,6 +136,7 @@ func TestCaddyHealthValidate(t *testing.T) {
 // temp_caddyfile reload mode: the down page switch is added to the running Caddyfile
 // without anything else from the database.
 func TestSpliceDownPage(t *testing.T) {
+	t.Parallel()
 	db, gen, _, _, _ := healthScenario(t)
 	id, err := db.CreateHost(&models.Host{Name: "Media", Hostnames: "media.example.com", Type: "reverse_proxy", Enabled: true, Port443: true,
 		DestScheme: "http", DestHost: "10.0.0.30", DestPort: "8096", Health: models.HostHealth{Mode: models.HealthOff}})

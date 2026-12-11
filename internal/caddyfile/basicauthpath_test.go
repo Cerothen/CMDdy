@@ -6,6 +6,7 @@ import (
 )
 
 func TestBasicAuthFilePathStaysInDataDir(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	g := &Generator{dataDir: dir}
 	for _, n := range []string{"", ".", "..", "a..b"} {

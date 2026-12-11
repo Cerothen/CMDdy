@@ -33,6 +33,7 @@ func routeAccessScenario(t *testing.T) (*Generator, string, int64, int64) {
 }
 
 func TestRouteAccessOverride(t *testing.T) {
+	t.Parallel()
 	gen, _, _, rid := routeAccessScenario(t)
 	out, err := gen.Render()
 	if err != nil {
@@ -69,6 +70,7 @@ func TestRouteAccessOverride(t *testing.T) {
 }
 
 func TestRouteCodeScoped(t *testing.T) {
+	t.Parallel()
 	gen, _, hostID, rid := routeAccessScenario(t)
 	lines, err := gen.GetRouteLineMap(rid)
 	if err != nil || len(lines) < 3 {
@@ -128,6 +130,7 @@ func TestRouteCodeScoped(t *testing.T) {
 }
 
 func TestCheckRouteScopes(t *testing.T) {
+	t.Parallel()
 	lines := []string{"\t\thandle /a/* {", "\t\t\trespond 1", "\t\t}", "\t\thandle /b {", "\t\t}"}
 	if err := checkRouteScopes(lines, map[int64][2]int{1: {0, 2}}); err != nil {
 		t.Fatal(err)

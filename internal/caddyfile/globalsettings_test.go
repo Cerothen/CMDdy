@@ -112,6 +112,7 @@ func TestGlobalSettingsAndAccessMatrixCaddyValidate(t *testing.T) {
 // TestTrustedProxies checks the trusted_proxies servers option and that only addresses
 // are written.
 func TestTrustedProxies(t *testing.T) {
+	t.Parallel()
 	gen, _ := accessMatrixDB(t, models.GlobalSettings{TrustedProxies: "private_ranges\n203.0.113.0/24, 198.51.100.7\nbad}token",
 		HTTPPort: 8080, HTTPSPort: 8443})
 	out, err := gen.Render()
@@ -134,6 +135,7 @@ func TestTrustedProxies(t *testing.T) {
 // TestRouteRequestLogTag checks an inherit route with its own request history choice
 // tags its requests for the request history.
 func TestRouteRequestLogTag(t *testing.T) {
+	t.Parallel()
 	gen, _ := accessMatrixDB(t, models.GlobalSettings{})
 	out, err := gen.Render()
 	if err != nil {
@@ -150,6 +152,7 @@ func TestRouteRequestLogTag(t *testing.T) {
 
 // TestGeoIPResponse checks the country filter answers 403 by default and can close the connection.
 func TestGeoIPResponse(t *testing.T) {
+	t.Parallel()
 	gen, _ := accessMatrixDB(t, models.GlobalSettings{GeoIPMode: "blacklist", GeoIPCountries: "CN"})
 	out, err := gen.Render()
 	if err != nil {
@@ -171,6 +174,7 @@ func TestGeoIPResponse(t *testing.T) {
 // TestUnknownHostLogForScanner checks that the unknown-host catch-all is logged only while
 // the ban engine counts requests to unknown hostnames.
 func TestUnknownHostLogForScanner(t *testing.T) {
+	t.Parallel()
 	block := func(ts models.ThreatSettings) string {
 		tmp := t.TempDir()
 		db, err := database.New(filepath.Join(tmp, "test.db"))

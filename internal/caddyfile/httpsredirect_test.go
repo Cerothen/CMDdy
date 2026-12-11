@@ -48,6 +48,7 @@ func redirectScenario(t *testing.T) (*Generator, string) {
 // HTTPS drop the clients that a check closes the connection on, before the redirect,
 // and leave 403 answers to the HTTPS site.
 func TestHTTPSRedirectRunsAbortChecks(t *testing.T) {
+	t.Parallel()
 	gen, tmp := redirectScenario(t)
 	out, err := gen.Render()
 	if err != nil {
@@ -87,6 +88,7 @@ func TestHTTPSRedirectRunsAbortChecks(t *testing.T) {
 // TestHTTPSRedirectWithoutChecks keeps the plain redirects when every check answers
 // 403 instead of closing the connection.
 func TestHTTPSRedirectWithoutChecks(t *testing.T) {
+	t.Parallel()
 	gen, _ := redirectScenario(t)
 	ts := models.DefaultThreatSettings()
 	ts.Fail2BanResponse, ts.CrowdSecResponse = "403", "403"

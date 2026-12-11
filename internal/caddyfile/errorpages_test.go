@@ -12,6 +12,7 @@ import (
 )
 
 func TestUseErrorPagesOnlyConvertsCustomisedCodes(t *testing.T) {
+	t.Parallel()
 	site := "\trespond @cmddy_ip_blocked \"Forbidden\" 403\n\t\trespond \"Unauthorized\" 401\n\trespond \"hi\" 200\n\trespond @x \"Not Found\" 404\n\trespond  \"Forbidden\" 403"
 	out := useErrorPages(site, []models.ErrorPage{{Code: "403", Mode: "page"}, {Code: "404", Mode: "html"}})
 	want := "\terror @cmddy_ip_blocked \"Forbidden\" 403\n\t\trespond \"Unauthorized\" 401\n\trespond \"hi\" 200\n\terror @x \"Not Found\" 404\n\terror \"Forbidden\" 403"
@@ -35,6 +36,7 @@ func errorPagesFixture() []models.ErrorPage {
 }
 
 func TestErrorPagesInSites(t *testing.T) {
+	t.Parallel()
 	gen, _ := accessMatrixDB(t, models.GlobalSettings{UnknownHostAction: "page"})
 	if err := gen.db.SaveErrorPages(errorPagesFixture()); err != nil {
 		t.Fatal(err)
@@ -89,6 +91,7 @@ func TestErrorPagesCaddyValidate(t *testing.T) {
 // On-disk Custom HTML pages are served from files (created from the page when missing,
 // never overwritten), for status pages and for unknown hosts.
 func TestErrorPagesOnDisk(t *testing.T) {
+	t.Parallel()
 	gen, _ := accessMatrixDB(t, models.GlobalSettings{UnknownHostAction: "html", UnknownHostHTML: "<p>No {{host}}</p>"})
 	dir := gen.ErrorPageDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -141,6 +144,7 @@ func TestErrorPagesOnDisk(t *testing.T) {
 }
 
 func TestCheckErrorPagePath(t *testing.T) {
+	t.Parallel()
 	gen, _ := accessMatrixDB(t, models.GlobalSettings{})
 	data := filepath.Dir(gen.ErrorPageDir())
 	for _, ok := range []string{"", filepath.Join(gen.ErrorPageDir(), "403.html"), "/var/www/errors/403.htm", `C:\errors\404.html`} {

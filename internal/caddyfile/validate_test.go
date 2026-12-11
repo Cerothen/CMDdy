@@ -85,6 +85,7 @@ func buildScenario(t *testing.T) (*database.DB, *Generator, string) {
 }
 
 func TestScenarioContent(t *testing.T) {
+	t.Parallel()
 	_, gen, _ := buildScenario(t)
 	out, err := gen.Render()
 	if err != nil {

@@ -63,6 +63,7 @@ var hostileValues = []string{
 // Security: values written straight into the database (skipping the handlers' checks)
 // must never put a site, global option or snippet of their own into the Caddyfile.
 func TestHostileFieldsStayInsideHost(t *testing.T) {
+	t.Parallel()
 	fields := map[string]func(*models.Host, string){
 		"hostnames":     func(h *models.Host, v string) { h.Hostnames = v },
 		"dest host":     func(h *models.Host, v string) { h.DestHost = v },

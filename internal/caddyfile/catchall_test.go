@@ -70,6 +70,7 @@ func siteBlock(t *testing.T, out, head string) string {
 // wildcard certificate sites run every global check, in severity order (connection
 // drops, then 403, then 429), before the unknown hosts response.
 func TestCatchAllSitesGetGlobalBlocking(t *testing.T) {
+	t.Parallel()
 	ts := models.DefaultThreatSettings()
 	ts.CrowdSecResponse = "abort"
 	gen, tmp := catchAllScenario(t, ts)
@@ -114,6 +115,7 @@ func TestCatchAllSitesGetGlobalBlocking(t *testing.T) {
 // TestCatchAllSitesWithoutChecks checks that a catch-all with no global checks on keeps
 // its plain response.
 func TestCatchAllSitesWithoutChecks(t *testing.T) {
+	t.Parallel()
 	gen, _ := catchAllScenario(t, models.ThreatSettings{})
 	db := gen.db
 	gs, _ := db.GetGlobalSettings()

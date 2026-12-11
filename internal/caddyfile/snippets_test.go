@@ -46,6 +46,7 @@ func expandSnippets(s string) string {
 }
 
 func TestSnippetSafe(t *testing.T) {
+	t.Parallel()
 	for s, want := range map[string]bool{"respond hi": true, "body { margin: 0 }": true, `a \{ b`: false, `a \} b`: false, "{args[0]}": false} {
 		if got := snippetSafe(s); got != want {
 			t.Errorf("snippetSafe(%q) = %v, want %v", s, got, want)
@@ -72,6 +73,7 @@ func snippetScenario(t *testing.T) (*Generator, []models.Host) {
 }
 
 func TestSharedSnippetsDefinedOnce(t *testing.T) {
+	t.Parallel()
 	gen, hosts := snippetScenario(t)
 	if len(hosts) < 2 {
 		t.Fatal("scenario needs two web hosts")
@@ -109,6 +111,7 @@ func TestSharedSnippetsDefinedOnce(t *testing.T) {
 }
 
 func TestSharedSnippetsInHostPreview(t *testing.T) {
+	t.Parallel()
 	gen, hosts := snippetScenario(t)
 	all, err := gen.Render()
 	if err != nil {
@@ -145,6 +148,7 @@ func TestSharedSnippetsCaddyValidate(t *testing.T) {
 // The host's rules, copied into each route that inherits them and the host's own handle
 // block, are one snippet imported with each copy's matcher suffix.
 func TestHostRulesSnippet(t *testing.T) {
+	t.Parallel()
 	gen, _, hostID, _ := routeAccessScenario(t)
 	out, err := gen.Render()
 	if err != nil {

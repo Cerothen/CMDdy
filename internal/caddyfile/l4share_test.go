@@ -10,6 +10,7 @@ import (
 )
 
 func TestHTTPPortsFromBody(t *testing.T) {
+	t.Parallel()
 	body := "(snip) {\n\tfoo\n}\n\na.example.com, http://b.example.com {\n}\n:8080 {\n}\nhttps://c.example.com:9443 {\n}\n# x {\n"
 	got := httpPortsFromBody(body, "80", "443")
 	for _, p := range []string{"80", "443", "udp/443", "8080", "9443", "udp/9443"} {
@@ -26,6 +27,7 @@ func TestHTTPPortsFromBody(t *testing.T) {
 }
 
 func TestL4CatchAll(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		m, sni, re, custom string
 		want               bool

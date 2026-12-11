@@ -11,6 +11,7 @@ import (
 
 // Without an ACME email or DNS provider Caddy must not ask a public CA for certificates.
 func TestLocalCertsWithoutACME(t *testing.T) {
+	t.Parallel()
 	tmp := t.TempDir()
 	db, err := database.New(filepath.Join(tmp, "test.db"))
 	if err != nil {
