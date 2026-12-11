@@ -906,6 +906,10 @@ func (g *Generator) writeGlobalOptions(buf *strings.Builder, tc *models.TLSConfi
 	if r := tc.RenewalWindowRatio; r > 0 && r < 1 {
 		opts = append(opts, "\trenewal_window_ratio "+strconv.FormatFloat(r, 'f', -1, 64))
 	}
+	// DNS servers for TLS lookups (DNS-01 propagation checks) instead of the system's.
+	if rs, err := models.NormalizeResolvers(tc.Resolvers); err == nil && len(rs) > 0 {
+		opts = append(opts, "\ttls_resolvers "+strings.Join(rs, " "))
+	}
 	if hostsUseOnDemand(httpHosts, tc) {
 		if g.askURL != "" {
 			// Caddy asks CMDdy before each on-demand certificate; CMDdy approves names of

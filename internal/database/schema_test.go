@@ -954,3 +954,48 @@ func TestDDNSMigration(t *testing.T) {
 		t.Errorf("%d records left", n)
 	}
 }
+
+// v15: a v14 database gets the TLS resolvers table; resolvers save in order and survive a
+// config snapshot round trip.
+func TestTLSResolversMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tr15.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`DROP TABLE tls_resolvers`, `PRAGMA user_version = 14`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tc, err := db.GetTLSConfig()
+	if err != nil || len(tc.Resolvers) != 0 {
+		t.Fatalf("%+v %v", tc, err)
+	}
+	tc.Resolvers = []string{"9.9.9.9", "1.1.1.1:53"}
+	if err := db.SaveTLSConfig(tc); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(t.TempDir(), "snap.db")
+	if err := db.SnapshotConfig(snap); err != nil {
+		t.Fatal(err)
+	}
+	tc.Resolvers = nil
+	if err := db.SaveTLSConfig(tc); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.GetTLSConfig(); len(got.Resolvers) != 0 {
+		t.Fatalf("cleared resolvers kept: %q", got.Resolvers)
+	}
+	if err := db.RestoreConfig(snap); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.GetTLSConfig(); strings.Join(got.Resolvers, " ") != "9.9.9.9 1.1.1.1:53" {
+		t.Fatalf("restored resolvers %q", got.Resolvers)
+	}
+}

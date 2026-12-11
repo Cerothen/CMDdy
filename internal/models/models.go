@@ -287,6 +287,9 @@ type TLSConfig struct {
 	OnDemand         bool `json:"on_demand"`
 	OnDemandInterval int  `json:"on_demand_interval"`
 	OnDemandBurst    int  `json:"on_demand_burst"`
+	// Resolvers are the DNS servers (IP, optional :port) Caddy uses for TLS lookups such as
+	// DNS-01 propagation checks (Caddy's tls_resolvers). Empty = the operating system's.
+	Resolvers []string `json:"resolvers"`
 }
 
 // TLSProtocolOptions lists the TLS version choices (global; hosts also allow "default").

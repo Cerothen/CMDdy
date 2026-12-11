@@ -27,7 +27,7 @@ import (
 )
 
 // SchemaVersion is the schema version this build creates and upgrades to.
-const SchemaVersion = 14
+const SchemaVersion = 15
 
 // BackupsKept is how many pre-migration backups are kept next to the database.
 const BackupsKept = 5
@@ -63,6 +63,7 @@ var migrations = []migration{
 	{12, "local DNS sync", migrateLocalDNS, false},
 	{13, "dynamic DNS", migrateDDNS, false},
 	{14, "local DNS settings per server", migrateLocalDNSPerServer, false},
+	{15, "DNS resolvers for TLS", migrateTLSResolvers, false},
 }
 
 // schemaState reports whether the database already had tables and its stored version.

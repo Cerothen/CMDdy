@@ -8450,7 +8450,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
                 <select id="tls-ca">${opt('local', 'None: local certificates only', tc.cert_authority)}${opt('production', "Let's Encrypt (production)", tc.cert_authority)}${opt('staging', "Let's Encrypt (staging)", tc.cert_authority)}${opt('zerossl', 'ZeroSSL', tc.cert_authority)}</select></div>
             </div>
             <div class="form-group"><label for="tls-dns-default">Default DNS-01 Provider${infoHtml('Used for every automatic certificate and for wildcards set to the default. Add providers in the card below.')}</label>
-              <select id="tls-dns-default" data-search>${opt('0', 'None (HTTP-01 / TLS-ALPN-01)', String(tc.dns_provider_id || 0))}${provs.map((p) => opt(String(p.id), `${p.name} (${typeName(p.provider)})${hasDNSModule(p.provider) ? '' : ' - plugin missing'}`, String(tc.dns_provider_id || 0))).join('')}</select></div>` })}
+              <select id="tls-dns-default" data-search>${opt('0', 'None (HTTP-01 / TLS-ALPN-01)', String(tc.dns_provider_id || 0))}${provs.map((p) => opt(String(p.id), `${p.name} (${typeName(p.provider)})${hasDNSModule(p.provider) ? '' : ' - plugin missing'}`, String(tc.dns_provider_id || 0))).join('')}</select></div>
+            <div class="form-group"><label for="tls-resolvers">DNS Resolvers${infoHtml("Name servers Caddy asks during TLS work, such as checking that a DNS-01 challenge record has propagated. IP addresses separated by spaces, each with an optional :port (53 when left out), e.g. 1.1.1.1 8.8.8.8. Blank uses the operating system's resolvers. Caddy's tls_resolvers option; needs Caddy 2.11.2 or newer.")}</label>
+              <input type="text" id="tls-resolvers" class="mono" value="${esc((tc.resolvers || []).join(' '))}" placeholder="Blank = operating system resolvers"></div>` })}
             ${sectionHtml({ title: 'Certificate Lifetime & Renewal', body: `<div class="form-row">
               <div class="form-group tls-le-only"><label for="tls-profile">Let's Encrypt Certificate Lifetime${infoHtml("Shorter certificates limit the damage if a key leaks. Caddy renews them automatically (a 6-day certificate after about 4 days), so Caddy must be running and able to reach Let's Encrypt. Short-lived certificates have no OCSP or CRL entries. Needs Caddy 2.10 or newer.")}</label>
                 <select id="tls-profile">${opt('', 'Classic: 90 days (default)', tc.acme_profile || '')}${opt('tlsserver', 'TLS server profile (Let\'s Encrypt\'s newer default)', tc.acme_profile || '')}${opt('shortlived', 'Short-lived: about 6 days', tc.acme_profile || '')}</select></div>
@@ -8519,6 +8521,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             on_demand: document.getElementById('tls-ondemand').checked,
             on_demand_interval: Number(document.getElementById('tls-od-interval').value) || 0,
             on_demand_burst: Number(document.getElementById('tls-od-burst').value) || 0,
+            resolvers: document.getElementById('tls-resolvers').value.split(/[\s,]+/).filter(Boolean),
           });
           Toast.show('TLS configuration saved (pending apply)', 'success');
           refreshTopbarStatus();
@@ -13197,6 +13200,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { sel: '#sp-admins', list: 'lines', v: ['isEmail'], msg: 'Not an email address: "{item}"' },
     { sel: '#ts-mm-id', strip: /[^0-9]/g, v: ['isInt'], opts: { isInt: { min: 1 } }, msg: 'Enter the numeric MaxMind account ID' },
     { sel: '#rf-country', v: ['isISO31661Alpha2'], msg: 'Enter a two-letter country code, e.g. DE' },
+    { sel: '#tls-resolvers', list: 'space', port: true, v: ['isIP'], msg: 'Not an IP address: "{item}" (space separated, each with an optional :port)' },
     { sel: '#ld-ipv4, #lds-ipv4', strip: /\s/g, v: ['isIP'], opts: { isIP: 4 }, msg: 'Enter an IPv4 address, e.g. 192.168.1.10' },
     { sel: '#ld-ipv6, #lds-ipv6', strip: /\s/g, v: ['isIP'], opts: { isIP: 6 }, msg: 'Enter an IPv6 address, e.g. fd00::10' },
   ];

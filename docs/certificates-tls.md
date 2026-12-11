@@ -31,6 +31,10 @@ and send **HSTS** for this host.
   `renewal_window_ratio`, default a third). It applies to every certificate Caddy manages.
 - **Default DNS-01 provider:** one of the providers below, used for every automatic certificate.
   DNS-01 providers on a supported DNS host can also be reused by [Dynamic DNS](ddns.md) updaters.
+- **DNS resolvers:** name servers Caddy uses for TLS lookups, such as checking that a DNS-01 challenge record has
+  propagated (Caddy's `tls_resolvers`, Caddy 2.11.2 or newer). IP addresses separated by spaces, each with an optional
+  `:port` (53 by default). Blank uses the operating system's resolvers. Set them when the local DNS server answers
+  differently from the public internet (split DNS) and challenges time out.
 - **TLS versions:** the versions every host set to **Inherit global** allows (Caddy's default is TLS 1.2 and 1.3).
   A host can pick its own in its Certificates & TLS tab.
 - **On-demand TLS:** Caddy obtains a host's certificate during the first TLS handshake instead of at startup.

@@ -1653,6 +1653,9 @@ func (db *DB) GetTLSConfig() (*models.TLSConfig, error) {
 	if tc.DNSCredentials, err = db.open(tc.DNSCredentials); err != nil {
 		return nil, err
 	}
+	if tc.Resolvers, err = db.tlsResolvers(); err != nil {
+		return nil, err
+	}
 	return tc, nil
 }
 
@@ -1661,13 +1664,23 @@ func (db *DB) SaveTLSConfig(tc *models.TLSConfig) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.conn.Exec(
+	tx, err := db.conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(
 		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=?, renewal_window_ratio=?, dns_provider_id=?,
 			tls_protocols=?, on_demand=?, on_demand_interval=?, on_demand_burst=? WHERE id=1`,
 		tc.AcmeEmail, tc.CertAuthority, tc.DNSProvider, creds, tc.ACMEProfile, tc.RenewalWindowRatio, tc.DNSProviderID,
 		tc.TLSProtocols, tc.OnDemand, tc.OnDemandInterval, tc.OnDemandBurst,
-	)
-	if err == nil {
+	); err != nil {
+		return err
+	}
+	if err = saveTLSResolvers(tx, tc.Resolvers); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err == nil {
 		_ = db.SetPendingReload(true)
 	}
 	return err

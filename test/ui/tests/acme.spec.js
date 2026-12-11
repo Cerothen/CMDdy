@@ -32,6 +32,30 @@ test('ACME page uses sections, the public certificates badge sits in the card he
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('ACME Issuance: DNS resolvers default to blank, validate and save in order', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/certs/acme');
+  const before = (await api(page, 'GET', '/api/tls')).data;
+  const input = page.locator('#tls-resolvers');
+  await expect(input).toHaveValue((before.resolvers || []).join(' '));
+  await expect(input).toHaveAttribute('placeholder', /operating system/);
+  await input.fill('1.1.1.1 dns.example');
+  await page.click('#tls-form button[type=submit]');
+  await expect(page.locator('.field-error', { hasText: 'dns.example' })).toBeVisible();
+  await input.fill('9.9.9.9  1.1.1.1:53 [2606:4700:4700::1111]:53');
+  await page.click('#tls-form button[type=submit]');
+  await expect(page.locator('.toast').last()).toContainText(/saved/i);
+  expect((await api(page, 'GET', '/api/tls')).data.resolvers).toEqual(['9.9.9.9', '1.1.1.1:53', '[2606:4700:4700::1111]:53']);
+  // Clients that leave resolvers out keep them; the server rejects names.
+  const { resolvers, ...rest } = (await api(page, 'GET', '/api/tls')).data;
+  await api(page, 'PUT', '/api/tls', rest);
+  expect((await api(page, 'GET', '/api/tls')).data.resolvers).toEqual(resolvers);
+  expect((await api(page, 'PUT', '/api/tls', { ...rest, resolvers: ['dns.google'] })).status).toBe(400);
+  await api(page, 'PUT', '/api/tls', { ...before, resolvers: before.resolvers || [] });
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('host TLS tab inherits the global TLS versions and on-demand issuance', async ({ page }) => {
   await signIn(page);
   const r = await api(page, 'POST', '/api/hosts', { name: 'od-host', hostnames: `od-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });

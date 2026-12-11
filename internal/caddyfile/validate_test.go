@@ -42,6 +42,15 @@ func buildScenario(t *testing.T) (*database.DB, *Generator, string) {
 		t.Fatal(err)
 	}
 
+	tc, err := db.GetTLSConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc.Resolvers = []string{"1.1.1.1", "[2606:4700:4700::1111]:53"}
+	if err := db.SaveTLSConfig(tc); err != nil {
+		t.Fatal(err)
+	}
+
 	mk := func(h models.Host) int64 {
 		h.Enabled = true
 		id, err := db.CreateHost(&h)
@@ -113,6 +122,7 @@ func TestScenarioContent(t *testing.T) {
 		"transport http {",
 		"header_up X-Forwarded-Prefix /api",
 		"</html>` 404",
+		"\ttls_resolvers 1.1.1.1 [2606:4700:4700::1111]:53\n",
 	}
 	for _, w := range want {
 		if !strings.Contains(out, w) {

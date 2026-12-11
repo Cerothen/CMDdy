@@ -209,6 +209,13 @@ func (h *Handler) handleSaveTLS(w http.ResponseWriter, r *http.Request) {
 		if !jsonHasKey(raw, "on_demand_burst") {
 			tc.OnDemandBurst = old.OnDemandBurst
 		}
+		if !jsonHasKey(raw, "resolvers") {
+			tc.Resolvers = old.Resolvers
+		}
+	}
+	if tc.Resolvers, err = models.NormalizeResolvers(tc.Resolvers); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if !slices.Contains(models.TLSProtocolOptions, tc.TLSProtocols) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "unknown TLS versions")
