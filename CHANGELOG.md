@@ -6,7 +6,20 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.11.1835] - 2026-12-11
+
+### Added
+- GeoIP: **Refresh database** downloads the latest DB-IP Lite or MaxMind GeoLite2 file again and reloads Caddy so it uses it.
+- Certificates & TLS > ACME & DNS-01: **DNS Resolvers** sets the name servers Caddy uses for TLS lookups such as DNS-01 propagation checks (Caddy's `tls_resolvers`, Caddy 2.11.2 or newer). Blank uses the operating system's resolvers.
+- A new **DNS** sidebar page holds Local DNS and Dynamic DNS (moved from CMDdy Settings; old links still work).
+
+### Changed
+- "Server Settings" is now **Proxy Settings**; Dashboard, Sites & Routes and Proxy Settings have new sidebar icons.
+- Certificates in Use: a certificate with more than three hostnames or hosts shows "N hostnames" / "N hosts"; click it for the full list.
+- The dashboard's Backend Health widget updates values in place and only adds or removes rows when backends change, so the page no longer jumps on every refresh.
+
 ### Fixed
+- A wildcard certificate for `*.example.com` now also gets `example.com` a certificate from the same DNS-01 provider, unless a host serves the bare domain.
 - CrowdSec machine logins with correct credentials were refused: the Local API requires a `name/version` User-Agent, which CMDdy now sends. Refused logins also show the Local API's own message.
 
 ## [2026.12.11.1411] - 2026-12-11
