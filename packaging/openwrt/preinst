@@ -1,0 +1,20 @@
+#!/bin/sh
+# Refuses the package on a router with another CPU: the package says "all" because
+# OpenWrt names each CPU variant (aarch64_cortex-a53, mipsel_24kc, ...), so this checks
+# DISTRIB_ARCH against the CPU family the executable was built for.
+match='@OPENWRT_MATCH@'
+DISTRIB_ARCH=
+# shellcheck disable=SC1091
+[ -r "${IPKG_INSTROOT}/etc/openwrt_release" ] && . "${IPKG_INSTROOT}/etc/openwrt_release"
+if [ -z "$DISTRIB_ARCH" ]; then
+	echo "cmddy: no /etc/openwrt_release, so the CPU can't be checked (built for @OPENWRT_ARCH@)." >&2
+	exit 0
+fi
+set -f
+for p in $match; do
+	# shellcheck disable=SC2254 # $p is a pattern
+	case "$DISTRIB_ARCH" in $p) exit 0 ;; esac
+done
+echo "cmddy: this package is for @OPENWRT_ARCH@ routers, but this one is $DISTRIB_ARCH." >&2
+echo "cmddy: install the cmddy _openwrt-<cpu> package that matches $DISTRIB_ARCH." >&2
+exit 1

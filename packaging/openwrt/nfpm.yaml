@@ -1,0 +1,47 @@
+# nfpm configuration for the OpenWrt / GL.iNet packages: .ipk for opkg (OpenWrt 24.10 and
+# earlier, GL.iNet firmware) and .apk for apk (OpenWrt 25.12 and later). build.sh drives it
+# through packaging/linuxpkg -openwrt <cpu>, which builds one package per CPU family with
+# architecture "all" and fills in the CPU check of the preinst script.
+name: cmddy
+arch: ${CMDDY_ARCH}
+platform: linux
+version: ${CMDDY_VERSION}
+version_schema: none
+release: "1"
+section: net
+priority: optional
+maintainer: CMDdy <noreply@cmddy.invalid>
+description: |
+  Caddy web server supervisor and web UI.
+  CMDdy configures, starts and monitors the Caddy web server from a web interface. The
+  web UI listens on port 10440 and Caddy on 10080 / 10443, so the router keeps 80 and 443.
+vendor: CMDdy
+homepage: https://github.com/Cerothen/CMDdy
+license: Apache-2.0
+
+contents:
+  - src: ${CMDDY_BIN}
+    dst: /usr/bin/cmddy
+    file_info: {mode: 0755}
+  - src: packaging/openwrt/cmddy.init
+    dst: /etc/init.d/cmddy
+    file_info: {mode: 0755}
+  - src: packaging/openwrt/cmddy.config
+    dst: /etc/config/cmddy
+    type: config|noreplace
+  - src: LICENSE
+    dst: /usr/share/licenses/cmddy/LICENSE
+  - src: NOTICE
+    dst: /usr/share/licenses/cmddy/NOTICE
+  - src: THIRD_PARTY_LICENSES.md
+    dst: /usr/share/licenses/cmddy/THIRD_PARTY_LICENSES.md
+
+scripts:
+  preinstall: packaging/openwrt/preinst
+  postinstall: packaging/openwrt/postinst
+  preremove: packaging/openwrt/prerm
+
+apk:
+  scripts:
+    preupgrade: packaging/openwrt/preinst
+    postupgrade: packaging/openwrt/postinst

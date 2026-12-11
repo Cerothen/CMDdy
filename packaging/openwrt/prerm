@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stops and disables the service. Config (/etc/cmddy) and data are kept.
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+/etc/init.d/cmddy stop 2>/dev/null || true
+/etc/init.d/cmddy disable 2>/dev/null || true
+exit 0

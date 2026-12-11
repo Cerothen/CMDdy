@@ -1,0 +1,29 @@
+#!/bin/sh
+# Creates the "cmddy" account, the data folder and a first config (web UI on 10440,
+# Caddy on 10080 / 10443, because the router's own web UI keeps 80 and 443), then
+# enables and starts the service. Existing config and data are never replaced.
+[ -n "${IPKG_INSTROOT}" ] && exit 0
+. /lib/functions.sh
+
+if ! user_exists cmddy; then
+	gid=$(group_add_next cmddy)
+	user_add cmddy "" "$gid" "CMDdy service" /opt/cmddy /bin/false
+fi
+
+datadir=$(uci -q get cmddy.main.datadir || echo /opt/cmddy)
+mkdir -p /etc/cmddy "$datadir/home"
+chown cmddy:cmddy "$datadir" "$datadir/home"
+chmod 0700 "$datadir" "$datadir/home"
+if [ ! -e /etc/cmddy/config.yaml ]; then
+	echo "================================================================"
+	/usr/bin/cmddy --init-config /etc/cmddy/config.yaml --listen :10440 --http-port 10080 --https-port 10443
+	echo "Web UI: https://<router address>:10440  (config: /etc/cmddy/config.yaml)"
+	echo "Caddy serves hosts on ports 10080 (HTTP) and 10443 (HTTPS)."
+	echo "================================================================"
+fi
+chown root:cmddy /etc/cmddy/config.yaml
+chmod 0640 /etc/cmddy/config.yaml
+
+/etc/init.d/cmddy enable
+/etc/init.d/cmddy restart || true
+exit 0
