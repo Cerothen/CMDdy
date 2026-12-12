@@ -880,6 +880,9 @@ option:disabled { color: var(--text-muted); }
 .diff-del { background: color-mix(in srgb, var(--diff-del-ink) 16%, transparent); }
 .diff-del .diff-op, .diff-count-del { color: var(--diff-del-ink); }
 .diff-same .diff-text { color: var(--text-muted); }
+.diff-word { color: inherit; border-radius: 2px; }
+.diff-add .diff-word { background: color-mix(in srgb, var(--diff-add-ink) 38%, transparent); }
+.diff-del .diff-word { background: color-mix(in srgb, var(--diff-del-ink) 40%, transparent); }
 .diff-skip { color: var(--text-muted); font-style: italic; padding: 2px 0 2px 62px; background: var(--row-hover); }
 
 /* durations */

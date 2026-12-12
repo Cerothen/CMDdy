@@ -1285,8 +1285,20 @@
       if (l.op === '~') return `<div class="diff-line diff-skip">&#8943; ${esc(l.text)}</div>`;
       const cls = l.op === '+' ? 'diff-add' : (l.op === '-' ? 'diff-del' : 'diff-same');
       const num = l.op === '+' ? l.b : l.a;
-      return `<div class="diff-line ${cls}"><span class="diff-num">${num || ''}</span><span class="diff-op">${l.op === ' ' ? '&nbsp;' : esc(l.op)}</span><span class="diff-text">${esc(l.text) || '&nbsp;'}</span></div>`;
+      return `<div class="diff-line ${cls}"><span class="diff-num">${num || ''}</span><span class="diff-op">${l.op === ' ' ? '&nbsp;' : esc(l.op)}</span><span class="diff-text">${diffMarked(l.text, l.marks) || '&nbsp;'}</span></div>`;
     }).join('')}</div>`;
+  }
+
+  // Highlights the changed words of a line ([start, end) in code points, from the server).
+  function diffMarked(text, marks) {
+    if (!marks || !marks.length) return esc(text);
+    const chars = Array.from(text || '');
+    let out = '', at = 0;
+    for (const [a, b] of marks) {
+      out += esc(chars.slice(at, a).join('')) + `<mark class="diff-word">${esc(chars.slice(a, b).join(''))}</mark>`;
+      at = b;
+    }
+    return out + esc(chars.slice(at).join(''));
   }
 
   // Shows what Apply will change (hosts, Caddyfile diff) and whether Caddy accepts it.
