@@ -703,3 +703,36 @@ test('title bar has no Caddy process badge', async ({ page }) => {
   await expect(page.locator('.topbar')).toBeVisible();
   await expect(page.locator('#topbar-status, .topbar .status-pill')).toHaveCount(0);
 });
+
+test('setup guide: the SSH tunnel path sets the tunnel up without leaving the guide', async ({ page }) => {
+  const errors = watchErrors(page);
+  await setInstalled(page, false);
+  await watchSetupComplete(page);
+  let saved = null;
+  await page.route('**/api/settings/tunnel', (r) => {
+    if (r.request().method() !== 'PUT') return r.continue();
+    saved = r.request().postDataJSON();
+    return r.fulfill({ json: { settings: { ...saved, password: '••••••••' }, status: { state: 'connecting' } } });
+  });
+  await page.goto('/');
+  await page.fill('#login-username', ADMIN.user);
+  await page.fill('#login-password', ADMIN.pass);
+  await page.locator('#login-form button[type=submit]').click();
+  const overlay = page.locator('.modal-overlay');
+  await expect(overlay.locator('.wz-title')).toHaveText('How will people reach your sites?');
+  await overlay.locator('input[name="wz-reach"][value="tunnel"]').check();
+  await page.click('#wz-next');
+  await expect(overlay.locator('.wz-title')).toHaveText('The SSH tunnel');
+  // Password sign-in is the default for a tunnel that was never set up.
+  await expect(overlay.locator('#wz-tn-password')).toBeVisible();
+  await expect(overlay.locator('#wz-tn-key')).toBeHidden();
+  await overlay.locator('#wz-tn-host').fill('vps.example.com');
+  await overlay.locator('#wz-tn-user').fill('tun');
+  await overlay.locator('#wz-tn-password').fill('secret-pw');
+  await page.click('#wz-next');
+  await expect(overlay.locator('.wz-title')).toHaveText('Certificates');
+  expect(saved).toMatchObject({ enabled: true, host: 'vps.example.com', port: 22, user: 'tun', auth: 'password', password: 'secret-pw' });
+  expect(saved.forwards.map((f) => f.remote_port)).toEqual([80, 443]);
+  for (const label of ['ACME Email', 'Certificate Authority']) await expect(overlay.locator('label', { hasText: label })).toBeVisible();
+  expect(errors, errors.join('\n')).toEqual([]);
+});

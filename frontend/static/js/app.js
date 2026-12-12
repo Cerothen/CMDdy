@@ -1516,7 +1516,14 @@
   async function openSetupWizard() {
     let tc; let hosts = []; let tun = {};
     try { [tc, hosts, tun] = await Promise.all([API.get('/api/tls'), API.get('/api/hosts').catch(() => []), API.get('/api/settings/tunnel').catch(() => ({}))]); } catch (e) { Toast.show(e.message, 'error'); return; }
-    const tunOn = Boolean(tun && (tun.settings ? tun.settings.enabled : tun.enabled));
+    let tunOn = Boolean(tun && (tun.settings ? tun.settings.enabled : tun.enabled));
+    let ts = (tun && tun.settings) || {};
+    // A tunnel that was never set up forwards the public ports 80 and 443 to the ports Caddy really listens on.
+    const tunFwds = () => {
+      if (ts.host && (ts.forwards || []).length) return ts.forwards;
+      const mp = mainPorts();
+      return [{ remote_bind: '0.0.0.0', remote_port: 80, local_port: mp.http, note: 'HTTP' }, { remote_bind: '0.0.0.0', remote_port: 443, local_port: mp.https, note: 'HTTPS' }];
+    };
     const publicNow = tc.cert_authority !== 'local' && Boolean(tc.acme_email || tc.dns_provider);
     const w = { reach: tunOn ? 'tunnel' : (publicNow ? 'direct' : 'local'), email: tc.acme_email || '', ca: ['production', 'staging', 'zerossl'].includes(tc.cert_authority) ? tc.cert_authority : 'production' };
     let step = 0;
@@ -1594,15 +1601,64 @@
         bind: () => ov.el.querySelectorAll('input[name="wz-reach"]').forEach((r) => { r.onchange = () => { w.reach = r.value; render(); }; }),
       },
       {
+        title: () => (w.reach === 'tunnel' ? 'The SSH tunnel' : 'Getting traffic here'),
+        html: () => (w.reach === 'tunnel'
+          ? `<p>${tunOn ? '<span class="badge badge-accent">Tunnel on</span> ' : ''}Enter the public server CMDdy logs in to. It forwards ports ${esc(tunFwds().map((f) => f.remote_port).join(', '))} to Caddy here; DNS for your hostnames points at that server.</p>
+             <div class="form-row"><div class="form-group"><label for="wz-tn-host">Public Server</label><input type="text" id="wz-tn-host" class="mono" value="${esc(ts.host || '')}" placeholder="vps.example.com" autocomplete="off"></div>
+               <div class="form-group"><label for="wz-tn-port">SSH Port</label><input type="number" id="wz-tn-port" min="1" max="65535" step="1" value="${esc(ts.port || 22)}"></div>
+               <div class="form-group"><label for="wz-tn-user">User Name</label><input type="text" id="wz-tn-user" class="mono" value="${esc(ts.user || '')}" autocomplete="off" pattern="[^@:\\s]+"></div></div>
+             <div class="form-group"><label>Sign-In${infoHtml('With a password, the SSH Tunnel page offers to create a key and switch to it once the tunnel connects, so the password no longer has to be stored.')}</label>
+               <label class="toggle-label"><input type="radio" name="wz-tn-auth" value="password" ${ts.auth === 'password' || !ts.key_file ? 'checked' : ''}> Password</label>
+               <label class="toggle-label"><input type="radio" name="wz-tn-auth" value="key" ${ts.auth !== 'password' && ts.key_file ? 'checked' : ''}> Private Key</label></div>
+             <div class="form-group wz-tn-pw"><label for="wz-tn-password">Password</label><input type="password" id="wz-tn-password" value="${esc(ts.password || '')}" autocomplete="new-password"></div>
+             <div class="form-group wz-tn-key"><label for="wz-tn-key">Private Key${infoHtml('OpenSSH key without a passphrase. Leave empty to keep the key already saved.')}</label><textarea id="wz-tn-key" rows="3" class="mono" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" autocomplete="off" spellcheck="false"></textarea></div>
+             <p class="muted small">Leave the server empty to set the tunnel up later in <a href="#/settings/tunnel" class="wz-link">Proxy Settings &rarr; SSH Tunnel</a>, which also shows the one-time sshd settings the server needs (GatewayPorts) and the connection's health.</p>`
+          : `${tunOn ? `<div class="info-banner" id="wz-tn-off-box">The SSH tunnel is still on, so traffic also arrives through the public server. <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="wz-tn-off">Turn the tunnel off</button></div></div>` : ''}
+            ${w.reach === 'direct'
+    ? `<p>On your router, forward <strong>TCP 80 and 443</strong> (and UDP 443 for HTTP/3) to this machine. Then point each hostname's DNS (an A or AAAA record) at your public IP.</p>
+               <p class="muted small">Port 80 must stay open: Let's Encrypt checks it, and visitors are redirected from it to HTTPS.</p>`
+    : '<p>Nothing to set up: open your sites from this network. Add hostnames to your local DNS (or hosts file) pointing at this machine.</p>'}`),
+        bind: () => {
+          const off = $('#wz-tn-off');
+          if (off) {
+            off.onclick = async () => {
+              try { await API.post('/api/settings/tunnel/enabled', { enabled: false }); tunOn = false; Toast.show('SSH tunnel off', 'success'); refreshTopbarStatus(); render(); } catch (e) { Toast.show(e.message, 'error'); }
+            };
+          }
+          const sync = () => {
+            const pw = (ov.el.querySelector('input[name="wz-tn-auth"]:checked') || {}).value === 'password';
+            const p = $('.wz-tn-pw'); const k = $('.wz-tn-key');
+            if (p) p.classList.toggle('hidden', !pw);
+            if (k) k.classList.toggle('hidden', pw);
+          };
+          ov.el.querySelectorAll('input[name="wz-tn-auth"]').forEach((r) => { r.onchange = sync; });
+          sync();
+        },
+        save: async () => {
+          if (w.reach !== 'tunnel' || !$('#wz-tn-host')) return;
+          const host = $('#wz-tn-host').value.trim();
+          if (!host) return; // set up later on the SSH Tunnel page
+          const auth = (ov.el.querySelector('input[name="wz-tn-auth"]:checked') || {}).value || 'password';
+          const r = await API.put('/api/settings/tunnel', {
+            ...ts, enabled: true, host, port: Number($('#wz-tn-port').value) || 22, user: $('#wz-tn-user').value.trim(),
+            auth, password: $('#wz-tn-password').value, key_text: $('#wz-tn-key').value, forwards: tunFwds(),
+          });
+          ts = (r && r.settings) || ts;
+          tunOn = true;
+          Toast.show('SSH tunnel on: it connects once Caddy is listening', 'success');
+          refreshTopbarStatus();
+        },
+      },
+      {
         title: 'Certificates',
         html: () => (w.reach === 'local'
           ? `<p><span class="badge badge-muted">Public certificates off</span> Caddy will only use its local CA, so no requests go to Let's Encrypt while the server isn't reachable from the internet.</p>
              <p class="muted small">When you're ready to go public, run this guide again or set an ACME email on the TLS, ACME &amp; DNS-01 page.</p>`
-          : `<p>Let's Encrypt needs an email address for expiry notices, and it checks that each hostname really reaches this Caddy before issuing a certificate.</p>
-             <div class="form-row"><div class="form-group"><label>ACME email</label><input type="email" id="wz-email" value="${esc(w.email)}" placeholder="you@example.com"></div>
-               <div class="form-group"><label>Certificate authority</label><select id="wz-ca">${opt('production', "Let's Encrypt", w.ca)}${opt('staging', "Let's Encrypt staging (testing, untrusted certificates)", w.ca)}${opt('zerossl', 'ZeroSSL', w.ca)}</select></div></div>
+          : `<p>Setting an ACME email turns public certificates on (the certificate authority keeps it as your account's contact). Before issuing a certificate, the authority checks that each hostname really reaches this Caddy${w.reach === 'tunnel' ? ' through the tunnel' : ''}.</p>
+             <div class="form-row"><div class="form-group"><label>ACME Email</label><input type="email" id="wz-email" value="${esc(w.email)}" placeholder="you@example.com"></div>
+               <div class="form-group"><label>Certificate Authority</label><select id="wz-ca">${opt('production', "Let's Encrypt", w.ca)}${opt('staging', "Let's Encrypt staging (testing, untrusted certificates)", w.ca)}${opt('zerossl', 'ZeroSSL', w.ca)}</select></div></div>
              <p class="muted small">Tip: use staging while you check that everything works. Repeated failures against the real Let's Encrypt lock a hostname out for an hour.</p>
-             <div class="form-group"><label>Check a hostname's DNS</label><div class="copy-row"><input type="text" id="wz-dns" placeholder="app.example.com"><button type="button" class="btn btn-secondary" id="wz-dns-go">Check</button></div><div id="wz-dns-out" class="small"></div></div>`),
+             <div class="form-group"><label>Check a Hostname's DNS</label><div class="copy-row"><input type="text" id="wz-dns" placeholder="app.example.com"><button type="button" class="btn btn-secondary" id="wz-dns-go">Check</button></div><div id="wz-dns-out" class="small"></div></div>`),
         bind: () => {
           const go = $('#wz-dns-go');
           if (!go) return;
@@ -1616,7 +1672,8 @@
           };
         },
         save: async () => {
-          const email = w.reach === 'local' ? '' : ($('#wz-email') ? $('#wz-email').value.trim() : w.email);
+          // Going local keeps the ACME email, so going public again later needs no retyping.
+          const email = w.reach === 'local' ? (tc.acme_email || '') : ($('#wz-email') ? $('#wz-email').value.trim() : w.email);
           if (w.reach !== 'local' && !email && !tc.dns_provider) throw new Error('Enter an email address, or choose "Only on my own network".');
           w.email = email;
           if ($('#wz-ca')) w.ca = $('#wz-ca').value;
@@ -1627,16 +1684,6 @@
             refreshTopbarStatus();
           }
         },
-      },
-      {
-        title: () => (w.reach === 'tunnel' ? 'The SSH tunnel' : 'Getting traffic here'),
-        html: () => (w.reach === 'tunnel'
-          ? `<p>${tunOn ? '<span class="badge badge-accent">Tunnel on</span> ' : ''}Set the public server's address, user and key in <a href="#/settings/tunnel" class="wz-link">Settings &rarr; SSH tunnel</a>. The page shows the one-time sshd settings the server needs (GatewayPorts) and tests the connection.</p>
-             <p class="muted small">Then point your hostnames' DNS at the public server. The built-in client passes visitors' real IPs to Caddy.</p>`
-          : (w.reach === 'direct'
-            ? `<p>On your router, forward <strong>TCP 80 and 443</strong> (and UDP 443 for HTTP/3) to this machine. Then point each hostname's DNS (an A or AAAA record) at your public IP.</p>
-               <p class="muted small">Port 80 must stay open: Let's Encrypt checks it, and visitors are redirected from it to HTTPS.</p>`
-            : '<p>Nothing to set up: open your sites from this network. Add hostnames to your local DNS (or hosts file) pointing at this machine.</p>')),
       },
       {
         title: 'Your sites',
@@ -13508,7 +13555,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   const INPUT_RULES = [
     { sel: '.ep-pt, #r-dest-port, #tn-port, #tn-check-port, input[type="number"][id$="port"], input[data-v="isPort"]', strip: /[^0-9]/g, max: 5, v: ['isPort'],
       msg: 'Enter a port number from 1 to 65535' },
-    { sel: '.ep-host, #tn-host, #sp-hostname', strip: /[\s,/]/g, v: ['isFQDN', 'isIP'], opts: { isFQDN: FQDN_LOOSE }, alt: [PLACEHOLDER, /^\[[\w:.%]+\]$/],
+    { sel: '.ep-host, #tn-host, #wz-tn-host, #sp-hostname', strip: /[\s,/]/g, v: ['isFQDN', 'isIP'], opts: { isFQDN: FQDN_LOOSE }, alt: [PLACEHOLDER, /^\[[\w:.%]+\]$/],
       msg: 'Enter one host name or IP address (letters, digits, dots and dashes)' },
     { sel: '#r-dest-host', strip: /\s/g, list: 'comma', port: true, v: ['isFQDN', 'isIP'], opts: { isFQDN: FQDN_LOOSE }, alt: [PLACEHOLDER],
       msg: 'Host names or IPs, comma separated, each with an optional :port' },
