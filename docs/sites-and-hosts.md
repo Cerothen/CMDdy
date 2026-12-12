@@ -80,7 +80,7 @@ Saving a host does not change the running Caddy. The host is marked **Pending** 
 Apply shows:
 
 - which hosts changed;
-- a line-by-line diff of the Caddyfile;
+- a line-by-line diff of the Caddyfile, with the changed words of an edited line highlighted;
 - whether Caddy accepts the file;
 - any plugins the configuration needs that the running Caddy lacks.
 
