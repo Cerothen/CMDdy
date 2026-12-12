@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,8 +11,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/plugins"
 )
 
 // Uploads that aren't Caddy are refused; module listing only takes known binaries.
@@ -37,9 +40,10 @@ func TestCancelBuildIdle(t *testing.T) {
 	}
 }
 
-// Switching to a build that lacks a plugin a configured feature needs asks first and
-// names the plugin; once allowed, the switch goes through and reports what is left out.
-func TestSelectBinaryWarnsAboutLostPlugins(t *testing.T) {
+// wafBinariesServer configures a WAF host and two fake Caddy builds in data/bin, one
+// with the Coraza WAF module (caddy_full_...) and one without (caddy_bare_...).
+func wafBinariesServer(t *testing.T) (*Handler, *http.ServeMux, *http.Cookie) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("fake Caddy is a shell script")
 	}
@@ -64,13 +68,24 @@ func TestSelectBinaryWarnsAboutLostPlugins(t *testing.T) {
 	}
 	fake("caddy_full_20990101-000000", "http.handlers.waf")
 	fake("caddy_bare_20990101-000000")
-	ck := login(t, mux, "superadmin", "secret123")
+	return h, mux, login(t, mux, "superadmin", "secret123")
+}
+
+// jsonCall sends a request and decodes the JSON answer.
+func jsonCall(mux *http.ServeMux, ck *http.Cookie, method, path, body string) (int, map[string]any) {
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, wafReq(method, path, body, ck))
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec.Code, out
+}
+
+// Switching to a build that lacks a plugin a configured feature needs asks first and
+// names the plugin; once allowed, the switch goes through and reports what is left out.
+func TestSelectBinaryWarnsAboutLostPlugins(t *testing.T) {
+	h, mux, ck := wafBinariesServer(t)
 	put := func(body string) (int, map[string]any) {
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, wafReq(http.MethodPut, "/api/caddy/binary", body, ck))
-		var out map[string]any
-		_ = json.Unmarshal(rec.Body.Bytes(), &out)
-		return rec.Code, out
+		return jsonCall(mux, ck, http.MethodPut, "/api/caddy/binary", body)
 	}
 	if code, out := put(`{"name":"caddy_full_20990101-000000"}`); code != http.StatusOK {
 		t.Fatalf("select full build: %d %v", code, out)
@@ -88,5 +103,60 @@ func TestSelectBinaryWarnsAboutLostPlugins(t *testing.T) {
 	}
 	if gs, _ := h.db.GetGlobalSettings(); gs == nil || gs.CaddyBinary != "caddy_bare_20990101-000000" {
 		t.Errorf("selection not saved: %+v", gs)
+	}
+}
+
+// Before a build, the check names the features a build of the enabled plugins would
+// leave out. A build started with auto_apply switches to the new binary when done,
+// unless it would leave features out without allow_missing.
+func TestBuildCheckAndAutoApply(t *testing.T) {
+	h, mux, ck := wafBinariesServer(t)
+	if code, out := jsonCall(mux, ck, http.MethodPut, "/api/caddy/binary", `{"name":"caddy_full_20990101-000000"}`); code != http.StatusOK {
+		t.Fatalf("select full build: %d %v", code, out)
+	}
+	code, out := jsonCall(mux, ck, http.MethodGet, "/api/plugins/build/check", "")
+	if code != http.StatusOK || !strings.Contains(fmt.Sprint(out["missing"]), "coraza") {
+		t.Fatalf("check without the WAF plugin: %d %v", code, out)
+	}
+	if err := h.plugins.AddPlugin("github.com/corazawaf/coraza-caddy/v2", "v2.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := jsonCall(mux, ck, http.MethodGet, "/api/plugins/build/check", ""); code != http.StatusOK || fmt.Sprint(out["missing"]) != "[]" {
+		t.Fatalf("check with the WAF plugin: %d %v", code, out)
+	}
+
+	h.buildJob.build = func([]string, bool, io.Writer) (plugins.BuildResult, error) {
+		return plugins.BuildResult{Name: "caddy_bare_20990101-000000", Path: filepath.Join(h.plugins.BinDir(), "caddy_bare_20990101-000000")}, nil
+	}
+	build := func(body string) map[string]any {
+		t.Helper()
+		if code, out := jsonCall(mux, ck, http.MethodPost, "/api/plugins/build", body); code != http.StatusAccepted {
+			t.Fatalf("start build %s: %d %v", body, code, out)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			_, st := jsonCall(mux, ck, http.MethodGet, "/api/plugins/build", "")
+			if st["state"] == "done" {
+				return st
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("build state %v, want done", st["state"])
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	st := build(`{"auto_apply":true}`)
+	if st["activated"] != false || !strings.Contains(fmt.Sprint(st["apply_error"]), "Web application firewall") {
+		t.Fatalf("auto apply that loses features: %v", st)
+	}
+	if !strings.HasSuffix(h.supervisor.CaddyBin(), "caddy_full_20990101-000000") {
+		t.Errorf("refused auto apply changed the binary to %s", h.supervisor.CaddyBin())
+	}
+	st = build(`{"auto_apply":true,"allow_missing":true}`)
+	if st["activated"] != true || st["apply_error"] != "" || !strings.Contains(fmt.Sprint(st["disabled"]), "waf") {
+		t.Fatalf("allowed auto apply: %v", st)
+	}
+	if gs, _ := h.db.GetGlobalSettings(); gs == nil || gs.CaddyBinary != "caddy_bare_20990101-000000" {
+		t.Errorf("auto applied selection not saved: %+v", gs)
 	}
 }

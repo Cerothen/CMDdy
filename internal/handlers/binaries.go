@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -101,28 +102,36 @@ func (h *Handler) handleListBinaries(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSelectBinary switches the Caddy executable. With restart, a running Caddy is
-// stopped and started again on the new binary (after validating the current Caddyfile
-// with it); if the new binary fails, the previous one is restored.
-//
-// When the new binary lacks plugins that configured features need (and the current one
-// has them), the switch is refused with 409 code "missing_plugins" listing them unless
-// allow_missing is set. Once allowed, a running Caddy gets a freshly generated Caddyfile
-// that leaves those features out.
-func (h *Handler) handleSelectBinary(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name         string `json:"name"`
-		Restart      bool   `json:"restart"`
-		AllowMissing bool   `json:"allow_missing"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	newPath, err := h.binaryPathFor(req.Name)
+// binarySwitch is the result of selectBinary.
+type binarySwitch struct {
+	path      string
+	restarted bool
+	lost      []caddyfile.MissingPlugin
+}
+
+// errLostPlugins: the new binary lacks plugins that configured features need and the
+// switch was not allowed to leave them out (selectBinary returns the list).
+var errLostPlugins = errors.New("the new Caddy binary lacks plugins that configured features need")
+
+// switchError is a failed switch; output is Caddy's output when there is any.
+type switchError struct {
+	status int
+	msg    string
+	output string
+}
+
+func (e *switchError) Error() string { return e.msg }
+
+// selectBinary switches the Caddy executable to name ("" = config.yaml caddy_bin). With
+// restart, a running Caddy is stopped and started again on the new binary (after
+// validating the current Caddyfile with it); if the new binary fails, the previous one
+// is restored. When the new binary lacks plugins that configured features need (and the
+// current one has them), it returns errLostPlugins with them unless allowMissing; once
+// allowed, a running Caddy gets a freshly generated Caddyfile that leaves them out.
+func (h *Handler) selectBinary(name string, restart, allowMissing bool) (binarySwitch, error) {
+	newPath, err := h.binaryPathFor(name)
 	if err != nil {
-		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
-		return
+		return binarySwitch{}, &switchError{status: http.StatusBadRequest, msg: err.Error()}
 	}
 
 	h.applyMu.Lock()
@@ -135,82 +144,105 @@ func (h *Handler) handleSelectBinary(w http.ResponseWriter, r *http.Request) {
 		before[m.Feature] = true
 	}
 	h.useBinary(newPath)
-	lost := []caddyfile.MissingPlugin{}
+	res := binarySwitch{path: newPath, lost: []caddyfile.MissingPlugin{}}
 	for _, m := range h.generator.MissingPlugins() {
 		if !before[m.Feature] {
-			lost = append(lost, m)
+			res.lost = append(res.lost, m)
 		}
 	}
-	if len(lost) > 0 && !req.AllowMissing {
+	if len(res.lost) > 0 && !allowMissing {
 		h.useBinary(oldPath)
-		middleware.JSONResponse(w, http.StatusConflict, map[string]interface{}{
-			"error":   fmt.Sprintf("the new Caddy binary lacks %d plugin(s) that configured features need", len(lost)),
-			"code":    "missing_plugins",
-			"missing": lost,
-		})
-		return
+		return res, errLostPlugins
 	}
 
-	restarted := false
-	if req.Restart && running {
-		if len(lost) > 0 {
+	if restart && running {
+		if len(res.lost) > 0 {
 			// The applied Caddyfile uses the lost plugins: regenerate it without them.
 			_ = h.supervisor.Stop()
 			if out, aerr := h.applyConfigLocked(true); aerr != nil {
 				h.useBinary(oldPath)
 				_ = h.supervisor.Start()
-				middleware.JSONResponse(w, http.StatusBadRequest, map[string]string{
-					"error":  "could not start Caddy with the new binary, switched back: " + aerr.Error(),
-					"output": out,
-				})
-				return
+				return res, &switchError{status: http.StatusBadRequest, msg: "could not start Caddy with the new binary, switched back: " + aerr.Error(), output: out}
 			}
 		} else {
 			if content, ok := h.appliedText(); ok {
 				if out, verr := h.supervisor.Validate(content); verr != nil {
 					h.useBinary(oldPath)
-					middleware.JSONResponse(w, http.StatusBadRequest, map[string]string{
-						"error":  "the new binary rejects the current Caddyfile: " + firstErrorLine(out, verr),
-						"output": out,
-					})
-					return
+					return res, &switchError{status: http.StatusBadRequest, msg: "the new binary rejects the current Caddyfile: " + firstErrorLine(out, verr), output: out}
 				}
 			}
 			_ = h.supervisor.Stop()
 			if serr := h.supervisor.Start(); serr != nil {
 				h.useBinary(oldPath)
 				_ = h.supervisor.Start()
-				middleware.ErrorResponse(w, http.StatusInternalServerError, "could not start Caddy with the new binary, switched back: "+serr.Error())
-				return
+				return res, &switchError{status: http.StatusInternalServerError, msg: "could not start Caddy with the new binary, switched back: " + serr.Error()}
 			}
 		}
-		restarted = true
+		res.restarted = true
 	}
-	if err := h.db.SetCaddyBinary(strings.TrimSpace(req.Name)); err != nil {
-		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
-		return
+	if err := h.db.SetCaddyBinary(strings.TrimSpace(name)); err != nil {
+		return res, &switchError{status: http.StatusInternalServerError, msg: err.Error()}
 	}
-	label := req.Name
+	return res, nil
+}
+
+// binarySwitchNote describes a switch for the audit log.
+func (h *Handler) binarySwitchNote(name string, res binarySwitch) string {
+	label := name
 	if label == "" {
 		label = "config.yaml caddy_bin (" + filepath.Base(h.yamlBin) + ")"
 	}
 	note := ""
-	if len(lost) > 0 {
-		names := make([]string, 0, len(lost))
-		for _, m := range lost {
+	if len(res.lost) > 0 {
+		names := make([]string, 0, len(res.lost))
+		for _, m := range res.lost {
 			names = append(names, m.Name)
 		}
 		note = "; features left out for lack of plugins: " + strings.Join(names, ", ")
 	}
-	h.auditLog(r, "caddy_binary_select", fmt.Sprintf("Caddy binary set to %s (restarted: %v)%s", label, restarted, note))
+	return fmt.Sprintf("Caddy binary set to %s (restarted: %v)%s", label, res.restarted, note)
+}
+
+// handleSelectBinary (PUT /api/caddy/binary) switches the Caddy executable (see
+// selectBinary). A switch that would leave features out is refused with 409 code
+// "missing_plugins" listing them unless allow_missing is set.
+func (h *Handler) handleSelectBinary(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name         string `json:"name"`
+		Restart      bool   `json:"restart"`
+		AllowMissing bool   `json:"allow_missing"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	res, err := h.selectBinary(req.Name, req.Restart, req.AllowMissing)
+	var se *switchError
+	switch {
+	case errors.Is(err, errLostPlugins):
+		middleware.JSONResponse(w, http.StatusConflict, map[string]interface{}{
+			"error":   fmt.Sprintf("the new Caddy binary lacks %d plugin(s) that configured features need", len(res.lost)),
+			"code":    "missing_plugins",
+			"missing": res.lost,
+		})
+		return
+	case errors.As(err, &se):
+		if se.output != "" {
+			middleware.JSONResponse(w, se.status, map[string]string{"error": se.msg, "output": se.output})
+		} else {
+			middleware.ErrorResponse(w, se.status, se.msg)
+		}
+		return
+	}
+	h.auditLog(r, "caddy_binary_select", h.binarySwitchNote(req.Name, res))
 	caps, _ := h.plugins.DetectCapabilities()
 	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{
 		"status":       "selected",
-		"current":      newPath,
-		"restarted":    restarted,
+		"current":      res.path,
+		"restarted":    res.restarted,
 		"running":      h.supervisor.Status().Running,
 		"capabilities": caps,
-		"disabled":     lost,
+		"disabled":     res.lost,
 	})
 }
 

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/plugins"
 )
@@ -28,8 +30,14 @@ type buildJob struct {
 	path      string
 	activated bool
 	cancelled bool
-	started   time.Time
-	finished  time.Time
+	// autoApply: switch to the build once it is done (Build Center); allowMissing lets
+	// that switch leave out features whose plugins the build lacks.
+	autoApply    bool
+	allowMissing bool
+	applyErr     string
+	disabled     []caddyfile.MissingPlugin
+	started      time.Time
+	finished     time.Time
 	// build runs the build (tests replace it); nil means an xcaddy build.
 	build func(modules []string, cleanup bool, live io.Writer) (plugins.BuildResult, error)
 }
@@ -57,7 +65,7 @@ func (h *Handler) activateBuild(res plugins.BuildResult) bool {
 
 // startBuild starts a background build unless one is already running (then it
 // returns false). The caller holds no lock.
-func (h *Handler) startBuild(r *http.Request, source string, modules []string, cleanup bool, msg string) bool {
+func (h *Handler) startBuild(r *http.Request, source string, modules []string, cleanup bool, msg string, apply buildApply) bool {
 	j := &h.buildJob
 	j.mu.Lock()
 	if j.state == "running" || h.plugins.Building() {
@@ -65,6 +73,7 @@ func (h *Handler) startBuild(r *http.Request, source string, modules []string, c
 		return false
 	}
 	j.state, j.source, j.errMsg, j.name, j.path, j.activated, j.cancelled = "running", source, "", "", "", false, false
+	j.autoApply, j.allowMissing, j.applyErr, j.disabled = apply.auto, apply.allowMissing, "", nil
 	j.started, j.finished = time.Now(), time.Time{}
 	j.out.Reset()
 	j.out.WriteString("Preparing the Go toolchain and running xcaddy. The first build may also download Go (about 75 MB)...\n")
@@ -77,10 +86,14 @@ func (h *Handler) startBuild(r *http.Request, source string, modules []string, c
 	h.auditLog(r, "caddy_build", msg)
 	go func() {
 		res, err := build(modules, cleanup, j)
-		activated := false
+		activated, applyErr := false, ""
+		var disabled []caddyfile.MissingPlugin
 		if err == nil {
 			activated = h.activateBuild(res)
 			_ = h.audit.LogSystem("caddy_build_complete", "Caddy built: "+res.Path)
+			if !activated && apply.auto {
+				activated, disabled, applyErr = h.autoApplyBuild(res.Name, apply.allowMissing)
+			}
 		}
 		j.mu.Lock()
 		defer j.mu.Unlock()
@@ -93,9 +106,52 @@ func (h *Handler) startBuild(r *http.Request, source string, modules []string, c
 			j.state, j.errMsg = "failed", "Build failed: "+err.Error()
 			return
 		}
-		j.state, j.name, j.path, j.activated = "done", res.Name, res.Path, activated
+		j.state, j.name, j.path, j.activated, j.applyErr, j.disabled = "done", res.Name, res.Path, activated, applyErr, disabled
 	}()
 	return true
+}
+
+// buildApply says what to do with a finished build besides keeping it.
+type buildApply struct {
+	auto         bool
+	allowMissing bool
+}
+
+// autoApplyBuild switches to a finished build and restarts a running Caddy on it. It
+// returns whether the switch happened, the features it left out, and why it didn't.
+func (h *Handler) autoApplyBuild(name string, allowMissing bool) (bool, []caddyfile.MissingPlugin, string) {
+	res, err := h.selectBinary(name, true, allowMissing)
+	if errors.Is(err, errLostPlugins) {
+		names := make([]string, 0, len(res.lost))
+		for _, m := range res.lost {
+			names = append(names, m.Name)
+		}
+		return false, nil, "Not used automatically: it lacks plugins for " + strings.Join(names, ", ")
+	}
+	if err != nil {
+		return false, nil, "Not used automatically: " + err.Error()
+	}
+	_ = h.audit.LogSystem("caddy_binary_select", "Build applied automatically: "+h.binarySwitchNote(name, res))
+	return true, res.lost, ""
+}
+
+// buildModules lists the enabled Build Center plugins as xcaddy modules (path@version).
+func (h *Handler) buildModules() ([]string, error) {
+	plugs, err := h.plugins.ListPlugins()
+	if err != nil {
+		return nil, err
+	}
+	var modules []string
+	for _, p := range plugs {
+		if p.Enabled {
+			mod := p.ModulePath
+			if p.Version != "" {
+				mod += "@" + p.Version
+			}
+			modules = append(modules, mod)
+		}
+	}
+	return modules, nil
 }
 
 // buildRunning reports whether a background build is running.
@@ -111,12 +167,15 @@ func (h *Handler) caddyBuildStatus() map[string]any {
 	j.mu.Lock()
 	full := j.out.String()
 	st := map[string]any{
-		"state":     j.state,
-		"source":    j.source,
-		"error":     j.errMsg,
-		"name":      j.name,
-		"path":      j.path,
-		"activated": j.activated,
+		"state":       j.state,
+		"source":      j.source,
+		"error":       j.errMsg,
+		"name":        j.name,
+		"path":        j.path,
+		"activated":   j.activated,
+		"auto_apply":  j.autoApply,
+		"apply_error": j.applyErr,
+		"disabled":    j.disabled,
 	}
 	started, finished := j.started, j.finished
 	j.mu.Unlock()
@@ -154,7 +213,7 @@ func (h *Handler) handleBuildStatus(w http.ResponseWriter, r *http.Request) {
 // none is available. Starting it again while a build runs just returns the current
 // status; after a failure it starts a new attempt.
 func (h *Handler) handleSetupBuildStart(w http.ResponseWriter, r *http.Request) {
-	if h.CaddyAvailable() || !h.startBuild(r, "setup", nil, true, "Setup guide: building a standard Caddy") {
+	if h.CaddyAvailable() || !h.startBuild(r, "setup", nil, true, "Setup guide: building a standard Caddy", buildApply{}) {
 		middleware.JSONResponse(w, http.StatusOK, h.caddyBuildStatus())
 		return
 	}
@@ -165,34 +224,49 @@ func (h *Handler) handleSetupBuildStart(w http.ResponseWriter, r *http.Request) 
 // background. Poll GET /api/plugins/build for progress. 409 while a build runs.
 func (h *Handler) handleBuildCaddy(w http.ResponseWriter, r *http.Request) {
 	req := struct {
-		Cleanup *bool `json:"cleanup"`
+		Cleanup      *bool `json:"cleanup"`
+		AutoApply    bool  `json:"auto_apply"`
+		AllowMissing bool  `json:"allow_missing"`
 	}{}
 	_ = decodeJSON(r, &req)
 	cleanup := req.Cleanup == nil || *req.Cleanup
 
-	plugs, err := h.plugins.ListPlugins()
+	modules, err := h.buildModules()
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	var modules []string
-	for _, p := range plugs {
-		if p.Enabled {
-			mod := p.ModulePath
-			if p.Version != "" {
-				mod += "@" + p.Version
-			}
-			modules = append(modules, mod)
-		}
-	}
-	msg := fmt.Sprintf("Building custom Caddy with %d modules (cleanup: %v)", len(modules), cleanup)
-	if !h.startBuild(r, "build_center", modules, cleanup, msg) {
+	msg := fmt.Sprintf("Building custom Caddy with %d modules (cleanup: %v, auto apply: %v)", len(modules), cleanup, req.AutoApply)
+	if !h.startBuild(r, "build_center", modules, cleanup, msg, buildApply{auto: req.AutoApply, allowMissing: req.AllowMissing}) {
 		st := h.caddyBuildStatus()
 		st["error"] = plugins.ErrBuildRunning.Error()
 		middleware.JSONResponse(w, http.StatusConflict, st)
 		return
 	}
 	middleware.JSONResponse(w, http.StatusAccepted, h.caddyBuildStatus())
+}
+
+// GET /api/plugins/build/check (admin): the configured features a build of the enabled
+// plugins would leave out that the Caddy in use provides, to warn before building.
+func (h *Handler) handleBuildCheck(w http.ResponseWriter, r *http.Request) {
+	modules, err := h.buildModules()
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	lost := []caddyfile.MissingPlugin{}
+	if h.CaddyAvailable() {
+		before := map[string]bool{}
+		for _, m := range h.generator.MissingPlugins() {
+			before[m.Feature] = true
+		}
+		for _, m := range h.generator.MissingPluginsWith(caddyfile.FeaturesFromModules(modules)) {
+			if !before[m.Feature] {
+				lost = append(lost, m)
+			}
+		}
+	}
+	middleware.JSONResponse(w, http.StatusOK, map[string]any{"missing": lost, "running": h.supervisor.Status().Running})
 }
 
 // POST /api/setup/complete (admin): the first-run setup wizard is finished (or its

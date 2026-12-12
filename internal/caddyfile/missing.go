@@ -95,3 +95,30 @@ func (g *Generator) MissingPlugins() []MissingPlugin {
 	sort.Slice(out, func(i, j int) bool { return out[i].Feature < out[j].Feature })
 	return out
 }
+
+// MissingPluginsWith is MissingPlugins for a Caddy build with the given modules, such
+// as a build that has not been made yet.
+func (g *Generator) MissingPluginsWith(f Features) []MissingPlugin {
+	alt := &Generator{db: g.db, dataDir: g.dataDir, adminAPI: g.adminAPI, defHTTP: g.defHTTP, defHTTPS: g.defHTTPS,
+		protected: g.protected, askURL: g.askURL, features: func() (Features, bool) { return f, true }}
+	return alt.MissingPlugins()
+}
+
+// FeaturesFromModules says which optional features a build made from these Go modules
+// (module paths, "@version" allowed) provides.
+func FeaturesFromModules(modules []string) Features {
+	has := map[string]bool{}
+	for _, m := range modules {
+		path, _, _ := strings.Cut(strings.TrimSpace(m), "@")
+		has[strings.ToLower(path)] = true
+	}
+	in := func(feature string) bool { return has[strings.ToLower(PluginModules[feature])] }
+	f := Features{Security: in("security"), RateLimit: in("ratelimit"), RemoteHost: in("remote_host"), Fail2Ban: in("fail2ban"),
+		CrowdSec: in("crowdsec"), CrowdSecL4: in("crowdsec_l4"), GeoIP: in("geoip"), L4: in("l4"), WAF: in("waf"), DNS: map[string]bool{}}
+	for _, p := range models.DNSProviders {
+		if has[strings.ToLower(models.DNSProviderModule(p.ID))] {
+			f.DNS[strings.ToLower(p.ID)] = true
+		}
+	}
+	return f
+}
