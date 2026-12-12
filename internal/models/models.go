@@ -395,13 +395,15 @@ type GlobalSettings struct {
 	// Threat holds the ban engine, whitelists, CrowdSec management and GeoIP download options.
 	Threat ThreatSettings `json:"threat"`
 	// Caddy process supervision (do not affect the generated Caddyfile)
-	AutoStartCaddy      bool   `json:"auto_start_caddy"`
-	AutoRestartCaddy    bool   `json:"auto_restart_caddy"`
-	RestartMaxAttempts  int    `json:"restart_max_attempts"` // consecutive attempts before giving up (0 = unlimited)
-	RestartDelaySeconds int    `json:"restart_delay_seconds"`
-	CaddyLogFile        bool   `json:"caddy_log_file"` // also write Caddy's log to logs/caddy.log in the data folder
-	CaddyBinary         string `json:"caddy_binary"`   // build in <data>/bin to use; "" = caddy_bin from config.yaml
-	PendingReload       bool   `json:"pending_reload"`
+	AutoStartCaddy      bool `json:"auto_start_caddy"`
+	AutoRestartCaddy    bool `json:"auto_restart_caddy"`
+	RestartMaxAttempts  int  `json:"restart_max_attempts"` // consecutive attempts before giving up (0 = unlimited)
+	RestartDelaySeconds int  `json:"restart_delay_seconds"`
+	CaddyLogFile        bool `json:"caddy_log_file"` // also write Caddy's log to logs/caddy.log in the data folder
+	// CaddyMemLimit is Caddy's GOMEMLIMIT: "<n>MB", "<n>%" of the system's memory, or "" (none).
+	CaddyMemLimit string `json:"caddy_mem_limit"`
+	CaddyBinary   string `json:"caddy_binary"` // build in <data>/bin to use; "" = caddy_bin from config.yaml
+	PendingReload bool   `json:"pending_reload"`
 	// HTTPPort / HTTPSPort are Caddy's main ports for plain HTTP and HTTPS (0 = the
 	// default from config.yaml, else 80 and 443). Hosts' "port 80 / 443" options use them.
 	HTTPPort  int `json:"http_port"`

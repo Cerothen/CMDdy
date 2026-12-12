@@ -132,3 +132,20 @@ test('Monitoring > Status Page: Card > Section > Option layout, appearance setti
   await api(page, 'PUT', '/api/settings/status-page', { ...cur, theme: 'dark', footer: '' });
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Caddy tab: Memory Limit saves a size or a percentage and refuses anything else', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  const field = page.locator('#gs-mem-limit');
+  await expect(field).toBeVisible();
+  await field.fill('lots');
+  expect(await field.evaluate((el) => el.checkValidity())).toBe(false);
+  await field.fill('256');
+  await page.locator('#settings-save-row button[type=submit]').click();
+  await expect.poll(async () => (await api(page, 'GET', '/api/settings')).data.caddy_mem_limit).toBe('256MB');
+  await page.reload();
+  await expect(page.locator('#gs-mem-limit')).toHaveValue('256MB');
+  expect((await api(page, 'PUT', '/api/settings', { caddy_mem_limit: '' })).status).toBe(200);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

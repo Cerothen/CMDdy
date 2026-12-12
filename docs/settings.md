@@ -24,6 +24,9 @@ which follows the operating system. The choice is saved to the user's account an
 
 - **Caddy process:** start, stop, restart and reload Caddy; start Caddy automatically when CMDdy starts; restart
   it automatically if it crashes.
+- **Memory limit:** Caddy's soft memory limit (`GOMEMLIMIT`), as a size (`512MB`) or a percentage of the
+  system's memory (`50%`, turned into whole MB when Caddy starts). Blank means no limit. It applies the next
+  time Caddy starts.
 - **Listening ports:** the main HTTP and HTTPS ports (80 and 443 by default). Each host can add its own
   [listeners](sites-and-hosts.md#listeners). **HTTPS upgrade** here forces every HTTP(S) host to redirect HTTP
   to HTTPS.

@@ -9008,6 +9008,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>Delay Before the First Restart</label>
                 ${durField('gs-restart-delay', gs.restart_delay_seconds || 5, { min: 1, max: 600, placeholder: '5s' })}</div>
             </div>` })}
+          ${sectionHtml({ title: 'Resources', body: `
+            <div class="form-row"><div class="form-group"><label for="gs-mem-limit">Memory Limit${infoHtml('Caddy\'s soft memory limit (GOMEMLIMIT): a size such as 512MB, or a percentage of the system\'s memory such as 50%, turned into whole MB when Caddy starts. Blank = no limit. Takes effect the next time Caddy starts.')}</label>
+              <input type="text" id="gs-mem-limit" class="mono" maxlength="12" placeholder="No limit" pattern="\\s*\\d{1,8}\\s*([Mm][Ii]?[Bb]|[Mm]|%)?\\s*" value="${esc(gs.caddy_mem_limit || '')}"></div></div>` })}
           ${sectionHtml({ title: 'Logging', body: `
             <label class="toggle-label block"><input type="checkbox" id="gs-logfile" ${checked(gs.caddy_log_file)}> Write Caddy's Log to a File${infoHtml('Also keeps Caddy\'s log in logs/caddy.log in the data folder (rotated at 5 MB), so it survives a restart. Read it on the Logs page.')}</label>` })}
         </div>
@@ -9426,6 +9429,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         trusted_proxies: document.getElementById('gs-trusted-proxies').value.trim(),
         auto_restart_caddy: document.getElementById('gs-autorestart').checked,
         caddy_log_file: document.getElementById('gs-logfile').checked,
+        caddy_mem_limit: document.getElementById('gs-mem-limit').value.trim(),
         restart_max_attempts: Number(document.getElementById('gs-restart-max').value) || 0,
         restart_delay_seconds: 5,
       };

@@ -915,6 +915,20 @@ func (h *Handler) RestartPolicy() caddy.RestartPolicy {
 	}
 }
 
+// CaddyMemLimit returns the GOMEMLIMIT value for Caddy ("" = no limit). A percentage is
+// taken of the system's memory, in whole MiB.
+func (h *Handler) CaddyMemLimit() string {
+	gs, err := h.db.GetGlobalSettings()
+	if err != nil || gs == nil || gs.CaddyMemLimit == "" {
+		return ""
+	}
+	total, _ := sysinfo.TotalMemory()
+	if mib := caddy.MemLimitMiB(gs.CaddyMemLimit, total); mib > 0 {
+		return fmt.Sprintf("%dMiB", mib)
+	}
+	return ""
+}
+
 // AutoStart starts Caddy when CMDdy launches, if enabled in the settings.
 // It runs the last applied Caddyfile so unapplied (pending) edits stay pending; when no
 // Caddyfile exists yet, one is generated from the current configuration.

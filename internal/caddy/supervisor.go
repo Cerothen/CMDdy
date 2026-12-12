@@ -112,6 +112,7 @@ type Supervisor struct {
 	restartTimer  *time.Timer
 	nextRestartAt time.Time
 	policy        func() RestartPolicy
+	memLimit      func() string // GOMEMLIMIT for the Caddy process ("" = none)
 	hookMu        sync.Mutex
 	preStart      func() error
 	configSource  func() (string, error)
@@ -468,6 +469,11 @@ func (s *Supervisor) launch(manual bool) error {
 	_ = EnsureHome(s.dataDir)
 	cmd.Dir = HomeDir(s.dataDir)
 	cmd.Env = Env(s.dataDir)
+	if s.memLimit != nil {
+		if v := s.memLimit(); v != "" {
+			cmd.Env = append(cmd.Env, "GOMEMLIMIT="+v)
+		}
+	}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

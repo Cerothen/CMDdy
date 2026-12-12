@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Cerothen/CMDdy/internal/caddy"
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
@@ -478,6 +479,10 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "restart delay must be between 1 and 600 seconds")
 		return
 	}
+	if gs.CaddyMemLimit, err = caddy.NormalizeMemLimit(gs.CaddyMemLimit); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	// Only settings that change the generated Caddyfile mark hosts as pending.
 	caddyfileChanged := gs.GlobalForceHTTPS != prev.GlobalForceHTTPS || gs.UnknownHostAction != prev.UnknownHostAction ||
@@ -507,8 +512,8 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.supervisor.SetFileLog(gs.CaddyLogFile)
-	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds log_file=%v",
-		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyLogFile))
+	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds log_file=%v mem_limit=%q",
+		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyLogFile, gs.CaddyMemLimit))
 	saved, _ := h.db.GetGlobalSettings()
 	middleware.JSONResponse(w, http.StatusOK, maskSettings(saved))
 }

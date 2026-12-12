@@ -376,6 +376,7 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		_ = aud.LogSystem("requests_db_failed", err.Error())
 	}
 	sup.SetRestartPolicy(h.RestartPolicy)
+	sup.SetMemLimit(h.CaddyMemLimit)
 	sup.SetPreStart(h.EnsureCaddyfile)
 	sup.SetConfigSource(h.AppliedConfig)
 	h.ApplyBinarySelection()

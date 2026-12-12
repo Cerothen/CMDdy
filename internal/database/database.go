@@ -487,6 +487,7 @@ func (db *DB) migrate() error {
 		{"restart_delay_seconds", "INTEGER NOT NULL DEFAULT 5"},
 		{"caddy_binary", "TEXT NOT NULL DEFAULT ''"},
 		{"caddy_log_file", "INTEGER NOT NULL DEFAULT 0"},
+		{"caddy_mem_limit", "TEXT NOT NULL DEFAULT ''"},
 		{"fail2ban_file", "TEXT NOT NULL DEFAULT ''"},
 		{"crowdsec_api_url", "TEXT NOT NULL DEFAULT ''"},
 		{"crowdsec_api_key", "TEXT NOT NULL DEFAULT ''"},
@@ -1694,10 +1695,10 @@ func (db *DB) GetGlobalSettings() (*models.GlobalSettings, error) {
 	err := db.conn.QueryRow(
 		`SELECT id, global_force_https, unknown_host_action, unknown_host_redirect_url, unknown_host_html, geoip_db_path, geoip_mode, geoip_countries,
 			fail2ban_file, crowdsec_api_url, crowdsec_api_key, crowdsec_ticker_interval, storage_dir, threat_settings,
-			auto_start_caddy, auto_restart_caddy, restart_max_attempts, restart_delay_seconds, caddy_binary, pending_reload, http_port, https_port, trusted_proxies, caddy_log_file FROM global_settings WHERE id = 1`,
+			auto_start_caddy, auto_restart_caddy, restart_max_attempts, restart_delay_seconds, caddy_binary, pending_reload, http_port, https_port, trusted_proxies, caddy_log_file, caddy_mem_limit FROM global_settings WHERE id = 1`,
 	).Scan(&gs.ID, &gs.GlobalForceHTTPS, &gs.UnknownHostAction, &gs.UnknownHostRedirectURL, &gs.UnknownHostHTML, &gs.GeoIPDBPath, &gs.GeoIPMode, &gs.GeoIPCountries,
 		&gs.Fail2BanFile, &gs.CrowdSecAPIURL, &gs.CrowdSecAPIKey, &gs.CrowdSecTickerInterval, &gs.StorageDir, &threatJSON,
-		&gs.AutoStartCaddy, &gs.AutoRestartCaddy, &gs.RestartMaxAttempts, &gs.RestartDelaySeconds, &gs.CaddyBinary, &gs.PendingReload, &gs.HTTPPort, &gs.HTTPSPort, &gs.TrustedProxies, &gs.CaddyLogFile)
+		&gs.AutoStartCaddy, &gs.AutoRestartCaddy, &gs.RestartMaxAttempts, &gs.RestartDelaySeconds, &gs.CaddyBinary, &gs.PendingReload, &gs.HTTPPort, &gs.HTTPSPort, &gs.TrustedProxies, &gs.CaddyLogFile, &gs.CaddyMemLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -1745,8 +1746,8 @@ func (db *DB) SaveGlobalSettings(gs *models.GlobalSettings) error {
 // the generated Caddyfile, so nothing is marked pending.
 func (db *DB) SaveSupervisorSettings(gs *models.GlobalSettings) error {
 	_, err := db.conn.Exec(
-		`UPDATE global_settings SET auto_start_caddy=?, auto_restart_caddy=?, restart_max_attempts=?, restart_delay_seconds=?, caddy_log_file=? WHERE id=1`,
-		gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyLogFile,
+		`UPDATE global_settings SET auto_start_caddy=?, auto_restart_caddy=?, restart_max_attempts=?, restart_delay_seconds=?, caddy_log_file=?, caddy_mem_limit=? WHERE id=1`,
+		gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyLogFile, gs.CaddyMemLimit,
 	)
 	return err
 }
