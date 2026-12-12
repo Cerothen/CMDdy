@@ -6,6 +6,18 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.12.0643] - 2026-12-12
+
+### Added
+- Notifications: **High CPU**, **High Memory** and **Storage Nearly Full** events for the server CMDdy runs on. CPU and memory must stay above the channel's threshold (90% by default) for **High Use Lasting** (5 minutes); a disk warns at 90% full. A second message follows when use is back to normal. Thresholds are per channel and can be bulk edited.
+- Proxy Settings > Caddy: **Memory Limit** sets Caddy's `GOMEMLIMIT` as a size (`512MB`) or a percentage of the system's memory (`50%`, turned into whole MB). Blank means no limit; it applies the next time Caddy starts.
+
+### Changed
+- Review before Apply: the changed-host chips at the top jump to that host's part of the Caddyfile diff.
+- Switching to a Caddy binary that lacks plugins your settings use now names the missing plugins and asks to confirm. Once confirmed, those features are left out of the generated Caddyfile (the settings are kept) instead of the switch failing.
+- Dashboard > Backend Health: the Health Settings link is replaced by a gear that sets the maximum rows (5 by default), the sort column and order (longest down time in 24 hours first by default) and whether only down backends are shown.
+- The Caddy process badge was removed from the title bar.
+
 ### Fixed
 - Unticking X-Forwarded-For, X-Forwarded-Proto or X-Forwarded-Host on a host or route now removes that header (`header_up -X-Forwarded-…`) instead of leaving Caddy's automatic one in place. Hosts or routes saved with these switches off will stop sending them on the next Apply.
 
