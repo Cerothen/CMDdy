@@ -60,6 +60,10 @@ In the host editor, **Certificates & TLS > Client Certificate**:
 A new certificate for a user who is already allowed works without applying anything. Changing a host's Allowed
 Clients, or a group's members, needs an Apply. Layer 4 hosts can't require client certificates.
 
+Sites & Routes shows a **Client Cert** badge on these hosts. It turns red (**Blocked: needs
+caddy-revocation-validator**) when the Caddy build in use lacks the plugin, since the host then refuses every
+request, and reads **Client Cert Off** while the feature is turned off (the host doesn't ask for a certificate).
+
 ## How It Works
 
 CMDdy writes `ca.pem` and `ca.crl` to `<data>/client-ca/`. Each host that requires a certificate gets, in its
