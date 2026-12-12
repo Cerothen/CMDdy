@@ -27,7 +27,7 @@ test('client certificates: enable, create the CA, issue, revoke and pick allowed
   await page.locator('#cc-issue').click();
   await page.selectOption('#cci-user', { index: 1 });
   await page.fill('#cci-cn', 'ui-test-cert');
-  await page.locator('#cci-form button[type="submit"]').click();
+  await page.locator('.modal-card button[type="submit"]', { hasText: 'Issue certificate' }).click();
   await expect(page.locator('#cci-p12')).toBeVisible();
   await expect(page.locator('#cci-pw-out')).toHaveAttribute('type', 'password');
   await page.locator('#cci-close').click();

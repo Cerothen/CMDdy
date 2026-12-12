@@ -12172,6 +12172,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const name = (r.cert && r.cert.common_name) || 'client';
         const res = ov.$('#cci-result');
         ov.$('#cci-form').classList.add('hidden');
+        const bar = ov.el.querySelector('.modal-footer-fixed');
+        if (bar) bar.classList.add('hidden');
         res.classList.remove('hidden');
         res.innerHTML = `<p>Issued <strong>${esc(name)}</strong>. ${r.p12_base64 ? 'Download the key now: CMDdy doesn\'t keep it.' : 'Install it on the device that made the request.'}</p>
           ${r.p12_password ? `<div class="form-group"><label for="cci-pw-out">PKCS#12 Password</label><input type="password" id="cci-pw-out" readonly data-copyable value="${esc(r.p12_password)}"></div>` : ''}

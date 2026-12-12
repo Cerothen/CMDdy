@@ -65,7 +65,7 @@ func TestIssueWithNewKey(t *testing.T) {
 	if c.SerialNumber.String() != s.Serial.String() || s.Fingerprint != Fingerprint(c.Raw) {
 		t.Fatal("serial or fingerprint mismatch")
 	}
-	if d := c.NotAfter.Sub(time.Now()); d < 29*24*time.Hour || d > 31*24*time.Hour {
+	if d := time.Until(c.NotAfter); d < 29*24*time.Hour || d > 31*24*time.Hour {
 		t.Fatalf("lifetime %v", d)
 	}
 }
