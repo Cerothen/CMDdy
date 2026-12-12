@@ -255,9 +255,9 @@ Active health checks come from `health` (§4.6); passive health from `fail_durat
 | `host` | bool | true | `header_up Host <host_value>` |
 | `host_value` | string | `"{host}"` | Single token. Empty → `{upstream_hostport}`. Use `{host}` to pass the client's Host, `{upstream_hostport}` for the backend's own. |
 | `x_real_ip` | bool | true | `X-Real-IP {remote_host}` |
-| `x_forwarded_for` | bool | true | Nothing: Caddy always sends `X-Forwarded-For` itself. |
-| `x_forwarded_proto` | bool | true | Nothing: Caddy always sends `X-Forwarded-Proto` itself. |
-| `x_forwarded_host` | bool | true | Nothing: Caddy always sends `X-Forwarded-Host` itself. |
+| `x_forwarded_for` | bool | true | `true`: nothing (Caddy sends `X-Forwarded-For` itself). `false`: `header_up -X-Forwarded-For`. |
+| `x_forwarded_proto` | bool | true | `true`: nothing (Caddy sends `X-Forwarded-Proto` itself). `false`: `header_up -X-Forwarded-Proto`. |
+| `x_forwarded_host` | bool | true | `true`: nothing (Caddy sends `X-Forwarded-Host` itself). `false`: `header_up -X-Forwarded-Host`. |
 | `x_forwarded_port` | bool | true | `X-Forwarded-Port {server_port}` |
 | `x_forwarded_prefix` | bool | true | `X-Forwarded-Prefix <strip or prepend prefix>` (only when a prefix exists) |
 | `forwarded` | bool | true | RFC 7239 `Forwarded` header |

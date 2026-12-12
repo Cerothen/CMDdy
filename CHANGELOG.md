@@ -6,6 +6,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Fixed
+- Unticking X-Forwarded-For, X-Forwarded-Proto or X-Forwarded-Host on a host or route now removes that header (`header_up -X-Forwarded-…`) instead of leaving Caddy's automatic one in place. Hosts or routes saved with these switches off will stop sending them on the next Apply.
+
 ## [2026.12.12.0256] - 2026-12-12
 
 ### Added

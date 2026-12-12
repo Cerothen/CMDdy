@@ -2275,9 +2275,18 @@ func (g *Generator) writeReverseProxyFull(buf *strings.Builder, scheme, host, po
 	if ph.XRealIP {
 		lines = append(lines, "header_up X-Real-IP {remote_host}")
 	}
-	// X-Forwarded-For, -Proto and -Host are sent by Caddy itself (from the client, or
-	// passed on from trusted proxies), so their switches need no header_up line; Caddy
-	// warns that one is unnecessary.
+	// Caddy sends X-Forwarded-For, -Proto and -Host itself (passing on the incoming values
+	// only from trusted_proxies), so a ticked switch needs no line and an unticked one
+	// removes the header. The removal runs after Caddy adds them, whatever trusted_proxies
+	// says; trusted_proxies still decides the client IP Caddy uses for matchers and logs.
+	for _, f := range []struct {
+		on   bool
+		name string
+	}{{ph.XForwardedFor, "X-Forwarded-For"}, {ph.XForwardedProto, "X-Forwarded-Proto"}, {ph.XForwardedHost, "X-Forwarded-Host"}} {
+		if !f.on {
+			lines = append(lines, "header_up -"+f.name)
+		}
+	}
 	if ph.XForwardedPort {
 		lines = append(lines, "header_up X-Forwarded-Port {server_port}")
 	}

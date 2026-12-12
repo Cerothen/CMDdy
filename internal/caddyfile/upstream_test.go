@@ -44,3 +44,19 @@ func TestReverseProxySchemePortClash(t *testing.T) {
 		}
 	}
 }
+
+// Unticked X-Forwarded-For/-Proto/-Host switches remove the headers Caddy adds itself.
+func TestReverseProxyRemovesUncheckedForwardedHeaders(t *testing.T) {
+	g := &Generator{}
+	var b strings.Builder
+	g.writeReverseProxyFull(&b, "http", "10.0.0.5", "8080", false, models.ProxyHeaders{XForwardedProto: true}, "", "", "", nil, nil)
+	out := b.String()
+	for _, w := range []string{"reverse_proxy http://10.0.0.5:8080 {", "\theader_up -X-Forwarded-For\n", "\theader_up -X-Forwarded-Host\n"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("missing %q in\n%s", w, out)
+		}
+	}
+	if strings.Contains(out, "X-Forwarded-Proto") {
+		t.Errorf("ticked X-Forwarded-Proto must not be written:\n%s", out)
+	}
+}
