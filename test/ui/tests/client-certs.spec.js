@@ -49,6 +49,16 @@ test('client certificates: enable, create the CA, issue, revoke and pick allowed
   await page.locator('#h-cc-allow-picker .cp-toggle').click();
   await page.locator('.modal-card button[type="submit"]', { hasText: 'Save host' }).click();
   await expect.poll(async () => ((await api(page, 'GET', `/api/hosts/${host.data.id}`)).data.client_auth || {}).mode).toBe('picked');
+  // Sites & Routes flags the host, and warns when the Caddy build can't check certificates.
+  await page.goto('/#/sites');
+  await expect(page.locator(`.site-card[data-id="${host.data.id}"] .cc-badge`)).toHaveText('Client Cert');
+  await page.route('**/api/plugins/capabilities', async (route) => {
+    const res = await route.fetch();
+    route.fulfill({ response: res, json: { ...(await res.json()), client_revocation: false } });
+  });
+  await page.reload();
+  await expect(page.locator(`.site-card[data-id="${host.data.id}"] .cc-badge`)).toContainText('Blocked: needs');
+  await page.unroute('**/api/plugins/capabilities');
   await api(page, 'DELETE', `/api/hosts/${host.data.id}`);
 
   // Revoke it.

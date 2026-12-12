@@ -533,6 +533,7 @@ func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"remote_host":       caps.RemoteHost,
 		"waf":               caps.WAF,
 		"client_revocation": caps.ClientRevocation,
+		"client_certs_on":   h.clientCertsOn(),
 		"caddy_bin":         h.plugins.CaddyBin(),
 		"caddy_available":   h.CaddyAvailable(),
 		"l4_matchers":       l4MatcherList(),

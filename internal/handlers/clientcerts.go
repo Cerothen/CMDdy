@@ -649,3 +649,9 @@ func (h *Handler) importClientAuth(a *models.HostClientAuth) *models.HostClientA
 	}
 	return out
 }
+
+// clientCertsOn reports whether client certificates are turned on.
+func (h *Handler) clientCertsOn() bool {
+	s, err := h.db.GetClientCertSettings()
+	return err == nil && s.Enabled
+}

@@ -2389,6 +2389,8 @@
         ratelimit: Boolean(caps.ratelimit),
         remote_host: Boolean(caps.remote_host),
         waf: Boolean(caps.waf),
+        client_revocation: Boolean(caps.client_revocation),
+        client_certs_on: Boolean(caps.client_certs_on),
         l4_matchers: caps.l4_matchers || [],
         plugin_hints: caps.plugin_hints || {},
         dns_providers: caps.dns_providers,
@@ -4183,6 +4185,16 @@
     return st.state === 'up' ? 'up' : 'checking';
   }
 
+  // A host that requires client certificates: refused entirely while the Caddy build lacks
+  // the revocation plugin, and open to everyone while the feature is turned off.
+  function clientCertBadge(h) {
+    const a = h.client_auth;
+    if (!a || !a.mode || h.type === 'l4' || !state.caps) return '';
+    if (!state.caps.client_certs_on) return '<span class="badge badge-warning cc-badge" title="Client certificates are turned off (Certificates &amp; TLS > Client Certificates), so this host doesn\'t ask for one">Client Cert Off</span>';
+    if (!state.caps.client_revocation) return `<span class="badge badge-danger cc-badge" title="${esc(`The Caddy executable in use lacks ${pluginName('client_revocation')}, so this host refuses every request. Build Caddy with it in the Build Center.`)}">Blocked: needs ${esc(pluginShort('client_revocation'))}</span>`;
+    return `<span class="badge badge-info cc-badge" title="${a.mode === 'picked' ? 'Only the allowed users, groups and certificates' : 'Any valid certificate from the CMDdy client CA'}">Client Cert</span>`;
+  }
+
   function hostBadges(h, opts = {}) {
     if (opts.badges === false) return opts.type === false ? '' : `<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`;
     const b = [];
@@ -4192,6 +4204,7 @@
     if (opts.type !== false) b.push(`<span class="badge badge-muted">${esc(TYPE_LABELS[h.type] || h.type)}</span>`);
     if (h.type === 'l4' && h.enabled && state.caps && !state.caps.l4) b.push(`<span class="badge badge-danger l4-cant-start" title="The Caddy executable in use lacks ${esc(pluginShort('l4'))}, so this host is left out of the Caddyfile. Build Caddy with it in the Build Center.">Can't start: needs ${esc(pluginShort('l4'))}</span>`);
     tagsOf(h.security_tag).forEach((t) => b.push(`<span class="badge badge-tag" title="Security tag">#${esc(t)}</span>`));
+    b.push(clientCertBadge(h));
     if (h.type !== 'l4') {
       if (h.tls_mode === 'internal') b.push('<span class="badge badge-warning">TLS internal</span>');
       if (h.tls_mode === 'custom') b.push('<span class="badge badge-muted">Custom cert</span>');
@@ -12058,6 +12071,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       try {
         await API.put('/api/client-certs/settings', { enabled: main.querySelector('#cc-enabled').checked, days: Number(main.querySelector('#cc-days').value) });
         Toast.show('Client certificate settings saved. Apply the configuration to update Caddy.', 'success');
+        await loadCapabilities();
         reload();
       } catch (err) { Toast.show(err.message, 'error', 9000); }
     };
