@@ -14,6 +14,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 - New hosts start with **Skip upstream TLS verification** on (it only affects `https` upstreams). Existing hosts and routes are unchanged.
 - Setup guide: getting traffic in now comes before certificates; choosing local or direct while the tunnel is on offers to turn it off; going local keeps the ACME email; Proper Case labels.
 
+### Fixed
+- fail2ban: the ban engine no longer counts failures or bans IPs while the running Caddy lacks caddy-fail2ban, manual bans are refused with a pointer to the Build Center, and Threat Blocking shows bans as **Not enforced** instead of listing protected hosts. It resumes once Caddy has the plugin.
+
 ## [2026.12.12.0643] - 2026-12-12
 
 ### Added
