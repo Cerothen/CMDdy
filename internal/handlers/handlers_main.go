@@ -1401,6 +1401,9 @@ func (h *Handler) normalizeEndpoints(host *models.Host) error {
 func (h *Handler) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 	host := models.Host{Enabled: true, Port80: true, Port443: true, DestScheme: "http", TLSMode: "global",
 		ProxyHeaders: DefaultProxyHeaders()}
+	// New hosts skip upstream certificate checks unless the request says otherwise:
+	// self-signed upstream certificates are the common case on a LAN.
+	host.ProxyHeaders.TLSInsecureSkipVerify = true
 	if err := decodeJSON(r, &host); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return

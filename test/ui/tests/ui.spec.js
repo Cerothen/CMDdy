@@ -150,6 +150,8 @@ test('create a host through the UI', async ({ page }) => {
   await page.goto('/#/sites');
   await page.click('#btn-add-site');
   await page.fill('#h-name', 'UI Test Host');
+  // New reverse proxy hosts start with upstream TLS verification skipped.
+  expect(await page.locator('#h-ph-tls_insecure_skip_verify').isChecked()).toBe(true);
   await page.fill('#h-hostnames', 'ui-test.example.com');
   if (await page.locator('#h-upstreams .ep-host').count() === 0) await page.click('#h-up-add');
   await page.locator('#h-upstreams .ep-host').first().fill('127.0.0.1');

@@ -5163,7 +5163,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const h = fresh ? { ...host, ...fresh } : (host ? { ...host } : {
       name: '', hostnames: '', type: 'reverse_proxy', enabled: true, port_80: true, port_443: true, custom_ports: '',
       dest_scheme: 'http', dest_host: '', dest_port: '', strip_prefix: '', prepend_prefix: '', websocket: false,
-      proxy_headers: { ...DEFAULT_PROXY_HEADERS }, root_dir: '', browse_enabled: false, custom_config: '', tls_mode: 'global',
+      proxy_headers: { ...DEFAULT_PROXY_HEADERS, tls_insecure_skip_verify: true }, root_dir: '', browse_enabled: false, custom_config: '', tls_mode: 'global',
       tls_protocols: '', tls_on_demand: '', force_https: true, hsts_enabled: false, forward_auth_id: null, auth_bypass_paths: '',
       basic_auth_group_id: null, lan_only: false, ip_match_type: '', ip_match_not: false, ip_match_values: '',
       geoip_mode: '', geoip_countries: '', color: '', notes: '', security_tag: '', l4_protocol: 'tcp', l4_matcher: 'any',

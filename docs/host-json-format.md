@@ -263,7 +263,7 @@ Active health checks come from `health` (§4.6); passive health from `fail_durat
 | `forwarded` | bool | true | RFC 7239 `Forwarded` header |
 | `custom` | string | `""` | Extra request headers, one `Header-Name value` per line → `header_up`. |
 | `custom_down` | string | `""` | Response headers, one `Header-Name value` per line → `header_down` (prefix the name with `-` to remove one, Caddy syntax). |
-| `tls_insecure_skip_verify` | bool | false | Don't verify the upstream's certificate (only with `https` upstreams). |
+| `tls_insecure_skip_verify` | bool | true (hosts), false (routes) | Don't verify the upstream's certificate (only with `https` upstreams). New hosts made in the editor, or with `POST /api/hosts` without this field, start with it on. |
 | `stream_close_delay` | string | `""` | Go duration; keeps WebSockets open this long after a reload. |
 
 The import does **not** apply the UI defaults: copy the "UI default" column when you want the normal behaviour.
