@@ -58,3 +58,33 @@ func TestExtendBan(t *testing.T) {
 		t.Fatalf("extend without ban: %d %+v", code, b)
 	}
 }
+
+func TestBansRefusedWithoutFail2BanPlugin(t *testing.T) {
+	h, mux := routeTestServer(t)
+	ck := login(t, mux, "superadmin", "secret123")
+	h.threat.SetSupported(func() (bool, bool) { return false, true })
+	h.threat.Refresh()
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, wafReq(http.MethodPost, "/api/threat/bans", `{"ip":"203.0.113.9","duration":3600}`, ck))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("ban without plugin: %d %s", rec.Code, rec.Body.String())
+	}
+	if list, _ := h.db.ActiveBans(); len(list) != 0 {
+		t.Fatalf("ban stored without plugin: %+v", list)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, wafReq(http.MethodGet, "/api/threat/summary", "", ck))
+	var sum struct {
+		Fail2Ban struct {
+			PluginMissing bool `json:"plugin_missing"`
+			EngineEnabled bool `json:"engine_enabled"`
+		} `json:"fail2ban"`
+		HostsFail2Ban int `json:"hosts_fail2ban"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &sum); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("summary: %d %v", rec.Code, err)
+	}
+	if !sum.Fail2Ban.PluginMissing || sum.Fail2Ban.EngineEnabled || sum.HostsFail2Ban != 0 {
+		t.Fatalf("summary = %+v", sum)
+	}
+}

@@ -151,6 +151,13 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		}
 		return f, true
 	})
+	h.threat.SetSupported(func() (bool, bool) {
+		mods, err := plug.ListModules()
+		if err != nil || len(mods) == 0 {
+			return false, false
+		}
+		return plugins.DetectCapabilitiesFromModules(mods).Fail2Ban, true
+	})
 	return h
 }
 
