@@ -55,6 +55,9 @@ func main() {
 	if tunnel.AskPass() {
 		return
 	}
+	if code, ok := runSubcommand(os.Args[1:], os.Stdout, os.Stderr); ok {
+		os.Exit(code)
+	}
 	configFlag := flag.String("config", "", "Path to config.yaml")
 	dataDirFlag := flag.String("datadir", "", "Path to data directory (defaults to ./data next to executable)")
 	listenFlag := flag.String("listen", "", "HTTP listen address override (e.g. :8443)")
@@ -70,6 +73,11 @@ func main() {
 	updateToFlag := flag.String("update-to", "", "With --update: install this release tag instead of the newest")
 	prereleaseFlag := flag.Bool("prerelease", false, "With --update: include pre-releases")
 	applyRequestFlag := flag.Bool("apply-update-request", false, "Install the update the web UI requested through the update helper's spool folder, as root (run by the package's cmddy-update service or cron job), then exit")
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage of %s:\n", os.Args[0])
+		flag.PrintDefaults()
+		fmt.Fprint(flag.CommandLine.Output(), "\n"+cliUsage)
+	}
 	flag.Parse()
 
 	if *versionFlag {
