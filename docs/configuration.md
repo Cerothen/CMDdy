@@ -96,7 +96,7 @@ copy.
 | `geoip/` | Downloaded country databases. |
 | `fail2ban/`, `security/`, `*.basicauth` | Ban files, caddy-security data, basic auth files. |
 | `health/`, `maintenance/`, `status/` | Down pages, maintenance pages, public status page. |
-| `tunnel/` | SSH key (if pasted), known hosts. Readable only by CMDdy. |
+| `tunnel/` | SSH key (if pasted, or `id_tunnel_ed25519` made by **Set up key login**), known hosts. Readable only by CMDdy. |
 | `ui-tls/` | The web interface's local CA and certificate (`ca.crt` is the one to trust). |
 
 Back this folder up. It contains private keys, password hashes and API secrets.

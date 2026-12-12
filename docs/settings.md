@@ -106,7 +106,10 @@ For servers without a public IP. CMDdy signs in to a server that has one and ask
 
 - **Built-in SSH client** (default) passes each visitor's real IP to Caddy with the PROXY protocol, so IP rules,
   GeoIP, bans, rate limits and logs see the real visitor. The system OpenSSH or PuTTY plink can be used instead.
-- **Key or password** sign-in; the server's host key is remembered on first connect.
+- **Key or password** sign-in; the server's host key is remembered on first connect. While the tunnel is
+  connected with a password, **Set up key login** creates an Ed25519 key in `tunnel/`, adds it to that login's
+  `~/.ssh/authorized_keys` on the server (needs a POSIX shell there), checks that the server accepts it, then
+  switches the tunnel to key login and deletes the stored password.
 - **Server check:** on connect, CMDdy checks over SSH that each forwarded port listens on the public address and
   explains how to fix it if not.
 - **Health check through the tunnel:** a round-trip echo and a check that Caddy answers. With the built-in
