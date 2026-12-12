@@ -11274,9 +11274,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function threatTilesHtml(sum) {
     const f = sum.fail2ban || {};
     const cs = sum.crowdsec || {};
+    // Without caddy-fail2ban nothing is enforced: say so instead of counting protected hosts.
+    const f2bSub = f.plugin_missing ? `Not enforced: ${needsBadge('fail2ban', false)}`
+      : `${f.permanent_bans ? `${formatNum(f.permanent_bans)} permanent · ` : ''}${formatNum(sum.hosts_fail2ban || 0)} host(s) protected`;
     return `
       <div class="stat-card"><div class="stat-label">Active bans</div><div class="stat-value">${formatNum(f.active_bans || 0)}</div>
-        <div class="stat-sub">${f.permanent_bans ? `${formatNum(f.permanent_bans)} permanent · ` : ''}${formatNum(sum.hosts_fail2ban || 0)} host(s) protected</div></div>
+        <div class="stat-sub">${f2bSub}</div></div>
       <div class="stat-card"><div class="stat-label">Bans in the last 24h</div><div class="stat-value">${formatNum(f.bans_last_24h || 0)}</div>
         <div class="stat-sub">${formatNum(f.failures_total || 0)} failed requests counted</div></div>
       <div class="stat-card"><div class="stat-label">Requests from banned IPs</div><div class="stat-value">${formatNum(f.blocked_total || 0)}</div>
