@@ -1349,6 +1349,8 @@ func (g *Generator) accessPre(host, acc *models.Host, route *models.Route, hl, a
 	if route != nil && route.OwnWAF() {
 		wr, where = route, where+" > route "+route.PathMatcher
 	}
+	// The host's client certificate comes first: it is checked in the TLS handshake.
+	section(hl+" > Certificates & TLS tab > Client certificate (Certificates > Client CA)", func() { g.writeClientCert(&pre, host, ri) })
 	for _, c := range g.CheckOrder(acc) {
 		switch c {
 		case CheckFail2Ban:
@@ -1831,6 +1833,7 @@ func (g *Generator) writeTLSDirective(buf *strings.Builder, host *models.Host, i
 		// Obtain the certificate during the first handshake (approved by on_demand_tls ask).
 		sub = append(sub, "on_demand")
 	}
+	sub = append(sub, g.clientAuthTLSLines(host)...)
 	if head == "" && len(sub) == 0 {
 		return
 	}
