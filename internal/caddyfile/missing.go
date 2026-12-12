@@ -116,7 +116,8 @@ func FeaturesFromModules(modules []string) Features {
 	}
 	in := func(feature string) bool { return has[strings.ToLower(PluginModules[feature])] }
 	f := Features{Security: in("security"), RateLimit: in("ratelimit"), RemoteHost: in("remote_host"), Fail2Ban: in("fail2ban"),
-		CrowdSec: in("crowdsec"), CrowdSecL4: in("crowdsec_l4"), GeoIP: in("geoip"), L4: in("l4"), WAF: in("waf"), DNS: map[string]bool{}}
+		CrowdSec: in("crowdsec"), CrowdSecL4: in("crowdsec_l4"), GeoIP: in("geoip"), L4: in("l4"), WAF: in("waf"),
+		ClientRevocation: in("client_revocation"), DNS: map[string]bool{}}
 	for _, p := range models.DNSProviders {
 		if has[strings.ToLower(models.DNSProviderModule(p.ID))] {
 			f.DNS[strings.ToLower(p.ID)] = true
