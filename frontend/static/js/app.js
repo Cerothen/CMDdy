@@ -2097,6 +2097,7 @@
         <p>${st.enabled ? '<span class="badge badge-accent">On</span> Signing in needs a code from your authenticator app.' : 'Off. Signing in needs only your password.'}</p>
         <div class="form-actions"><button type="button" class="btn btn-secondary" id="acc-2fa">${st.enabled ? 'Manage' : 'Set up'} two-factor sign-in</button></div></div>
       <div id="passkeys-card"></div>
+      <div id="my-cc-card"></div>
       <div class="card"><div class="card-header"><h3>Theme</h3></div>
         <p class="muted small">Saved to your account, so it follows you to every browser.</p>
         <div class="form-group" style="max-width:20rem">${themeSelectHtml('acc-theme')}</div></div>
@@ -2107,6 +2108,24 @@
     bindThemeSelect('acc-theme');
     pane.querySelector('#acc-2fa').onclick = () => openTwoFactor();
     loadPasskeysCard(pane.querySelector('#passkeys-card'));
+    loadMyClientCerts(pane.querySelector('#my-cc-card'));
+  }
+
+  // My account: the client certificates issued to me (hidden when there are none).
+  async function loadMyClientCerts(el) {
+    const list = await API.get('/api/me/client-certs').catch(() => []);
+    if (!list.length) return;
+    el.innerHTML = `<div class="card"><div class="card-header"><h3>Client Certificates</h3></div>
+      <p class="muted small">Certificates an admin issued to you. Ask them for a new one when a certificate expires or its key is lost.</p>
+      <div class="table-wrap"><table><thead><tr><th>Certificate</th><th>Status</th><th>Expires</th><th></th></tr></thead><tbody>${list.map((c) => {
+        const [cls, label] = CLIENT_CERT_STATUS[c.status] || ['badge-muted', c.status];
+        return `<tr><td>${esc(c.common_name)}<div class="muted small mono">${esc(c.serial)}</div></td><td><span class="badge ${cls}">${esc(label)}</span></td>
+          <td class="nowrap">${timeHtml(c.not_after, formatTime(c.not_after))}</td>
+          <td><button type="button" class="btn btn-secondary btn-sm my-cc-dl" data-id="${c.id}">Download</button></td></tr>`;
+      }).join('')}</tbody></table></div></div>`;
+    el.querySelectorAll('.my-cc-dl').forEach((b) => {
+      b.onclick = async () => { try { await API.download(`/api/client-certs/${b.dataset.id}/pem`, `client-cert-${b.dataset.id}.pem`); } catch (err) { Toast.show(err.message, 'error'); } };
+    });
   }
 
   async function loadTokensPane(pane) {
@@ -2662,6 +2681,7 @@
       { k: 'wildcards', l: 'Wildcards', help: 'docs/certificates-tls.md#wildcards', feat: 'certs', src: [{ page: 'certs', cards: ['certs-wild-banners', 'certs-wild-card'] }] },
       { k: 'storage', l: 'Storage', help: 'docs/certificates-tls.md', feat: 'certs', src: [{ page: 'certs', cards: ['certs-storage-card'] }] },
       { k: 'localca', l: 'Local CA', help: 'docs/certificates-tls.md#local-ca', feat: 'certs', src: [{ page: 'certs', cards: ['certs-ca-card'] }] },
+      { k: 'clientca', l: 'Client Certificates', help: 'docs/client-certificates.md', feat: 'certs', admin: true, plugin: 'client_revocation', src: [{ page: 'clientca' }] },
     ],
     threats: [
       { k: 'overview', l: 'Overview', help: 'docs/threat-blocking.md', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-test-card', 'thr-watch-card', 'thr-f2b-card'] }] },
@@ -2727,7 +2747,7 @@
     apply();
     new window.MutationObserver(apply).observe(box, { childList: true });
   }
-  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats(), updates: () => renderUpdates(), localdns: () => renderLocalDNS(), ddns: () => renderDDNS() };
+  const PAGE_RENDERERS = { certs: () => renderCerts(), tls: () => renderTLS(), threats: () => renderThreats(), updates: () => renderUpdates(), clientca: () => renderClientCerts(), localdns: () => renderLocalDNS(), ddns: () => renderDDNS() };
   function renderCategory(cat) {
     const main = document.getElementById('main-content');
     const tabs = categoryTabs(cat);
@@ -5202,6 +5222,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       API.get('/api/requests/settings').catch(() => ({ settings: {} })),
     ]);
     const customCerts = await API.get('/api/custom-certs').catch(() => []);
+    const ccOpts = await API.get('/api/hosts/client-cert-options').catch(() => ({ enabled: false }));
     const secPolicies = ((secData && secData.config) || {}).policies || [];
     const editable = isNew ? canEditAnyHost() : Boolean(host.can_edit);
     // A tag permission can limit editing to some sections of the host (empty means all).
@@ -5390,6 +5411,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </div>
           <p class="muted small tls-off-note">TLS is off, so HTTPS redirect and HSTS are not available.</p>
           </fieldset>
+          ${clientCertFieldset(ccOpts, h)}
         </div>
 
         <!-- ACCESS -->
@@ -5666,6 +5688,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       ov.$$('.tls-off-note').forEach((el) => el.classList.toggle('hidden', m !== 'off'));
     };
     $('#h-tls-mode').onchange = syncTLS;
+    bindClientCertFieldset(ov.el);
     $('#h-tls-custom').onchange = () => {
       const o = $('#h-tls-custom').selectedOptions[0];
       $('#h-tls-cert').value = (o && o.dataset.cert) || '';
@@ -5838,6 +5861,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         root_dir: v('#h-root-dir'), browse_enabled: c('#h-browse'),
         tls_mode: v('#h-tls-mode'), tls_protocols: v('#h-tls-protocols'), tls_on_demand: v('#h-tls-ondemand'), tls_cert_file: v('#h-tls-cert'), tls_key_file: v('#h-tls-key'),
         force_https: (state.lastStatus || {}).global_force_https ? Boolean(h.force_https) : c('#h-force-https'), hsts_enabled: c('#h-hsts'),
+        ...readClientCertFieldset(ov.el),
         access_list_id: type === 'l4' ? null : idOrNull(v('#h-acl')), security_policy_id: null,
         rate_limit: { mode: v('#h-rl-mode'), zones: [] },
         waf: readWAF(ov.el, 'h'),
@@ -11935,6 +11959,260 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (ms < 0) return `expired ${Math.max(1, Math.round(-ms / 86400000))} day(s) ago`;
     if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'} left${c.internal ? ' (short-lived, renewed automatically)' : ''}`;
     return `${Math.floor(ms / 86400000)} days left`;
+  }
+
+  // ---------- Certificates & TLS > Client Certificates (admin) ----------
+  const CLIENT_CERT_STATUS = {
+    valid: ['badge-accent', 'Valid'], revoked: ['badge-danger', 'Revoked'], expired: ['badge-muted', 'Expired'], untrusted: ['badge-warning', 'Old CA'],
+  };
+  function saveBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  async function renderClientCerts() {
+    const main = pageRoot('clientca');
+    main.innerHTML = skeletonHtml('card', 3);
+    let d;
+    let list = [];
+    try {
+      d = await API.get('/api/client-certs/settings');
+      list = await API.get('/api/client-certs');
+    } catch (e) {
+      main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
+      return;
+    }
+    const s = d.settings || {};
+    const ca = d.ca;
+    const users = await API.get('/api/users').catch(() => []);
+    main.innerHTML = `
+      <div class="card" id="cc-settings-card">
+        <div class="card-header"><div><h3>Client Certificates</h3>
+          <p class="muted">CMDdy runs its own certificate authority and issues certificates that browsers and devices present to reach hosts that require them (host editor &rarr; Certificates &amp; TLS). While this is off, nothing of it reaches the Caddyfile.</p></div></div>
+        <form id="cc-settings-form" class="form-row">
+          <div class="form-group"><label class="toggle-label"><input type="checkbox" id="cc-enabled" ${checked(s.enabled)} ${d.plugin || s.enabled ? '' : 'disabled'}> Enable Client Certificates</label>
+            ${d.plugin ? '' : `<p class="muted small">Needs <span class="mono">${esc(d.plugin_module || '')}</span> in your Caddy build (Build Center).</p>`}</div>
+          <div class="form-group"><label for="cc-days">Default Lifetime (Days)${infoHtml('How long new certificates are valid unless you choose otherwise when issuing one (1 to 3650).')}</label>
+            <input type="number" id="cc-days" min="1" max="3650" step="1" required value="${Number(s.days) || 365}"></div>
+          <div><button type="submit" class="btn btn-primary">Save</button></div>
+        </form>
+      </div>
+      ${s.enabled ? `<div class="card" id="cc-ca-card">
+        <div class="card-header"><div><h3>Client CA</h3>
+          <p class="muted">${ca ? 'Hosts that require client certificates trust only this CA.' : 'Create the CA before issuing certificates.'}</p></div>
+          <div class="btn-row">${ca ? '<button type="button" class="btn btn-secondary btn-sm" id="cc-ca-dl">Download CA</button>' : ''}
+            <button type="button" class="btn ${ca ? 'btn-warning' : 'btn-primary'} btn-sm" id="cc-ca-new">${ca ? 'Replace CA' : 'Create CA'}</button></div>
+        </div>
+        ${ca ? `<div class="kv-grid kv-wide">
+          <span>Name</span><span>${esc(ca.name)}</span>
+          <span>Fingerprint</span><span><span class="mono small">${esc(ca.fingerprint)}</span> ${copyHtml(ca.fingerprint)}</span>
+          <span>Valid Until</span><span>${timeHtml(ca.not_after)}</span>
+        </div>` : ''}
+      </div>
+      <div class="card" id="cc-list-card">
+        <div class="card-header"><div><h3>Issued Certificates</h3>
+          <p class="muted">Private keys are shown once, when a certificate is issued, and never stored. Revoked certificates stay listed until they expire.</p></div>
+          ${ca ? '<button type="button" class="btn btn-primary btn-sm" id="cc-issue">+ Issue certificate</button>' : ''}
+        </div>
+        ${list.length ? `<div class="bulk-bar" id="cc-bulk-bar">
+          <label class="toggle-label"><input type="checkbox" id="cc-bulk-all"> <span id="cc-bulk-count">Select certificates for bulk actions</span></label>
+          <span class="bulk-actions hidden" id="cc-bulk-actions">
+            <div class="menu-wrap bulk-menu"><button type="button" class="btn btn-primary btn-sm menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="cc-bulk-menu">Bulk Actions &#9662;</button>
+              <div class="menu-pop hidden" role="menu" id="cc-bulk-menu">
+                <button type="button" role="menuitem" class="menu-item menu-danger" data-ccbulk="revoke">Revoke</button>
+                <button type="button" role="menuitem" class="menu-item menu-danger" data-ccbulk="delete" title="Only expired certificates and those of a replaced CA">Delete</button>
+              </div></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="cc-bulk-clear">Clear selection</button>
+          </span>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th class="col-sel"></th><th>Certificate</th><th>User</th><th>Serial</th><th>Status</th><th>Expires</th><th></th></tr></thead>
+          <tbody>${list.map((c, i) => {
+            const [cls, label] = CLIENT_CERT_STATUS[c.status] || ['badge-muted', c.status];
+            return `<tr class="cc-row" data-search="${esc(`${c.common_name} ${c.username} ${c.serial}`.toLowerCase())}">
+              <td class="col-sel"><input type="checkbox" class="cc-sel" data-id="${c.id}" aria-label="Select ${esc(c.common_name)}"></td>
+              <td>${esc(c.common_name)}${c.revoke_reason ? `<div class="muted small">${esc(c.revoke_reason)}</div>` : ''}</td>
+              <td>${c.username ? esc(c.username) : '<span class="muted small">not linked</span>'}</td>
+              <td class="mono small">${esc(c.serial)}</td>
+              <td><span class="badge ${cls}">${esc(label)}</span></td>
+              <td class="nowrap">${timeHtml(c.not_after, formatTime(c.not_after))}</td>
+              <td class="nowrap row-actions" data-id="${c.id}" data-name="${esc(c.common_name)}">
+                <button type="button" class="btn btn-secondary btn-sm cc-dl">Download</button>
+                ${c.status === 'valid' || c.status === 'untrusted' ? '<button type="button" class="btn btn-danger btn-sm cc-revoke">Revoke</button>' : ''}
+                ${menuHtml(`cc-menu-${i}`, [{ cls: 'cc-del', label: 'Delete', danger: true, disabled: c.status !== 'expired' && c.status !== 'untrusted', title: 'Only expired certificates and those of a replaced CA can be deleted' }])}
+              </td></tr>`;
+          }).join('')}</tbody></table></div>` : emptyHtml(ca ? 'No certificates issued yet.' : 'Create the CA, then issue certificates.')}
+      </div>` : ''}`;
+    bindMenus(main);
+    const reload = () => renderClientCerts();
+    main.querySelector('#cc-settings-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await API.put('/api/client-certs/settings', { enabled: main.querySelector('#cc-enabled').checked, days: Number(main.querySelector('#cc-days').value) });
+        Toast.show('Client certificate settings saved. Apply the configuration to update Caddy.', 'success');
+        reload();
+      } catch (err) { Toast.show(err.message, 'error', 9000); }
+    };
+    const caNew = main.querySelector('#cc-ca-new');
+    if (caNew) {
+      caNew.onclick = async () => {
+        if (ca && !await confirmAction('Replace the client CA? Every certificate it issued stops working; issue new ones afterwards.', { target: ca.name, danger: true, ok: 'Replace CA' })) return;
+        try {
+          await API.post('/api/client-certs/ca', { name: ca ? ca.name : 'CMDdy Client CA' });
+          Toast.show(ca ? 'Client CA replaced. Apply the configuration to update Caddy.' : 'Client CA created', 'success');
+          reload();
+        } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    }
+    const caDl = main.querySelector('#cc-ca-dl');
+    if (caDl) caDl.onclick = async () => { try { await API.download('/api/client-certs/ca.pem', 'cmddy-client-ca.pem'); } catch (err) { Toast.show(err.message, 'error'); } };
+    const issue = main.querySelector('#cc-issue');
+    if (issue) issue.onclick = () => openClientCertIssue(users, s.days || 365, reload);
+    const rowOf = (b) => b.closest('.row-actions').dataset;
+    main.querySelectorAll('.cc-dl').forEach((b) => {
+      b.onclick = async () => { const r = rowOf(b); try { await API.download(`/api/client-certs/${r.id}/pem`, `client-cert-${r.id}.pem`); } catch (err) { Toast.show(err.message, 'error'); } };
+    });
+    main.querySelectorAll('.cc-revoke').forEach((b) => {
+      b.onclick = async () => {
+        const r = rowOf(b);
+        if (!await confirmAction('Revoke this client certificate? Hosts refuse it within a minute. This can\'t be undone.', { target: r.name, danger: true, ok: 'Revoke' })) return;
+        try { await API.post(`/api/client-certs/${r.id}/revoke`, { reason: 'revoked by an admin' }); Toast.show('Certificate revoked', 'success'); reload(); } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    });
+    main.querySelectorAll('.cc-del').forEach((b) => {
+      b.onclick = async () => {
+        const r = rowOf(b);
+        if (!await confirmAction('Delete this client certificate?', { target: r.name })) return;
+        try { await API.del(`/api/client-certs/${r.id}`); Toast.show('Certificate deleted', 'success'); reload(); } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    });
+    // Bulk revoke / delete of the selected certificates.
+    const sel = new Set();
+    const sync = () => {
+      const cnt = main.querySelector('#cc-bulk-count');
+      if (!cnt) return;
+      cnt.textContent = sel.size ? `${sel.size} selected` : 'Select certificates for bulk actions';
+      main.querySelector('#cc-bulk-actions').classList.toggle('hidden', sel.size === 0);
+      const vis = [...main.querySelectorAll('.cc-row:not(.hidden) .cc-sel')];
+      const all = main.querySelector('#cc-bulk-all');
+      all.checked = vis.length > 0 && vis.every((x) => x.checked);
+      all.indeterminate = !all.checked && vis.some((x) => x.checked);
+    };
+    main.querySelectorAll('.cc-sel').forEach((cb) => { cb.onchange = () => { if (cb.checked) sel.add(Number(cb.dataset.id)); else sel.delete(Number(cb.dataset.id)); sync(); }; });
+    const all = main.querySelector('#cc-bulk-all');
+    if (!all) return;
+    all.onchange = () => {
+      main.querySelectorAll('.cc-row:not(.hidden) .cc-sel').forEach((cb) => { cb.checked = all.checked; if (cb.checked) sel.add(Number(cb.dataset.id)); else sel.delete(Number(cb.dataset.id)); });
+      sync();
+    };
+    main.querySelector('#cc-bulk-clear').onclick = () => { sel.clear(); main.querySelectorAll('.cc-sel').forEach((cb) => { cb.checked = false; }); sync(); };
+    main.querySelectorAll('[data-ccbulk]').forEach((b) => {
+      b.onclick = async () => {
+        const ids = [...sel];
+        const action = b.dataset.ccbulk;
+        const names = list.filter((c) => sel.has(c.id)).map((c) => c.common_name).join('\n');
+        const msg = action === 'revoke' ? `Revoke ${ids.length} certificate(s)? Hosts refuse them within a minute. This can't be undone.` : `Delete ${ids.length} certificate(s)? Only expired ones and those of a replaced CA are deleted.`;
+        if (!await confirmAction(msg, { target: names, danger: true, ok: action === 'revoke' ? 'Revoke' : 'Delete' })) return;
+        try {
+          const r = await API.post('/api/client-certs/bulk', { action, ids, reason: 'revoked by an admin' });
+          Toast.show(`${r.done} certificate(s) ${action === 'revoke' ? 'revoked' : 'deleted'}${r.skipped ? `; ${r.skipped} skipped` : ''}`, r.skipped ? 'warning' : 'success');
+          reload();
+        } catch (err) { Toast.show(err.message, 'error'); }
+      };
+    });
+  }
+
+  // Issue a client certificate; the new key is shown once (PKCS#12 and PEM).
+  function openClientCertIssue(users, days, done) {
+    const ov = openOverlay('Issue a client certificate', `<form id="cci-form">
+      <div class="form-row">
+        <div class="form-group"><label for="cci-user">User${infoHtml('The CMDdy user this certificate belongs to. Hosts can allow users and groups instead of single certificates. Deleting the user revokes it.')}</label>
+          <select id="cci-user" data-search><option value="">Not linked</option>${users.map((u) => `<option value="${u.id}">${esc(u.username)}</option>`).join('')}</select></div>
+        <div class="form-group"><label for="cci-cn">Common Name${infoHtml('The name in the certificate. Blank = the user name.')}</label><input type="text" id="cci-cn" maxlength="64"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label for="cci-days">Lifetime (Days)</label><input type="number" id="cci-days" min="1" max="3650" step="1" required value="${Number(days)}"></div>
+        <div class="form-group"><label for="cci-pw">PKCS#12 Password${infoHtml('Protects the downloaded .p12 file. Blank = a random password, shown after issuing.')}</label><input type="password" id="cci-pw" maxlength="128" autocomplete="new-password"></div>
+      </div>
+      <div class="form-group"><label for="cci-csr">Certificate Signing Request (PEM)${infoHtml('Optional. Paste a CSR to keep the private key on the device: CMDdy then signs its public key and no key or .p12 is made.')}</label>
+        <textarea id="cci-csr" class="code-input" rows="4" placeholder="-----BEGIN CERTIFICATE REQUEST-----"></textarea></div>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="cci-cancel">Cancel</button><button type="submit" class="btn btn-primary">Issue certificate</button></div>
+    </form><div id="cci-result" class="hidden"></div>`, { large: true });
+    ov.$('#cci-cancel').onclick = ov.close;
+    ov.$('#cci-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const uid = ov.$('#cci-user').value;
+      try {
+        const r = await API.post('/api/client-certs', {
+          user_id: uid === '' ? null : Number(uid), common_name: ov.$('#cci-cn').value.trim(), days: Number(ov.$('#cci-days').value),
+          password: ov.$('#cci-pw').value, csr: ov.$('#cci-csr').value.trim(),
+        });
+        const name = (r.cert && r.cert.common_name) || 'client';
+        const res = ov.$('#cci-result');
+        ov.$('#cci-form').classList.add('hidden');
+        res.classList.remove('hidden');
+        res.innerHTML = `<p>Issued <strong>${esc(name)}</strong>. ${r.p12_base64 ? 'Download the key now: CMDdy doesn\'t keep it.' : 'Install it on the device that made the request.'}</p>
+          ${r.p12_password ? `<div class="form-group"><label for="cci-pw-out">PKCS#12 Password</label><input type="password" id="cci-pw-out" readonly data-copyable value="${esc(r.p12_password)}"></div>` : ''}
+          <div class="btn-row">
+            ${r.p12_base64 ? '<button type="button" class="btn btn-primary" id="cci-p12">Download .p12</button><button type="button" class="btn btn-secondary" id="cci-key">Download key (PEM)</button>' : ''}
+            <button type="button" class="btn btn-secondary" id="cci-crt">Download certificate (PEM)</button>
+          </div>
+          <div class="modal-footer"><button type="button" class="btn btn-secondary" id="cci-close">Close</button></div>`;
+        const file = slugifyName(name);
+        if (r.p12_base64) {
+          ov.$('#cci-p12').onclick = () => saveBlob(new window.Blob([Uint8Array.from(window.atob(r.p12_base64), (ch) => ch.charCodeAt(0))], { type: 'application/x-pkcs12' }), `${file}.p12`);
+          ov.$('#cci-key').onclick = () => saveBlob(new window.Blob([r.key_pem], { type: 'application/x-pem-file' }), `${file}.key`);
+        }
+        ov.$('#cci-crt').onclick = () => saveBlob(new window.Blob([r.cert_pem], { type: 'application/x-pem-file' }), `${file}.crt`);
+        ov.$('#cci-close').onclick = ov.close;
+        Toast.show('Client certificate issued', 'success');
+        done();
+      } catch (err) { Toast.show(err.message, 'error', 9000); }
+    };
+  }
+  function slugifyName(s) { return String(s).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'client'; }
+
+  // Host editor > Certificates & TLS > Client Certificate (only while the feature is on).
+  // Allowed Clients holds users (u:id), groups (g:id) and certificates (c:id); empty means
+  // any valid certificate from the CMDdy client CA.
+  function clientCertFieldset(o, h) {
+    if (!o || !o.enabled) return '';
+    const a = h.client_auth || { mode: '', users: [], groups: [], certs: [] };
+    const items = [
+      ...(o.users || []).map((x) => ({ value: `u:${x.id}`, label: x.label, sub: `User, ${x.sub}` })),
+      ...(o.groups || []).map((x) => ({ value: `g:${x.id}`, label: x.label, sub: `Group, ${x.sub}` })),
+      ...(o.certs || []).map((x) => ({ value: `c:${x.id}`, label: x.label, sub: `Certificate, ${x.sub}` })),
+    ];
+    const sel = a.mode === 'picked' ? [...(a.users || []).map((x) => `u:${x}`), ...(a.groups || []).map((x) => `g:${x}`), ...(a.certs || []).map((x) => `c:${x}`)] : [];
+    return `<fieldset class="fieldset http-only" id="h-cc-box" ${needsAttr('client_revocation', o.plugin)}>
+      <legend>Client Certificate${o.plugin ? '' : ` ${needsBadge('client_revocation', false)}`}${infoHtml('Visitors must present a certificate issued by the CMDdy client CA (Certificates & TLS > Client Certificates). Revoked certificates are refused within a minute. Plain HTTP requests to this host are refused.')}</legend>
+      <div class="form-group"><label for="h-cc-mode">Require Client Certificate</label>
+        <select id="h-cc-mode"><option value="">Off</option><option value="on" ${a.mode ? 'selected' : ''}>Required</option></select></div>
+      <div class="form-group" id="h-cc-allow-group"><label>Allowed Clients${infoHtml('Users, groups and certificates allowed on this host. Empty = any valid certificate from the CMDdy client CA. A group counts its members when the configuration is applied.')}</label>
+        ${pickerHtml('h-cc-allow', items, sel, { placeholder: 'Any valid client certificate', search: 'Search users, groups or certificates', noun: 'clients' })}</div>
+    </fieldset>`;
+  }
+  function bindClientCertFieldset(root) {
+    const mode = root.querySelector('#h-cc-mode');
+    if (!mode) return;
+    bindPicker(root, 'h-cc-allow');
+    const sync = () => root.querySelector('#h-cc-allow-group').classList.toggle('hidden', !mode.value);
+    mode.addEventListener('change', sync);
+    sync();
+  }
+  function readClientCertFieldset(root) {
+    const mode = root.querySelector('#h-cc-mode');
+    if (!mode) return {};
+    const picked = mode.value ? pickerValues(root, 'h-cc-allow') : [];
+    const ids = (p) => picked.filter((x) => x.startsWith(p)).map((x) => Number(x.slice(2)));
+    let m = '';
+    if (mode.value) m = picked.length ? 'picked' : 'any';
+    return { client_auth: { mode: m, users: ids('u:'), groups: ids('g:'), certs: ids('c:') } };
   }
 
   // Import a certificate (Certificates > Imported certificates > + Import).
