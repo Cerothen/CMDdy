@@ -559,3 +559,93 @@ func (h *Handler) handleClientAuthOptions(w http.ResponseWriter, r *http.Request
 	resp["users"], resp["groups"], resp["certs"] = users, groupsOut, certsOut
 	middleware.JSONResponse(w, http.StatusOK, resp)
 }
+
+// exportClientAuth adds the names of a host's allowed users and groups and the serials
+// of its allowed certificates: ids only mean something on this CMDdy.
+func (h *Handler) exportClientAuth(a *models.HostClientAuth) *models.HostClientAuth {
+	if a == nil || a.Mode == "" {
+		return nil
+	}
+	out := *a
+	if a.Mode != models.ClientAuthPicked {
+		return &out
+	}
+	out.UserNames, out.GroupNames, out.CertSerials = []string{}, []string{}, []string{}
+	want := func(ids []int64) map[int64]bool {
+		m := map[int64]bool{}
+		for _, id := range ids {
+			m[id] = true
+		}
+		return m
+	}
+	if users, err := h.auth.ListUsers(); err == nil {
+		w := want(a.Users)
+		for _, u := range users {
+			if w[u.ID] {
+				out.UserNames = append(out.UserNames, u.Username)
+			}
+		}
+	}
+	if groups, err := h.db.ListGroups(); err == nil {
+		w := want(a.Groups)
+		for _, g := range groups {
+			if w[g.ID] {
+				out.GroupNames = append(out.GroupNames, g.Name)
+			}
+		}
+	}
+	if certs, err := h.db.ListClientCerts(); err == nil {
+		w := want(a.Certs)
+		for _, c := range certs {
+			if w[c.ID] {
+				out.CertSerials = append(out.CertSerials, c.Serial)
+			}
+		}
+	}
+	return &out
+}
+
+// importClientAuth maps an imported host's allowed clients to this CMDdy by name (users,
+// groups) and serial (certificates). Ones that don't exist here are dropped; a host
+// that allowed only some clients keeps doing so, so it never opens up to everyone.
+func (h *Handler) importClientAuth(a *models.HostClientAuth) *models.HostClientAuth {
+	if a == nil {
+		return nil
+	}
+	out := &models.HostClientAuth{Mode: a.Mode, Users: []int64{}, Groups: []int64{}, Certs: []int64{}}
+	if a.Mode != models.ClientAuthPicked {
+		return out
+	}
+	names := func(l []string) map[string]bool {
+		m := map[string]bool{}
+		for _, s := range l {
+			m[s] = true
+		}
+		return m
+	}
+	if users, err := h.auth.ListUsers(); err == nil {
+		w := names(a.UserNames)
+		for _, u := range users {
+			if w[u.Username] {
+				out.Users = append(out.Users, u.ID)
+			}
+		}
+	}
+	if groups, err := h.db.ListGroups(); err == nil {
+		w := names(a.GroupNames)
+		for _, g := range groups {
+			if w[g.Name] {
+				out.Groups = append(out.Groups, g.ID)
+			}
+		}
+	}
+	if certs, err := h.db.ListClientCerts(); err == nil {
+		w := names(a.CertSerials)
+		for _, c := range certs {
+			if w[c.Serial] {
+				out.Certs = append(out.Certs, c.ID)
+			}
+		}
+	}
+	return out
+}
