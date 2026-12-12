@@ -32,6 +32,33 @@ cmddy --hash-password 'new-password'                        # then paste the has
 sudo cmddy --install-service --datadir /var/lib/cmddy --service-user caddyadmin
 ```
 
+## Commands
+
+Besides the options above, `cmddy` has a few commands for scripts and the shell. Each takes `--config`
+and `--datadir` like the server, so it finds the same `config.yaml` and data folder.
+
+| Command | What it does |
+| --- | --- |
+| `cmddy token create` | Create an API token and print it (shown only once). It belongs to the `config.yaml` admin unless `--user <name>` picks another account, and gets everything that account may do (plus the admin scope for admins). `--name <name>` (default `CLI`) and `--expires-days <n>` (default 0, never) are optional. It writes the database directly, so it works while CMDdy runs and before any token exists; run it as the account CMDdy runs as (for example `sudo -u cmddy`). |
+| `cmddy status` | Show whether Caddy is running (PID, uptime), whether changes wait for a reload, the main ports and the Caddy binary. |
+| `cmddy hosts` | List hosts with their hostnames, whether each is enabled, its health and whether it has unapplied changes. |
+| `cmddy caddy start` / `stop` / `reload` | Start, stop or reload Caddy, the same as the buttons in the web interface. `reload --allow-missing` applies even when some features need plugins the Caddy build lacks (they are left out). |
+| `cmddy update` | Install the newest release through the running server, which restarts itself afterwards. `--prerelease` installs the newest pre-release when it is newer. (`cmddy --update` still updates without a running server.) |
+
+All commands except `token create` call the running server's API with an API token: pass `--token <token>`
+or set `CMDDY_TOKEN`. The address comes from `listen_addr` in `config.yaml` (plain HTTP to `127.0.0.1` for
+local addresses, otherwise HTTPS trusting CMDdy's local CA); override it with `--url` or `CMDDY_URL`. Add
+`--json` to print the server's answer as JSON. The token's permissions apply as in the web interface (stopping
+Caddy and updating need an admin token).
+
+```sh
+export CMDDY_TOKEN=$(sudo -u cmddy cmddy token create --datadir /var/lib/cmddy --name scripts)
+cmddy status --datadir /var/lib/cmddy
+cmddy hosts --url https://cmddy.lan:8443
+cmddy caddy reload
+cmddy update --prerelease
+```
+
 ## config.yaml
 
 Lookup order: `--config`, then `<datadir>/config.yaml`, then `config.yaml` next to the executable, then

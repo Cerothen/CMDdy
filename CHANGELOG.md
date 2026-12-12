@@ -6,6 +6,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+- Command-line commands: `cmddy token create` (an API token for the config.yaml admin or `--user`, written straight to the database), `cmddy status`, `cmddy hosts` (enabled and health per host), `cmddy caddy start|stop|reload` and `cmddy update [--prerelease]`. All but `token create` use the running server's API with `--token` / `CMDDY_TOKEN`. See Configuration > Commands.
+
 ## [2026.12.12.0218] - 2026-12-12
 
 ### Changed
