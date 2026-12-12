@@ -44,6 +44,10 @@ unban and manual ban buttons, an **extend** menu (by 15 minutes up to 30 days, o
 (active, lifted or expired), host, source, ban length and a search box, and the addresses close to a ban. The
 bans table does not redraw by itself: when bans change, its **Refresh** button turns on.
 
+If the running Caddy lacks caddy-fail2ban, the ban engine stands idle: it counts no failures, makes no bans
+(scanner bans included), refuses manual bans, and the Overview shows **Not enforced** instead of protected hosts.
+It starts again on its own once Caddy is built with the plugin.
+
 ### Scanner detection
 
 The same engine also bans **scanners**, on every HTTP host (with or without fail2ban turned on) and on requests

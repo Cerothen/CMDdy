@@ -154,3 +154,44 @@ func TestCatchAllBanFile(t *testing.T) {
 		t.Errorf("host ban file = %q", data)
 	}
 }
+
+func TestEngineIdleWithoutFail2BanPlugin(t *testing.T) {
+	ts := models.DefaultThreatSettings()
+	ts.Policy = models.BanPolicy{MaxRetry: 1, FindTime: 60, BanTime: 120, StatusCodes: "401"}
+	e, db, id, dir := setup(t, ts, models.Host{Name: "App", Hostnames: "app.example.com", Type: "reverse_proxy", Fail2BanEnabled: true})
+	have := false
+	e.SetSupported(func() (bool, bool) { return have, true })
+	e.Refresh()
+	e.HandleLogLine(logLine("203.0.113.9", "app.example.com", "/", 401))
+	e.HandleLogLine(logLine("203.0.113.9", "app.example.com", "/wp-admin/install.php", 404))
+	if bans, _ := db.ActiveBans(); len(bans) != 0 {
+		t.Fatalf("banned while Caddy can't enforce it: %+v", bans)
+	}
+	s := e.Summary()
+	if !s.PluginMissing || s.EngineEnabled || s.HostsProtected != 0 || s.FailuresTotal != 0 {
+		t.Errorf("summary while plugin missing = %+v", s)
+	}
+	if !e.PluginMissing() {
+		t.Error("PluginMissing() = false")
+	}
+	if _, err := os.Stat(BanFile(dir, id)); err == nil {
+		t.Error("ban file written while plugin missing")
+	}
+	// Unknown (no module list yet) is not treated as missing.
+	e.SetSupported(func() (bool, bool) { return false, false })
+	e.Refresh()
+	if e.PluginMissing() {
+		t.Error("unknown plugin state treated as missing")
+	}
+	// Once Caddy has the plugin, the engine works again.
+	have = true
+	e.SetSupported(func() (bool, bool) { return have, true })
+	e.Refresh()
+	e.HandleLogLine(logLine("203.0.113.9", "app.example.com", "/", 401))
+	if bans, _ := db.ActiveBans(); len(bans) != 1 {
+		t.Fatalf("expected a ban with the plugin, got %+v", bans)
+	}
+	if s := e.Summary(); s.PluginMissing || !s.EngineEnabled || s.HostsProtected != 1 {
+		t.Errorf("summary with plugin = %+v", s)
+	}
+}

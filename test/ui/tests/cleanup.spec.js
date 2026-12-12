@@ -193,6 +193,7 @@ test('a running Caddy build shows the build notification on every page, with the
   await signIn(page);
   await page.goto('/#/build');
   await page.click('#btn-build-caddy');
+  await page.click('.modal-footer [data-act="build"]');
   const bar = page.locator('#build-sticky');
   await expect(bar).toBeVisible(); // on the Build Center too, instead of a log in the card
   await expect(page.locator('#build-output')).toHaveCount(0);

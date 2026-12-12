@@ -11300,9 +11300,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function threatTilesHtml(sum) {
     const f = sum.fail2ban || {};
     const cs = sum.crowdsec || {};
+    // Without caddy-fail2ban nothing is enforced: say so instead of counting protected hosts.
+    const f2bSub = f.plugin_missing ? `Not enforced: ${needsBadge('fail2ban', false)}`
+      : `${f.permanent_bans ? `${formatNum(f.permanent_bans)} permanent · ` : ''}${formatNum(sum.hosts_fail2ban || 0)} host(s) protected`;
     return `
       <div class="stat-card"><div class="stat-label">Active bans</div><div class="stat-value">${formatNum(f.active_bans || 0)}</div>
-        <div class="stat-sub">${f.permanent_bans ? `${formatNum(f.permanent_bans)} permanent · ` : ''}${formatNum(sum.hosts_fail2ban || 0)} host(s) protected</div></div>
+        <div class="stat-sub">${f2bSub}</div></div>
       <div class="stat-card"><div class="stat-label">Bans in the last 24h</div><div class="stat-value">${formatNum(f.bans_last_24h || 0)}</div>
         <div class="stat-sub">${formatNum(f.failures_total || 0)} failed requests counted</div></div>
       <div class="stat-card"><div class="stat-label">Requests from banned IPs</div><div class="stat-value">${formatNum(f.blocked_total || 0)}</div>
@@ -12915,8 +12918,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const cleanupChk = document.getElementById('chk-build-cleanup');
       cleanupChk.onchange = () => localStorage.setItem('cmddy_build_cleanup', cleanupChk.checked ? '1' : '0');
       document.getElementById('btn-build-caddy').onclick = async () => {
+        const apply = await buildApplyDialog();
+        if (!apply) return;
         try {
-          showBuild(await API.post('/api/plugins/build', { cleanup: cleanupChk.checked }));
+          showBuild(await API.post('/api/plugins/build', { cleanup: cleanupChk.checked, ...apply }));
         } catch (err) {
           if (!(err.status === 409 && err.data)) { Toast.show(err.message, 'error', 8000); return; }
           Toast.show('A Caddy build is already running', 'warning');
@@ -12965,17 +12970,54 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         Toast.show('The build was cancelled', 'warning');
       } else if (b.state === 'failed') {
         Toast.show(b.error || 'The build failed', 'error', 8000);
+      } else if (b.state === 'done' && b.activated && b.auto_apply) {
+        const off = (b.disabled || []).length;
+        Toast.show(`Caddy built and in use (${b.name}).${off ? ` ${off} feature${off === 1 ? ' is' : 's are'} now left out.` : ''}`, off ? 'warning' : 'success', 8000);
+        await loadCapabilities();
+        refreshTopbarStatus();
+        if (state.currentRoute === 'build') renderPlugins();
       } else if (b.state === 'done' && b.activated) {
         Toast.show(`Caddy built and in use (${b.name}). Starting Caddy...`, 'success', 8000);
         refreshTopbarStatus();
       } else if (b.state === 'done') {
-        Toast.show('Caddy built', 'success');
+        Toast.show(b.apply_error ? `Caddy built. ${b.apply_error}` : 'Caddy built', b.apply_error ? 'warning' : 'success', 8000);
         promptUseBinary(b.name, b.running);
       }
     };
     if (isAdmin()) pollBuild(false);
     loadPluginsList();
     if (editable) loadToolchain();
+  }
+
+  // Before a Build Center build: ask whether to use the new binary as soon as it is built,
+  // warning when the build lacks plugins that features the current Caddy runs need.
+  // Resolves { auto_apply, allow_missing } or null when cancelled.
+  async function buildApplyDialog() {
+    let chk = { missing: [], running: false };
+    try { chk = await API.get('/api/plugins/build/check'); } catch { /* build anyway, without the warning */ }
+    const missing = chk.missing || [];
+    return new Promise((resolve) => {
+      let choice = null;
+      const ov = openOverlay('Start Caddy Build', `
+        <p>Use the new Caddy automatically when the build finishes?${infoHtml(chk.running
+          ? 'Caddy is checked against your current configuration and restarted on the new build (a few seconds of downtime). If it fails, the current binary is kept.'
+          : 'It is used the next time Caddy starts.')}</p>
+        ${missing.length ? `<div class="missing-banner" role="alert" id="ba-warn">
+          <div class="missing-banner-head"><span class="missing-banner-icon" aria-hidden="true">&#9888;</span>
+            <div><h3>This Build Is Less Capable</h3>
+            <p>The enabled plugins don't include ${missing.length === 1 ? 'a plugin' : `${missing.length} plugins`} that the Caddy in use has. When the new build is used, ${missing.length === 1 ? 'this feature is' : 'these features are'} disabled automatically. The settings are kept and work again with a Caddy that has the plugins.</p></div></div>
+          ${missingListHtml(missing)}</div>` : ''}
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-act="no">Cancel</button>
+          <button type="button" class="btn btn-secondary" data-act="build">Build Only</button>
+          <button type="button" class="btn ${missing.length ? 'btn-warning' : 'btn-primary'}" data-act="apply">${missing.length ? 'Build and Apply Anyway' : 'Build and Apply'}</button>
+        </div>`, { onClose: () => resolve(choice) });
+      const done = (c) => { choice = c; ov.close(); };
+      ov.$('[data-act="no"]').onclick = () => done(null);
+      ov.$('[data-act="build"]').onclick = () => done({ auto_apply: false, allow_missing: false });
+      ov.$('[data-act="apply"]').onclick = () => done({ auto_apply: true, allow_missing: missing.length > 0 });
+      ov.$('[data-act="apply"]').focus();
+    });
   }
 
   // Switch Caddy to a build ("" = config.yaml caddy_bin); restarts Caddy when it is running.

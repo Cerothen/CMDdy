@@ -56,6 +56,11 @@ type Engine struct {
 	scans     map[string]*scanTrack
 	started   time.Time
 
+	// supported reports whether the running Caddy build has caddy-fail2ban (have) and
+	// whether that is known yet (known). Nil means always supported.
+	supported     func() (have, known bool)
+	pluginMissing bool // the Caddy build is known to lack caddy-fail2ban: nothing is enforced
+
 	// OnBan is called (in its own goroutine) after a ban is recorded.
 	OnBan func(models.Ban)
 }
@@ -64,6 +69,22 @@ type Engine struct {
 func NewEngine(db *database.DB, dataDir string) *Engine {
 	return &Engine{db: db, dataDir: dataDir, failures: map[failKey][]time.Time{}, blocked: map[int64]int{},
 		failCount: map[int64]int{}, written: map[string]string{}, scans: map[string]*scanTrack{}, started: time.Now()}
+}
+
+// SetSupported tells the engine how to check that Caddy has the caddy-fail2ban plugin.
+// While Caddy is known to lack it, bans can't be enforced, so the engine stops watching
+// the log, writes no ban files and reports itself inactive.
+func (e *Engine) SetSupported(fn func() (have, known bool)) {
+	e.mu.Lock()
+	e.supported = fn
+	e.mu.Unlock()
+}
+
+// PluginMissing reports whether Caddy is known to lack caddy-fail2ban (as of the last refresh).
+func (e *Engine) PluginMissing() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.pluginMissing
 }
 
 // Run refreshes state, expires bans and keeps ban files current until stop is closed.
@@ -101,9 +122,24 @@ func (e *Engine) Refresh() {
 	}
 	active, _ := e.db.ActiveBans()
 	e.mu.Lock()
-	e.hosts, e.settings, e.active, e.loadedAt = hosts, settings, active, time.Now()
+	fn := e.supported
 	e.mu.Unlock()
-	e.writeFiles()
+	missing := false
+	if fn != nil {
+		have, known := fn()
+		missing = known && !have
+	}
+	e.mu.Lock()
+	e.hosts, e.settings, e.active, e.loadedAt = hosts, settings, active, time.Now()
+	if missing && !e.pluginMissing {
+		// Drop half-counted failures so they don't carry over once Caddy has the plugin.
+		e.failures, e.scans = map[failKey][]time.Time{}, map[string]*scanTrack{}
+	}
+	e.pluginMissing = missing
+	e.mu.Unlock()
+	if !missing {
+		e.writeFiles()
+	}
 }
 
 func (e *Engine) writeFiles() {
@@ -319,7 +355,7 @@ func (e *Engine) HandleLogLine(line string) {
 		e.Refresh()
 		e.mu.Lock()
 	}
-	if !e.settings.EngineEnabled {
+	if !e.settings.EngineEnabled || e.pluginMissing {
 		e.mu.Unlock()
 		return
 	}
@@ -469,6 +505,7 @@ type Watching struct {
 // Summary is the engine state for the dashboard and the threat page.
 type Summary struct {
 	EngineEnabled  bool             `json:"engine_enabled"`
+	PluginMissing  bool             `json:"plugin_missing"` // Caddy lacks caddy-fail2ban: bans are not enforced
 	ActiveBans     int              `json:"active_bans"`
 	PermanentBans  int              `json:"permanent_bans"`
 	BansLast24h    int              `json:"bans_last_24h"`
@@ -488,7 +525,7 @@ func (e *Engine) Summary() Summary {
 	day, _ := e.db.BansSince(time.Now().Add(-24 * time.Hour))
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := Summary{EngineEnabled: e.settings.EngineEnabled, BlockedByHost: map[int64]int{}, FailuresByHost: map[int64]int{}, Since: e.started}
+	s := Summary{EngineEnabled: e.settings.EngineEnabled && !e.pluginMissing, PluginMissing: e.pluginMissing, BlockedByHost: map[int64]int{}, FailuresByHost: map[int64]int{}, Since: e.started}
 	now := time.Now()
 	for _, b := range e.active {
 		if b.Active(now) {
@@ -519,7 +556,7 @@ func (e *Engine) Summary() Summary {
 		s.FailuresTotal += v
 	}
 	for _, h := range e.hosts {
-		if h.Enabled && h.Fail2BanEnabled && h.Type != "l4" {
+		if !e.pluginMissing && h.Enabled && h.Fail2BanEnabled && h.Type != "l4" {
 			s.HostsProtected++
 		}
 	}

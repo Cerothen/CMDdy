@@ -151,6 +151,13 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		}
 		return f, true
 	})
+	h.threat.SetSupported(func() (bool, bool) {
+		mods, err := plug.ListModules()
+		if err != nil || len(mods) == 0 {
+			return false, false
+		}
+		return plugins.DetectCapabilitiesFromModules(mods).Fail2Ban, true
+	})
 	return h
 }
 
@@ -510,6 +517,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/plugins/build", adminMw(h.handleBuildCaddy))
 	mux.Handle("GET /api/plugins/build", adminMw(h.handleBuildStatus))
 	mux.Handle("POST /api/plugins/build/cancel", adminMw(h.handleCancelBuild))
+	mux.Handle("GET /api/plugins/build/check", adminMw(h.handleBuildCheck))
 	mux.Handle("POST /api/plugins/ensure", adminMw(h.handleEnsurePlugins))
 	mux.Handle("GET /api/plugins/toolchain", editorMw(h.handleToolchain))
 	mux.Handle("POST /api/plugins/clean", adminMw(h.handleCleanBuild))

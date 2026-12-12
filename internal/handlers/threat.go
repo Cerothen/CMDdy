@@ -296,6 +296,10 @@ func (h *Handler) handleCreateBan(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if h.threat.PluginMissing() {
+		middleware.ErrorResponse(w, http.StatusConflict, "this Caddy build lacks caddy-fail2ban, so bans can't be enforced: add it in the Build Center")
+		return
+	}
 	if req.Extend && req.ID > 0 {
 		b, ok := h.activeBan(req.ID)
 		if !ok {
@@ -649,6 +653,9 @@ func (h *Handler) handleThreatSummary(w http.ResponseWriter, r *http.Request) {
 		if host.Enabled && host.CrowdSecEnabled {
 			hostsCS++
 		}
+	}
+	if sum.PluginMissing {
+		hostsF2B = 0 // nothing is enforced without caddy-fail2ban
 	}
 	recent, _ := h.db.RecentBans(8)
 	out := []models.Ban{}
