@@ -8,6 +8,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Changed
 - Generated Caddyfile: each host's maintenance page and backend down page are now one `import` line each, using shared snippets (`cmddy_maint_page`, `cmddy_maint_page_bypass`, `cmddy_down_page`) with the page file, matcher and bypass addresses as arguments.
+- Generated Caddyfile: each host's GeoIP country filter is one `import cmddy_geoip` line, with the database, allow or deny, and the countries as arguments.
 
 ## [2026.12.11.2209] - 2026-12-11
 

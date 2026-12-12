@@ -64,7 +64,8 @@ The generator turns the database into a Caddyfile. Its design rules:
 - **Repeated blocks are shared snippets.** Blocks that would otherwise be repeated in many hosts are defined
   once at the top and imported where they apply: custom error pages (`cmddy_error_pages`), each host's maintenance
   and backend-down page switch, one import line each with the host's page file and bypass addresses as arguments
-  (`cmddy_maint_page`, `cmddy_maint_page_bypass`, `cmddy_down_page`, all serving through `cmddy_page_503`), the web application firewall when the host adds no
+  (`cmddy_maint_page`, `cmddy_maint_page_bypass`, `cmddy_down_page`, all serving through `cmddy_page_503`), each host's GeoIP country filter (`cmddy_geoip`, with the
+  database, allow or deny, and countries as arguments), the web application firewall when the host adds no
   exclusions or directives of its own (`cmddy_waf`), and a host's access rules when several of its routes
   inherit them (`cmddy_h<id>_rules`, defined just before the host). An import is spliced in at its own place,
   so the order of the checks is unchanged.
