@@ -160,6 +160,7 @@ func (h *Handler) StartThreatEngine() {
 	go h.history.Run(h.stopBg)
 	go h.health.Run(h.stopBg)
 	go h.runCertExpiryChecks(h.stopBg)
+	go h.runClientCRL(h.stopBg)
 	go h.runErrorSpikeChecks(h.stopBg)
 	go h.runSystemChecks(h.stopBg)
 	go h.runMaintenance(h.stopBg)
@@ -482,6 +483,18 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/custom-certs", authed(h.handleListCustomCerts))
 	mux.Handle("POST /api/custom-certs", editorMw(h.handleImportCustomCert))
 	mux.Handle("DELETE /api/custom-certs/{id}", editorMw(h.handleDeleteCustomCert))
+	mux.Handle("GET /api/client-certs/settings", adminMw(h.handleClientCertSettings))
+	mux.Handle("PUT /api/client-certs/settings", adminMw(h.handleClientCertSettings))
+	mux.Handle("POST /api/client-certs/ca", adminMw(h.handleCreateClientCA))
+	mux.Handle("GET /api/client-certs/ca.pem", authed(h.handleClientCAPEM))
+	mux.Handle("GET /api/client-certs", adminMw(h.handleListClientCerts))
+	mux.Handle("POST /api/client-certs", adminMw(h.handleIssueClientCert))
+	mux.Handle("POST /api/client-certs/bulk", adminMw(h.handleBulkClientCerts))
+	mux.Handle("POST /api/client-certs/{id}/revoke", adminMw(h.handleRevokeClientCert))
+	mux.Handle("DELETE /api/client-certs/{id}", adminMw(h.handleDeleteClientCert))
+	mux.Handle("GET /api/client-certs/{id}/pem", authMw(http.HandlerFunc(h.handleClientCertPEM)))
+	mux.Handle("GET /api/me/client-certs", authMw(http.HandlerFunc(h.handleMyClientCerts)))
+	mux.Handle("GET /api/hosts/client-cert-options", authed(h.handleClientAuthOptions))
 	mux.Handle("GET /api/wildcards", authed(h.handleListWildcards))
 	mux.Handle("POST /api/wildcards", editorMw(h.handleCreateWildcard))
 	mux.Handle("PUT /api/wildcards/{id}", editorMw(h.handleUpdateWildcard))
@@ -2257,6 +2270,7 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Access != nil {
 		_ = h.db.SaveUserAccess(id, *req.Access)
+		_ = h.db.MarkClientAuthHostsPending() // group membership may have changed
 	}
 	detail := fmt.Sprintf("Updated user: %s (role: %s)", req.Username, req.Role)
 	if req.Password != "" {
@@ -2281,6 +2295,7 @@ func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.clientCertsChanged() // the user's certificates were revoked
 	h.auditLog(r, "user_delete", fmt.Sprintf("Deleted user %s (ID %d) and signed them out", name, id))
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
