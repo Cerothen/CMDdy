@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.12.1932] - 2026-12-12
+
 ### Added
 - Certificates & TLS > **Client Certificates** (admins, off by default): CMDdy runs its own client CA, issues certificates (a new key downloaded once as PKCS#12 or PEM, or signed from a CSR), links them to CMDdy users (the `config.yaml` admin included) and revokes them. Revocations reach Caddy within a minute without a reload through the **caddy-revocation-validator** plugin, now a Build Center option. While the feature is off nothing of it reaches the Caddyfile.
 - Host editor > Certificates & TLS > **Client Certificate**: require a certificate from the CMDdy client CA, and optionally allow only some users, groups or certificates (**Allowed Clients**, a searchable multi-select). Plain HTTP requests to such a host are refused, and so is every request when the Caddy build lacks the revocation plugin. Sites & Routes marks these hosts **Client Cert**, **Blocked: needs caddy-revocation-validator** when the build lacks the plugin, or **Client Cert Off** while the feature is off.
