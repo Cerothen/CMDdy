@@ -1,15 +1,19 @@
 package handlers
 
 import (
+	"archive/zip"
+	"bytes"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/models"
 )
 
@@ -110,6 +114,43 @@ func TestClientCertAPI(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("CA folder kept while off: %v", err)
+	}
+
+	// Full backups keep the CA and the certificates (snapshots don't).
+	rec = doJSON(mux, "GET", "/api/backup", "", admin, nil)
+	if rec.Code != 200 {
+		t.Fatalf("backup: %d", rec.Code)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(t.TempDir(), "backup.db")
+	for _, f := range zr.File {
+		if strings.HasPrefix(f.Name, "data/") && strings.HasSuffix(f.Name, ".db") {
+			rc, _ := f.Open()
+			data, _ := io.ReadAll(rc)
+			rc.Close()
+			if err := os.WriteFile(restored, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	bdb, err := database.New(restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bdb.Close()
+	if certs, err := bdb.ListClientCerts(); err != nil || len(certs) != 2 {
+		t.Fatalf("backup certificates: %d %v", len(certs), err)
+	}
+	// The CA key is sealed with secret.key, so the backup must carry the key too.
+	hasKey := false
+	for _, f := range zr.File {
+		hasKey = hasKey || strings.HasSuffix(f.Name, "secret.key")
+	}
+	if !hasKey {
+		t.Fatal("backup lacks secret.key")
 	}
 }
 
