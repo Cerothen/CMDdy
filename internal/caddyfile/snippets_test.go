@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	testSnipDefRe    = regexp.MustCompile(`(?ms)^\((cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|error_pages|error_pages_cs|waf|h\d+_rules))\) \{\n(.*?)^\}\n`)
-	testSnipImportRe = regexp.MustCompile(`(?m)^([ \t]*)import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|error_pages|error_pages_cs|waf|h\d+_rules))((?: \S+)*)$`)
+	testSnipDefRe    = regexp.MustCompile(`(?ms)^\((cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|h\d+_rules))\) \{\n(.*?)^\}\n`)
+	testSnipImportRe = regexp.MustCompile(`(?m)^([ \t]*)import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|h\d+_rules))((?: \S+)*)$`)
 )
 
 // expandSnippets splices CMDdy's shared snippets back into the sites the way Caddy's
@@ -212,5 +212,33 @@ func TestPageSwitchSnippets(t *testing.T) {
 func TestPageSwitchScoped(t *testing.T) {
 	if got := scoped(importPageSwitch(snipMaintPage, "@cmddy_maintenance", "d", "f.html", nil), "r3", false); got != "import "+snipMaintPage+" @cmddy_maintenance_r3 d f.html" {
 		t.Errorf("scoped import = %q", got)
+	}
+}
+
+// Each host's GeoIP filter is one import line; the shared definition holds the global
+// response, turned into an error when that code has a custom page.
+func TestGeoIPSnippet(t *testing.T) {
+	gen, _ := accessMatrixDB(t, models.GlobalSettings{GeoIPMode: "blacklist", GeoIPCountries: "CN,RU"})
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out, "("+snipGeoIP+") {"); n != 1 {
+		t.Fatalf("%s defined %d times:\n%s", snipGeoIP, n, out)
+	}
+	if !regexp.MustCompile(`(?m)^\s*import ` + snipGeoIP + ` @cmddy_geoblock \S+ deny_countries CN RU$`).MatchString(out) {
+		t.Errorf("no one-line GeoIP import:\n%s", out)
+	}
+	if strings.Contains(out, "@cmddy_geoblock {") {
+		t.Error("a GeoIP matcher is still written inline")
+	}
+	full := expandSnippets(out)
+	for _, want := range []string{"deny_countries CN RU\n", "log_append @cmddy_geoblock <cmddy_block geoip", `respond @cmddy_geoblock "Forbidden" 403`} {
+		if !strings.Contains(full, want) {
+			t.Errorf("expanded Caddyfile lacks %q", want)
+		}
+	}
+	if got := useErrorPages(`	respond {args[0]} "Forbidden" 403`, []models.ErrorPage{{Code: "403"}}); got != `	error {args[0]} "Forbidden" 403` {
+		t.Errorf("snippet refusal not turned into an error: %q", got)
 	}
 }

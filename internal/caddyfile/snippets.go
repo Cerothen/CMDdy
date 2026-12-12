@@ -15,6 +15,7 @@ const (
 	snipPage503         = "cmddy_page_503"          // args: directory, file, Retry-After seconds
 	snipMaintPage       = "cmddy_maint_page"        // args: matcher, directory, file
 	snipMaintPageBypass = "cmddy_maint_page_bypass" // the same, then the bypass addresses
+	snipGeoIP           = "cmddy_geoip"             // args: matcher, database, allow_countries or deny_countries, countries
 	snipDownPage        = "cmddy_down_page"         // args: matcher, directory, file
 	snipErrorPages      = "cmddy_error_pages"       // custom status pages (inside handle_errors)
 	snipErrorPagesCS    = "cmddy_error_pages_cs"    // the same, leaving CrowdSec bans to abort
@@ -85,6 +86,20 @@ func pageSwitchDefs() map[string]string {
 // pageSwitchOrder is the order the page switch snippets are defined in.
 var pageSwitchOrder = []string{snipMaintPage, snipMaintPageBypass, snipDownPage}
 
+// geoIPDef defines the GeoIP country filter. Its refusal follows the global GeoIP
+// response, and becomes an error when that code has a custom page.
+func (g *Generator) geoIPDef() string {
+	_, ts := g.threatSettings()
+	def := "(" + snipGeoIP + ") {\n" +
+		"\t# GeoIP country filter (LAN and loopback clients have no country and pass)\n" +
+		"\t{args[0]} {\n\t\tnot maxmind_geolocation {\n\t\t\tdb_path {args[1]}\n\t\t\t{args[2]} {args[3:]}\n\t\t}\n" +
+		"\t\tnot remote_ip private_ranges\n\t}\n" +
+		"\tlog_append {args[0]} <cmddy_block geoip\n" +
+		"\t" + denyDirective(models.BlockResponse(ts.GeoIPResponse, "403"), "{args[0]}") + "\n" +
+		"}\n"
+	return useErrorPages(def, g.activeErrorPages())
+}
+
 func errorPagesName(csAbort bool) string {
 	if csAbort {
 		return snipErrorPagesCS
@@ -129,7 +144,7 @@ func (g *Generator) hostSnippetDefs(host *models.Host, block string) string {
 	return g.hostRulesDef(host) + "\n"
 }
 
-var sharedImportRe = regexp.MustCompile(`(?m)^\s*import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|error_pages|error_pages_cs|waf))(?:\s|$)`)
+var sharedImportRe = regexp.MustCompile(`(?m)^\s*import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf))(?:\s|$)`)
 
 func importRe(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^\s*import ` + regexp.QuoteMeta(name) + `(?:\s|$)`)
@@ -156,6 +171,9 @@ func (g *Generator) sharedSnippetDefs(body string) string {
 		if used[n] {
 			b.WriteString(defs[n] + "\n")
 		}
+	}
+	if used[snipGeoIP] {
+		b.WriteString(g.geoIPDef() + "\n")
 	}
 	if used[snipErrorPages] || used[snipErrorPagesCS] {
 		pages := g.activeErrorPages()

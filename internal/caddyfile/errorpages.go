@@ -36,7 +36,7 @@ func (g *Generator) activeErrorPages() []models.ErrorPage {
 }
 
 // blockRespondRe matches CMDdy's own plain-text refusals ("Forbidden" 403 and the like).
-var blockRespondRe = regexp.MustCompile(`^(\s*)respond +(@\S+ +)?"(Unauthorized|Forbidden|Not Found)" (401|403|404)$`)
+var blockRespondRe = regexp.MustCompile(`^(\s*)respond +((?:@\S+|\{args\[\d+\]\}) +)?"(Unauthorized|Forbidden|Not Found)" (401|403|404)$`)
 
 // useErrorPages turns a site's plain refusals into Caddy errors for the codes that have a
 // custom page, so the site's handle_errors serves the page (respond never reaches it).

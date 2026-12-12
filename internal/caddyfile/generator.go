@@ -2103,7 +2103,7 @@ func (g *Generator) writeGeoIP(buf *strings.Builder, host *models.Host, indent s
 	}
 	switch {
 	case g.feat().GeoIP:
-		g.writeGeoIPBlock(buf, mode, countries, ts.GeoIPResponse, indent)
+		g.writeGeoIPBlock(buf, mode, countries, indent)
 	case mode == "whitelist":
 		// An allow-list that cannot be checked must not let everyone in.
 		g.noteMissing("geoip", hostLabel(host))
@@ -2140,7 +2140,7 @@ func (g *Generator) geoIPDBPath() string {
 	return filepath.Join(g.dataDir, "GeoLite2-Country.mmdb")
 }
 
-func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, resp, indent string) {
+func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, indent string) {
 	var codes []string
 	for _, c := range parseCSV(countries) {
 		if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
@@ -2162,15 +2162,7 @@ func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, resp,
 	}
 	// LAN / loopback clients have no country, so they are always let through here
 	// (use the client IP restrictions above to block them).
-	buf.WriteString(indent + "@cmddy_geoblock {\n")
-	buf.WriteString(indent + "\tnot maxmind_geolocation {\n")
-	buf.WriteString(indent + "\t\tdb_path " + dbPath + "\n")
-	buf.WriteString(indent + "\t\t" + key + " " + strings.Join(codes, " ") + "\n")
-	buf.WriteString(indent + "\t}\n")
-	buf.WriteString(indent + "\tnot remote_ip private_ranges\n")
-	buf.WriteString(indent + "}\n")
-	buf.WriteString(indent + "log_append @cmddy_geoblock <cmddy_block geoip\n")
-	buf.WriteString(indent + denyDirective(models.BlockResponse(resp, "403"), "@cmddy_geoblock") + "\n")
+	buf.WriteString(indent + "import " + snipGeoIP + " @cmddy_geoblock " + dbPath + " " + key + " " + strings.Join(codes, " ") + "\n")
 }
 
 func (g *Generator) writeBasicAuth(buf *strings.Builder, host *models.Host, indent string) {
