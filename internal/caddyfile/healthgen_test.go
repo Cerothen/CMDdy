@@ -158,8 +158,11 @@ func TestSpliceDownPage(t *testing.T) {
 		t.Fatal("not spliced")
 	}
 	file := health.PageFile(id)
-	if strings.Count(out, file) != 2 || !strings.Contains(out, "media.example.com {\n\t# Backend down page") {
+	if strings.Count(out, file) != 1 || !strings.Contains(out, "media.example.com {\n\timport "+snipDownPage+" @cmddy_backend_down ") {
 		t.Errorf("switch not at the top of the site block:\n%s", out)
+	}
+	if !strings.Contains(out, "("+snipDownPage+") {") || !strings.Contains(out, "("+snipPage503+") {") {
+		t.Error("the page switch snippets were not defined")
 	}
 	if strings.Contains(out, "unapplied edit") {
 		t.Error("other unapplied changes were included")
