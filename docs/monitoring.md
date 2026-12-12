@@ -115,8 +115,11 @@ The **Channels** table lists them with their events, status and last delivery; s
   Syslog (not on Windows). **Send test** checks the settings before you save. Secrets are stored encrypted.
 - **When to Notify:** the events the channel receives (backend down or up, sign-in server down or up,
   certificate expiry, server-error spikes, new bans, Caddy crashes, failed applies, the Caddyfile changed
-  outside CMDdy, SSH tunnel, maintenance, CMDdy updates, failed Local DNS syncs, public IP changes, failed DDNS updates) and its thresholds: certificate warning days, repeat
-  window, how long new bans are collected into one message, and the 5xx spike count and share.
+  outside CMDdy, SSH tunnel, maintenance, CMDdy updates, failed Local DNS syncs, public IP changes, failed DDNS updates, high CPU or memory use, a nearly full disk) and
+  its thresholds: certificate warning days, repeat window, how long new bans are collected into one message, the
+  5xx spike count and share, and the system thresholds. CPU and memory use (90% by default) must stay high for
+  **High Use Lasting** (5 minutes) before a message is sent; a disk warns once it is **Storage Nearly Full**
+  (90%). The server is checked every minute, and a second message follows when use is back to normal.
 - **Notes & Colour:** free notes and a colour tag for the table.
 - **History:** what was sent to this channel and whether it failed.
 

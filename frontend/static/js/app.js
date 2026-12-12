@@ -10110,11 +10110,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     update_available: 'A new CMDdy release is available (Settings > Updates)',
     local_dns: 'A Local DNS server sync fails (CMDdy Settings > Local DNS)',
     ip_changed: 'The public IP changes (CMDdy Settings > Dynamic DNS)', ddns_failed: 'A DDNS update fails',
+    system_cpu: 'CPU use on the server stays high', system_memory: 'Memory use on the server stays high', system_disk: 'A disk on the server is nearly full',
   };
   const NOTIFY_SHORT = {
     backend_down: 'Backend Down', backend_up: 'Backend Up', auth_down: 'Sign-In Down', auth_up: 'Sign-In Up', cert_expiry: 'Certificate Expiry',
     new_ban: 'New Bans', caddy_crash: 'Caddy Crash', apply_failed: 'Apply Failed', caddyfile_changed: 'Caddyfile Changed', tunnel: 'SSH Tunnel',
-    error_spike: '5xx Spike', maintenance: 'Maintenance', update_available: 'Update Available', local_dns: 'Local DNS', ip_changed: 'IP Changed', ddns_failed: 'DDNS Failed', test: 'Test',
+    error_spike: '5xx Spike', maintenance: 'Maintenance', update_available: 'Update Available', local_dns: 'Local DNS', ip_changed: 'IP Changed', ddns_failed: 'DDNS Failed',
+    system_cpu: 'High CPU', system_memory: 'High Memory', system_disk: 'Storage Nearly Full', test: 'Test',
   };
   const NOTIFY_COLOURS = { '': 'None', accent: 'Accent', info: 'Info', warning: 'Warning', danger: 'Danger', pending: 'Pending', muted: 'Muted' };
   const URL_OPTS = esc(JSON.stringify({ isURL: { require_tld: false, require_protocol: true, protocols: ['http', 'https'] } }));
@@ -10152,6 +10154,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="form-row">
           <div class="form-group"><label for="nw-spike-n">5xx Spike Threshold${infoHtml('At least this many 5xx responses from a host in 5 minutes. Checked every minute.')}</label><input type="number" id="nw-spike-n" min="1" max="100000" step="1" value="${esc(val(w.spike_errors))}" ${ph}></div>
           <div class="form-group"><label for="nw-spike-pct">5xx Spike Share (%)${infoHtml('...and at least this share of the host\'s requests.')}</label><input type="number" id="nw-spike-pct" min="1" max="100" step="1" value="${esc(val(w.spike_percent))}" ${ph}></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label for="nw-cpu">High CPU (%)${infoHtml('CPU use of the server, all cores together, checked every minute. A message is sent once it stays at or above this for the time below, and again when it is back to normal.')}</label><input type="number" id="nw-cpu" min="1" max="100" step="1" value="${esc(val(w.cpu_percent))}" ${ph}></div>
+          <div class="form-group"><label for="nw-mem">High Memory (%)${infoHtml('Memory in use on the server, checked every minute, with the same lasting time as CPU.')}</label><input type="number" id="nw-mem" min="1" max="100" step="1" value="${esc(val(w.mem_percent))}" ${ph}></div>
+          <div class="form-group"><label for="nw-sustain">High Use Lasting${infoHtml('How long CPU or memory use must stay high before a message is sent.')}</label>${durField('nw-sustain', bulk ? null : w.sustain_seconds, { min: 60, max: 86400, placeholder: bulk ? 'No change' : '5m' })}</div>
+          <div class="form-group"><label for="nw-disk">Storage Nearly Full (%)${infoHtml('Warn when a disk of the server (the data folder\'s included) is this full.')}</label><input type="number" id="nw-disk" min="1" max="100" step="1" value="${esc(val(w.disk_percent))}" ${ph}></div>
         </div>` });
   }
 
@@ -10161,7 +10169,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!bulk) {
       return { events: [...root.querySelectorAll('.nw-ev:checked')].map((x) => x.value), cert_days: num('nw-certdays'),
         repeat_seconds: readDur(root, 'nw-repeat'), ban_digest_seconds: readDur(root, 'nw-digest', { blank: 300 }),
-        spike_errors: num('nw-spike-n'), spike_percent: num('nw-spike-pct') };
+        spike_errors: num('nw-spike-n'), spike_percent: num('nw-spike-pct'), cpu_percent: num('nw-cpu'), mem_percent: num('nw-mem'),
+        disk_percent: num('nw-disk'), sustain_seconds: readDur(root, 'nw-sustain', { blank: 300 }) };
     }
     const out = { events: {} };
     root.querySelectorAll('.nw-ev').forEach((s) => { if (s.value !== '') out.events[s.dataset.kind] = s.value === '1'; });
@@ -10169,6 +10178,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     set('cert_days', num('nw-certdays'));
     set('spike_errors', num('nw-spike-n'));
     set('spike_percent', num('nw-spike-pct'));
+    set('cpu_percent', num('nw-cpu'));
+    set('mem_percent', num('nw-mem'));
+    set('disk_percent', num('nw-disk'));
+    set('sustain_seconds', readDur(root, 'nw-sustain', { blank: -1 }));
     set('repeat_seconds', readDur(root, 'nw-repeat', { blank: -1 }));
     set('ban_digest_seconds', readDur(root, 'nw-digest', { blank: -1 }));
     return out;

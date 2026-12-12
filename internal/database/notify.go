@@ -32,7 +32,7 @@ func NewNotifyChannelID() string {
 }
 
 const notifyChannelCols = `c.id, c.name, c.provider, c.enabled, c.config, c.notes, c.colour, c.cert_days, c.repeat_seconds,
-	c.ban_digest_seconds, c.spike_errors, c.spike_percent,
+	c.ban_digest_seconds, c.spike_errors, c.spike_percent, c.cpu_percent, c.mem_percent, c.disk_percent, c.sustain_seconds,
 	(SELECT GROUP_CONCAT(e.kind) FROM notify_channel_events e WHERE e.channel_id = c.id),
 	(SELECT h.ts FROM notify_history h WHERE h.channel_id = c.id ORDER BY h.ts DESC, h.id DESC LIMIT 1),
 	(SELECT h.error FROM notify_history h WHERE h.channel_id = c.id ORDER BY h.ts DESC, h.id DESC LIMIT 1)`
@@ -43,7 +43,8 @@ func (db *DB) scanNotifyChannel(sc interface{ Scan(...any) error }) (models.Noti
 	var events, lastErr sql.NullString
 	var last sql.NullInt64
 	if err := sc.Scan(&c.ID, &c.Name, &c.Provider, &c.Enabled, &cfg, &c.Notes, &c.Colour, &c.When.CertDays, &c.When.RepeatSeconds,
-		&c.When.BanDigestSeconds, &c.When.SpikeErrors, &c.When.SpikePercent, &events, &last, &lastErr); err != nil {
+		&c.When.BanDigestSeconds, &c.When.SpikeErrors, &c.When.SpikePercent,
+		&c.When.CPUPercent, &c.When.MemPercent, &c.When.DiskPercent, &c.When.SustainSeconds, &events, &last, &lastErr); err != nil {
 		return c, err
 	}
 	c.Config = map[string]string{}
@@ -129,14 +130,15 @@ func (db *DB) saveNotifyChannelTx(ctx context.Context, tx *sql.Tx, c models.Noti
 	}
 	w := c.When
 	if _, err := tx.ExecContext(ctx, `INSERT INTO notify_channels (id, name, provider, enabled, config, notes, colour, cert_days,
-			repeat_seconds, ban_digest_seconds, spike_errors, spike_percent, sort, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM notify_channels), ?)
+			repeat_seconds, ban_digest_seconds, spike_errors, spike_percent, cpu_percent, mem_percent, disk_percent, sustain_seconds, sort, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM notify_channels), ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, provider = excluded.provider, enabled = excluded.enabled,
 			config = excluded.config, notes = excluded.notes, colour = excluded.colour, cert_days = excluded.cert_days,
 			repeat_seconds = excluded.repeat_seconds, ban_digest_seconds = excluded.ban_digest_seconds,
-			spike_errors = excluded.spike_errors, spike_percent = excluded.spike_percent`,
+			spike_errors = excluded.spike_errors, spike_percent = excluded.spike_percent, cpu_percent = excluded.cpu_percent,
+			mem_percent = excluded.mem_percent, disk_percent = excluded.disk_percent, sustain_seconds = excluded.sustain_seconds`,
 		c.ID, c.Name, c.Provider, c.Enabled, cfg, c.Notes, c.Colour, w.CertDays, w.RepeatSeconds, w.BanDigestSeconds,
-		w.SpikeErrors, w.SpikePercent, time.Now().Unix()); err != nil {
+		w.SpikeErrors, w.SpikePercent, w.CPUPercent, w.MemPercent, w.DiskPercent, w.SustainSeconds, time.Now().Unix()); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM notify_channel_events WHERE channel_id = ?`, c.ID); err != nil {
@@ -282,6 +284,10 @@ func migrateNotifyChannels(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
+	// Moved channels are saved with today's columns (added again by schema v18).
+	if err := addSystemAlertColumns(tx); err != nil {
+		return err
+	}
 	var raw sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT notify_settings FROM global_settings WHERE id = 1`).Scan(&raw); err != nil || strings.TrimSpace(raw.String) == "" {
 		return nil //nolint:nilerr // no settings row or nothing saved: nothing to move
@@ -312,6 +318,24 @@ func migrateNotifyChannels(ctx context.Context, tx *sql.Tx) error {
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE global_settings SET notify_settings = '' WHERE id = 1`)
 	return err
+}
+
+// migrateSystemAlerts adds each channel's thresholds for system condition alerts (high
+// CPU, memory and storage use).
+func migrateSystemAlerts(_ context.Context, tx *sql.Tx) error { return addSystemAlertColumns(tx) }
+
+func addSystemAlertColumns(tx *sql.Tx) error {
+	for _, c := range [][2]string{
+		{"cpu_percent", "INTEGER NOT NULL DEFAULT 90"},
+		{"mem_percent", "INTEGER NOT NULL DEFAULT 90"},
+		{"disk_percent", "INTEGER NOT NULL DEFAULT 90"},
+		{"sustain_seconds", "INTEGER NOT NULL DEFAULT 300"},
+	} {
+		if err := addColumnIfMissing(tx, "notify_channels", c[0], c[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type dbCtxKey struct{}

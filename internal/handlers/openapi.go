@@ -61,7 +61,7 @@ var apiSummaries = map[string]string{
 	"GET /api/updates":                   "CMDdy's update status: running and newest version, install kind and the update check settings.",
 	"PUT /api/updates/settings":          "Save the update check: {mode: off|notify|auto, channel: stable|prerelease, interval_hours}.",
 	"GET /api/notify":                    "Notification channels (secrets masked), event kinds, the providers with their fields, and history retention.",
-	"POST /api/notify/channels":          "Add a notification channel: {name, provider, enabled, config: {field: value}, notes, colour, when: {events, cert_days, repeat_seconds, ban_digest_seconds, spike_errors, spike_percent}}.",
+	"POST /api/notify/channels":          "Add a notification channel: {name, provider, enabled, config: {field: value}, notes, colour, when: {events, cert_days, repeat_seconds, ban_digest_seconds, spike_errors, spike_percent, cpu_percent, mem_percent, disk_percent, sustain_seconds}}.",
 	"PUT /api/notify/channels/{id}":      "Replace a notification channel. Masked secrets are kept.",
 	"POST /api/notify/channels/when":     "Change when to notify on several channels: {ids, events: {kind: true|false}, cert_days, ...}; fields left out keep each channel's value.",
 	"POST /api/notify/test":              "Send a test message through a channel as given (unsaved edits included).",

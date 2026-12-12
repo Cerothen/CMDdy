@@ -161,6 +161,7 @@ func (h *Handler) StartThreatEngine() {
 	go h.health.Run(h.stopBg)
 	go h.runCertExpiryChecks(h.stopBg)
 	go h.runErrorSpikeChecks(h.stopBg)
+	go h.runSystemChecks(h.stopBg)
 	go h.runMaintenance(h.stopBg)
 	go h.runStatusPage(h.stopBg)
 	go h.runAutoApplyWatch(h.stopBg)

@@ -98,3 +98,30 @@ test('notification history retention defaults to 30 days and validates', async (
   expect(h.status).toBe(200);
   expect(Array.isArray(h.data.items)).toBe(true);
 });
+
+test('notification channels: system condition events and their thresholds', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const made = await api(page, 'POST', '/api/notify/channels', { name: 'Sys hook', provider: 'webhook', enabled: true,
+    config: { url: 'https://example.com/hook' },
+    when: { events: ['system_cpu', 'system_disk'], cert_days: 14, repeat_seconds: 900, ban_digest_seconds: 300, spike_errors: 20, spike_percent: 10,
+      cpu_percent: 85, mem_percent: 0, disk_percent: 95, sustain_seconds: 600 } });
+  expect(made.status).toBe(200);
+  expect(made.data.when).toMatchObject({ events: ['system_cpu', 'system_disk'], cpu_percent: 85, mem_percent: 90, disk_percent: 95, sustain_seconds: 600 });
+  await page.goto('/#/monitoring/notify');
+  await page.locator('#notify-pane .nc-table tbody tr', { hasText: 'Sys hook' }).locator('.nc-edit').click();
+  const edit = page.locator('.modal-overlay').last();
+  await edit.locator('#nc-tabs .tab-btn[data-tab="when"]').click();
+  await expect(edit.locator('.nw-ev[value="system_cpu"]')).toBeChecked();
+  await expect(edit.locator('.nw-ev[value="system_memory"]')).not.toBeChecked();
+  await expect(edit.locator('#nw-cpu')).toHaveValue('85');
+  await expect(edit.locator('#nw-disk')).toHaveValue('95');
+  await expect(edit.locator('#nw-sustain')).toHaveValue('10m');
+  await edit.locator('.modal-x').click();
+  // Bulk edit changes a threshold on the selected channels only.
+  const bulk = await api(page, 'POST', '/api/notify/channels/when', { ids: [made.data.id], mem_percent: 70 });
+  expect(bulk.status).toBe(200);
+  expect((await api(page, 'GET', '/api/notify')).data.channels.find((c) => c.id === made.data.id).when.mem_percent).toBe(70);
+  await api(page, 'DELETE', `/api/notify/channels/${made.data.id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
