@@ -161,6 +161,8 @@ func TestEngineIdleWithoutFail2BanPlugin(t *testing.T) {
 	e, db, id, dir := setup(t, ts, models.Host{Name: "App", Hostnames: "app.example.com", Type: "reverse_proxy", Fail2BanEnabled: true})
 	have := false
 	e.SetSupported(func() (bool, bool) { return have, true })
+	// setup's first refresh (plugin state unknown) already wrote the host's ban file.
+	_ = os.Remove(BanFile(dir, id))
 	e.Refresh()
 	e.HandleLogLine(logLine("203.0.113.9", "app.example.com", "/", 401))
 	e.HandleLogLine(logLine("203.0.113.9", "app.example.com", "/wp-admin/install.php", 404))
