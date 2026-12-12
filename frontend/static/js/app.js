@@ -12580,14 +12580,24 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // Switch Caddy to a build ("" = config.yaml caddy_bin); restarts Caddy when it is running.
-  async function switchBinary(name, restart = true) {
+  // A build that lacks plugins configured features need is used only after confirming
+  // that those features are left out of the generated Caddyfile.
+  async function switchBinary(name, restart = true, allowMissing = false) {
     try {
-      const res = await API.put('/api/caddy/binary', { name, restart });
-      Toast.show(res.restarted ? 'Switched binary and restarted Caddy' : 'Binary switched. It is used the next time Caddy starts.', 'success', 6000);
+      const res = await API.put('/api/caddy/binary', { name, restart, allow_missing: allowMissing });
+      const off = (res.disabled || []).length ? ` ${res.disabled.length} feature${res.disabled.length === 1 ? ' is' : 's are'} now left out.` : '';
+      Toast.show((res.restarted ? 'Switched binary and restarted Caddy.' : 'Binary switched. It is used the next time Caddy starts.') + off, off ? 'warning' : 'success', 8000);
       await loadCapabilities();
       refreshTopbarStatus();
       return true;
     } catch (err) {
+      if (err.status === 409 && err.data && err.data.code === 'missing_plugins' && !allowMissing) {
+        const names = err.data.missing.map((m) => m.name || m.module);
+        const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}` : names[0];
+        const ok = await confirmAction(`The new binary is missing the plugin${names.length === 1 ? '' : 's'} for ${list}. ${names.length === 1 ? 'That feature' : 'Those features'} will be disabled: the generated Caddyfile only uses features the binary supports. Your settings are kept and work again with a Caddy that has the plugins.\n\nSwitch to this binary anyway?`,
+          { title: 'Switch to a Less Capable Caddy?', target: name || 'config.yaml caddy_bin', ok: 'Switch anyway', danger: true });
+        return ok ? switchBinary(name, restart, true) : false;
+      }
       Toast.show(err.message, 'error', 9000);
       if (err.data && err.data.output) showOutput('Caddy output', err.data.output);
       return false;

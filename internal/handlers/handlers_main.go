@@ -819,7 +819,11 @@ func (h *Handler) handleResetSiteStats(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) applyConfig(start bool) (string, error) {
 	h.applyMu.Lock()
 	defer h.applyMu.Unlock()
+	return h.applyConfigLocked(start)
+}
 
+// applyConfigLocked is applyConfig for callers that already hold applyMu.
+func (h *Handler) applyConfigLocked(start bool) (string, error) {
 	if err := h.geoIPProblem(); err != nil {
 		return "", err
 	}
