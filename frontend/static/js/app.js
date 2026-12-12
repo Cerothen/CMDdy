@@ -2986,7 +2986,7 @@
     { id: 'live-bw', group: 'Traffic', title: 'Bandwidth (Live)', w: 6, off: true, html: () => '<div class="card"><div class="card-header"><h3>Bandwidth</h3></div><div id="live-bw-box"></div></div>' },
     { id: 'health', group: 'Health', title: 'Backend Health', w: 12, html: () => `<div class="card" id="dash-health-card"><div class="card-header"><div><h3>Backend Health</h3>
         <p class="muted">Every health-checked backend and sign-in server, with outages in the last 24 hours.</p></div>
-        <a class="btn btn-secondary btn-sm" href="#/monitoring/health">Health settings</a></div><div id="dash-health"><p class="muted">Loading...</p></div></div>` },
+        <button type="button" class="btn btn-ghost btn-icon btn-sm dh-gear" title="Table settings" aria-label="Table settings">&#9881;</button></div><div id="dash-health"><p class="muted">Loading...</p></div></div>` },
     { id: 'm-requests', group: 'Traffic', title: 'Total Requests', w: 3, off: true, html: () => statCard('Total Requests', 'metric-requests', '– req/s', 'metric-rps') },
     { id: 'm-conns', group: 'Traffic', title: 'Active Connections', w: 3, off: true, html: () => statCard('Active Connections', 'metric-conns', 'Open upstream connections') },
     { id: 'm-inflight', group: 'Traffic', title: 'In-Flight Requests', w: 3, off: true, html: () => statCard('In-Flight Requests', 'metric-inflight', 'Currently processing') },
@@ -3781,23 +3781,73 @@
     if (follow) el.scrollTop = el.scrollHeight;
   }
 
+  // Backend Health table settings (gear): rows shown, sort column and order, down only.
+  // Kept with the user's dashboard; the default is the 5 longest outages of the last 24 hours.
+  const DH_ROWS = [['5', '5'], ['10', '10'], ['25', '25'], ['50', '50'], ['0', 'All']];
+  const DH_SORTS = [['name', 'Name'], ['state', 'State'], ['response', 'Response'], ['outages', 'Outages (24h)'], ['down', 'Down time (24h)'], ['last', 'Last outage']];
+  function dashHealthCfg() {
+    const c = (state.dashCfg.settings || {}).health || {};
+    return {
+      rows: DH_ROWS.some(([k]) => k === c.rows) ? c.rows : '5',
+      sort: DH_SORTS.some(([k]) => k === c.sort) ? c.sort : 'down',
+      dir: c.dir === 'asc' ? 'asc' : 'desc',
+      down_only: c.down_only === '1' ? '1' : '',
+    };
+  }
+  function openDashHealthSettings() {
+    const cfg = dashHealthCfg();
+    const ov = openOverlay('Backend Health Settings', `<div class="form-row">
+        <div class="form-group"><label for="dh-rows">Max Rows</label><select id="dh-rows">${DH_ROWS.map(([k, l]) => opt(k, l, cfg.rows)).join('')}</select></div>
+        <div class="form-group"><label for="dh-sort">Sort By</label><select id="dh-sort">${DH_SORTS.map(([k, l]) => opt(k, l, cfg.sort)).join('')}</select></div>
+        <div class="form-group"><label for="dh-dir">Order</label><select id="dh-dir">${opt('desc', 'Descending', cfg.dir)}${opt('asc', 'Ascending', cfg.dir)}</select></div></div>
+      <label class="toggle-label"><input type="checkbox" id="dh-down" ${cfg.down_only ? 'checked' : ''}> Only Down Backends</label>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary dh-cancel">Cancel</button><button type="button" class="btn btn-primary dh-save">Save</button></div>`);
+    ov.$('.dh-cancel').onclick = () => ov.close();
+    ov.$('.dh-save').onclick = () => {
+      saveDashCfg({ settings: { health: { rows: ov.$('#dh-rows').value, sort: ov.$('#dh-sort').value, dir: ov.$('#dh-dir').value, down_only: ov.$('#dh-down').checked ? '1' : '' } } });
+      ov.close();
+      loadDashHealth();
+    };
+  }
+  function sortDashHealth(rows, cfg) {
+    const rank = (r) => (r.status.state === 'down' ? 0 : (r.status.failures > 0 ? 1 : (r.status.state === 'unknown' ? 2 : 3)));
+    const key = {
+      name: (r) => r.name.toLowerCase(),
+      state: (r) => -rank(r),
+      response: (r) => (r.status.state === 'up' ? Number(r.status.last_ms) || 0 : Infinity),
+      outages: (r) => r.outages || 0,
+      down: (r) => r.down_seconds || 0,
+      last: (r) => (r.last_outage ? Date.parse(r.last_outage) : 0),
+    }[cfg.sort];
+    const dir = cfg.dir === 'asc' ? 1 : -1;
+    return rows.sort((a, b) => {
+      const x = key(a), y = key(b);
+      return (x < y ? -dir : (x > y ? dir : 0)) || rank(a) - rank(b) || a.name.localeCompare(b.name);
+    });
+  }
+
   async function loadDashHealth() {
     const el = document.getElementById('dash-health');
     if (!el) return;
+    const gear = document.querySelector('#dash-health-card .dh-gear');
+    if (gear && !gear.dhBound) { gear.dhBound = true; gear.onclick = openDashHealthSettings; }
     let d;
     try { d = await API.get('/api/health/summary?hours=24'); } catch (e) { el.morphHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
     state.dashHealth = d;
     renderGlanceWidgets();
     if (!el.isConnected) return;
-    const rows = (d.rows || []).slice();
-    if (!rows.length) { el.morphHTML = '<p class="muted">No backends are health-checked. Turn checks on in <a href="#/monitoring/health">Monitoring &rarr; Health checks</a> or in a host\'s Health tab.</p>'; return; }
-    const rank = (r) => (r.status.state === 'down' ? 0 : (r.status.failures > 0 ? 1 : (r.status.state === 'unknown' ? 2 : 3)));
-    rows.sort((a, b) => rank(a) - rank(b) || b.outages - a.outages || a.name.localeCompare(b.name));
-    const down = rows.filter((r) => r.status.state === 'down').length;
-    const up = rows.filter((r) => r.status.state === 'up').length;
+    const all = d.rows || [];
+    if (!all.length) { el.morphHTML = '<p class="muted">No backends are health-checked. Turn checks on in <a href="#/monitoring/health">Monitoring &rarr; Health checks</a> or in a host\'s Health tab.</p>'; return; }
+    const cfg = dashHealthCfg();
+    const shown = sortDashHealth(all.filter((r) => !cfg.down_only || r.status.state === 'down'), cfg);
+    const max = Number(cfg.rows);
+    const rows = max ? shown.slice(0, max) : shown;
+    const down = all.filter((r) => r.status.state === 'down').length;
+    const up = all.filter((r) => r.status.state === 'up').length;
     const sumHtml = `<span class="health-sum-item"><span class="health-sum-num">${up}</span> up</span>
         <span class="health-sum-item ${down ? 'is-down' : ''}"><span class="health-sum-num">${down}</span> down</span>
-        <span class="health-sum-item"><span class="health-sum-num">${rows.reduce((n, r) => n + r.outages, 0)}</span> outages in 24h</span>`;
+        <span class="health-sum-item"><span class="health-sum-num">${all.reduce((n, r) => n + r.outages, 0)}</span> outages in 24h</span>
+        ${rows.length < all.length ? `<span class="muted small dh-count">${rows.length ? `Showing ${rows.length} of ${all.length}` : 'No backends are down'}</span>` : ''}`;
     const cells = (r) => `<td>${r.kind === 'auth' ? '<span class="badge badge-muted" title="Forward auth server">Sign-in</span> ' : ''}${r.kind === 'host' ? `<a href="#/sites" class="dh-host" data-id="${r.id}">${esc(r.name)}</a>` : esc(r.name)}${r.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</td>
           <td class="nowrap">${healthBadge(r.status, true, r.kind === 'auth' ? 'Server' : 'Backend')}</td>
           <td class="nowrap">${r.status.state === 'up' ? esc(formatMs(r.status.last_ms)) : `<span class="small muted" title="${esc(r.status.last_error || '')}">${esc((r.status.last_error || '').slice(0, 60))}</span>`}</td>
