@@ -695,3 +695,9 @@ test('logs page has Audit, Caddy and Tunnel tabs; #/audit opens the audit tab', 
   await expect(page.locator('a.nav-link[data-route=audit]')).toHaveCount(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('title bar has no Caddy process badge', async ({ page }) => {
+  await signIn(page);
+  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.locator('#topbar-status, .topbar .status-pill')).toHaveCount(0);
+});

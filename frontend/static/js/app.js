@@ -2465,12 +2465,6 @@
       const st = await API.get('/api/status');
       state.lastStatus = st;
       setBuildOnly(st.caddy_available === false);
-      const pill = document.getElementById('topbar-status');
-      const dot = pill.querySelector('.status-dot');
-      const txt = pill.querySelector('.status-text');
-      dot.className = 'status-dot ' + (st.running ? 'running' : 'stopped');
-      txt.textContent = st.running ? `Running (PID ${st.pid})` : 'Stopped';
-
       const n = st.pending_hosts || 0;
       const canApply = st.pending_reload && canEditAnyHost();
       const pend = document.getElementById('topbar-pending');

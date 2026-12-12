@@ -334,10 +334,6 @@ textarea.code-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas
 .topbar-right { display: flex; align-items: center; gap: 12px; }
 #sidebar-toggle { display: none; }
 
-.status-pill {
-  display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 999px; font-size: 0.82rem;
-}
 .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .status-dot.running { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 .status-dot.stopped { background: var(--danger); }
@@ -700,8 +696,6 @@ input[type="search"], input[type="url"] {
 
   .topbar { padding: 0 12px; gap: 8px; position: sticky; top: 0; z-index: 100; }
   .topbar-right { gap: 8px; }
-  .status-pill .status-text { display: none; }
-  .status-pill { padding: 8px; }
   .lbl-long { display: none; }
   .lbl-short { display: inline; }
   .main-content { padding: 14px 12px; }
@@ -775,8 +769,7 @@ input[type="search"], input[type="url"] {
 .app-shell.build-only .sidebar-nav .nav-section,
 .app-shell.build-only #sidebar-caddy,
 .app-shell.build-only #sidebar-tunnel,
-.app-shell.build-only #topbar-pending,
-.app-shell.build-only #topbar-status { display: none !important; }
+.app-shell.build-only #topbar-pending { display: none !important; }
 .setup-card { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), transparent); }
 .setup-card h3 { margin-bottom: 6px; }
 .setup-card p { line-height: 1.5; }
