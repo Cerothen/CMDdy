@@ -332,6 +332,7 @@ test('Build Center locks its controls and shows progress while a build runs', as
   await expect(page.locator('#build-sticky')).toBeHidden();
 
   await page.click('#btn-build-caddy');
+  await page.click('.modal-footer [data-act="build"]');
   const bar = page.locator('#build-sticky');
   await expect(bar.locator('.bs-stage')).toHaveText('Downloading Caddy and plugin modules (1 so far)');
   await expect(bar.locator('.bs-meta')).toContainText('Step 4 of 6');
@@ -350,6 +351,49 @@ test('Build Center locks its controls and shows progress while a build runs', as
   await expect(page.locator('#bc-lock')).toHaveJSProperty('disabled', false);
   await expect(page.locator('#build-sticky')).toBeHidden();
   await expect(page.locator('#btn-build-caddy')).toHaveText('Build Caddy');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('starting a build asks whether to apply it and warns about features a less capable build disables', async ({ page }) => {
+  const errors = watchErrors(page);
+  const posted = [];
+  let build = { state: 'idle', output: '', steps: 6 };
+  await page.route('**/api/plugins/build/check', (route) => route.fulfill({ json: {
+    running: true,
+    missing: [{ feature: 'waf', name: 'Web application firewall (Coraza)', module: 'github.com/corazawaf/coraza-caddy/v2', used_by: ['Shop'] }],
+  } }));
+  await page.route('**/api/plugins/build', (route) => {
+    if (route.request().method() === 'POST') {
+      posted.push(route.request().postDataJSON());
+      build = { state: 'done', source: 'build_center', name: 'caddy_custom_1', activated: true, auto_apply: true,
+        disabled: [{ feature: 'waf', name: 'Web application firewall (Coraza)' }], output: '', steps: 6 };
+      return route.fulfill({ status: 202, json: { ...build, state: 'running' } });
+    }
+    return route.fulfill({ json: build });
+  });
+  await signIn(page);
+  await page.goto('/#/build');
+
+  // Cancel starts nothing.
+  await page.click('#btn-build-caddy');
+  const dlg = page.locator('.modal-card', { hasText: 'Start Caddy Build' });
+  await expect(dlg).toBeVisible();
+  await dlg.locator('[data-act="no"]').click();
+  await expect(dlg).toHaveCount(0);
+  expect(posted).toEqual([]);
+
+  // The warning names what the new build disables; applying anyway allows that.
+  await page.click('#btn-build-caddy');
+  await expect(dlg.locator('#ba-warn')).toContainText('disabled automatically');
+  await expect(dlg.locator('#ba-warn')).toContainText('Web application firewall (Coraza)');
+  await expect(dlg.locator('.info-btn')).toHaveCount(1);
+  const apply = dlg.locator('[data-act="apply"]');
+  await expect(apply).toHaveText('Build and Apply Anyway');
+  await expect(apply).toHaveClass(/btn-warning/);
+  await apply.click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toMatchObject({ auto_apply: true, allow_missing: true });
+  await expect(page.locator('.toast').filter({ hasText: 'caddy_custom_1' })).toContainText('1 feature is now left out');
   expect(errors, errors.join('\n')).toEqual([]);
 });
 

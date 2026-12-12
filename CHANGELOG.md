@@ -9,6 +9,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Added
 - Proxy Settings > SSH Tunnel: while the tunnel is connected with a password, **Set up key login** creates an SSH key, adds it to the login's `~/.ssh/authorized_keys` on the server, checks it works, then switches the tunnel to key login and deletes the stored password.
 - Setup guide: the SSH tunnel path asks for the public server, user and password or key and turns the tunnel on without leaving the guide.
+- Build Center: **Build Caddy** asks whether to use the new build automatically when it finishes. If the enabled plugins lack ones that features in use need, the dialog lists the features that applying the build will disable.
 
 ### Changed
 - New hosts start with **Skip upstream TLS verification** on (it only affects `https` upstreams). Existing hosts and routes are unchanged.
