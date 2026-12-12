@@ -1414,17 +1414,7 @@ func (g *Generator) writeDownPage(buf *strings.Builder, host *models.Host, inden
 	}
 	dir := health.PageDir(g.dataDir)
 	_ = os.MkdirAll(dir, 0o755)
-	file := health.PageFile(host.ID)
-	in2 := indent + "\t"
-	buf.WriteString(indent + "# Backend down page (shown by CMDdy's health check)\n")
-	buf.WriteString(indent + "@cmddy_backend_down file {\n")
-	buf.WriteString(in2 + "root " + quoteIfNeeded(nativePath(dir)) + "\n")
-	buf.WriteString(in2 + "try_files " + file + "\n")
-	buf.WriteString(indent + "}\n")
-	buf.WriteString(indent + "log_append @cmddy_backend_down cmddy_event outage\n")
-	buf.WriteString(indent + "handle @cmddy_backend_down {\n")
-	buf.WriteString(in2 + importPage503(dir, file, "30") + "\n")
-	buf.WriteString(indent + "}\n")
+	buf.WriteString(indent + importPageSwitch(snipDownPage, "@cmddy_backend_down", dir, health.PageFile(host.ID), nil) + "\n")
 }
 
 // writeMaintenancePage serves the maintenance page while CMDdy keeps
@@ -1433,28 +1423,17 @@ func (g *Generator) writeDownPage(buf *strings.Builder, host *models.Host, inden
 func (g *Generator) writeMaintenancePage(buf *strings.Builder, host *models.Host, indent string) {
 	dir := models.MaintenanceDir(g.dataDir)
 	_ = os.MkdirAll(dir, 0o755)
-	file := models.MaintenanceFile(host.ID)
-	in2 := indent + "\t"
 	var bypass []string
 	for _, v := range models.SplitList(host.Maintenance.Bypass) {
 		if isIPOrCIDR(v) || v == "private_ranges" {
 			bypass = append(bypass, v)
 		}
 	}
-	buf.WriteString(indent + "# Maintenance page (switched on and off by CMDdy)\n")
-	buf.WriteString(indent + "@cmddy_maintenance {\n")
-	buf.WriteString(in2 + "file {\n")
-	buf.WriteString(in2 + "\troot " + quoteIfNeeded(nativePath(dir)) + "\n")
-	buf.WriteString(in2 + "\ttry_files " + file + "\n")
-	buf.WriteString(in2 + "}\n")
+	name := snipMaintPage
 	if len(bypass) > 0 {
-		buf.WriteString(in2 + "not remote_ip " + strings.Join(bypass, " ") + "\n")
+		name = snipMaintPageBypass
 	}
-	buf.WriteString(indent + "}\n")
-	buf.WriteString(indent + "log_append @cmddy_maintenance cmddy_event maintenance\n")
-	buf.WriteString(indent + "handle @cmddy_maintenance {\n")
-	buf.WriteString(in2 + importPage503(dir, file, "600") + "\n")
-	buf.WriteString(indent + "}\n")
+	buf.WriteString(indent + importPageSwitch(name, "@cmddy_maintenance", dir, models.MaintenanceFile(host.ID), bypass) + "\n")
 }
 
 func hasHostRootHandler(host *models.Host) bool {

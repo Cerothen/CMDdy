@@ -403,9 +403,12 @@ func (g *Generator) SpliceDownPage(running string, hostID int64) (string, bool) 
 		if t == siteLine {
 			var block strings.Builder
 			g.writeDownPage(&block, host, "\t")
-			def := ""
+			def := "" // the page's switch and handler are snippets, defined before the host
 			if !strings.Contains(running, "("+snipPage503+") {") {
-				def = page503Def() + "\n" // the page's handler is a snippet, defined before the host
+				def += page503Def() + "\n"
+			}
+			if !strings.Contains(running, "("+snipDownPage+") {") {
+				def += pageSwitchDefs()[snipDownPage] + "\n"
 			}
 			out := strings.Join(lines[:top], "") + def + strings.Join(lines[top:i+1], "") + block.String() + strings.Join(lines[i+1:], "")
 			return out, true

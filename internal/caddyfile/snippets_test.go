@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	testSnipDefRe    = regexp.MustCompile(`(?ms)^\((cmddy_(?:page_503|error_pages|error_pages_cs|waf|h\d+_rules))\) \{\n(.*?)^\}\n`)
-	testSnipImportRe = regexp.MustCompile(`(?m)^([ \t]*)import (cmddy_(?:page_503|error_pages|error_pages_cs|waf|h\d+_rules))((?: \S+)*)$`)
+	testSnipDefRe    = regexp.MustCompile(`(?ms)^\((cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|error_pages|error_pages_cs|waf|h\d+_rules))\) \{\n(.*?)^\}\n`)
+	testSnipImportRe = regexp.MustCompile(`(?m)^([ \t]*)import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|error_pages|error_pages_cs|waf|h\d+_rules))((?: \S+)*)$`)
 )
 
 // expandSnippets splices CMDdy's shared snippets back into the sites the way Caddy's
@@ -32,8 +32,13 @@ func expandSnippets(s string) string {
 			if !ok {
 				return m
 			}
-			for k, a := range strings.Fields(sm[3]) {
-				body = strings.ReplaceAll(body, fmt.Sprintf("{args[%d]}", k), strings.Trim(a, "`\""))
+			args := strings.Fields(sm[3])
+			for k := range args {
+				args[k] = strings.Trim(args[k], "`\"")
+				body = strings.ReplaceAll(body, fmt.Sprintf("{args[%d:]}", k), strings.Join(args[k:], " "))
+			}
+			for k, a := range args {
+				body = strings.ReplaceAll(body, fmt.Sprintf("{args[%d]}", k), a)
 			}
 			var out []string
 			for _, l := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
@@ -66,6 +71,12 @@ func snippetScenario(t *testing.T) (*Generator, []models.Host) {
 			continue
 		}
 		web = append(web, h)
+	}
+	if len(web) > 0 { // one host with addresses that skip its maintenance page
+		if err := db.SetHostMaintenance(web[0].ID, models.HostMaintenance{Bypass: "10.0.0.0/8\n192.168.1.5"}); err != nil {
+			t.Fatal(err)
+		}
+		web[0].Maintenance.Bypass = "10.0.0.0/8\n192.168.1.5"
 	}
 	gen.SetFeatures(func() (Features, bool) { return Features{WAF: true, DNS: map[string]bool{}}, true })
 	return gen, web
@@ -162,5 +173,44 @@ func TestHostRulesSnippet(t *testing.T) {
 	}
 	if def := out[strings.Index(out, "("+name+") {"):]; strings.Index(def, "\n}\n") > strings.Index(def, "# Host: ") {
 		t.Error("the snippet is not defined before the host's block")
+	}
+}
+
+// Each host's maintenance and backend down page switch is one import line; the bypass
+// addresses ride along as arguments.
+func TestPageSwitchSnippets(t *testing.T) {
+	gen, hosts := snippetScenario(t)
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{snipMaintPage, snipMaintPageBypass} {
+		if n := strings.Count(out, "("+name+") {"); n != 1 {
+			t.Errorf("%s defined %d times:\n%s", name, n, out)
+		}
+	}
+	if strings.Contains(out, "@cmddy_maintenance {") {
+		t.Error("a maintenance matcher is still written inline")
+	}
+	first := fmt.Sprintf("@cmddy_maintenance %s %s 10.0.0.0/8 192.168.1.5\n",
+		quoteIfNeeded(nativePath(models.MaintenanceDir(gen.DataDir()))), models.MaintenanceFile(hosts[0].ID))
+	if !strings.Contains(out, "import "+snipMaintPageBypass+" "+first) {
+		t.Errorf("bypass host doesn't import %s with its addresses:\n%s", snipMaintPageBypass, out)
+	}
+	full := expandSnippets(out)
+	for _, want := range []string{"not remote_ip 10.0.0.0/8 192.168.1.5", "log_append @cmddy_maintenance cmddy_event maintenance"} {
+		if !strings.Contains(full, want) {
+			t.Errorf("expanded Caddyfile lacks %q", want)
+		}
+	}
+	if strings.Contains(full, "{args[") {
+		t.Error("an argument placeholder was left after expansion")
+	}
+}
+
+// In a copy of the host's rules the page switch matcher gets the copy's suffix.
+func TestPageSwitchScoped(t *testing.T) {
+	if got := scoped(importPageSwitch(snipMaintPage, "@cmddy_maintenance", "d", "f.html", nil), "r3", false); got != "import "+snipMaintPage+" @cmddy_maintenance_r3 d f.html" {
+		t.Errorf("scoped import = %q", got)
 	}
 }

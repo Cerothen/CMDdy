@@ -12,10 +12,13 @@ import (
 // defined once at the top of the Caddyfile and imported where they apply. An import is
 // spliced in at its own place, so the order of the checks is unchanged.
 const (
-	snipPage503      = "cmddy_page_503"       // args: directory, file, Retry-After seconds
-	snipErrorPages   = "cmddy_error_pages"    // custom status pages (inside handle_errors)
-	snipErrorPagesCS = "cmddy_error_pages_cs" // the same, leaving CrowdSec bans to abort
-	snipWAF          = "cmddy_waf"            // args: engine, paranoia, threshold, host id
+	snipPage503         = "cmddy_page_503"          // args: directory, file, Retry-After seconds
+	snipMaintPage       = "cmddy_maint_page"        // args: matcher, directory, file
+	snipMaintPageBypass = "cmddy_maint_page_bypass" // the same, then the bypass addresses
+	snipDownPage        = "cmddy_down_page"         // args: matcher, directory, file
+	snipErrorPages      = "cmddy_error_pages"       // custom status pages (inside handle_errors)
+	snipErrorPagesCS    = "cmddy_error_pages_cs"    // the same, leaving CrowdSec bans to abort
+	snipWAF             = "cmddy_waf"               // args: engine, paranoia, threshold, host id
 )
 
 // hostRulesSnippet names the snippet holding a host's access rules when several of its
@@ -42,6 +45,45 @@ func page503Def() string {
 		"\tfile_server {\n\t\tstatus 503\n\t}\n" +
 		"}\n"
 }
+
+// importPageSwitch imports a page switch: the page is served (with 503) while its file
+// exists. The matcher name is an argument so scoped copies of the access rules rename it.
+func importPageSwitch(name, matcher, dir, file string, bypass []string) string {
+	line := "import " + name + " " + matcher + " " + quoteIfNeeded(nativePath(dir)) + " " + quoteIfNeeded(file)
+	for _, v := range bypass {
+		line += " " + v
+	}
+	return line
+}
+
+// pageSwitchDef defines a page switch snippet: name, the event it logs, the Retry-After
+// seconds, and whether the remaining arguments are addresses that skip the page.
+func pageSwitchDef(name, comment, event, retry string, bypass bool) string {
+	var b strings.Builder
+	b.WriteString("(" + name + ") {\n")
+	b.WriteString("\t# " + comment + "\n")
+	if bypass {
+		b.WriteString("\t{args[0]} {\n\t\tfile {\n\t\t\troot {args[1]}\n\t\t\ttry_files {args[2]}\n\t\t}\n\t\tnot remote_ip {args[3:]}\n\t}\n")
+	} else {
+		b.WriteString("\t{args[0]} file {\n\t\troot {args[1]}\n\t\ttry_files {args[2]}\n\t}\n")
+	}
+	b.WriteString("\tlog_append {args[0]} cmddy_event " + event + "\n")
+	b.WriteString("\thandle {args[0]} {\n\t\timport " + snipPage503 + " {args[1]} {args[2]} " + retry + "\n\t}\n")
+	b.WriteString("}\n")
+	return b.String()
+}
+
+func pageSwitchDefs() map[string]string {
+	const maint = "Maintenance page (switched on and off by CMDdy)"
+	return map[string]string{
+		snipMaintPage:       pageSwitchDef(snipMaintPage, maint, "maintenance", "600", false),
+		snipMaintPageBypass: pageSwitchDef(snipMaintPageBypass, maint, "maintenance", "600", true),
+		snipDownPage:        pageSwitchDef(snipDownPage, "Backend down page (shown by CMDdy's health check)", "outage", "30", false),
+	}
+}
+
+// pageSwitchOrder is the order the page switch snippets are defined in.
+var pageSwitchOrder = []string{snipMaintPage, snipMaintPageBypass, snipDownPage}
 
 func errorPagesName(csAbort bool) string {
 	if csAbort {
@@ -87,7 +129,7 @@ func (g *Generator) hostSnippetDefs(host *models.Host, block string) string {
 	return g.hostRulesDef(host) + "\n"
 }
 
-var sharedImportRe = regexp.MustCompile(`(?m)^\s*import (cmddy_(?:page_503|error_pages|error_pages_cs|waf))(?:\s|$)`)
+var sharedImportRe = regexp.MustCompile(`(?m)^\s*import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|error_pages|error_pages_cs|waf))(?:\s|$)`)
 
 func importRe(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^\s*import ` + regexp.QuoteMeta(name) + `(?:\s|$)`)
@@ -101,8 +143,19 @@ func (g *Generator) sharedSnippetDefs(body string) string {
 		used[m[1]] = true
 	}
 	var b strings.Builder
+	defs := pageSwitchDefs()
+	for _, n := range pageSwitchOrder {
+		if used[n] {
+			used[snipPage503] = true // the page switches serve their page with it
+		}
+	}
 	if used[snipPage503] {
 		b.WriteString(page503Def() + "\n")
+	}
+	for _, n := range pageSwitchOrder {
+		if used[n] {
+			b.WriteString(defs[n] + "\n")
+		}
 	}
 	if used[snipErrorPages] || used[snipErrorPagesCS] {
 		pages := g.activeErrorPages()
