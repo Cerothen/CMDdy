@@ -143,7 +143,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		}
 		c := plugins.DetectCapabilitiesFromModules(mods)
 		f := caddyfile.Features{Security: c.Security, RateLimit: c.RateLimit, RemoteHost: c.RemoteHost, Fail2Ban: c.Fail2Ban,
-			CrowdSec: c.CrowdSec, CrowdSecL4: c.CrowdSecL4, GeoIP: c.GeoIP, L4: c.L4, DNS: map[string]bool{}, WAF: c.WAF}
+			CrowdSec: c.CrowdSec, CrowdSecL4: c.CrowdSecL4, GeoIP: c.GeoIP, L4: c.L4, DNS: map[string]bool{}, WAF: c.WAF, ClientRevocation: c.ClientRevocation}
 		for _, m := range mods {
 			if strings.HasPrefix(m, "dns.providers.") {
 				f.DNS[strings.TrimPrefix(m, "dns.providers.")] = true

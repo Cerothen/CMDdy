@@ -523,21 +523,22 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	caps, err := h.plugins.DetectCapabilities()
 	resp := map[string]interface{}{
-		"geoip":           caps.GeoIP,
-		"l4":              caps.L4,
-		"fail2ban":        caps.Fail2Ban,
-		"crowdsec":        caps.CrowdSec,
-		"crowdsec_l4":     caps.CrowdSecL4,
-		"security":        caps.Security,
-		"ratelimit":       caps.RateLimit,
-		"remote_host":     caps.RemoteHost,
-		"waf":             caps.WAF,
-		"caddy_bin":       h.plugins.CaddyBin(),
-		"caddy_available": h.CaddyAvailable(),
-		"l4_matchers":     l4MatcherList(),
-		"geoip_db":        h.geoipStatus(),
-		"plugin_hints":    pluginHints,
-		"dns_catalog":     models.DNSProviders,
+		"geoip":             caps.GeoIP,
+		"l4":                caps.L4,
+		"fail2ban":          caps.Fail2Ban,
+		"crowdsec":          caps.CrowdSec,
+		"crowdsec_l4":       caps.CrowdSecL4,
+		"security":          caps.Security,
+		"ratelimit":         caps.RateLimit,
+		"remote_host":       caps.RemoteHost,
+		"waf":               caps.WAF,
+		"client_revocation": caps.ClientRevocation,
+		"caddy_bin":         h.plugins.CaddyBin(),
+		"caddy_available":   h.CaddyAvailable(),
+		"l4_matchers":       l4MatcherList(),
+		"geoip_db":          h.geoipStatus(),
+		"plugin_hints":      pluginHints,
+		"dns_catalog":       models.DNSProviders,
 	}
 	if mods, merr := h.plugins.ListModules(); merr == nil {
 		dns := []string{}
@@ -556,16 +557,17 @@ func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 
 // pluginHints names the Caddy plugin each optional feature needs (shown on greyed-out controls).
 var pluginHints = map[string]string{
-	"l4":          "github.com/mholt/caddy-l4",
-	"geoip":       "github.com/porech/caddy-maxmind-geolocation",
-	"fail2ban":    "github.com/Javex/caddy-fail2ban",
-	"crowdsec":    "github.com/hslatman/caddy-crowdsec-bouncer/http",
-	"crowdsec_l4": "github.com/hslatman/caddy-crowdsec-bouncer/layer4",
-	"dns":         "github.com/caddy-dns/<provider> (for example github.com/caddy-dns/cloudflare)",
-	"security":    "github.com/greenpau/caddy-security",
-	"ratelimit":   "github.com/mholt/caddy-ratelimit",
-	"remote_host": "github.com/muety/caddy-remote-host",
-	"waf":         "github.com/corazawaf/coraza-caddy/v2",
+	"l4":                "github.com/mholt/caddy-l4",
+	"geoip":             "github.com/porech/caddy-maxmind-geolocation",
+	"fail2ban":          "github.com/Javex/caddy-fail2ban",
+	"crowdsec":          "github.com/hslatman/caddy-crowdsec-bouncer/http",
+	"crowdsec_l4":       "github.com/hslatman/caddy-crowdsec-bouncer/layer4",
+	"dns":               "github.com/caddy-dns/<provider> (for example github.com/caddy-dns/cloudflare)",
+	"security":          "github.com/greenpau/caddy-security",
+	"ratelimit":         "github.com/mholt/caddy-ratelimit",
+	"remote_host":       "github.com/muety/caddy-remote-host",
+	"waf":               "github.com/corazawaf/coraza-caddy/v2",
+	"client_revocation": "github.com/gr33nbl00d/caddy-revocation-validator",
 }
 
 func l4MatcherList() []string {

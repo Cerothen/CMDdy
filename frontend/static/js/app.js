@@ -8616,6 +8616,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { key: 'ratelimit', cat: 'traffic', path: 'github.com/mholt/caddy-ratelimit', label: 'caddy-ratelimit', desc: 'Global and per-host rate limits (429 Too Many Requests)' },
     { key: 'waf', cat: 'threats', path: 'github.com/corazawaf/coraza-caddy/v2', label: 'Coraza WAF', desc: 'Web application firewall with the OWASP Core Rule Set' },
     { key: 'remote_host', cat: 'access', path: 'github.com/muety/caddy-remote-host', label: 'caddy-remote-host', desc: 'Hostname (DNS) rules in IP access lists' },
+    { key: 'client_revocation', cat: 'access', path: 'github.com/gr33nbl00d/caddy-revocation-validator', label: 'Client certificate revocation', desc: 'Client certificates from the CMDdy CA, with revocation checks' },
   ];
   // Table sections, in display order.
   const PLUGIN_CATEGORIES = [
@@ -10875,6 +10876,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     ratelimit: 'github.com/mholt/caddy-ratelimit',
     remote_host: 'github.com/muety/caddy-remote-host',
     waf: 'github.com/corazawaf/coraza-caddy/v2',
+    client_revocation: 'github.com/gr33nbl00d/caddy-revocation-validator',
   };
   function pluginName(key) {
     if (key.startsWith('dns:')) return `github.com/caddy-dns/${key.slice(4)}`;

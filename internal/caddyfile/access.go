@@ -25,13 +25,15 @@ type Features struct {
 	GeoIP      bool // github.com/porech/caddy-maxmind-geolocation
 	L4         bool // github.com/mholt/caddy-l4
 	WAF        bool // github.com/corazawaf/coraza-caddy/v2
+	// ClientRevocation checks client certificates against CMDdy's revocation list (github.com/gr33nbl00d/caddy-revocation-validator).
+	ClientRevocation bool
 	// DNS lists the dns.providers.* modules; nil means unknown (assume present).
 	DNS map[string]bool
 }
 
 // AllFeatures is used when the Caddy binary could not be inspected.
 func AllFeatures() Features {
-	return Features{Security: true, RateLimit: true, RemoteHost: true, Fail2Ban: true, CrowdSec: true, CrowdSecL4: true, GeoIP: true, L4: true, WAF: true}
+	return Features{Security: true, RateLimit: true, RemoteHost: true, Fail2Ban: true, CrowdSec: true, CrowdSecL4: true, GeoIP: true, L4: true, WAF: true, ClientRevocation: true}
 }
 
 func (f Features) hasDNS(provider string) bool {

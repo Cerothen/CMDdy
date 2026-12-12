@@ -11,15 +11,16 @@ import (
 // PluginModules names the Go module that provides each optional feature (what the
 // Build Center adds to a custom Caddy build).
 var PluginModules = map[string]string{
-	"geoip":       "github.com/porech/caddy-maxmind-geolocation",
-	"l4":          "github.com/mholt/caddy-l4",
-	"fail2ban":    "github.com/Javex/caddy-fail2ban",
-	"crowdsec":    "github.com/hslatman/caddy-crowdsec-bouncer/http",
-	"crowdsec_l4": "github.com/hslatman/caddy-crowdsec-bouncer/layer4",
-	"security":    "github.com/greenpau/caddy-security",
-	"ratelimit":   "github.com/mholt/caddy-ratelimit",
-	"remote_host": "github.com/muety/caddy-remote-host",
-	"waf":         "github.com/corazawaf/coraza-caddy/v2",
+	"geoip":             "github.com/porech/caddy-maxmind-geolocation",
+	"l4":                "github.com/mholt/caddy-l4",
+	"fail2ban":          "github.com/Javex/caddy-fail2ban",
+	"crowdsec":          "github.com/hslatman/caddy-crowdsec-bouncer/http",
+	"crowdsec_l4":       "github.com/hslatman/caddy-crowdsec-bouncer/layer4",
+	"security":          "github.com/greenpau/caddy-security",
+	"ratelimit":         "github.com/mholt/caddy-ratelimit",
+	"remote_host":       "github.com/muety/caddy-remote-host",
+	"waf":               "github.com/corazawaf/coraza-caddy/v2",
+	"client_revocation": "github.com/gr33nbl00d/caddy-revocation-validator",
 }
 
 // FeatureNames are readable names of the optional features.
@@ -27,6 +28,7 @@ var FeatureNames = map[string]string{
 	"geoip": "GeoIP country filter", "l4": "Layer 4 (TCP/UDP) hosts", "fail2ban": "fail2ban bans",
 	"crowdsec": "CrowdSec bouncer", "crowdsec_l4": "CrowdSec for layer 4 hosts", "security": "Sign-in portals (caddy-security)",
 	"ratelimit": "Rate limits", "remote_host": "Hostname rules in IP access lists", "waf": "Web application firewall (Coraza)",
+	"client_revocation": "Client certificates (revocation check)",
 }
 
 // MissingPlugin is a configured feature the selected Caddy build can't provide.
