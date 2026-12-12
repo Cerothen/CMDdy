@@ -37,7 +37,8 @@ func healthScenario(t *testing.T) (*database.DB, *Generator, string, int64, int6
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = db.CreateRoute(&models.Route{HostID: app, PathMatcher: "/same/*", Type: "reverse_proxy", DestScheme: "http", DestHost: "10.0.0.10", DestPort: "8080"})
+	_, _ = db.CreateRoute(&models.Route{HostID: app, PathMatcher: "/same/*", Type: "reverse_proxy", DestScheme: "http", DestHost: "10.0.0.10", DestPort: "8080",
+		ProxyHeaders: models.ProxyHeaders{XForwardedFor: true, XForwardedProto: true, XForwardedHost: true}})
 	other, _ := db.CreateRoute(&models.Route{HostID: app, PathMatcher: "/api/*", Type: "reverse_proxy", DestScheme: "http", DestHost: "10.0.0.20,10.0.0.21", DestPort: "9000",
 		LoadBalance: models.LoadBalance{Policy: "round_robin", Retries: 2},
 		Health:      models.HostHealth{Mode: models.HealthHTTP, Target: "/api/health", ExpectBody: "ok (v1)"}})
