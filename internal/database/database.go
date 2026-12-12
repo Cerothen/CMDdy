@@ -970,7 +970,11 @@ func (db *DB) CreateHost(h *models.Host) (int64, error) {
 		return 0, linkError(err)
 	}
 	_ = db.SetPendingReload(true)
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err == nil && h.ClientAuth != nil {
+		err = db.SaveHostClientAuth(id, h.ClientAuth)
+	}
+	return id, err
 }
 
 func (db *DB) GetHost(id int64) (*models.Host, error) {
@@ -979,7 +983,9 @@ func (db *DB) GetHost(id int64) (*models.Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &h, nil
+	one := []models.Host{h}
+	db.fillClientAuth(one)
+	return &one[0], nil
 }
 
 func (db *DB) ListHosts() ([]models.Host, error) {
@@ -997,7 +1003,11 @@ func (db *DB) ListHosts() ([]models.Host, error) {
 		}
 		hosts = append(hosts, h)
 	}
-	return hosts, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	db.fillClientAuth(hosts)
+	return hosts, nil
 }
 
 // SetHostMaintenance stores a host's maintenance settings without marking it pending
@@ -1033,6 +1043,9 @@ func (db *DB) UpdateHost(h *models.Host) error {
 	)
 	if err == nil {
 		_ = db.SetPendingReload(true)
+	}
+	if err == nil && h.ClientAuth != nil {
+		return db.SaveHostClientAuth(h.ID, h.ClientAuth)
 	}
 	return linkError(err)
 }

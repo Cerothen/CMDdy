@@ -131,6 +131,8 @@ type Host struct {
 	StatsAPI HostStatsAPI `json:"stats_api"`
 	// StatusPage: whether and how this host appears on the public status page.
 	StatusPage HostStatusPage `json:"status_page"`
+	// ClientAuth requires a client certificate from the CMDdy CA (nil: not loaded or unchanged).
+	ClientAuth *HostClientAuth `json:"client_auth,omitempty"`
 	// Maintenance: maintenance page, schedule and bypass addresses.
 	Maintenance HostMaintenance `json:"maintenance"`
 	// WAF: web application firewall (inherits Global Settings unless set).

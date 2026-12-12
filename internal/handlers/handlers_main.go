@@ -1257,6 +1257,9 @@ func normalizeHost(host *models.Host) error {
 	if err := normalizeMaintenance(&host.Maintenance); err != nil {
 		return err
 	}
+	if err := host.ClientAuth.Normalize(host.Type); err != nil {
+		return err
+	}
 	host.StatusPage.Normalize()
 	if host.StatsAPI.Mode != "custom" && host.StatsAPI.Mode != "off" {
 		host.StatsAPI.Mode = ""

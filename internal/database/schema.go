@@ -27,7 +27,7 @@ import (
 )
 
 // SchemaVersion is the schema version this build creates and upgrades to.
-const SchemaVersion = 18
+const SchemaVersion = 19
 
 // BackupsKept is how many pre-migration backups are kept next to the database.
 const BackupsKept = 5
@@ -67,6 +67,7 @@ var migrations = []migration{
 	{16, "dashboards per user", migrateDashboards, false},
 	{17, "Caddy memory limit", migrateCaddyMemLimit, false},
 	{18, "system condition alerts", migrateSystemAlerts, false},
+	{19, "client certificates", migrateClientCerts, false},
 }
 
 // schemaState reports whether the database already had tables and its stored version.
