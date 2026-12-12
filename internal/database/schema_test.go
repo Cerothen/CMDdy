@@ -315,6 +315,10 @@ func TestSchemaUpgradeLegacyDatabase(t *testing.T) {
 	if gs, err := db.GetGlobalSettings(); err != nil || gs.CaddyMemLimit != "" {
 		t.Errorf("caddy_mem_limit after upgrade: %+v %v", gs, err)
 	}
+	// v18: channels carry the system alert thresholds.
+	if _, err := db.ListNotifyChannels(); err != nil {
+		t.Errorf("notify channels after upgrade: %v", err)
+	}
 }
 
 // An upgrade that stopped part way resumes from the stored version.
