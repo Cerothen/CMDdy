@@ -96,7 +96,7 @@ func TestCLITokenCreate(t *testing.T) {
 		t.Errorf("admin token session %+v, %v", s, err)
 	}
 	s, err = a.ValidateAPIToken(viewTok, "127.0.0.1")
-	if err != nil || s.Username != "viewer1" || s.TokenAdmin || s.TokenName != "ci" || s.TokenScopes["caddy"] == "edit" {
+	if err != nil || s.Username != "viewer1" || s.TokenAdmin || s.TokenName != "ci" || s.TokenScopes["settings"] != "view" {
 		t.Errorf("viewer token session %+v, %v", s, err)
 	}
 	ts, _ := db.ListAPITokens("viewer1")
