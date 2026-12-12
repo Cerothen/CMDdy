@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -40,6 +41,32 @@ func TestLineMarks(t *testing.T) {
 	for _, l := range diffLines("a\n", "a\nb\n", 0).Lines {
 		if l.Marks != nil {
 			t.Errorf("unpaired line marked: %+v", l)
+		}
+	}
+}
+
+// Each diff line carries the id of the host whose section holds it.
+func TestDiffLineHosts(t *testing.T) {
+	bar := "# " + strings.Repeat("=", 60)
+	a := "{\n\tadmin off\n}\n" + bar + "\n# Host: one (id 3, type http)\n" + bar + "\none.example {\n\trespond 200\n}\n" +
+		bar + "\n# Host: two (id 9, type http)\n" + bar + "\ntwo.example {\n\trespond 200\n}\n"
+	b := strings.Replace(strings.Replace(a, "admin off", "admin localhost:2019", 1), "two.example {\n\trespond 200", "two.example {\n\trespond 204", 1)
+	b = strings.Replace(b, "one.example {\n\trespond 200", "one.example {\n\trespond 201", 1)
+	d := diffLines(a, b, 0)
+	got := map[string]int64{}
+	for _, l := range d.Lines {
+		if l.Op == "+" {
+			got[strings.TrimSpace(l.Text)] = l.Host
+		}
+	}
+	want := map[string]int64{"admin localhost:2019": 0, "respond 201": 3, "respond 204": 9}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("hosts of added lines = %v, want %v", got, want)
+	}
+	full := diffLines(a, b, 100)
+	for i, l := range full.Lines {
+		if strings.HasPrefix(l.Text, "# Host: two") && full.Lines[i-1].Host != 9 {
+			t.Errorf("bar above host two tagged %d, want 9", full.Lines[i-1].Host)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,8 @@ type DiffLine struct {
 	// Marks are the changed parts of a removed or added line that pairs with a line on the
 	// other side: [start, end) in characters (Unicode code points).
 	Marks [][2]int `json:"marks,omitempty"`
+	// Host is the id of the host whose section of the Caddyfile holds the line (0 = none).
+	Host int64 `json:"host,omitempty"`
 }
 
 // DiffResult is a line diff with counts.
@@ -104,6 +107,7 @@ func diffLines(oldText, newText string, ctx int) DiffResult {
 	}
 
 	markWords(ops)
+	markHosts(ops)
 
 	res := DiffResult{Lines: []DiffLine{}}
 	keep := make([]bool, len(ops))
@@ -138,6 +142,25 @@ func diffLines(oldText, newText string, ctx int) DiffResult {
 		res.Lines = append(res.Lines, DiffLine{Op: "~", Text: strconv.Itoa(skipped) + " unchanged lines"})
 	}
 	return res
+}
+
+// hostCommentRe matches the generator's host header comment ("# Host: name (id 7, type http)").
+var hostCommentRe = regexp.MustCompile(`^\s*# Host: .* \(id (\d+), type [^)]*\)$`)
+
+// markHosts tags every line with the host whose header comment last preceded it, so
+// the UI can jump to a host's part of the diff. The "# ====" bar above a header
+// belongs to that header's host.
+func markHosts(ops []DiffLine) {
+	var cur int64
+	for k := range ops {
+		if m := hostCommentRe.FindStringSubmatch(ops[k].Text); m != nil {
+			cur, _ = strconv.ParseInt(m[1], 10, 64)
+			if k > 0 && strings.HasPrefix(strings.TrimSpace(ops[k-1].Text), "# ====") {
+				ops[k-1].Host = cur
+			}
+		}
+		ops[k].Host = cur
+	}
 }
 
 // markWords pairs each run of removed lines with the added lines that follow it (first

@@ -1285,7 +1285,7 @@
       if (l.op === '~') return `<div class="diff-line diff-skip">&#8943; ${esc(l.text)}</div>`;
       const cls = l.op === '+' ? 'diff-add' : (l.op === '-' ? 'diff-del' : 'diff-same');
       const num = l.op === '+' ? l.b : l.a;
-      return `<div class="diff-line ${cls}"><span class="diff-num">${num || ''}</span><span class="diff-op">${l.op === ' ' ? '&nbsp;' : esc(l.op)}</span><span class="diff-text">${diffMarked(l.text, l.marks) || '&nbsp;'}</span></div>`;
+      return `<div class="diff-line ${cls}"${l.host ? ` data-host="${Number(l.host)}"` : ''}><span class="diff-num">${num || ''}</span><span class="diff-op">${l.op === ' ' ? '&nbsp;' : esc(l.op)}</span><span class="diff-text">${diffMarked(l.text, l.marks) || '&nbsp;'}</span></div>`;
     }).join('')}</div>`;
   }
 
@@ -1315,7 +1315,12 @@
           ${nothing ? '<p>Nothing has changed: Caddy already runs this configuration. Applying reloads it anyway.</p>' : `
           <p><strong>${pend.length} host${pend.length === 1 ? '' : 's'} with unapplied edits</strong>${d.global_pending ? ' and changed global settings' : ''}.
             The Caddyfile gets <span class="diff-count-add">+${formatNum(df.added)}</span> / <span class="diff-count-del">&minus;${formatNum(df.removed)}</span> lines.</p>
-          ${pend.length ? `<div class="chip-row">${pend.map((h) => `<span class="chip">${esc(h.name)}${h.enabled ? '' : ' <span class="muted small">(disabled)</span>'}</span>`).join('')}</div>` : ''}`}
+          ${pend.length ? `<div class="chip-row">${pend.map((h) => {
+            const inner = `${esc(h.name)}${h.enabled ? '' : ' <span class="muted small">(disabled)</span>'}`;
+            return (df.lines || []).some((l) => l.host === h.id)
+              ? `<button type="button" class="chip chip-btn" data-jump-host="${Number(h.id)}" title="Show this host's changes">${inner}</button>`
+              : `<span class="chip">${inner}</span>`;
+          }).join('')}</div>` : ''}`}
           ${!d.applied_exists ? '<p class="muted small">No Caddyfile has been applied yet, so every line is new.</p>' : ''}
           ${!d.running ? '<p class="muted small">Caddy is not running; Apply starts it.</p>' : ''}
         </div>
@@ -1331,6 +1336,19 @@
           <button type="button" class="btn btn-primary" id="rv-apply">Apply now</button>
         </div>`, { xl: true, onClose: () => resolve(result) });
       ov.$('#rv-cancel').onclick = ov.close;
+      // Host chips jump to the first changed line of that host's section.
+      ov.el.querySelectorAll('[data-jump-host]').forEach((b) => {
+        b.onclick = () => {
+          const id = b.dataset.jumpHost;
+          const view = ov.$('.review-diff');
+          const line = view.querySelector(`.diff-line[data-host="${id}"]:is(.diff-add, .diff-del)`) || view.querySelector(`.diff-line[data-host="${id}"]`);
+          if (!line) return;
+          view.open = true;
+          view.querySelectorAll('.diff-jump').forEach((x) => x.classList.remove('diff-jump'));
+          line.classList.add('diff-jump');
+          line.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        };
+      });
       const applyBtn = ov.$('#rv-apply');
       API.post('/api/caddy/validate').then((r) => {
         const el = ov.$('#rv-valid');

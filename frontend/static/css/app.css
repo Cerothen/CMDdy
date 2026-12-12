@@ -884,6 +884,7 @@ option:disabled { color: var(--text-muted); }
 .diff-add .diff-word { background: color-mix(in srgb, var(--diff-add-ink) 38%, transparent); }
 .diff-del .diff-word { background: color-mix(in srgb, var(--diff-del-ink) 40%, transparent); }
 .diff-skip { color: var(--text-muted); font-style: italic; padding: 2px 0 2px 62px; background: var(--row-hover); }
+.diff-jump { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* durations */
 .dur-input { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
