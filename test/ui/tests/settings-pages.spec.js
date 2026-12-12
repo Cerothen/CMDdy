@@ -149,3 +149,23 @@ test('Caddy tab: Memory Limit saves a size or a percentage and refuses anything 
   expect((await api(page, 'PUT', '/api/settings', { caddy_mem_limit: '' })).status).toBe(200);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Settings > SSH tunnel: a password login offers to set up key login', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const settings = { enabled: true, host: 'vps.example.com', port: 22, user: 'tun', auth: 'password', password: '••••••••', client: 'builtin', forwards: [{ remote_bind: '0.0.0.0', remote_port: 443, local_port: 443 }] };
+  const status = { state: 'connected', client: 'built-in', forwards: ['0.0.0.0:443 → 127.0.0.1:443'] };
+  await page.route('**/api/settings/tunnel', (r) => r.fulfill({ json: { settings, status, key_dir: '/data/tunnel', admin_port: 2019 } }));
+  await page.route('**/api/settings/tunnel/status', (r) => r.fulfill({ json: status }));
+  let posted = false;
+  await page.route('**/api/settings/tunnel/setup-key', (r) => { posted = true; r.fulfill({ json: { settings: { ...settings, auth: 'key', password: '' }, status } }); });
+  await page.goto('/#/settings/tunnel');
+  const box = page.locator('#tn-keysetup-box');
+  await expect(box).toBeVisible();
+  await page.click('#tn-keysetup');
+  const dlg = page.locator('.modal-card', { hasText: 'key login' });
+  await expect(dlg).toContainText('tun@vps.example.com');
+  await dlg.locator('[data-act="yes"]').click();
+  await expect.poll(() => posted).toBe(true);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

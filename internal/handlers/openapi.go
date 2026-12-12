@@ -106,6 +106,8 @@ var apiSummaries = map[string]string{
 	"GET /api/templates/export":          "Export templates (?ids=1,2 for some; all when empty) as a JSON file.",
 	"POST /api/templates/import":         "Import templates from an export file.",
 	"POST /api/templates/{id}/apply":     "Create a host or route from a template, filling its variables.",
+
+	"POST /api/settings/tunnel/setup-key": "While the tunnel is connected with a password: create an SSH key, add it to the login's ~/.ssh/authorized_keys on the server, check it, then switch to key login and drop the stored password.",
 }
 
 // AppVersion is the running CMDdy version (set by main).

@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -408,6 +410,33 @@ func (h *Handler) handleForgetTunnelHostKey(w http.ResponseWriter, r *http.Reque
 	}
 	_ = os.Remove(filepath.Join(h.tunnel.Dir(), "known_hosts"))
 	h.auditLog(r, "tunnel_hostkey", "SSH tunnel host key forgotten (the next connection trusts the server's key)")
+	h.tunnel.Restart()
+	middleware.JSONResponse(w, http.StatusOK, h.tunnelResponse())
+}
+
+// handleTunnelSetupKey switches a tunnel connected with a password to key login: CMDdy
+// creates a key, adds it to the login's authorized_keys on the server, checks it works,
+// then saves key login and forgets the stored password
+// (POST /api/settings/tunnel/setup-key).
+func (h *Handler) handleTunnelSetupKey(w http.ResponseWriter, r *http.Request) {
+	s := h.db.GetTunnelSettings().Normalized()
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	path, err := h.tunnel.SetUpKeyLogin(ctx, s)
+	if err != nil {
+		code := http.StatusBadGateway
+		if errors.Is(err, tunnel.ErrNotPassword) || errors.Is(err, tunnel.ErrNotConnected) {
+			code = http.StatusConflict
+		}
+		middleware.ErrorResponse(w, code, err.Error())
+		return
+	}
+	s.Auth, s.KeyFile, s.Password = "key", path, ""
+	if err := h.db.SaveTunnelSettings(s); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.auditLog(r, "tunnel_settings", fmt.Sprintf("SSH tunnel switched to key login (%s@%s:%d); the stored password was removed", s.User, s.Host, s.Port))
 	h.tunnel.Restart()
 	middleware.JSONResponse(w, http.StatusOK, h.tunnelResponse())
 }

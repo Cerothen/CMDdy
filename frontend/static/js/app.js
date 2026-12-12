@@ -7973,6 +7973,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tn-pw-fields">
           <div class="form-group"><label>Password</label><input type="password" id="tn-password" value="${esc(s.password || '')}" autocomplete="new-password">
             <p class="muted small">Passwords are discouraged: they are stored in the database, and plink.exe passes them on its command line where other programs on this machine can see them. Use a key where you can.</p></div>
+          ${admin && s.auth === 'password' ? `<div class="info-banner tn-keysetup ${(d.status || {}).state === 'connected' ? '' : 'hidden'}" id="tn-keysetup-box">Connected with a password. CMDdy can create an SSH key, add it to this login's <span class="mono">~/.ssh/authorized_keys</span> on the server, check that it works and switch the tunnel to key login, so the password is no longer stored.
+            <div class="btn-row"><button type="button" class="btn btn-primary btn-sm" id="tn-keysetup">Set up key login</button></div></div>` : ''}
         </div>
         </fieldset>
         <fieldset class="fieldset"><legend>Ports to Forward</legend>
@@ -8085,6 +8087,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       wrap.querySelector('#tn-restart').onclick = async () => {
         try { await API.post('/api/settings/tunnel/restart', {}); Toast.show('Reconnecting the tunnel', 'success'); } catch (err) { Toast.show(err.message, 'error'); }
       };
+      const ks = wrap.querySelector('#tn-keysetup');
+      if (ks) {
+        ks.onclick = async () => {
+          if (!await confirmAction('Create an SSH key, add it to the server and switch the tunnel to key login? The tunnel reconnects once with the key and the stored password is deleted.', { target: `${s.user}@${s.host}`, ok: 'Set up key login' })) return;
+          try { await API.post('/api/settings/tunnel/setup-key', {}); Toast.show('Key login set up: the tunnel reconnects with the new key', 'success'); loadTunnelPane(); } catch (err) { Toast.show(err.message, 'error'); }
+        };
+      }
       const fg = wrap.querySelector('#tn-forget');
       if (fg) {
         fg.onclick = async () => {
@@ -8130,6 +8139,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const st = await API.get('/api/settings/tunnel/status');
         lastStatus = st;
         headEl.morphHTML = headState(st);
+        const kb = wrap.querySelector('#tn-keysetup-box');
+        if (kb) kb.classList.toggle('hidden', st.state !== 'connected');
         const el = dlg && dlg.$('#tn-status');
         if (!el) return;
         // Keep fold-outs the reader opened open across refreshes.

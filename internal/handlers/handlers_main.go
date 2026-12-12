@@ -433,6 +433,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/settings/tunnel/restart", adminMw(h.handleRestartTunnel))
 	mux.Handle("POST /api/settings/tunnel/enabled", adminMw(h.handleTunnelEnabled))
 	mux.Handle("POST /api/settings/tunnel/forget-hostkey", adminMw(h.handleForgetTunnelHostKey))
+	mux.Handle("POST /api/settings/tunnel/setup-key", adminMw(h.handleTunnelSetupKey))
 	mux.Handle("GET /api/notify", authed(h.handleGetNotify))
 	mux.Handle("POST /api/notify/channels", editorMw(h.handleCreateNotifyChannel))
 	mux.Handle("PUT /api/notify/channels/{id}", editorMw(h.handleUpdateNotifyChannel))
