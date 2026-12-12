@@ -115,6 +115,21 @@ Address rules (from `siteAddresses`): with hostnames and TLS on, `port_443` → 
 | `tls_protocols` | string | `""` | `""` = inherit the global TLS versions (Certificates & TLS → ACME & DNS-01, Caddy's default unless set there), `default` = Caddy's default (TLS 1.2 and 1.3) whatever the global setting, `tls1.2` (1.2 only), `tls1.3` (1.3 only), `tls1.2-tls1.3`. Other values are refused. |
 | `tls_on_demand` | string | `""` | On-demand TLS: `""` = inherit the global setting, `on`, `off`. Ignored when `tls_mode` is `custom` or `off`. The rate limit (interval and burst) is global only. Other values are refused. |
 | `hsts_enabled` | bool | false | Adds `Strict-Transport-Security: max-age=31536000` (no includeSubDomains). Forced false for `l4`. |
+| `client_auth` | object or omitted | omitted | Client certificate requirement (see below). Omitted on update = unchanged. |
+
+`client_auth` requires a certificate from CMDdy's client CA ([Client certificates](client-certificates.md)). It only takes effect while client certificates are turned on; otherwise it is stored but nothing reaches the Caddyfile. Forced off for `l4`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `mode` | string | `""` = off, `any` = any valid certificate from the CMDdy client CA, `picked` = only the users, groups and certificates listed below (an empty list refuses everyone). Other values are refused. |
+| `users` | int[] | CMDdy user ids on this server; `0` = the `config.yaml` admin. Only used with `picked`. |
+| `groups` | int[] | User group ids on this server (their members are allowed). |
+| `certs` | int[] | Client certificate ids on this server. |
+| `user_names` | string[] | Export only: the usernames of `users`. |
+| `group_names` | string[] | Export only: the names of `groups`. |
+| `cert_serials` | string[] | Export only: the serial numbers (decimal) of `certs`. |
+
+On import the ids are ignored: `user_names`, `group_names` and `cert_serials` are matched to the users, groups and certificates on the target server, and the ones that don't exist there are dropped. A `picked` host stays `picked`, so it never opens up to every certificate.
 
 Certificates are **not** referenced by id. Imported custom certificates (Certificates page) are used by pointing `tls_cert_file`/`tls_key_file` at their file paths. Wildcard certificates are picked automatically for hostnames that are direct subdomains of a configured wildcard domain; nothing in the host refers to them.
 

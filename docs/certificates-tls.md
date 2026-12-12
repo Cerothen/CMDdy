@@ -107,6 +107,10 @@ TLS-ALPN-01), the DNS-01 token cannot edit the zone, or the CA's rate limit was 
 Caddy's local CA signs certificates for internal names. Download its root certificate and install it on your
 devices so their browsers trust those sites.
 
+## Client Certificates
+
+Hosts can require visitors to present a certificate from CMDdy's own client CA (mutual TLS). See [Client certificates](client-certificates.md).
+
 ## Related
 
 - [Caddy security practices](caddy-security-practices.md#https-everywhere) · [Troubleshooting](troubleshooting.md#certificates-are-not-issued)

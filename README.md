@@ -109,7 +109,7 @@ The same pages are built into the app (the **Help** page in the sidebar). Start 
 | [Templates](docs/templates.md) | Built-in and your own host and route templates |
 | [Access control](docs/access-control.md) | LAN only, IP lists, basic auth, forward auth, caddy-security and rate limits |
 | [Threat blocking](docs/threat-blocking.md) | fail2ban, CrowdSec, the web firewall and GeoIP |
-| [Certificates and TLS](docs/certificates-tls.md) | ACME, DNS-01, wildcards, the local CA and storage |
+| [Certificates and TLS](docs/certificates-tls.md), [Client certificates](docs/client-certificates.md) | ACME, DNS-01, wildcards, the local CA, storage, and client certificates (mutual TLS) |
 | [Monitoring and alerts](docs/monitoring.md) | Health checks, down pages, maintenance, notifications, statistics and the status page |
 | [Build Center and plugins](docs/build-center.md) | Building Caddy and handling missing plugins |
 | [Importing](docs/importing.md) | Converting a Caddyfile or Nginx Proxy Manager setup |
