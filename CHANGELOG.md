@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.13.0212] - 2026-12-13
+
 ### Fixed
 - Docker: building the image with `docker compose ... up --build` produced a container that failed with `exec: "/usr/local/bin/docker-entrypoint.sh": permission denied`; the entrypoint is now copied as executable ([#28](https://github.com/Cerothen/CMDdy/issues/28)). Thanks to [@DENightOne](https://github.com/DENightOne) for reporting it and the fix.
 
