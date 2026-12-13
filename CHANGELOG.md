@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.13.0543] - 2026-12-13
+
 ### Added
 
 - SSH tunnel connects, disconnects and failed connection attempts are written to the audit history (once per outage, not per retry).
