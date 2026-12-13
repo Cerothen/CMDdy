@@ -6,6 +6,14 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- SSH tunnel connects, disconnects and failed connection attempts are written to the audit history (once per outage, not per retry).
+
+### Changed
+
+- The SSH Tunnel notification waits until the tunnel has been down for a minute, says how many attempts failed, also covers a tunnel that never connected, and sends "back up" when it recovers.
+
 ## [2026.12.13.0212] - 2026-12-13
 
 ### Fixed
