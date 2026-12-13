@@ -10201,7 +10201,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     backend_down: 'A backend goes down', backend_up: 'A backend comes back up',
     auth_down: 'A sign-in (forward auth) server goes down', auth_up: 'A sign-in server comes back up',
     cert_expiry: 'A certificate is close to expiry and not renewed', new_ban: 'New fail2ban bans (sent as a digest)',
-    caddy_crash: 'Caddy crashes or stops restarting', apply_failed: 'Applying the configuration fails', caddyfile_changed: 'The Caddyfile was changed outside CMDdy', tunnel: 'The SSH tunnel drops, reconnects or is refused',
+    caddy_crash: 'Caddy crashes or stops restarting', apply_failed: 'Applying the configuration fails', caddyfile_changed: 'The Caddyfile was changed outside CMDdy', tunnel: 'The SSH tunnel stays down for a minute, comes back up, is refused or is slow',
     error_spike: 'A host suddenly returns many server errors (5xx)', maintenance: 'A host goes into or out of maintenance',
     update_available: 'A new CMDdy release is available (Settings > Updates)',
     local_dns: 'A Local DNS server sync fails (CMDdy Settings > Local DNS)',

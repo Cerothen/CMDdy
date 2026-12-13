@@ -120,6 +120,10 @@ For servers without a public IP. CMDdy signs in to a server that has one and ask
 - **Status at a glance:** the SSH Tunnel card shows a status light, the SSH client's process ID and a
   **Tunnel stats** button (status and history). The tunnel's log is on the **Logs** page; the SSH Tunnel
   dashboard widgets show the same live.
+- **Audit history and notifications:** connects, disconnects and failed connection attempts go to the audit
+  history (the first failure of an outage only, not each retry). When the tunnel stays down for a minute, the
+  **SSH Tunnel** notification event sends "SSH tunnel down" with the number of failed attempts and the last error,
+  and "SSH tunnel back up" when it reconnects; a quick reconnect stays quiet.
 
 The server needs `AllowTcpForwarding yes` and `GatewayPorts clientspecified` in `sshd_config`. See
 [Remote server setup](#remote-server-setup).
