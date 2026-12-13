@@ -13,6 +13,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Changed
 
 - The SSH Tunnel notification waits until the tunnel has been down for a minute, says how many attempts failed, also covers a tunnel that never connected, and sends "back up" when it recovers.
+- A notification channel's When to Notify tab is split into titled sections (Hosts and Backends, Certificates, Bans, Caddy and Configuration, Network and SSH Tunnel, Server Resources, Delivery), each with its events and their thresholds together; bulk editing uses the same layout.
 
 ## [2026.12.13.0212] - 2026-12-13
 
