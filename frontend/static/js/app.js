@@ -9761,6 +9761,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="form-group"><label for="lds-url">URL${infoHtml('The address of the server\'s web interface.')}</label><input type="url" id="lds-url" class="mono" required value="${esc(url)}" placeholder="${esc(p.url_example)}" autocomplete="off" spellcheck="false"></div>
         ${p.fields.map((f) => notifyFieldHtml(f, cfg[f.key] ?? f.default ?? '')).join('')}</div>` });
       ov.$('#lds-name').placeholder = p.label;
+      // Fields with "when" (key=value) only show, and are only required, while that select has the value.
+      const toggle = () => p.fields.filter((f) => f.when).forEach((f) => {
+        const [k, v] = f.when.split('=');
+        const el = ov.$(`#ncf-${f.key}`);
+        const on = ov.$(`#ncf-${k}`)?.value === v;
+        el.closest('.form-group').classList.toggle('hidden', !on);
+        el.required = on && !!f.required;
+      });
+      box.querySelectorAll('select[data-key]').forEach((el) => el.addEventListener('change', toggle));
+      toggle();
     };
     ov.$('#lds-provider').addEventListener('change', renderFields);
     renderFields();
