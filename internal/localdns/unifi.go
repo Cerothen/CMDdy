@@ -90,28 +90,28 @@ func (u *unifi) login(ctx context.Context) error {
 		return fmt.Errorf("UniFi: Username and Password are required")
 	}
 	body := map[string]any{"username": u.cfg["username"], "password": u.cfg["password"], "remember": false}
-	resp, err := u.post(ctx, "/api/auth/login", body)
+	status, hdr, err := u.post(ctx, "/api/auth/login", body)
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
-		if resp, err = u.post(ctx, "/api/login", body); err != nil {
+	if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
+		if status, hdr, err = u.post(ctx, "/api/login", body); err != nil {
 			return err
 		}
 		u.prefix = ""
 	} else {
 		u.prefix = "/proxy/network"
 	}
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusBadRequest {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusBadRequest {
 		return fmt.Errorf("UniFi refused the username or password (use a local admin without two-factor sign-in)")
 	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("UniFi sign-in: HTTP %d", resp.StatusCode)
+	if status < 200 || status > 299 {
+		return fmt.Errorf("UniFi sign-in: HTTP %d", status)
 	}
 	u.loggedIn = true
 	u.hdr = http.Header{}
 	// UniFi OS sends the CSRF token as a header; the Network Server as a cookie.
-	csrf := resp.Header.Get("X-Csrf-Token")
+	csrf := hdr.Get("X-Csrf-Token")
 	if csrf == "" {
 		if base, err := url.Parse(u.base); err == nil {
 			for _, ck := range u.hc.Jar.Cookies(base) {
@@ -127,15 +127,15 @@ func (u *unifi) login(ctx context.Context) error {
 	return nil
 }
 
-// post sends a JSON sign-in request and returns the response with its body drained.
-func (u *unifi) post(ctx context.Context, path string, body any) (*http.Response, error) {
+// post sends a JSON sign-in request and returns its status and headers.
+func (u *unifi) post(ctx context.Context, path string, body any) (int, http.Header, error) {
 	resp, err := u.do(ctx, http.MethodPost, path, http.Header{}, body)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
+	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
-	resp.Body.Close()
-	return resp, nil
+	return resp.StatusCode, resp.Header, nil
 }
 
 func (u *unifi) do(ctx context.Context, method, path string, hdr http.Header, body any) (*http.Response, error) {
