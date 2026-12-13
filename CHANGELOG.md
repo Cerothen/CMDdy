@@ -6,6 +6,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- Local DNS can sync to UniFi Network (UniFi OS consoles and self-hosted Network Servers, with an API key or a local admin's username and password) and OpenWrt routers, GL.iNet included (Dnsmasq hostnames through LuCI's ubus API).
+
 ## [2026.12.13.0543] - 2026-12-13
 
 ### Added
