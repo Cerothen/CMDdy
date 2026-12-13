@@ -55,7 +55,7 @@ test('notification channels: table, provider dialog tabs and provider-specific f
   await expect(edit.locator('.nw-ev[value="backend_up"]')).not.toBeChecked();
   // Events are grouped with their thresholds in titled sections.
   const groups = edit.locator('fieldset.nw-group');
-  expect((await groups.locator('> legend').allTextContents()).map((t) => t.trim())).toEqual(
+  expect((await groups.locator('> legend').allTextContents()).map((t) => t.replace('\u24D8', '').trim())).toEqual(
     ['Hosts and Backends', 'Certificates', 'Bans', 'Caddy and Configuration', 'Network and SSH Tunnel', 'Server Resources', 'Delivery']);
   const group = (title) => groups.filter({ has: page.locator('> legend', { hasText: title }) });
   await expect(group('Hosts and Backends').locator('#nw-spike-n, .nw-ev[value="error_spike"]')).toHaveCount(2);
