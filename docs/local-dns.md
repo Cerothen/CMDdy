@@ -21,7 +21,7 @@ server to let CMDdy manage that hostname.
 | OPNsense Unbound | Unbound host overrides (applied with a reconfigure) | API key and secret of a user allowed to edit Unbound |
 | OPNsense Dnsmasq (25.1+) | Dnsmasq hosts (applied with a reconfigure) | API key and secret of a user allowed to edit Dnsmasq |
 | Technitium DNS | A/AAAA records in an authoritative zone | API token |
-| UniFi Network (8.2+) | DNS records (Settings > Routing > DNS) | API key, or a local admin's username and password |
+| UniFi Network (8.2+) | DNS records (Settings > Routing > DNS, or Policy Engine on newer versions) | API key, or a local admin's username and password |
 | OpenWrt (GL.iNet with LuCI too) | Dnsmasq hostnames (Network > DHCP and DNS > Hostnames) | root, or a user allowed to edit the dhcp config |
 
 Add as many servers as you like with **+ Add Server**. **Test connection** signs in and counts the records the

@@ -14,14 +14,14 @@ import (
 	"time"
 )
 
-// UniFi Network: DNS records (Settings > Routing > DNS), the static-dns API used by the
+// UniFi Network: DNS records, the static-dns API used by the
 // Network app. Works on UniFi OS consoles (UDM, UCG, Cloud Key Gen2+, UNVR: paths under
 // /proxy/network) and on the self-hosted Network Server (no prefix, usually port 8443).
 // Sign-in with an API key (UniFi OS, Network 9 or newer) or a local admin's username and
 // password (UniFi OS /api/auth/login, or the controller's /api/login).
 func init() {
 	register(&Provider{Key: "unifi", Label: "UniFi Network", URLExample: "https://192.168.1.1",
-		Info: "Uses DNS records (Settings > Routing > DNS) on a UniFi OS console (Dream Machine, Cloud Gateway, Cloud Key) or a self-hosted UniFi Network Server (usually https://host:8443). UniFi Network 8.2 or newer.",
+		Info: "Uses DNS records (Settings > Routing > DNS, or Policy Engine on newer versions) on a UniFi OS console (Dream Machine, Cloud Gateway, Cloud Key) or a self-hosted UniFi Network Server (usually https://host:8443). UniFi Network 8.2 or newer.",
 		Fields: []Field{
 			{Key: "auth", Label: "Sign In With", Type: "select", Default: "api_key",
 				Options: [][2]string{{"api_key", "API Key"}, {"password", "Username and Password"}},
