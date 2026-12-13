@@ -151,7 +151,7 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 		m.setState(StateError, errText, hint)
 		m.logf("[tunnel] %s", errText)
 		ran := time.Since(start)
-		m.endRun(s, ran, r)
+		m.endRun(ran, r)
 		return ran, r, false
 	}
 
@@ -223,10 +223,10 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 			msg := fmt.Sprintf("remote port forwarding failed for %s:%d: %v", bind, f.RemotePort, err)
 			m.logf("[tunnel] %s", msg)
 			m.setState(StateRefused, msg, refusedHint)
-			m.notify("tunnel", "SSH tunnel: port forwarding refused", refusedHint)
+			m.notify("refused", "SSH tunnel: port forwarding refused", refusedHint)
 			cancel()
 			ran := time.Since(start)
-			m.endRun(s, ran, "port forwarding refused by the SSH server")
+			m.endRun(ran, "port forwarding refused by the SSH server")
 			return ran, "port forwarding refused by the SSH server", false
 		}
 		lns = append(lns, ln)
@@ -295,12 +295,8 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 	}
 	m.st.LastError = ""
 	m.addLogLocked("[tunnel] connected; forwarding " + strings.Join(fwd, ", "))
-	was := m.wasUp
-	m.wasUp = true
 	m.mu.Unlock()
-	if !was {
-		m.notify("tunnel", "SSH tunnel connected", "Forwarding "+strings.Join(fwd, ", "))
-	}
+	m.markUp(s, fwd)
 
 	// Keep-alives: an answer to each is required; 3 missed in a row drop the connection.
 	go func() {
@@ -379,7 +375,7 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 			r += ": " + werr.Error()
 		}
 	}
-	m.endRun(s, ran, r)
+	m.endRun(ran, r)
 	return ran, r, false
 }
 

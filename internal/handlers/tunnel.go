@@ -39,11 +39,21 @@ func (h *Handler) setupTunnel() {
 			_ = h.audit.LogSystem("tunnel_hostkey", "Remembered the SSH tunnel server's host key "+fp)
 		}
 	}
-	m.Notify = func(kind, title, msg string) {
-		_ = h.audit.LogSystem("tunnel", title+": "+msg)
-		if h.notifier != nil {
-			h.notifier.Notify(notify.Event{Kind: models.NotifyTunnel, Key: "tunnel:" + title, Title: title, Message: msg})
+	m.Audit = func(action, details string) { _ = h.audit.LogSystem(action, details) }
+	m.Notify = func(key, title, msg string) {
+		if key == "refused" || key == "slow" || key == "slow:ok" {
+			_ = h.audit.LogSystem("tunnel", title+": "+msg) // connects and outages are audited by the manager
 		}
+		if h.notifier == nil {
+			return
+		}
+		// A recovery lets the next outage notify at once, and the other way round.
+		if base, ok := strings.CutSuffix(key, ":ok"); ok {
+			h.notifier.Forget("tunnel:" + base)
+		} else {
+			h.notifier.Forget("tunnel:" + key + ":ok")
+		}
+		h.notifier.Notify(notify.Event{Kind: models.NotifyTunnel, Key: "tunnel:" + key, Title: title, Message: msg})
 	}
 	m.SetFileLog(h.db.GetTunnelSettings().LogToFile)
 	m.AdminPort = adminPortOf(h.supervisor.AdminAPI())
