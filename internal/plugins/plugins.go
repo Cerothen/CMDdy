@@ -34,6 +34,8 @@ type Capabilities struct {
 	RemoteHost bool `json:"remote_host"`
 	// WAF is github.com/corazawaf/coraza-caddy/v2 (http.handlers.waf, coraza_waf).
 	WAF bool `json:"waf"`
+	// ClientRevocation is github.com/gr33nbl00d/caddy-revocation-validator (tls.client_auth.verifier.revocation).
+	ClientRevocation bool `json:"client_revocation"`
 }
 
 // Manager handles Caddy module inspection, plugin dependencies, and xcaddy builds.
@@ -168,6 +170,8 @@ func DetectCapabilitiesFromModules(modules []string) Capabilities {
 			caps.RemoteHost = true
 		case "http.handlers.waf":
 			caps.WAF = true
+		case "tls.client_auth.verifier.revocation":
+			caps.ClientRevocation = true
 		}
 	}
 	return caps

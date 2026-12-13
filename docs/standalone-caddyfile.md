@@ -67,7 +67,7 @@ name) for the new machine:
 | Basic auth files | `import …/*.basicauth` or inline hashes | Copy the files, or keep the inline hashes |
 | fail2ban ban files | `…/fail2ban/…` | Copy them, or keep them up to date with your own fail2ban |
 | GeoIP database | `…/geoip/…mmdb` | Copy the database, or download your own |
-| Down, maintenance and status pages | `…/health`, `…/maintenance`, `…/status` | Copy or remove these blocks |
+| Down, maintenance and status pages | `…/health`, `…/maintenance`, `…/status` (the `import cmddy_maint_page` / `cmddy_down_page` lines of each host) | Copy the folders, or remove the import lines |
 | caddy-security users | `…/security/users.json` | Copy the file |
 | Custom certificate files | the paths you entered | Copy the files |
 

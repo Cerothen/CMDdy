@@ -180,6 +180,11 @@ jobs:
             echo "Error: Use CHANGELOG.md instead of changes.md / CHANGES.md."
             exit 1
           fi
+          # Fail if the Docker entrypoint is copied without the execute bit (issue #28)
+          if ! grep -qE '^COPY --chmod=755 packaging/docker/entrypoint\.sh ' Dockerfile; then
+            echo "Error: Dockerfile must COPY the entrypoint with --chmod=755."
+            exit 1
+          fi
           # Fail if AI attribution trailers slip into recent commit messages
           if git log -n 5 --format=%B | grep -iE 'co-authored-by:.*(claude|anthropic)|generated with claude'; then
             echo "Error: AI attribution trailer found in commit message."

@@ -115,6 +115,21 @@ Address rules (from `siteAddresses`): with hostnames and TLS on, `port_443` → 
 | `tls_protocols` | string | `""` | `""` = inherit the global TLS versions (Certificates & TLS → ACME & DNS-01, Caddy's default unless set there), `default` = Caddy's default (TLS 1.2 and 1.3) whatever the global setting, `tls1.2` (1.2 only), `tls1.3` (1.3 only), `tls1.2-tls1.3`. Other values are refused. |
 | `tls_on_demand` | string | `""` | On-demand TLS: `""` = inherit the global setting, `on`, `off`. Ignored when `tls_mode` is `custom` or `off`. The rate limit (interval and burst) is global only. Other values are refused. |
 | `hsts_enabled` | bool | false | Adds `Strict-Transport-Security: max-age=31536000` (no includeSubDomains). Forced false for `l4`. |
+| `client_auth` | object or omitted | omitted | Client certificate requirement (see below). Omitted on update = unchanged. |
+
+`client_auth` requires a certificate from CMDdy's client CA ([Client certificates](client-certificates.md)). It only takes effect while client certificates are turned on; otherwise it is stored but nothing reaches the Caddyfile. Forced off for `l4`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `mode` | string | `""` = off, `any` = any valid certificate from the CMDdy client CA, `picked` = only the users, groups and certificates listed below (an empty list refuses everyone). Other values are refused. |
+| `users` | int[] | CMDdy user ids on this server; `0` = the `config.yaml` admin. Only used with `picked`. |
+| `groups` | int[] | User group ids on this server (their members are allowed). |
+| `certs` | int[] | Client certificate ids on this server. |
+| `user_names` | string[] | Export only: the usernames of `users`. |
+| `group_names` | string[] | Export only: the names of `groups`. |
+| `cert_serials` | string[] | Export only: the serial numbers (decimal) of `certs`. |
+
+On import the ids are ignored: `user_names`, `group_names` and `cert_serials` are matched to the users, groups and certificates on the target server, and the ones that don't exist there are dropped. A `picked` host stays `picked`, so it never opens up to every certificate.
 
 Certificates are **not** referenced by id. Imported custom certificates (Certificates page) are used by pointing `tls_cert_file`/`tls_key_file` at their file paths. Wildcard certificates are picked automatically for hostnames that are direct subdomains of a configured wildcard domain; nothing in the host refers to them.
 
@@ -255,15 +270,15 @@ Active health checks come from `health` (§4.6); passive health from `fail_durat
 | `host` | bool | true | `header_up Host <host_value>` |
 | `host_value` | string | `"{host}"` | Single token. Empty → `{upstream_hostport}`. Use `{host}` to pass the client's Host, `{upstream_hostport}` for the backend's own. |
 | `x_real_ip` | bool | true | `X-Real-IP {remote_host}` |
-| `x_forwarded_for` | bool | true | Nothing: Caddy always sends `X-Forwarded-For` itself. |
-| `x_forwarded_proto` | bool | true | Nothing: Caddy always sends `X-Forwarded-Proto` itself. |
-| `x_forwarded_host` | bool | true | Nothing: Caddy always sends `X-Forwarded-Host` itself. |
+| `x_forwarded_for` | bool | true | `true`: nothing (Caddy sends `X-Forwarded-For` itself). `false`: `header_up -X-Forwarded-For`. |
+| `x_forwarded_proto` | bool | true | `true`: nothing (Caddy sends `X-Forwarded-Proto` itself). `false`: `header_up -X-Forwarded-Proto`. |
+| `x_forwarded_host` | bool | true | `true`: nothing (Caddy sends `X-Forwarded-Host` itself). `false`: `header_up -X-Forwarded-Host`. |
 | `x_forwarded_port` | bool | true | `X-Forwarded-Port {server_port}` |
 | `x_forwarded_prefix` | bool | true | `X-Forwarded-Prefix <strip or prepend prefix>` (only when a prefix exists) |
 | `forwarded` | bool | true | RFC 7239 `Forwarded` header |
 | `custom` | string | `""` | Extra request headers, one `Header-Name value` per line → `header_up`. |
 | `custom_down` | string | `""` | Response headers, one `Header-Name value` per line → `header_down` (prefix the name with `-` to remove one, Caddy syntax). |
-| `tls_insecure_skip_verify` | bool | false | Don't verify the upstream's certificate (only with `https` upstreams). |
+| `tls_insecure_skip_verify` | bool | true (hosts), false (routes) | Don't verify the upstream's certificate (only with `https` upstreams). New hosts made in the editor, or with `POST /api/hosts` without this field, start with it on. |
 | `stream_close_delay` | string | `""` | Go duration; keeps WebSockets open this long after a reload. |
 
 The import does **not** apply the UI defaults: copy the "UI default" column when you want the normal behaviour.

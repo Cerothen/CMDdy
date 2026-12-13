@@ -72,7 +72,7 @@ func TestHTTPSRedirectRunsAbortChecks(t *testing.T) {
 	if b := siteBlock(t, out, "http://forced.example.com {"); strings.Contains(b, "geoblock") {
 		t.Errorf("403 check on the redirect:\n%s", b)
 	}
-	if !strings.Contains(out, "respond @cmddy_geoblock \"Forbidden\" 403") {
+	if !strings.Contains(expandSnippets(out), "respond @cmddy_geoblock \"Forbidden\" 403") {
 		t.Errorf("403 check missing on the HTTPS site")
 	}
 	auto := siteBlock(t, out, "http://auto.example.com {")

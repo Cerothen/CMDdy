@@ -311,6 +311,14 @@ func TestSchemaUpgradeLegacyDatabase(t *testing.T) {
 	if n := strings.Count(tableSQL(t, db, "hosts"), "REFERENCES access_lists"); n != 1 {
 		t.Errorf("hosts has %d access list foreign keys", n)
 	}
+	// v17: Caddy's memory limit is a supervision setting, blank by default.
+	if gs, err := db.GetGlobalSettings(); err != nil || gs.CaddyMemLimit != "" {
+		t.Errorf("caddy_mem_limit after upgrade: %+v %v", gs, err)
+	}
+	// v18: channels carry the system alert thresholds.
+	if _, err := db.ListNotifyChannels(); err != nil {
+		t.Errorf("notify channels after upgrade: %v", err)
+	}
 }
 
 // An upgrade that stopped part way resumes from the stored version.

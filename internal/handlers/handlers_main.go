@@ -143,13 +143,20 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		}
 		c := plugins.DetectCapabilitiesFromModules(mods)
 		f := caddyfile.Features{Security: c.Security, RateLimit: c.RateLimit, RemoteHost: c.RemoteHost, Fail2Ban: c.Fail2Ban,
-			CrowdSec: c.CrowdSec, CrowdSecL4: c.CrowdSecL4, GeoIP: c.GeoIP, L4: c.L4, DNS: map[string]bool{}, WAF: c.WAF}
+			CrowdSec: c.CrowdSec, CrowdSecL4: c.CrowdSecL4, GeoIP: c.GeoIP, L4: c.L4, DNS: map[string]bool{}, WAF: c.WAF, ClientRevocation: c.ClientRevocation}
 		for _, m := range mods {
 			if strings.HasPrefix(m, "dns.providers.") {
 				f.DNS[strings.TrimPrefix(m, "dns.providers.")] = true
 			}
 		}
 		return f, true
+	})
+	h.threat.SetSupported(func() (bool, bool) {
+		mods, err := plug.ListModules()
+		if err != nil || len(mods) == 0 {
+			return false, false
+		}
+		return plugins.DetectCapabilitiesFromModules(mods).Fail2Ban, true
 	})
 	return h
 }
@@ -160,7 +167,9 @@ func (h *Handler) StartThreatEngine() {
 	go h.history.Run(h.stopBg)
 	go h.health.Run(h.stopBg)
 	go h.runCertExpiryChecks(h.stopBg)
+	go h.runClientCRL(h.stopBg)
 	go h.runErrorSpikeChecks(h.stopBg)
+	go h.runSystemChecks(h.stopBg)
 	go h.runMaintenance(h.stopBg)
 	go h.runStatusPage(h.stopBg)
 	go h.runAutoApplyWatch(h.stopBg)
@@ -432,6 +441,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/settings/tunnel/restart", adminMw(h.handleRestartTunnel))
 	mux.Handle("POST /api/settings/tunnel/enabled", adminMw(h.handleTunnelEnabled))
 	mux.Handle("POST /api/settings/tunnel/forget-hostkey", adminMw(h.handleForgetTunnelHostKey))
+	mux.Handle("POST /api/settings/tunnel/setup-key", adminMw(h.handleTunnelSetupKey))
 	mux.Handle("GET /api/notify", authed(h.handleGetNotify))
 	mux.Handle("POST /api/notify/channels", editorMw(h.handleCreateNotifyChannel))
 	mux.Handle("PUT /api/notify/channels/{id}", editorMw(h.handleUpdateNotifyChannel))
@@ -480,6 +490,18 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/custom-certs", authed(h.handleListCustomCerts))
 	mux.Handle("POST /api/custom-certs", editorMw(h.handleImportCustomCert))
 	mux.Handle("DELETE /api/custom-certs/{id}", editorMw(h.handleDeleteCustomCert))
+	mux.Handle("GET /api/client-certs/settings", adminMw(h.handleClientCertSettings))
+	mux.Handle("PUT /api/client-certs/settings", adminMw(h.handleClientCertSettings))
+	mux.Handle("POST /api/client-certs/ca", adminMw(h.handleCreateClientCA))
+	mux.Handle("GET /api/client-certs/ca.pem", authed(h.handleClientCAPEM))
+	mux.Handle("GET /api/client-certs", adminMw(h.handleListClientCerts))
+	mux.Handle("POST /api/client-certs", adminMw(h.handleIssueClientCert))
+	mux.Handle("POST /api/client-certs/bulk", adminMw(h.handleBulkClientCerts))
+	mux.Handle("POST /api/client-certs/{id}/revoke", adminMw(h.handleRevokeClientCert))
+	mux.Handle("DELETE /api/client-certs/{id}", adminMw(h.handleDeleteClientCert))
+	mux.Handle("GET /api/client-certs/{id}/pem", authMw(http.HandlerFunc(h.handleClientCertPEM)))
+	mux.Handle("GET /api/me/client-certs", authMw(http.HandlerFunc(h.handleMyClientCerts)))
+	mux.Handle("GET /api/hosts/client-cert-options", authed(h.handleClientAuthOptions))
 	mux.Handle("GET /api/wildcards", authed(h.handleListWildcards))
 	mux.Handle("POST /api/wildcards", editorMw(h.handleCreateWildcard))
 	mux.Handle("PUT /api/wildcards/{id}", editorMw(h.handleUpdateWildcard))
@@ -495,6 +517,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/plugins/build", adminMw(h.handleBuildCaddy))
 	mux.Handle("GET /api/plugins/build", adminMw(h.handleBuildStatus))
 	mux.Handle("POST /api/plugins/build/cancel", adminMw(h.handleCancelBuild))
+	mux.Handle("GET /api/plugins/build/check", adminMw(h.handleBuildCheck))
 	mux.Handle("POST /api/plugins/ensure", adminMw(h.handleEnsurePlugins))
 	mux.Handle("GET /api/plugins/toolchain", editorMw(h.handleToolchain))
 	mux.Handle("POST /api/plugins/clean", adminMw(h.handleCleanBuild))
@@ -819,7 +842,11 @@ func (h *Handler) handleResetSiteStats(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) applyConfig(start bool) (string, error) {
 	h.applyMu.Lock()
 	defer h.applyMu.Unlock()
+	return h.applyConfigLocked(start)
+}
 
+// applyConfigLocked is applyConfig for callers that already hold applyMu.
+func (h *Handler) applyConfigLocked(start bool) (string, error) {
 	if err := h.geoIPProblem(); err != nil {
 		return "", err
 	}
@@ -909,6 +936,20 @@ func (h *Handler) RestartPolicy() caddy.RestartPolicy {
 		MaxAttempts: gs.RestartMaxAttempts,
 		Delay:       time.Duration(gs.RestartDelaySeconds) * time.Second,
 	}
+}
+
+// CaddyMemLimit returns the GOMEMLIMIT value for Caddy ("" = no limit). A percentage is
+// taken of the system's memory, in whole MiB.
+func (h *Handler) CaddyMemLimit() string {
+	gs, err := h.db.GetGlobalSettings()
+	if err != nil || gs == nil || gs.CaddyMemLimit == "" {
+		return ""
+	}
+	total, _ := sysinfo.TotalMemory()
+	if mib := caddy.MemLimitMiB(gs.CaddyMemLimit, total); mib > 0 {
+		return fmt.Sprintf("%dMiB", mib)
+	}
+	return ""
 }
 
 // AutoStart starts Caddy when CMDdy launches, if enabled in the settings.
@@ -1237,6 +1278,9 @@ func normalizeHost(host *models.Host) error {
 	if err := normalizeMaintenance(&host.Maintenance); err != nil {
 		return err
 	}
+	if err := host.ClientAuth.Normalize(host.Type); err != nil {
+		return err
+	}
 	host.StatusPage.Normalize()
 	if host.StatsAPI.Mode != "custom" && host.StatsAPI.Mode != "off" {
 		host.StatsAPI.Mode = ""
@@ -1381,6 +1425,9 @@ func (h *Handler) normalizeEndpoints(host *models.Host) error {
 func (h *Handler) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 	host := models.Host{Enabled: true, Port80: true, Port443: true, DestScheme: "http", TLSMode: "global",
 		ProxyHeaders: DefaultProxyHeaders()}
+	// New hosts skip upstream certificate checks unless the request says otherwise:
+	// self-signed upstream certificates are the common case on a LAN.
+	host.ProxyHeaders.TLSInsecureSkipVerify = true
 	if err := decodeJSON(r, &host); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
@@ -2231,6 +2278,7 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Access != nil {
 		_ = h.db.SaveUserAccess(id, *req.Access)
+		_ = h.db.MarkClientAuthHostsPending() // group membership may have changed
 	}
 	detail := fmt.Sprintf("Updated user: %s (role: %s)", req.Username, req.Role)
 	if req.Password != "" {
@@ -2255,6 +2303,7 @@ func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.clientCertsChanged() // the user's certificates were revoked
 	h.auditLog(r, "user_delete", fmt.Sprintf("Deleted user %s (ID %d) and signed them out", name, id))
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
 }

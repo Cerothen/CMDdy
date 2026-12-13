@@ -155,7 +155,7 @@ func TestGeoIPResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "respond @cmddy_geoblock \"Forbidden\" 403\n") || strings.Contains(out, "abort @cmddy_geoblock") {
+	if out = expandSnippets(out); !strings.Contains(out, "respond @cmddy_geoblock \"Forbidden\" 403\n") || strings.Contains(out, "abort @cmddy_geoblock") {
 		t.Fatalf("default GeoIP response should be 403")
 	}
 	ts := models.DefaultThreatSettings()
@@ -163,7 +163,8 @@ func TestGeoIPResponse(t *testing.T) {
 	if err := gen.db.SaveThreatSettings(ts, false); err != nil {
 		t.Fatal(err)
 	}
-	if out, _ = gen.Render(); !strings.Contains(out, "abort @cmddy_geoblock\n") || strings.Contains(out, "respond @cmddy_geoblock") {
+	out, _ = gen.Render()
+	if out = expandSnippets(out); !strings.Contains(out, "abort @cmddy_geoblock\n") || strings.Contains(out, "respond @cmddy_geoblock") {
 		t.Errorf("GeoIP response abort not written:\n%s", out)
 	}
 }

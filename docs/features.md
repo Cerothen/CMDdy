@@ -53,7 +53,7 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 - **Bulk actions:** enable, disable, add or remove a tag, change health check settings, export or delete many
   hosts at once.
 - **Pending changes:** a saved edit that hasn't been applied is marked Pending. One Apply sends every change. Apply
-  first shows a review with the hosts that changed, a line-by-line Caddyfile diff, and whether Caddy accepts it.
+  first shows a review with the hosts that changed, a line-by-line Caddyfile diff (changed words highlighted), and whether Caddy accepts it.
 - **Routes:** each host can have path routes. Routes can be disabled without deleting them.
 - **Proxy options:** each forwarding header is a separate option (Host, X-Real-IP, X-Forwarded-For/Proto/Host/
   Port/Prefix, Forwarded). There are also extra request and response headers, WebSocket/streaming, skipping

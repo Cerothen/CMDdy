@@ -2,8 +2,13 @@ package handlers
 
 import (
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/sergi/go-diff/diffmatchpatch"
 
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
@@ -16,6 +21,11 @@ type DiffLine struct {
 	Text string `json:"text"`
 	A    int    `json:"a,omitempty"` // line number in the old text
 	B    int    `json:"b,omitempty"` // line number in the new text
+	// Marks are the changed parts of a removed or added line that pairs with a line on the
+	// other side: [start, end) in characters (Unicode code points).
+	Marks [][2]int `json:"marks,omitempty"`
+	// Host is the id of the host whose section of the Caddyfile holds the line (0 = none).
+	Host int64 `json:"host,omitempty"`
 }
 
 // DiffResult is a line diff with counts.
@@ -96,6 +106,9 @@ func diffLines(oldText, newText string, ctx int) DiffResult {
 		ops = append(ops, DiffLine{Op: " ", Text: a[ia], A: ia + 1, B: ib + 1})
 	}
 
+	markWords(ops)
+	markHosts(ops)
+
 	res := DiffResult{Lines: []DiffLine{}}
 	keep := make([]bool, len(ops))
 	for k, o := range ops {
@@ -129,6 +142,81 @@ func diffLines(oldText, newText string, ctx int) DiffResult {
 		res.Lines = append(res.Lines, DiffLine{Op: "~", Text: strconv.Itoa(skipped) + " unchanged lines"})
 	}
 	return res
+}
+
+// hostCommentRe matches the generator's host header comment ("# Host: name (id 7, type http)").
+var hostCommentRe = regexp.MustCompile(`^\s*# Host: .* \(id (\d+), type [^)]*\)$`)
+
+// markHosts tags every line with the host whose header comment last preceded it, so
+// the UI can jump to a host's part of the diff. The "# ====" bar above a header
+// belongs to that header's host.
+func markHosts(ops []DiffLine) {
+	var cur int64
+	for k := range ops {
+		if m := hostCommentRe.FindStringSubmatch(ops[k].Text); m != nil {
+			cur, _ = strconv.ParseInt(m[1], 10, 64)
+			if k > 0 && strings.HasPrefix(strings.TrimSpace(ops[k-1].Text), "# ====") {
+				ops[k-1].Host = cur
+			}
+		}
+		ops[k].Host = cur
+	}
+}
+
+// markWords pairs each run of removed lines with the added lines that follow it (first
+// with first, and so on) and marks the parts of each pair that changed.
+func markWords(ops []DiffLine) {
+	for k := 0; k < len(ops); {
+		if ops[k].Op != "-" {
+			k++
+			continue
+		}
+		del := k
+		for k < len(ops) && ops[k].Op == "-" {
+			k++
+		}
+		add := k
+		for k < len(ops) && ops[k].Op == "+" {
+			k++
+		}
+		for i := 0; del+i < add && add+i < k; i++ {
+			ops[del+i].Marks, ops[add+i].Marks = lineMarks(ops[del+i].Text, ops[add+i].Text)
+		}
+	}
+}
+
+// lineMarks diffs two lines by character, cleaned up to whole words, and returns the
+// changed ranges of each. Lines that share too little get no marks: the whole line
+// changed, and its colour already says so.
+func lineMarks(a, b string) (am, bm [][2]int) {
+	const maxLine = 2000
+	if len(a) > maxLine || len(b) > maxLine {
+		return nil, nil
+	}
+	dmp := diffmatchpatch.New()
+	dmp.DiffTimeout = 50 * time.Millisecond
+	diffs := dmp.DiffCleanupSemantic(dmp.DiffMain(a, b, false))
+	same, ai, bi := 0, 0, 0
+	for _, d := range diffs {
+		n := utf8.RuneCountInString(d.Text)
+		switch d.Type {
+		case diffmatchpatch.DiffEqual:
+			same += n
+			ai += n
+			bi += n
+		case diffmatchpatch.DiffDelete:
+			am = append(am, [2]int{ai, ai + n})
+			ai += n
+		case diffmatchpatch.DiffInsert:
+			bm = append(bm, [2]int{bi, bi + n})
+			bi += n
+		}
+	}
+	shorter := min(utf8.RuneCountInString(a), utf8.RuneCountInString(b))
+	if strings.TrimSpace(a) == "" || strings.TrimSpace(b) == "" || same*2 < shorter {
+		return nil, nil
+	}
+	return am, bm
 }
 
 // handleConfigDiff shows what Apply would change: the applied Caddyfile against a fresh render,

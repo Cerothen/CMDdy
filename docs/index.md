@@ -47,6 +47,7 @@ official download page, or a Docker image), as long as that Caddy has the plugin
 | [Access control](access-control.md) | LAN only, IP lists, basic auth, forward auth, caddy-security and rate limits |
 | [Threat blocking](threat-blocking.md) | fail2ban, CrowdSec, the web application firewall (Coraza) and GeoIP |
 | [Certificates and TLS](certificates-tls.md) | ACME, DNS-01, wildcards, the local CA and certificate storage |
+| [Client certificates](client-certificates.md) | CMDdy's own client CA: issuing and revoking certificates, and hosts that require them |
 | [Monitoring and alerts](monitoring.md) | Health checks, down pages, maintenance, notifications, statistics and the status page |
 | [Build Center and plugins](build-center.md) | Building Caddy, plugins, and how missing plugins are handled |
 | [Importing a Caddyfile or Nginx Proxy Manager](importing.md) | What the importers convert and what they leave for you |

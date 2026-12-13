@@ -46,7 +46,7 @@ func featureFor(path string) string {
 		return "requests"
 	case strings.HasPrefix(p, "tls"), strings.HasPrefix(p, "wildcards"), strings.HasPrefix(p, "dns-providers"):
 		return "tls"
-	case strings.HasPrefix(p, "certs"), strings.HasPrefix(p, "custom-certs"):
+	case strings.HasPrefix(p, "certs"), strings.HasPrefix(p, "custom-certs"), strings.HasPrefix(p, "client-certs"):
 		return "certs"
 	case strings.HasPrefix(p, "plugins"):
 		return "build"
@@ -155,6 +155,7 @@ func (h *Handler) handleSaveGroup(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	_ = h.db.MarkClientAuthHostsPending()
 	h.auditLog(r, "group_save", fmt.Sprintf("Saved user group %s (%d members)", g.Name, len(g.Members)))
 	middleware.JSONResponse(w, http.StatusOK, g)
 }
@@ -169,6 +170,7 @@ func (h *Handler) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusNotFound, "group not found")
 		return
 	}
+	_ = h.db.MarkClientAuthHostsPending()
 	h.auditLog(r, "group_delete", fmt.Sprintf("Deleted user group %d", id))
 	middleware.JSONResponse(w, http.StatusOK, map[string]string{"status": "deleted"})
 }

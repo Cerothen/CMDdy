@@ -89,7 +89,7 @@ func TestCatchAllSitesGetGlobalBlocking(t *testing.T) {
 			"fail2ban " + banFile,
 			"abort @cmddy_fail2ban\n",
 			"\t\tcrowdsec\n",
-			"respond @cmddy_geoblock \"Forbidden\" 403\n",
+			"import cmddy_geoip @cmddy_geoblock ",
 			"import cmddy_waf On 1 5 0\n",
 			"\t\trate_limit {\n",
 			"zone cmddy_h0_g_per_ip {",

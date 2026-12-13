@@ -24,6 +24,9 @@ which follows the operating system. The choice is saved to the user's account an
 
 - **Caddy process:** start, stop, restart and reload Caddy; start Caddy automatically when CMDdy starts; restart
   it automatically if it crashes.
+- **Memory limit:** Caddy's soft memory limit (`GOMEMLIMIT`), as a size (`512MB`) or a percentage of the
+  system's memory (`50%`, turned into whole MB when Caddy starts). Blank means no limit. It applies the next
+  time Caddy starts.
 - **Listening ports:** the main HTTP and HTTPS ports (80 and 443 by default). Each host can add its own
   [listeners](sites-and-hosts.md#listeners). **HTTPS upgrade** here forces every HTTP(S) host to redirect HTTP
   to HTTPS.
@@ -103,7 +106,10 @@ For servers without a public IP. CMDdy signs in to a server that has one and ask
 
 - **Built-in SSH client** (default) passes each visitor's real IP to Caddy with the PROXY protocol, so IP rules,
   GeoIP, bans, rate limits and logs see the real visitor. The system OpenSSH or PuTTY plink can be used instead.
-- **Key or password** sign-in; the server's host key is remembered on first connect.
+- **Key or password** sign-in; the server's host key is remembered on first connect. While the tunnel is
+  connected with a password, **Set up key login** creates an Ed25519 key in `tunnel/`, adds it to that login's
+  `~/.ssh/authorized_keys` on the server (needs a POSIX shell there), checks that the server accepts it, then
+  switches the tunnel to key login and deletes the stored password.
 - **Server check:** on connect, CMDdy checks over SSH that each forwarded port listens on the public address and
   explains how to fix it if not.
 - **Health check through the tunnel:** a round-trip echo and a check that Caddy answers. With the built-in
@@ -114,6 +120,10 @@ For servers without a public IP. CMDdy signs in to a server that has one and ask
 - **Status at a glance:** the SSH Tunnel card shows a status light, the SSH client's process ID and a
   **Tunnel stats** button (status and history). The tunnel's log is on the **Logs** page; the SSH Tunnel
   dashboard widgets show the same live.
+- **Audit history and notifications:** connects, disconnects and failed connection attempts go to the audit
+  history (the first failure of an outage only, not each retry). When the tunnel stays down for a minute, the
+  **SSH Tunnel** notification event sends "SSH tunnel down" with the number of failed attempts and the last error,
+  and "SSH tunnel back up" when it reconnects; a quick reconnect stays quiet.
 
 The server needs `AllowTcpForwarding yes` and `GatewayPorts clientspecified` in `sshd_config`. See
 [Remote server setup](#remote-server-setup).

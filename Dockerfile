@@ -29,7 +29,7 @@ RUN apk add --no-cache ca-certificates tzdata su-exec \
 	&& adduser -S -D -H -u 1000 -G cmddy -h /data -s /sbin/nologin -g "CMDdy service" cmddy
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY --from=build /out/cmddy /usr/bin/cmddy
-COPY packaging/docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --chmod=755 packaging/docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENV HOME=/data/home \
 	CMDDY_HTTP_PORT=80 \
 	CMDDY_HTTPS_PORT=443

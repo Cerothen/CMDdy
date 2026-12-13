@@ -24,15 +24,21 @@ const (
 	NotifyLocalDNS    = "local_dns"
 	NotifyIPChanged   = "ip_changed"
 	NotifyDDNSFailed  = "ddns_failed"
+	// System conditions of the machine CMDdy runs on.
+	NotifySystemCPU    = "system_cpu"
+	NotifySystemMemory = "system_memory"
+	NotifySystemDisk   = "system_disk"
 )
 
 // NotifyEventKinds lists every event in display order.
 var NotifyEventKinds = []string{NotifyBackendDown, NotifyBackendUp, NotifyAuthDown, NotifyAuthUp,
-	NotifyCertExpiry, NotifyErrorSpike, NotifyNewBan, NotifyCaddyCrash, NotifyApplyFailed, NotifyConfigDrift, NotifyTunnel, NotifyMaintenance, NotifyUpdate, NotifyLocalDNS, NotifyIPChanged, NotifyDDNSFailed}
+	NotifyCertExpiry, NotifyErrorSpike, NotifyNewBan, NotifyCaddyCrash, NotifyApplyFailed, NotifyConfigDrift, NotifyTunnel, NotifyMaintenance, NotifyUpdate, NotifyLocalDNS, NotifyIPChanged, NotifyDDNSFailed,
+	NotifySystemCPU, NotifySystemMemory, NotifySystemDisk}
 
 // DefaultNotifyEvents are the events a new channel is sent.
 var DefaultNotifyEvents = []string{NotifyBackendDown, NotifyBackendUp, NotifyAuthDown, NotifyAuthUp, NotifyCertExpiry,
-	NotifyErrorSpike, NotifyCaddyCrash, NotifyConfigDrift, NotifyTunnel, NotifyUpdate, NotifyLocalDNS, NotifyIPChanged, NotifyDDNSFailed}
+	NotifyErrorSpike, NotifyCaddyCrash, NotifyConfigDrift, NotifyTunnel, NotifyUpdate, NotifyLocalDNS, NotifyIPChanged, NotifyDDNSFailed,
+	NotifySystemCPU, NotifySystemMemory, NotifySystemDisk}
 
 // DefaultNotifyHistoryDays is how long sent notifications are kept by default.
 const DefaultNotifyHistoryDays = 30
@@ -51,12 +57,18 @@ type NotifyWhen struct {
 	// that count as a spike: at least SpikeErrors and at least SpikePercent of its requests.
 	SpikeErrors  int `json:"spike_errors"`
 	SpikePercent int `json:"spike_percent"`
+	// CPUPercent / MemPercent: CPU or memory use (percent) that counts as high once it
+	// lasts SustainSeconds. DiskPercent: how full a filesystem may get before a warning.
+	CPUPercent     int `json:"cpu_percent"`
+	MemPercent     int `json:"mem_percent"`
+	DiskPercent    int `json:"disk_percent"`
+	SustainSeconds int `json:"sustain_seconds"`
 }
 
 // DefaultNotifyWhen returns the defaults for a new channel.
 func DefaultNotifyWhen() NotifyWhen {
 	return NotifyWhen{Events: append([]string(nil), DefaultNotifyEvents...), CertDays: 14, RepeatSeconds: 900,
-		BanDigestSeconds: 300, SpikeErrors: 20, SpikePercent: 10}
+		BanDigestSeconds: 300, SpikeErrors: 20, SpikePercent: 10, CPUPercent: 90, MemPercent: 90, DiskPercent: 90, SustainSeconds: 300}
 }
 
 // Normalized fills in defaults and drops unknown events.
@@ -89,6 +101,17 @@ func (w NotifyWhen) Normalized() NotifyWhen {
 	}
 	if w.SpikePercent <= 0 || w.SpikePercent > 100 {
 		w.SpikePercent = d.SpikePercent
+	}
+	for _, p := range []struct {
+		v   *int
+		def int
+	}{{&w.CPUPercent, d.CPUPercent}, {&w.MemPercent, d.MemPercent}, {&w.DiskPercent, d.DiskPercent}} {
+		if *p.v <= 0 || *p.v > 100 {
+			*p.v = p.def
+		}
+	}
+	if w.SustainSeconds < 60 || w.SustainSeconds > 86400 {
+		w.SustainSeconds = d.SustainSeconds
 	}
 	return w
 }

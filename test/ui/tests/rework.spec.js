@@ -103,3 +103,39 @@ test('settings: binaries table pins the one in use, pages by 5 and lists modules
   await expect(page.locator('#bin-bulk-actions')).toBeVisible();
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('settings: switching to a build without needed plugins names them and asks first', async ({ page }) => {
+  const errors = watchErrors(page);
+  const builds = ['caddy_full_20990101-000000', 'caddy_bare_20990102-000000'].map((name) => ({ name, path: `/d/bin/${name}`, size: 1000, built_at: '2099-01-01T00:00:00Z', plugins: [], source: 'build' }));
+  await page.route('**/api/caddy/binaries', (route) => route.fulfill({ json: { current: builds[0].path, yaml_bin: '/usr/bin/caddy', yaml_bin_found: true, target: 'linux/amd64', binaries: builds } }));
+  const bodies = [];
+  await page.route('**/api/caddy/binary', (route) => {
+    const body = route.request().postDataJSON();
+    bodies.push(body);
+    if (!body.allow_missing) {
+      return route.fulfill({ status: 409, json: { error: 'missing', code: 'missing_plugins', missing: [
+        { feature: 'waf', name: 'Web application firewall (Coraza)', module: 'github.com/corazawaf/coraza-caddy/v2' },
+        { feature: 'geoip', name: 'GeoIP country filter', module: 'github.com/porech/caddy-maxmind-geolocation' },
+        { feature: 'ratelimit', name: 'Rate limits', module: 'github.com/mholt/caddy-ratelimit' },
+      ] } });
+    }
+    return route.fulfill({ json: { status: 'selected', restarted: false, disabled: [{ feature: 'waf' }, { feature: 'geoip' }, { feature: 'ratelimit' }] } });
+  });
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  await page.locator(`#binaries-list .bin-row[data-name="${builds[1].name}"] .bin-use`).click();
+  const text = page.locator('.confirm-text');
+  await expect(text).toBeVisible();
+  // With Caddy running, the restart is confirmed first.
+  if (/restart Caddy now/.test(await text.textContent())) {
+    await page.locator('[data-act="yes"]').click();
+    await expect(text).toContainText('will be disabled');
+  }
+  await expect(text).toContainText('Web application firewall (Coraza), GeoIP country filter & Rate limits');
+  await expect(text).toContainText('will be disabled');
+  await expect(page.locator('.confirm-target')).toHaveText(builds[1].name);
+  await page.locator('[data-act="yes"]').click();
+  await expect(page.locator('.toast').filter({ hasText: '3 features are now left out' })).toBeVisible();
+  expect(bodies.map((b) => !!b.allow_missing)).toEqual([false, true]);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

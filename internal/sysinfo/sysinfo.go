@@ -143,6 +143,12 @@ func (s *Sampler) Sample(paths ...string) Info {
 	return in
 }
 
+// TotalMemory returns the system's physical memory in bytes.
+func TotalMemory() (uint64, bool) {
+	m, ok := memory()
+	return m.total, ok && m.total > 0
+}
+
 func cpuTimesAfter(d time.Duration) (total, idle uint64, ok bool) {
 	time.Sleep(d)
 	return cpuTimes()

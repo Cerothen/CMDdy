@@ -52,6 +52,17 @@ var apiSummaries = map[string]string{
 	"POST /api/certs/check":              "Check served certificates now (reload Caddy if a renewed one isn't in use yet).",
 	"POST /api/certs/renew":              "Re-issue a certificate.",
 	"POST /api/custom-certs":             "Import a certificate and private key (PEM) from an external source.",
+	"GET /api/client-certs/settings":     "Client certificate settings (enabled, default lifetime in days), the active client CA and whether Caddy has the revocation plugin.",
+	"PUT /api/client-certs/settings":     "Turn client certificates on or off and set the default lifetime: {enabled, days}.",
+	"POST /api/client-certs/ca":          "Create the client CA, or replace it: {name}. Certificates of a replaced CA are no longer trusted.",
+	"GET /api/client-certs/ca.pem":       "Download the client CA certificate (PEM).",
+	"POST /api/client-certs":             "Issue a client certificate: {common_name, user_id (null: not linked, 0: the config.yaml admin), days, csr, password}. Without a CSR the answer holds the new key once (PEM and PKCS#12).",
+	"POST /api/client-certs/bulk":        "Revoke or delete several client certificates: {action: revoke|delete, ids, reason}.",
+	"POST /api/client-certs/{id}/revoke": "Revoke a client certificate: {reason}. Caddy refuses it within a minute, without a reload.",
+	"DELETE /api/client-certs/{id}":      "Delete a client certificate that is expired or belongs to a replaced CA.",
+	"GET /api/client-certs/{id}/pem":     "Download a client certificate (PEM): admins, or the user it belongs to.",
+	"GET /api/me/client-certs":           "The signed-in user's client certificates.",
+	"GET /api/hosts/client-cert-options": "Users, groups and valid client certificates a host's Allowed Clients can pick.",
 	"DELETE /api/certs":                  "Delete a certificate from Caddy's storage (moved to cert-backups).",
 	"POST /api/certs/bulk":               "Bulk action on stored certificates: {action: export|renew|delete, ids} (export returns a zip of .crt files).",
 	"GET /api/dns-providers":             "List the configured DNS-01 challenge providers (secrets masked).",
@@ -61,7 +72,7 @@ var apiSummaries = map[string]string{
 	"GET /api/updates":                   "CMDdy's update status: running and newest version, install kind and the update check settings.",
 	"PUT /api/updates/settings":          "Save the update check: {mode: off|notify|auto, channel: stable|prerelease, interval_hours}.",
 	"GET /api/notify":                    "Notification channels (secrets masked), event kinds, the providers with their fields, and history retention.",
-	"POST /api/notify/channels":          "Add a notification channel: {name, provider, enabled, config: {field: value}, notes, colour, when: {events, cert_days, repeat_seconds, ban_digest_seconds, spike_errors, spike_percent}}.",
+	"POST /api/notify/channels":          "Add a notification channel: {name, provider, enabled, config: {field: value}, notes, colour, when: {events, cert_days, repeat_seconds, ban_digest_seconds, spike_errors, spike_percent, cpu_percent, mem_percent, disk_percent, sustain_seconds}}.",
 	"PUT /api/notify/channels/{id}":      "Replace a notification channel. Masked secrets are kept.",
 	"POST /api/notify/channels/when":     "Change when to notify on several channels: {ids, events: {kind: true|false}, cert_days, ...}; fields left out keep each channel's value.",
 	"POST /api/notify/test":              "Send a test message through a channel as given (unsaved edits included).",
@@ -106,6 +117,8 @@ var apiSummaries = map[string]string{
 	"GET /api/templates/export":          "Export templates (?ids=1,2 for some; all when empty) as a JSON file.",
 	"POST /api/templates/import":         "Import templates from an export file.",
 	"POST /api/templates/{id}/apply":     "Create a host or route from a template, filling its variables.",
+
+	"POST /api/settings/tunnel/setup-key": "While the tunnel is connected with a password: create an SSH key, add it to the login's ~/.ssh/authorized_keys on the server, check it, then switch to key login and drop the stored password.",
 }
 
 // AppVersion is the running CMDdy version (set by main).

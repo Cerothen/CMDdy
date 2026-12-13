@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Cerothen/CMDdy/internal/caddy"
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
@@ -478,6 +479,10 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "restart delay must be between 1 and 600 seconds")
 		return
 	}
+	if gs.CaddyMemLimit, err = caddy.NormalizeMemLimit(gs.CaddyMemLimit); err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	// Only settings that change the generated Caddyfile mark hosts as pending.
 	caddyfileChanged := gs.GlobalForceHTTPS != prev.GlobalForceHTTPS || gs.UnknownHostAction != prev.UnknownHostAction ||
@@ -507,8 +512,8 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.supervisor.SetFileLog(gs.CaddyLogFile)
-	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds log_file=%v",
-		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyLogFile))
+	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds log_file=%v mem_limit=%q",
+		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyLogFile, gs.CaddyMemLimit))
 	saved, _ := h.db.GetGlobalSettings()
 	middleware.JSONResponse(w, http.StatusOK, maskSettings(saved))
 }
@@ -518,21 +523,23 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	caps, err := h.plugins.DetectCapabilities()
 	resp := map[string]interface{}{
-		"geoip":           caps.GeoIP,
-		"l4":              caps.L4,
-		"fail2ban":        caps.Fail2Ban,
-		"crowdsec":        caps.CrowdSec,
-		"crowdsec_l4":     caps.CrowdSecL4,
-		"security":        caps.Security,
-		"ratelimit":       caps.RateLimit,
-		"remote_host":     caps.RemoteHost,
-		"waf":             caps.WAF,
-		"caddy_bin":       h.plugins.CaddyBin(),
-		"caddy_available": h.CaddyAvailable(),
-		"l4_matchers":     l4MatcherList(),
-		"geoip_db":        h.geoipStatus(),
-		"plugin_hints":    pluginHints,
-		"dns_catalog":     models.DNSProviders,
+		"geoip":             caps.GeoIP,
+		"l4":                caps.L4,
+		"fail2ban":          caps.Fail2Ban,
+		"crowdsec":          caps.CrowdSec,
+		"crowdsec_l4":       caps.CrowdSecL4,
+		"security":          caps.Security,
+		"ratelimit":         caps.RateLimit,
+		"remote_host":       caps.RemoteHost,
+		"waf":               caps.WAF,
+		"client_revocation": caps.ClientRevocation,
+		"client_certs_on":   h.clientCertsOn(),
+		"caddy_bin":         h.plugins.CaddyBin(),
+		"caddy_available":   h.CaddyAvailable(),
+		"l4_matchers":       l4MatcherList(),
+		"geoip_db":          h.geoipStatus(),
+		"plugin_hints":      pluginHints,
+		"dns_catalog":       models.DNSProviders,
 	}
 	if mods, merr := h.plugins.ListModules(); merr == nil {
 		dns := []string{}
@@ -551,16 +558,17 @@ func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 
 // pluginHints names the Caddy plugin each optional feature needs (shown on greyed-out controls).
 var pluginHints = map[string]string{
-	"l4":          "github.com/mholt/caddy-l4",
-	"geoip":       "github.com/porech/caddy-maxmind-geolocation",
-	"fail2ban":    "github.com/Javex/caddy-fail2ban",
-	"crowdsec":    "github.com/hslatman/caddy-crowdsec-bouncer/http",
-	"crowdsec_l4": "github.com/hslatman/caddy-crowdsec-bouncer/layer4",
-	"dns":         "github.com/caddy-dns/<provider> (for example github.com/caddy-dns/cloudflare)",
-	"security":    "github.com/greenpau/caddy-security",
-	"ratelimit":   "github.com/mholt/caddy-ratelimit",
-	"remote_host": "github.com/muety/caddy-remote-host",
-	"waf":         "github.com/corazawaf/coraza-caddy/v2",
+	"l4":                "github.com/mholt/caddy-l4",
+	"geoip":             "github.com/porech/caddy-maxmind-geolocation",
+	"fail2ban":          "github.com/Javex/caddy-fail2ban",
+	"crowdsec":          "github.com/hslatman/caddy-crowdsec-bouncer/http",
+	"crowdsec_l4":       "github.com/hslatman/caddy-crowdsec-bouncer/layer4",
+	"dns":               "github.com/caddy-dns/<provider> (for example github.com/caddy-dns/cloudflare)",
+	"security":          "github.com/greenpau/caddy-security",
+	"ratelimit":         "github.com/mholt/caddy-ratelimit",
+	"remote_host":       "github.com/muety/caddy-remote-host",
+	"waf":               "github.com/corazawaf/coraza-caddy/v2",
+	"client_revocation": "github.com/gr33nbl00d/caddy-revocation-validator",
 }
 
 func l4MatcherList() []string {

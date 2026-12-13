@@ -27,7 +27,7 @@ import (
 )
 
 // SchemaVersion is the schema version this build creates and upgrades to.
-const SchemaVersion = 16
+const SchemaVersion = 19
 
 // BackupsKept is how many pre-migration backups are kept next to the database.
 const BackupsKept = 5
@@ -65,6 +65,9 @@ var migrations = []migration{
 	{14, "local DNS settings per server", migrateLocalDNSPerServer, false},
 	{15, "DNS resolvers for TLS", migrateTLSResolvers, false},
 	{16, "dashboards per user", migrateDashboards, false},
+	{17, "Caddy memory limit", migrateCaddyMemLimit, false},
+	{18, "system condition alerts", migrateSystemAlerts, false},
+	{19, "client certificates", migrateClientCerts, false},
 }
 
 // schemaState reports whether the database already had tables and its stored version.
@@ -565,4 +568,9 @@ func migrateBypassPaths(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// migrateCaddyMemLimit adds Caddy's memory limit (GOMEMLIMIT) to the supervision settings.
+func migrateCaddyMemLimit(_ context.Context, tx *sql.Tx) error {
+	return addColumnIfMissing(tx, "global_settings", "caddy_mem_limit", "TEXT NOT NULL DEFAULT ''")
 }

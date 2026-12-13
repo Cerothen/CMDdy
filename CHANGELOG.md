@@ -6,6 +6,66 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.13.0543] - 2026-12-13
+
+### Added
+
+- SSH tunnel connects, disconnects and failed connection attempts are written to the audit history (once per outage, not per retry).
+
+### Changed
+
+- The SSH Tunnel notification waits until the tunnel has been down for a minute, says how many attempts failed, also covers a tunnel that never connected, and sends "back up" when it recovers.
+- A notification channel's When to Notify tab is split into titled sections (Hosts and Backends, Certificates, Bans, Caddy and Configuration, Network and SSH Tunnel, Server Resources, Delivery), each with its events and their thresholds together; bulk editing uses the same layout.
+
+## [2026.12.13.0212] - 2026-12-13
+
+### Fixed
+- Docker: building the image with `docker compose ... up --build` produced a container that failed with `exec: "/usr/local/bin/docker-entrypoint.sh": permission denied`; the entrypoint is now copied as executable ([#28](https://github.com/Cerothen/CMDdy/issues/28)). Thanks to [@DENightOne](https://github.com/DENightOne) for reporting it and the fix.
+
+## [2026.12.12.1932] - 2026-12-12
+
+### Added
+- Certificates & TLS > **Client Certificates** (admins, off by default): CMDdy runs its own client CA, issues certificates (a new key downloaded once as PKCS#12 or PEM, or signed from a CSR), links them to CMDdy users (the `config.yaml` admin included) and revokes them. Revocations reach Caddy within a minute without a reload through the **caddy-revocation-validator** plugin, now a Build Center option. While the feature is off nothing of it reaches the Caddyfile.
+- Host editor > Certificates & TLS > **Client Certificate**: require a certificate from the CMDdy client CA, and optionally allow only some users, groups or certificates (**Allowed Clients**, a searchable multi-select). Plain HTTP requests to such a host are refused, and so is every request when the Caddy build lacks the revocation plugin. Sites & Routes marks these hosts **Client Cert**, **Blocked: needs caddy-revocation-validator** when the build lacks the plugin, or **Client Cert Off** while the feature is off.
+- My Account lists the client certificates issued to you, for download.
+- Proxy Settings > SSH Tunnel: while the tunnel is connected with a password, **Set up key login** creates an SSH key, adds it to the login's `~/.ssh/authorized_keys` on the server, checks it works, then switches the tunnel to key login and deletes the stored password.
+- Setup guide: the SSH tunnel path asks for the public server, user and password or key and turns the tunnel on without leaving the guide.
+- Build Center: **Build Caddy** asks whether to use the new build automatically when it finishes. If the enabled plugins lack ones that features in use need, the dialog lists the features that applying the build will disable.
+
+### Changed
+- New hosts start with **Skip upstream TLS verification** on (it only affects `https` upstreams). Existing hosts and routes are unchanged.
+- Setup guide: getting traffic in now comes before certificates; choosing local or direct while the tunnel is on offers to turn it off; going local keeps the ACME email; Proper Case labels.
+
+### Fixed
+- fail2ban: the ban engine no longer counts failures or bans IPs while the running Caddy lacks caddy-fail2ban, manual bans are refused with a pointer to the Build Center, and Threat Blocking shows bans as **Not enforced** instead of listing protected hosts. It resumes once Caddy has the plugin.
+
+## [2026.12.12.0643] - 2026-12-12
+
+### Added
+- Notifications: **High CPU**, **High Memory** and **Storage Nearly Full** events for the server CMDdy runs on. CPU and memory must stay above the channel's threshold (90% by default) for **High Use Lasting** (5 minutes); a disk warns at 90% full. A second message follows when use is back to normal. Thresholds are per channel and can be bulk edited.
+- Proxy Settings > Caddy: **Memory Limit** sets Caddy's `GOMEMLIMIT` as a size (`512MB`) or a percentage of the system's memory (`50%`, turned into whole MB). Blank means no limit; it applies the next time Caddy starts.
+
+### Changed
+- Review before Apply: the changed-host chips at the top jump to that host's part of the Caddyfile diff.
+- Switching to a Caddy binary that lacks plugins your settings use now names the missing plugins and asks to confirm. Once confirmed, those features are left out of the generated Caddyfile (the settings are kept) instead of the switch failing.
+- Dashboard > Backend Health: the Health Settings link is replaced by a gear that sets the maximum rows (5 by default), the sort column and order (longest down time in 24 hours first by default) and whether only down backends are shown.
+- The Caddy process badge was removed from the title bar.
+
+### Fixed
+- Unticking X-Forwarded-For, X-Forwarded-Proto or X-Forwarded-Host on a host or route now removes that header (`header_up -X-Forwarded-…`) instead of leaving Caddy's automatic one in place. Hosts or routes saved with these switches off will stop sending them on the next Apply.
+
+## [2026.12.12.0256] - 2026-12-12
+
+### Added
+- Command-line commands: `cmddy token create` (an API token for the config.yaml admin or `--user`, written straight to the database), `cmddy status`, `cmddy hosts` (enabled and health per host), `cmddy caddy start|stop|reload` and `cmddy update [--prerelease]`. All but `token create` use the running server's API with `--token` / `CMDDY_TOKEN`. See Configuration > Commands.
+
+## [2026.12.12.0218] - 2026-12-12
+
+### Changed
+- Caddyfile diffs (the review before Apply and snapshot comparisons) highlight the words that changed inside an edited line.
+- Generated Caddyfile: each host's maintenance page and backend down page are now one `import` line each, using shared snippets (`cmddy_maint_page`, `cmddy_maint_page_bypass`, `cmddy_down_page`) with the page file, matcher and bypass addresses as arguments.
+- Generated Caddyfile: each host's GeoIP country filter is one `import cmddy_geoip` line, with the database, allow or deny, and the countries as arguments.
+
 ## [2026.12.11.2209] - 2026-12-11
 
 ### Changed

@@ -11,3 +11,4 @@ github.com/muety/caddy-remote-host
 github.com/porech/caddy-maxmind-geolocation
 github.com/corazawaf/coraza-caddy/v2
 github.com/caddy-dns/cloudflare
+github.com/gr33nbl00d/caddy-revocation-validator

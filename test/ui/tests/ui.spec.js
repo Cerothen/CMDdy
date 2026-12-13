@@ -150,6 +150,8 @@ test('create a host through the UI', async ({ page }) => {
   await page.goto('/#/sites');
   await page.click('#btn-add-site');
   await page.fill('#h-name', 'UI Test Host');
+  // New reverse proxy hosts start with upstream TLS verification skipped.
+  expect(await page.locator('#h-ph-tls_insecure_skip_verify').isChecked()).toBe(true);
   await page.fill('#h-hostnames', 'ui-test.example.com');
   if (await page.locator('#h-upstreams .ep-host').count() === 0) await page.click('#h-up-add');
   await page.locator('#h-upstreams .ep-host').first().fill('127.0.0.1');
@@ -330,6 +332,7 @@ test('Build Center locks its controls and shows progress while a build runs', as
   await expect(page.locator('#build-sticky')).toBeHidden();
 
   await page.click('#btn-build-caddy');
+  await page.click('.modal-footer [data-act="build"]');
   const bar = page.locator('#build-sticky');
   await expect(bar.locator('.bs-stage')).toHaveText('Downloading Caddy and plugin modules (1 so far)');
   await expect(bar.locator('.bs-meta')).toContainText('Step 4 of 6');
@@ -348,6 +351,49 @@ test('Build Center locks its controls and shows progress while a build runs', as
   await expect(page.locator('#bc-lock')).toHaveJSProperty('disabled', false);
   await expect(page.locator('#build-sticky')).toBeHidden();
   await expect(page.locator('#btn-build-caddy')).toHaveText('Build Caddy');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('starting a build asks whether to apply it and warns about features a less capable build disables', async ({ page }) => {
+  const errors = watchErrors(page);
+  const posted = [];
+  let build = { state: 'idle', output: '', steps: 6 };
+  await page.route('**/api/plugins/build/check', (route) => route.fulfill({ json: {
+    running: true,
+    missing: [{ feature: 'waf', name: 'Web application firewall (Coraza)', module: 'github.com/corazawaf/coraza-caddy/v2', used_by: ['Shop'] }],
+  } }));
+  await page.route('**/api/plugins/build', (route) => {
+    if (route.request().method() === 'POST') {
+      posted.push(route.request().postDataJSON());
+      build = { state: 'done', source: 'build_center', name: 'caddy_custom_1', activated: true, auto_apply: true,
+        disabled: [{ feature: 'waf', name: 'Web application firewall (Coraza)' }], output: '', steps: 6 };
+      return route.fulfill({ status: 202, json: { ...build, state: 'running' } });
+    }
+    return route.fulfill({ json: build });
+  });
+  await signIn(page);
+  await page.goto('/#/build');
+
+  // Cancel starts nothing.
+  await page.click('#btn-build-caddy');
+  const dlg = page.locator('.modal-card', { hasText: 'Start Caddy Build' });
+  await expect(dlg).toBeVisible();
+  await dlg.locator('[data-act="no"]').click();
+  await expect(dlg).toHaveCount(0);
+  expect(posted).toEqual([]);
+
+  // The warning names what the new build disables; applying anyway allows that.
+  await page.click('#btn-build-caddy');
+  await expect(dlg.locator('#ba-warn')).toContainText('disabled automatically');
+  await expect(dlg.locator('#ba-warn')).toContainText('Web application firewall (Coraza)');
+  await expect(dlg.locator('.info-btn')).toHaveCount(1);
+  const apply = dlg.locator('[data-act="apply"]');
+  await expect(apply).toHaveText('Build and Apply Anyway');
+  await expect(apply).toHaveClass(/btn-warning/);
+  await apply.click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0]).toMatchObject({ auto_apply: true, allow_missing: true });
+  await expect(page.locator('.toast').filter({ hasText: 'caddy_custom_1' })).toContainText('1 feature is now left out');
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
@@ -693,5 +739,44 @@ test('logs page has Audit, Caddy and Tunnel tabs; #/audit opens the audit tab', 
   await page.click('#logs-tabs .tab-btn[data-tab=caddy]');
   await expect(page.locator('#logs-pane h3')).toHaveText('Caddy Logs');
   await expect(page.locator('a.nav-link[data-route=audit]')).toHaveCount(0);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('title bar has no Caddy process badge', async ({ page }) => {
+  await signIn(page);
+  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.locator('#topbar-status, .topbar .status-pill')).toHaveCount(0);
+});
+
+test('setup guide: the SSH tunnel path sets the tunnel up without leaving the guide', async ({ page }) => {
+  const errors = watchErrors(page);
+  await setInstalled(page, false);
+  await watchSetupComplete(page);
+  let saved = null;
+  await page.route('**/api/settings/tunnel', (r) => {
+    if (r.request().method() !== 'PUT') return r.continue();
+    saved = r.request().postDataJSON();
+    return r.fulfill({ json: { settings: { ...saved, password: '••••••••' }, status: { state: 'connecting' } } });
+  });
+  await page.goto('/');
+  await page.fill('#login-username', ADMIN.user);
+  await page.fill('#login-password', ADMIN.pass);
+  await page.locator('#login-form button[type=submit]').click();
+  const overlay = page.locator('.modal-overlay');
+  await expect(overlay.locator('.wz-title')).toHaveText('How will people reach your sites?');
+  await overlay.locator('input[name="wz-reach"][value="tunnel"]').check();
+  await page.click('#wz-next');
+  await expect(overlay.locator('.wz-title')).toHaveText('The SSH tunnel');
+  // Password sign-in is the default for a tunnel that was never set up.
+  await expect(overlay.locator('#wz-tn-password')).toBeVisible();
+  await expect(overlay.locator('#wz-tn-key')).toBeHidden();
+  await overlay.locator('#wz-tn-host').fill('vps.example.com');
+  await overlay.locator('#wz-tn-user').fill('tun');
+  await overlay.locator('#wz-tn-password').fill('secret-pw');
+  await page.click('#wz-next');
+  await expect(overlay.locator('.wz-title')).toHaveText('Certificates');
+  expect(saved).toMatchObject({ enabled: true, host: 'vps.example.com', port: 22, user: 'tun', auth: 'password', password: 'secret-pw' });
+  expect(saved.forwards.map((f) => f.remote_port)).toEqual([80, 443]);
+  for (const label of ['ACME Email', 'Certificate Authority']) await expect(overlay.locator('label', { hasText: label })).toBeVisible();
   expect(errors, errors.join('\n')).toEqual([]);
 });

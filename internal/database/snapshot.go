@@ -10,7 +10,8 @@ import (
 // ConfigTables are the tables that make up the proxy configuration. Users, sessions,
 // bans, statistics, health events and the audit log are not part of a config snapshot.
 var ConfigTables = []string{"hosts", "routes", "custom_blocks", "forward_auth_providers", "basic_auth_groups",
-	"basic_auth_users", "tls_config", "global_settings", "caddy_plugins", "wildcard_certs", "access_lists", "waf_exclusions", "error_pages", "error_page_settings", "tls_resolvers"}
+	"basic_auth_users", "tls_config", "global_settings", "caddy_plugins", "wildcard_certs", "access_lists", "waf_exclusions", "error_pages", "error_page_settings", "tls_resolvers",
+	"host_client_auth", "host_client_auth_users", "host_client_auth_groups", "host_client_auth_certs"}
 
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
@@ -139,6 +140,9 @@ func (db *DB) RestoreConfig(path string) error {
 	}
 	// A snapshot is self-consistent, but drop links that still point nowhere.
 	if err := cleanOrphans(ctx, tx); err != nil {
+		return err
+	}
+	if err := cleanClientAuthOrphans(ctx, tx); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET pending = 1`); err != nil {

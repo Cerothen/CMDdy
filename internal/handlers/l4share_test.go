@@ -33,3 +33,16 @@ func TestL4CatchAllOnSharedPortRefused(t *testing.T) {
 		t.Fatalf("catch-all on own port refused: %d %s", code, b)
 	}
 }
+
+// New hosts skip upstream TLS verification unless the request turns it off.
+func TestNewHostSkipsUpstreamTLSVerifyByDefault(t *testing.T) {
+	mux, c := round20Server(t)
+	code, b := call20(t, mux, c, "POST", "/api/hosts", `{"name":"a","hostnames":"a.example.com","type":"reverse_proxy","dest_host":"127.0.0.1","dest_port":"443","dest_scheme":"https","port_80":true,"port_443":true}`)
+	if code != http.StatusCreated || !strings.Contains(string(b), `"tls_insecure_skip_verify":true`) {
+		t.Fatalf("default: %d %s", code, b)
+	}
+	code, b = call20(t, mux, c, "POST", "/api/hosts", `{"name":"b","hostnames":"b.example.com","type":"reverse_proxy","dest_host":"127.0.0.1","dest_port":"443","dest_scheme":"https","port_80":true,"port_443":true,"proxy_headers":{"host":true,"tls_insecure_skip_verify":false}}`)
+	if code != http.StatusCreated || strings.Contains(string(b), `"tls_insecure_skip_verify":true`) {
+		t.Fatalf("explicit off: %d %s", code, b)
+	}
+}

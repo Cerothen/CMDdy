@@ -117,8 +117,11 @@ type Manager struct {
 	Settings  func() models.TunnelSettings
 	// SaveHostKey stores the server's fingerprint the first time plink sees it.
 	SaveHostKey func(fp string)
-	// Notify reports state changes (down, refused, back up).
-	Notify func(kind, title, msg string)
+	// Notify sends a notification; key tells events apart ("down", "down:ok", "refused",
+	// "slow", "slow:ok", "connected"), a ":ok" key ends the event without it.
+	Notify func(key, title, msg string)
+	// Audit records state changes (connected, disconnected, down) in the audit history.
+	Audit func(action, details string)
 	// AdminPort is Caddy's admin API port; it is never forwarded.
 	AdminPort int
 	// Ready reports whether Caddy can take the forwarded connections (nil = ready). The
@@ -137,7 +140,7 @@ type Manager struct {
 	kick      chan struct{}
 	startedAt time.Time
 	failRun   int
-	wasUp     bool
+	out       outage
 	gen       int
 	done      chan struct{}
 	remote    func(ctx context.Context, cmd string) (string, error) // runs a command on the server while connected
@@ -310,6 +313,9 @@ func (m *Manager) Run(stop <-chan struct{}) {
 			backoff = 0
 			continue
 		}
+		if !userStop(reason) {
+			m.markDown(s, reason)
+		}
 		if ran > 2*time.Minute {
 			backoff = 0
 		}
@@ -352,6 +358,7 @@ func (m *Manager) setState(state, errText, hint string) {
 	if state == StateOff {
 		m.st.PID = 0
 		m.st.Since = time.Time{}
+		m.clearOutageLocked()
 	}
 }
 
@@ -626,7 +633,7 @@ func (m *Manager) runOnce(s models.TunnelSettings, stop <-chan struct{}) (time.D
 					hint = fmt.Sprintf("The server refused the tunnel check port 127.0.0.1:%d. Another program (or an older session that hasn't closed yet) may hold it on the server: pick a different tunnel check port in the settings, or wait a minute.", echoPort)
 				}
 				m.setState(StateRefused, line, hint)
-				m.notify("tunnel", "SSH tunnel: port forwarding refused", hint)
+				m.notify("refused", "SSH tunnel: port forwarding refused", hint)
 				if kind == "plink" {
 					cancel() // plink keeps running without the forward
 				}
@@ -671,12 +678,8 @@ func (m *Manager) runOnce(s models.TunnelSettings, stop <-chan struct{}) (time.D
 				m.st.ConnectMs = float64(time.Since(start).Microseconds()) / 1000
 			}
 			m.addLogLocked("[tunnel] connected; forwarding " + strings.Join(fwd, ", "))
-			was := m.wasUp
-			m.wasUp = true
 			m.mu.Unlock()
-			if !was {
-				m.notify("tunnel", "SSH tunnel connected", "Forwarding "+strings.Join(fwd, ", "))
-			}
+			m.markUp(s, fwd)
 			return
 		}
 		m.mu.Unlock()
@@ -718,17 +721,16 @@ func (m *Manager) runOnce(s models.TunnelSettings, stop <-chan struct{}) (time.D
 			r += ": " + werr.Error()
 		}
 	}
-	m.endRun(s, ran, r)
+	m.endRun(ran, r)
 	return ran, r, quick
 }
 
-// endRun records a finished connection (failure list, state, log, "down" notification).
-func (m *Manager) endRun(s models.TunnelSettings, ran time.Duration, r string) {
+// endRun records a finished connection (failure list, state, log).
+func (m *Manager) endRun(ran time.Duration, r string) {
 	m.mu.Lock()
 	m.st.PID = 0
 	m.st.Since = time.Time{}
-	userStop := r == "restart requested" || r == "stopped" || r == "host key saved"
-	if !userStop {
+	if !userStop(r) {
 		m.st.Failures = append(m.st.Failures, Failure{Time: time.Now(), Reason: r, Ran: ran.Seconds()})
 	}
 	if len(m.st.Failures) > 30 {
@@ -741,14 +743,7 @@ func (m *Manager) endRun(s models.TunnelSettings, ran time.Duration, r string) {
 		}
 	}
 	m.addLogLocked("[tunnel] disconnected: " + r)
-	was := m.wasUp
-	if r != "restart requested" && r != "stopped" && r != "host key saved" {
-		m.wasUp = false
-	}
 	m.mu.Unlock()
-	if was && r != "restart requested" && r != "stopped" && r != "host key saved" {
-		m.notify("tunnel", "SSH tunnel down", "The SSH tunnel to "+s.Host+" dropped ("+r+"); reconnecting.")
-	}
 }
 
 // probeLoop checks the tunnel every ProbeSec seconds with an echo that goes through the
@@ -854,9 +849,9 @@ func (m *Manager) probeLoop(s models.TunnelSettings, gen int, cancel context.Can
 			m.mu.Unlock()
 			switch {
 			case alert > 0:
-				m.notify("tunnel", "SSH tunnel: slow round trip", fmt.Sprintf("The round trip through the SSH tunnel to %s has been above %d ms for 5 checks in a row (last %.1f ms).", s.Host, s.LatencyAlertMs, ms))
+				m.notify("slow", "SSH tunnel: slow round trip", fmt.Sprintf("The round trip through the SSH tunnel to %s has been above %d ms for 5 checks in a row (last %.1f ms).", s.Host, s.LatencyAlertMs, ms))
 			case alert < 0:
-				m.notify("tunnel", "SSH tunnel: round trip back to normal", fmt.Sprintf("The round trip through the SSH tunnel to %s is back under %d ms (last %.1f ms).", s.Host, s.LatencyAlertMs, ms))
+				m.notify("slow:ok", "SSH tunnel: round trip back to normal", fmt.Sprintf("The round trip through the SSH tunnel to %s is back under %d ms (last %.1f ms).", s.Host, s.LatencyAlertMs, ms))
 			}
 			continue
 		}
@@ -875,9 +870,9 @@ func (m *Manager) probeLoop(s models.TunnelSettings, gen int, cancel context.Can
 	}
 }
 
-func (m *Manager) notify(kind, title, msg string) {
+func (m *Manager) notify(key, title, msg string) {
 	if m.Notify != nil {
-		m.Notify(kind, title, msg)
+		m.Notify(key, title, msg)
 	}
 }
 

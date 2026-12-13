@@ -1349,6 +1349,8 @@ func (g *Generator) accessPre(host, acc *models.Host, route *models.Route, hl, a
 	if route != nil && route.OwnWAF() {
 		wr, where = route, where+" > route "+route.PathMatcher
 	}
+	// The host's client certificate comes first: it is checked in the TLS handshake.
+	section(hl+" > Certificates & TLS tab > Client certificate (Certificates > Client CA)", func() { g.writeClientCert(&pre, host, ri) })
 	for _, c := range g.CheckOrder(acc) {
 		switch c {
 		case CheckFail2Ban:
@@ -1414,17 +1416,7 @@ func (g *Generator) writeDownPage(buf *strings.Builder, host *models.Host, inden
 	}
 	dir := health.PageDir(g.dataDir)
 	_ = os.MkdirAll(dir, 0o755)
-	file := health.PageFile(host.ID)
-	in2 := indent + "\t"
-	buf.WriteString(indent + "# Backend down page (shown by CMDdy's health check)\n")
-	buf.WriteString(indent + "@cmddy_backend_down file {\n")
-	buf.WriteString(in2 + "root " + quoteIfNeeded(nativePath(dir)) + "\n")
-	buf.WriteString(in2 + "try_files " + file + "\n")
-	buf.WriteString(indent + "}\n")
-	buf.WriteString(indent + "log_append @cmddy_backend_down cmddy_event outage\n")
-	buf.WriteString(indent + "handle @cmddy_backend_down {\n")
-	buf.WriteString(in2 + importPage503(dir, file, "30") + "\n")
-	buf.WriteString(indent + "}\n")
+	buf.WriteString(indent + importPageSwitch(snipDownPage, "@cmddy_backend_down", dir, health.PageFile(host.ID), nil) + "\n")
 }
 
 // writeMaintenancePage serves the maintenance page while CMDdy keeps
@@ -1433,28 +1425,17 @@ func (g *Generator) writeDownPage(buf *strings.Builder, host *models.Host, inden
 func (g *Generator) writeMaintenancePage(buf *strings.Builder, host *models.Host, indent string) {
 	dir := models.MaintenanceDir(g.dataDir)
 	_ = os.MkdirAll(dir, 0o755)
-	file := models.MaintenanceFile(host.ID)
-	in2 := indent + "\t"
 	var bypass []string
 	for _, v := range models.SplitList(host.Maintenance.Bypass) {
 		if isIPOrCIDR(v) || v == "private_ranges" {
 			bypass = append(bypass, v)
 		}
 	}
-	buf.WriteString(indent + "# Maintenance page (switched on and off by CMDdy)\n")
-	buf.WriteString(indent + "@cmddy_maintenance {\n")
-	buf.WriteString(in2 + "file {\n")
-	buf.WriteString(in2 + "\troot " + quoteIfNeeded(nativePath(dir)) + "\n")
-	buf.WriteString(in2 + "\ttry_files " + file + "\n")
-	buf.WriteString(in2 + "}\n")
+	name := snipMaintPage
 	if len(bypass) > 0 {
-		buf.WriteString(in2 + "not remote_ip " + strings.Join(bypass, " ") + "\n")
+		name = snipMaintPageBypass
 	}
-	buf.WriteString(indent + "}\n")
-	buf.WriteString(indent + "log_append @cmddy_maintenance cmddy_event maintenance\n")
-	buf.WriteString(indent + "handle @cmddy_maintenance {\n")
-	buf.WriteString(in2 + importPage503(dir, file, "600") + "\n")
-	buf.WriteString(indent + "}\n")
+	buf.WriteString(indent + importPageSwitch(name, "@cmddy_maintenance", dir, models.MaintenanceFile(host.ID), bypass) + "\n")
 }
 
 func hasHostRootHandler(host *models.Host) bool {
@@ -1852,6 +1833,7 @@ func (g *Generator) writeTLSDirective(buf *strings.Builder, host *models.Host, i
 		// Obtain the certificate during the first handshake (approved by on_demand_tls ask).
 		sub = append(sub, "on_demand")
 	}
+	sub = append(sub, g.clientAuthTLSLines(host)...)
 	if head == "" && len(sub) == 0 {
 		return
 	}
@@ -2124,7 +2106,7 @@ func (g *Generator) writeGeoIP(buf *strings.Builder, host *models.Host, indent s
 	}
 	switch {
 	case g.feat().GeoIP:
-		g.writeGeoIPBlock(buf, mode, countries, ts.GeoIPResponse, indent)
+		g.writeGeoIPBlock(buf, mode, countries, indent)
 	case mode == "whitelist":
 		// An allow-list that cannot be checked must not let everyone in.
 		g.noteMissing("geoip", hostLabel(host))
@@ -2161,7 +2143,7 @@ func (g *Generator) geoIPDBPath() string {
 	return filepath.Join(g.dataDir, "GeoLite2-Country.mmdb")
 }
 
-func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, resp, indent string) {
+func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, indent string) {
 	var codes []string
 	for _, c := range parseCSV(countries) {
 		if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
@@ -2183,15 +2165,7 @@ func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, resp,
 	}
 	// LAN / loopback clients have no country, so they are always let through here
 	// (use the client IP restrictions above to block them).
-	buf.WriteString(indent + "@cmddy_geoblock {\n")
-	buf.WriteString(indent + "\tnot maxmind_geolocation {\n")
-	buf.WriteString(indent + "\t\tdb_path " + dbPath + "\n")
-	buf.WriteString(indent + "\t\t" + key + " " + strings.Join(codes, " ") + "\n")
-	buf.WriteString(indent + "\t}\n")
-	buf.WriteString(indent + "\tnot remote_ip private_ranges\n")
-	buf.WriteString(indent + "}\n")
-	buf.WriteString(indent + "log_append @cmddy_geoblock <cmddy_block geoip\n")
-	buf.WriteString(indent + denyDirective(models.BlockResponse(resp, "403"), "@cmddy_geoblock") + "\n")
+	buf.WriteString(indent + "import " + snipGeoIP + " @cmddy_geoblock " + dbPath + " " + key + " " + strings.Join(codes, " ") + "\n")
 }
 
 func (g *Generator) writeBasicAuth(buf *strings.Builder, host *models.Host, indent string) {
@@ -2304,9 +2278,18 @@ func (g *Generator) writeReverseProxyFull(buf *strings.Builder, scheme, host, po
 	if ph.XRealIP {
 		lines = append(lines, "header_up X-Real-IP {remote_host}")
 	}
-	// X-Forwarded-For, -Proto and -Host are sent by Caddy itself (from the client, or
-	// passed on from trusted proxies), so their switches need no header_up line; Caddy
-	// warns that one is unnecessary.
+	// Caddy sends X-Forwarded-For, -Proto and -Host itself (passing on the incoming values
+	// only from trusted_proxies), so a ticked switch needs no line and an unticked one
+	// removes the header. The removal runs after Caddy adds them, whatever trusted_proxies
+	// says; trusted_proxies still decides the client IP Caddy uses for matchers and logs.
+	for _, f := range []struct {
+		on   bool
+		name string
+	}{{ph.XForwardedFor, "X-Forwarded-For"}, {ph.XForwardedProto, "X-Forwarded-Proto"}, {ph.XForwardedHost, "X-Forwarded-Host"}} {
+		if !f.on {
+			lines = append(lines, "header_up -"+f.name)
+		}
+	}
 	if ph.XForwardedPort {
 		lines = append(lines, "header_up X-Forwarded-Port {server_port}")
 	}

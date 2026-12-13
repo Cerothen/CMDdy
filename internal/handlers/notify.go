@@ -260,6 +260,10 @@ type notifyWhenPatch struct {
 	BanDigestSeconds *int            `json:"ban_digest_seconds"`
 	SpikeErrors      *int            `json:"spike_errors"`
 	SpikePercent     *int            `json:"spike_percent"`
+	CPUPercent       *int            `json:"cpu_percent"`
+	MemPercent       *int            `json:"mem_percent"`
+	DiskPercent      *int            `json:"disk_percent"`
+	SustainSeconds   *int            `json:"sustain_seconds"`
 }
 
 func (p notifyWhenPatch) apply(w models.NotifyWhen) models.NotifyWhen {
@@ -280,7 +284,8 @@ func (p notifyWhenPatch) apply(w models.NotifyWhen) models.NotifyWhen {
 		v   *int
 		dst *int
 	}{{p.CertDays, &w.CertDays}, {p.RepeatSeconds, &w.RepeatSeconds}, {p.BanDigestSeconds, &w.BanDigestSeconds},
-		{p.SpikeErrors, &w.SpikeErrors}, {p.SpikePercent, &w.SpikePercent}} {
+		{p.SpikeErrors, &w.SpikeErrors}, {p.SpikePercent, &w.SpikePercent}, {p.CPUPercent, &w.CPUPercent},
+		{p.MemPercent, &w.MemPercent}, {p.DiskPercent, &w.DiskPercent}, {p.SustainSeconds, &w.SustainSeconds}} {
 		if f.v != nil {
 			*f.dst = *f.v
 		}

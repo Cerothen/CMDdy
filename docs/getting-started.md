@@ -67,6 +67,10 @@ It asks how your sites are reached:
 | **Directly** | This machine has a public IP, or your router forwards ports 80 and 443 to it. |
 | **SSH tunnel** | No public IP (CGNAT, mobile internet). A rented server forwards traffic down an SSH tunnel. See [the SSH tunnel](settings.md#ssh-tunnel). |
 
+For the SSH tunnel it asks for the public server, user name and a password or private key, and turns the tunnel
+on (forwarding ports 80 and 443 to Caddy). Signing in with a password is fine to start: once connected, the SSH
+Tunnel page offers to switch to a key. Choosing local or direct while the tunnel is on offers to turn it off.
+
 It then helps you set an ACME email for public certificates, checks your DNS, and creates your first host.
 
 ## 4. Add your first site

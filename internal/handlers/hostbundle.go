@@ -37,6 +37,7 @@ type hostBundle struct {
 
 func (h *Handler) buildHostBundle(host *models.Host) (*hostBundle, error) {
 	b := &hostBundle{Format: HostBundleFormat, Version: 1, ExportedAt: time.Now().UTC(), Host: *host}
+	b.Host.ClientAuth = h.exportClientAuth(host.ClientAuth)
 	routes, err := h.db.ListRoutesByHost(host.ID)
 	if err != nil {
 		return nil, err
@@ -158,6 +159,7 @@ func (h *Handler) importBundle(r *http.Request, b *hostBundle) (*importResult, e
 	oldHostID := host.ID
 	host.ID = 0
 	host.Pending = true
+	host.ClientAuth = h.importClientAuth(host.ClientAuth)
 	if host.Type == models.HostTypeStatus {
 		return nil, fmt.Errorf("%s: the status page host isn't imported; enable Monitoring & Alerts > Status Page instead", host.Name)
 	}

@@ -57,3 +57,19 @@ test('bans table waits for Refresh, filters rows, and extends a ban', async ({ p
   for (const x of [ip, other]) await api(page, 'POST', '/api/threat/unban', { ip: x });
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('ban tiles say bans are not enforced when Caddy lacks caddy-fail2ban', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/threat/summary*', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.fail2ban = { ...(body.fail2ban || {}), plugin_missing: true, engine_enabled: false };
+    body.hosts_fail2ban = 0;
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto('/#/threats/overview');
+  const tile = page.locator('#thr-tiles .stat-card').first();
+  await expect(tile).toContainText('Not enforced');
+  await expect(tile.locator('.plugin-missing')).toBeVisible();
+  await expect(tile).not.toContainText('protected');
+});

@@ -66,8 +66,8 @@ Several rows are load balanced. Options:
 
 Each forwarding header is a separate switch (Host, X-Real-IP, X-Forwarded-For, -Proto, -Host, -Port, -Prefix,
 Forwarded). You can also add request headers (`header_up`) and response headers (`header_down`), turn on
-WebSocket/streaming support, skip upstream TLS verification for backends with self-signed certificates, and
-keep long connections open through a reload.
+WebSocket/streaming support, skip upstream TLS verification for backends with self-signed certificates (on by
+default for new hosts; it only matters for `https` upstreams), and keep long connections open through a reload.
 
 ## Unknown hostnames
 
@@ -80,7 +80,7 @@ Saving a host does not change the running Caddy. The host is marked **Pending** 
 Apply shows:
 
 - which hosts changed;
-- a line-by-line diff of the Caddyfile;
+- a line-by-line diff of the Caddyfile, with the changed words of an edited line highlighted;
 - whether Caddy accepts the file;
 - any plugins the configuration needs that the running Caddy lacks.
 

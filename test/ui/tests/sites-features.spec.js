@@ -63,6 +63,8 @@ test('host list: route-only features get a route badge, a feature filter finds t
 test('dashboard Backend Health updates rows in place, keeps its filter across refreshes and opens sites in a new tab', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
+  // Show every row (the table shows 5 by default).
+  expect((await api(page, 'PUT', '/api/me/dashboard', { settings: { health: { rows: '0' } } })).status).toBe(200);
   await setRefresh(page, 2000);
   const stamp = Date.now();
   // The table's rows come from a stub: whether real checks have run yet depends on Caddy.
@@ -96,6 +98,7 @@ test('dashboard Backend Health updates rows in place, keeps its filter across re
   await expect(page.locator('#dash-health .table-toolbar')).toHaveCount(1);
   await expect(page.locator('#dash-health .tt-search')).toHaveValue(`hc-3-${stamp}`);
   await expect(page.locator('#dash-health tbody tr:not(.hidden)')).toHaveCount(1);
+  expect((await api(page, 'PUT', '/api/me/dashboard', { settings: { health: {} } })).status).toBe(200);
   await setRefresh(page, 5000);
   expect(errors, errors.join('\n')).toEqual([]);
 });
@@ -170,5 +173,34 @@ test('host list: HTTPS badges show only exceptions, and the backend status filte
   } finally {
     for (const id of [secure, plain]) await api(page, 'DELETE', `/api/hosts/${id}`);
   }
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('dashboard Backend Health gear sets the row limit, sort and down-only filter', async ({ page }) => {
+  const errors = watchErrors(page);
+  const st = (state, ms) => ({ state, overall: state, mode: 'tcp', target: '127.0.0.1:9', last_ms: ms, failures: state === 'down' ? 3 : 0 });
+  const rows = Array.from({ length: 8 }, (_, i) => ({ id: 9500 + i, name: `bh-${i}`, kind: 'host', type: 'reverse_proxy', enabled: true,
+    hostnames: `bh${i}.example.com`, status: st(i < 2 ? 'down' : 'up', 10 + i), outages: i, down_seconds: i * 60 }));
+  await page.route('**/api/health/summary*', (route) => route.fulfill({ json: { hours: 24, rows } }));
+  await signIn(page);
+  expect((await api(page, 'PUT', '/api/me/dashboard', { settings: { health: {} } })).status).toBe(200);
+  await page.goto('/#/dashboard');
+  const card = page.locator('#dash-health-card');
+  await expect(card.locator('a[href="#/monitoring/health"].btn')).toHaveCount(0);
+  const names = card.locator('tbody tr td:first-child');
+  // Default: 5 rows, longest down time in the last 24 hours first.
+  await expect(names).toHaveText(['bh-7', 'bh-6', 'bh-5', 'bh-4', 'bh-3']);
+  await expect(card.locator('.dh-count')).toHaveText('Showing 5 of 8');
+  await card.locator('.dh-gear').click();
+  await page.selectOption('#dh-rows', '10');
+  await page.selectOption('#dh-sort', 'name');
+  await page.selectOption('#dh-dir', 'asc');
+  await page.locator('#dh-down').check();
+  await page.locator('.dh-save').click();
+  await expect(names).toHaveText(['bh-0', 'bh-1']);
+  await page.evaluate(() => window.cmddyFlushDashboard && window.cmddyFlushDashboard());
+  await page.reload();
+  await expect(names).toHaveText(['bh-0', 'bh-1']);
+  expect((await api(page, 'PUT', '/api/me/dashboard', { settings: { health: {} } })).status).toBe(200);
   expect(errors, errors.join('\n')).toEqual([]);
 });

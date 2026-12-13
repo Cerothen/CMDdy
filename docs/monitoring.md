@@ -113,10 +113,15 @@ The **Channels** table lists them with their events, status and last delivery; s
   Lark / Feishu, LINE, Viber, Pushover, Pushbullet (push and SMS), Bark, Web Push, Email (SMTP), Mailgun,
   Mailtrap, SendGrid, Amazon SES, Amazon SNS, Twilio, Plivo, TextMagic, PagerDuty, Reddit, X (Twitter) and
   Syslog (not on Windows). **Send test** checks the settings before you save. Secrets are stored encrypted.
-- **When to Notify:** the events the channel receives (backend down or up, sign-in server down or up,
-  certificate expiry, server-error spikes, new bans, Caddy crashes, failed applies, the Caddyfile changed
-  outside CMDdy, SSH tunnel, maintenance, CMDdy updates, failed Local DNS syncs, public IP changes, failed DDNS updates) and its thresholds: certificate warning days, repeat
-  window, how long new bans are collected into one message, and the 5xx spike count and share.
+- **When to Notify:** the events the channel receives, in titled sections that keep each group's thresholds
+  beside its events: **Hosts and Backends** (backend and sign-in server down or up, server-error spikes with the
+  5xx spike count and share, maintenance), **Certificates** (expiry, with the warning days), **Bans** (new bans,
+  and how long they are collected into one message), **Caddy and Configuration** (Caddy crashes, failed
+  applies, the Caddyfile changed outside CMDdy, CMDdy updates), **Network and SSH Tunnel** (SSH tunnel, failed
+  Local DNS syncs, public IP changes, failed DDNS updates), **Server Resources** (high CPU or memory use, a
+  nearly full disk, with the system thresholds) and **Delivery** (the repeat window). CPU and memory use (90% by default) must stay high for
+  **High Use Lasting** (5 minutes) before a message is sent; a disk warns once it is **Storage Nearly Full**
+  (90%). The server is checked every minute, and a second message follows when use is back to normal.
 - **Notes & Colour:** free notes and a colour tag for the table.
 - **History:** what was sent to this channel and whether it failed.
 

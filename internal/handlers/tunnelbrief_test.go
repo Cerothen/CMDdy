@@ -42,3 +42,19 @@ func TestLogFileSettingsDefaultOff(t *testing.T) {
 		t.Fatalf("tunnel: %s", b)
 	}
 }
+
+// Key setup needs a tunnel connected with a password; otherwise it refuses with 409.
+func TestTunnelSetupKeyNeedsPasswordConnection(t *testing.T) {
+	mux, c := round20Server(t)
+	code, b := call20(t, mux, c, "POST", "/api/settings/tunnel/setup-key", "{}")
+	if code != http.StatusConflict {
+		t.Fatalf("key login: %d %s", code, b)
+	}
+	if code, _ := call20(t, mux, c, "PUT", "/api/settings/tunnel", `{"enabled":false,"host":"vps.example.com","port":22,"user":"tun","auth":"password","password":"pw","forwards":[{"remote_bind":"0.0.0.0","remote_port":443,"local_port":443}]}`); code != http.StatusOK {
+		t.Fatalf("save: %d", code)
+	}
+	code, b = call20(t, mux, c, "POST", "/api/settings/tunnel/setup-key", "{}")
+	if code != http.StatusConflict || !strings.Contains(string(b), "not connected") {
+		t.Fatalf("not connected: %d %s", code, b)
+	}
+}
