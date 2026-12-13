@@ -53,6 +53,17 @@ test('notification channels: table, provider dialog tabs and provider-specific f
   await edit.locator('#nc-tabs .tab-btn[data-tab="when"]').click();
   await expect(edit.locator('.nw-ev[value="cert_expiry"]')).toBeChecked();
   await expect(edit.locator('.nw-ev[value="backend_up"]')).not.toBeChecked();
+  // Events are grouped with their thresholds in titled sections.
+  const groups = edit.locator('fieldset.nw-group');
+  expect((await groups.locator('> legend').allTextContents()).map((t) => t.trim())).toEqual(
+    ['Hosts and Backends', 'Certificates', 'Bans', 'Caddy and Configuration', 'Network and SSH Tunnel', 'Server Resources', 'Delivery']);
+  const group = (title) => groups.filter({ has: page.locator('> legend', { hasText: title }) });
+  await expect(group('Hosts and Backends').locator('#nw-spike-n, .nw-ev[value="error_spike"]')).toHaveCount(2);
+  await expect(group('Certificates').locator('#nw-certdays, .nw-ev[value="cert_expiry"]')).toHaveCount(2);
+  await expect(group('Bans').locator('#nw-digest, .nw-ev[value="new_ban"]')).toHaveCount(2);
+  await expect(group('Network and SSH Tunnel').locator('.nw-ev[value="tunnel"]')).toHaveCount(1);
+  await expect(group('Server Resources').locator('#nw-cpu, #nw-mem, #nw-sustain, #nw-disk, .nw-ev[value="system_disk"]')).toHaveCount(5);
+  await expect(group('Delivery').locator('#nw-repeat')).toHaveCount(1);
   await edit.locator('.modal-x').click();
 
   await api(page, 'DELETE', `/api/notify/channels/${made.data.id}`);

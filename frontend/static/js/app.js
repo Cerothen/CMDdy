@@ -10232,30 +10232,49 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return `<div class="form-group${f.type === 'textarea' ? ' nc-wide' : ''}"><label for="${id}">${esc(f.label)}${infoHtml(f.info)}</label>${ctl}</div>`;
   }
 
+  // "When to Notify" sections: each groups related events with their thresholds.
+  const NOTIFY_GROUPS = [
+    { title: 'Hosts and Backends', kinds: ['backend_down', 'backend_up', 'auth_down', 'auth_up', 'error_spike', 'maintenance'], fields: ['spike'] },
+    { title: 'Certificates', kinds: ['cert_expiry'], fields: ['cert'] },
+    { title: 'Bans', kinds: ['new_ban'], fields: ['digest'] },
+    { title: 'Caddy and Configuration', kinds: ['caddy_crash', 'apply_failed', 'caddyfile_changed', 'update_available'] },
+    { title: 'Network and SSH Tunnel', kinds: ['tunnel', 'local_dns', 'ip_changed', 'ddns_failed'] },
+    { title: 'Server Resources', kinds: ['system_cpu', 'system_memory', 'system_disk'], fields: ['system'] },
+  ];
+
   // "When to Notify" for one channel, or (bulk) with "No Change" for every setting.
   function notifyWhenHtml(w, bulk) {
-    const kinds = Object.keys(NOTIFY_LABELS);
     const val = (x) => (bulk ? '' : x);
     const ph = bulk ? 'placeholder="No change"' : 'required';
-    const events = bulk
+    const grouped = new Set(NOTIFY_GROUPS.flatMap((g) => g.kinds));
+    const rest = Object.keys(NOTIFY_LABELS).filter((k) => !grouped.has(k));
+    const groups = rest.length ? NOTIFY_GROUPS.concat([{ title: 'Other Events', kinds: rest }]) : NOTIFY_GROUPS;
+    const events = (kinds) => (bulk
       ? `<div class="nc-bulk-grid">${kinds.map((k) => `<div class="form-group"><label for="nw-ev-${k}">${esc(NOTIFY_SHORT[k])}${infoHtml(NOTIFY_LABELS[k])}</label>
           <select id="nw-ev-${k}" class="nw-ev" data-kind="${k}">${opt('', 'No Change', '')}${opt('1', 'Enabled', '')}${opt('0', 'Disabled', '')}</select></div>`).join('')}</div>`
-      : `<div class="check-grid">${kinds.map((k) => `<label class="toggle-label"><input type="checkbox" class="nw-ev" value="${k}" ${checked((w.events || []).includes(k))}> ${esc(NOTIFY_LABELS[k])}</label>`).join('')}</div>`;
-    return sectionHtml({ title: 'Events', info: bulk ? 'No Change keeps each channel\'s own setting.' : 'This channel is sent the events ticked here.', body: events })
-      + sectionHtml({ title: 'Thresholds', body: `<div class="form-row">
-          <div class="form-group"><label for="nw-certdays">Certificate Expiry Warning (Days)${infoHtml('Warn this many days before a certificate that is not renewed expires. Certificates are checked twice a day.')}</label><input type="number" id="nw-certdays" min="1" max="365" step="1" value="${esc(val(w.cert_days))}" ${ph}></div>
-          <div class="form-group"><label for="nw-repeat">Repeat Window${infoHtml('Repeats of the same event (same host or certificate) are held back this long. "Back up" messages always follow a "down" message.')}</label>${durField('nw-repeat', bulk ? null : w.repeat_seconds, { zero: 'send every time', max: 86400 * 7, placeholder: bulk ? 'No change' : '15m' })}</div>
-          <div class="form-group"><label for="nw-digest">Collect New Bans For${infoHtml('New bans are collected and sent as one message.')}</label>${durField('nw-digest', bulk ? null : w.ban_digest_seconds, { min: 10, max: 86400, placeholder: bulk ? 'No change' : '5m' })}</div>
-        </div>
-        <div class="form-row">
+      : `<div class="check-grid">${kinds.map((k) => `<label class="toggle-label"><input type="checkbox" class="nw-ev" value="${k}" ${checked((w.events || []).includes(k))}> ${esc(NOTIFY_LABELS[k])}</label>`).join('')}</div>`);
+    const fields = {
+      spike: `<div class="form-row">
           <div class="form-group"><label for="nw-spike-n">5xx Spike Threshold${infoHtml('At least this many 5xx responses from a host in 5 minutes. Checked every minute.')}</label><input type="number" id="nw-spike-n" min="1" max="100000" step="1" value="${esc(val(w.spike_errors))}" ${ph}></div>
           <div class="form-group"><label for="nw-spike-pct">5xx Spike Share (%)${infoHtml('...and at least this share of the host\'s requests.')}</label><input type="number" id="nw-spike-pct" min="1" max="100" step="1" value="${esc(val(w.spike_percent))}" ${ph}></div>
-        </div>
-        <div class="form-row">
+        </div>`,
+      cert: `<div class="form-row">
+          <div class="form-group"><label for="nw-certdays">Certificate Expiry Warning (Days)${infoHtml('Warn this many days before a certificate that is not renewed expires. Certificates are checked twice a day.')}</label><input type="number" id="nw-certdays" min="1" max="365" step="1" value="${esc(val(w.cert_days))}" ${ph}></div>
+        </div>`,
+      digest: `<div class="form-row">
+          <div class="form-group"><label for="nw-digest">Collect New Bans For${infoHtml('New bans are collected and sent as one message.')}</label>${durField('nw-digest', bulk ? null : w.ban_digest_seconds, { min: 10, max: 86400, placeholder: bulk ? 'No change' : '5m' })}</div>
+        </div>`,
+      system: `<div class="form-row">
           <div class="form-group"><label for="nw-cpu">High CPU (%)${infoHtml('CPU use of the server, all cores together, checked every minute. A message is sent once it stays at or above this for the time below, and again when it is back to normal.')}</label><input type="number" id="nw-cpu" min="1" max="100" step="1" value="${esc(val(w.cpu_percent))}" ${ph}></div>
           <div class="form-group"><label for="nw-mem">High Memory (%)${infoHtml('Memory in use on the server, checked every minute, with the same lasting time as CPU.')}</label><input type="number" id="nw-mem" min="1" max="100" step="1" value="${esc(val(w.mem_percent))}" ${ph}></div>
           <div class="form-group"><label for="nw-sustain">High Use Lasting${infoHtml('How long CPU or memory use must stay high before a message is sent.')}</label>${durField('nw-sustain', bulk ? null : w.sustain_seconds, { min: 60, max: 86400, placeholder: bulk ? 'No change' : '5m' })}</div>
           <div class="form-group"><label for="nw-disk">Storage Nearly Full (%)${infoHtml('Warn when a disk of the server (the data folder\'s included) is this full.')}</label><input type="number" id="nw-disk" min="1" max="100" step="1" value="${esc(val(w.disk_percent))}" ${ph}></div>
+        </div>`,
+    };
+    const info = bulk ? 'No Change keeps each channel\'s own setting.' : 'This channel is sent the events ticked here.';
+    return groups.map((g) => sectionHtml({ title: g.title, info, cls: 'nw-group', body: events(g.kinds) + (g.fields || []).map((f) => fields[f]).join('') })).join('')
+      + sectionHtml({ title: 'Delivery', cls: 'nw-group', body: `<div class="form-row">
+          <div class="form-group"><label for="nw-repeat">Repeat Window${infoHtml('Repeats of the same event (same host or certificate) are held back this long. "Back up" messages always follow a "down" message.')}</label>${durField('nw-repeat', bulk ? null : w.repeat_seconds, { zero: 'send every time', max: 86400 * 7, placeholder: bulk ? 'No change' : '15m' })}</div>
         </div>` });
   }
 
