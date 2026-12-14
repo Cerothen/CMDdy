@@ -53,8 +53,9 @@ func TestExpandedCaddyfileSameConfig(t *testing.T) {
 	if strings.Contains(flat, "import cmddy_") || strings.Contains(flat, "(cmddy_") || !strings.Contains(out, "import cmddy_fail2ban") {
 		t.Fatalf("snippets left or none to expand:\n%s", flat)
 	}
+	// The same path both times: file_server hides the Caddyfile it was loaded from.
+	p := filepath.Join(t.TempDir(), "Caddyfile")
 	adapt := func(text string) string {
-		p := filepath.Join(t.TempDir(), "Caddyfile")
 		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
