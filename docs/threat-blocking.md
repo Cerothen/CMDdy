@@ -83,7 +83,10 @@ ban file).
 ## CrowdSec
 
 [CrowdSec](https://www.crowdsec.net) shares decisions about malicious addresses. Point CMDdy at your CrowdSec
-Local API (URL and bouncer key) and turn on **CrowdSec** per host. HTTP hosts use the HTTP handler, Layer 4 hosts
+Local API (URL and bouncer key) and choose where it blocks: **Use CrowdSec on Every Host** on the CrowdSec tab
+(off by default) covers every host set to **Inherit global**, the default, and a host's **CrowdSec Blocking** can
+instead be **Enabled** or **Disabled** whatever the global setting says. Hosts that had CrowdSec turned on before
+this setting existed were set to **Enabled**; the rest inherit. HTTP hosts use the HTTP handler, Layer 4 hosts
 the L4 matcher. The tab has a connection test, the decision list, an IP lookup, adding and removing decisions,
 and whitelists. **Blocked Clients Get** chooses **403 Forbidden** (default) or **connection closed** for HTTP
 hosts; closing the connection needs caddy-crowdsec-bouncer v0.13 or later (CMDdy turns on its

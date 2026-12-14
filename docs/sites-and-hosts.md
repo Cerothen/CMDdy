@@ -99,9 +99,11 @@ If Caddy rejects the new file, the previous configuration keeps running. See
 
 - Hosts are written in list order. Drag cards or use the arrows to reorder them.
 - Select several hosts to enable, disable, tag, change health checks, export or delete them together.
-- **⋯ → Export full Caddyfile** downloads the complete generated file
+- **⋯ → Export full Caddyfile** downloads the complete generated file, with blocks shared by several hosts as
+  snippets; **⋯ → Export full Caddyfile without snippets** writes every snippet out in each site block instead
   ([Using the Caddyfile without CMDdy](standalone-caddyfile.md)).
-- A single host can be exported as Caddyfile text or as a portable `.host.json` that another CMDdy can import.
+- A single host can be exported as Caddyfile text (everything written out in its own block, no snippets) or as a
+  portable `.host.json` that another CMDdy can import.
 
 ## Related
 

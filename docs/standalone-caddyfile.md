@@ -17,8 +17,11 @@ Typical reasons:
 
 - **Sites & Routes → ⋯ → Export full Caddyfile** downloads the whole file. (Admins get the file with secrets;
   others get it with credentials shown as `[redacted]`.)
-- Or export a single host's block from its menu.
-- Or use the API: `GET /api/caddyfile/export` with an [API token](users-permissions.md#api-tokens).
+- **Export full Caddyfile without snippets** downloads the same configuration with every CMDdy snippet written out
+  in each site block: longer, but each site reads on its own.
+- Or export a single host's block from its menu (always without snippets).
+- Or use the API: `GET /api/caddyfile/export` (add `?snippets=0` for the version without snippets) with an
+  [API token](users-permissions.md#api-tokens).
 
 ## 2. Get a Caddy with the right plugins
 

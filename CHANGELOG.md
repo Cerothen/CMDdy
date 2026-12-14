@@ -6,6 +6,16 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- CrowdSec: **Use CrowdSec on Every Host** on the CrowdSec tab, and each host's **CrowdSec Blocking** can be **Inherit global** (the default), **Enabled** or **Disabled**, like fail2ban. Hosts that had CrowdSec on are set to Enabled.
+- Sites & Routes menu: **Export full Caddyfile without snippets** downloads the configuration with every CMDdy snippet written out in each site block.
+
+### Changed
+
+- The fail2ban and CrowdSec checks are shared, parameterised Caddyfile snippets instead of blocks repeated in every host.
+- A single host's Caddyfile download writes everything out in its own block (no snippets), so it reads on its own. Diffs keep the snippet form.
+
 ## [2026.12.14.1520] - 2026-12-14
 
 ### Added
