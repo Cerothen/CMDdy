@@ -23,3 +23,21 @@ func addFail2BanModeColumns(tx *sql.Tx) error {
 	}
 	return addColumnIfMissing(tx, "global_settings", "fail2ban_all_hosts", "INTEGER NOT NULL DEFAULT 0")
 }
+
+// v21: the CrowdSec bouncer gets the same global setting and per-host mode as fail2ban
+// (hosts.crowdsec_mode "", "on", "off"). Hosts that had it on get "on", the rest inherit
+// the global setting, which starts off.
+func migrateCrowdSecMode(ctx context.Context, tx *sql.Tx) error {
+	if err := addCrowdSecModeColumns(tx); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE hosts SET crowdsec_mode = 'on' WHERE crowdsec_enabled = 1 AND crowdsec_mode = ''`)
+	return err
+}
+
+func addCrowdSecModeColumns(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "hosts", "crowdsec_mode", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(tx, "global_settings", "crowdsec_all_hosts", "INTEGER NOT NULL DEFAULT 0")
+}

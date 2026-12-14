@@ -122,7 +122,8 @@ type Host struct {
 	Fail2BanMode     string         `json:"fail2ban_mode"`      // "" = inherit the global setting, "on", "off"
 	Fail2BanEnabled  bool           `json:"fail2ban_enabled"`   // effective: Fail2BanMode resolved against the global setting (set on load)
 	Fail2BanFile     string         `json:"fail2ban_file"`      // "" = global default ban file
-	CrowdSecEnabled  bool           `json:"crowdsec_enabled"`   // CrowdSec bouncer (HTTP handler or L4 matcher)
+	CrowdSecMode     string         `json:"crowdsec_mode"`      // "" = inherit the global setting, "on", "off"
+	CrowdSecEnabled  bool           `json:"crowdsec_enabled"`   // effective CrowdSec bouncer (HTTP handler or L4 matcher), set on load
 	Threat           HostThreat     `json:"threat"`             // ban policy override and whitelists
 	Health           HostHealth     `json:"health"`             // backend health check override
 	AccessListID     *int64         `json:"access_list_id"`     // reusable IP access list
@@ -317,44 +318,60 @@ func HostTLSProtocols(h *Host, tc *TLSConfig) string {
 // ResolveFail2Ban sets Fail2BanEnabled from the host's fail2ban mode and the global
 // "every host" setting. L4 hosts never use fail2ban (it is an HTTP matcher).
 func (h *Host) ResolveFail2Ban(allHosts bool) {
-	switch h.Fail2BanMode {
-	case "on":
-		h.Fail2BanEnabled = true
-	case "off":
-		h.Fail2BanEnabled = false
-	default:
-		h.Fail2BanEnabled = allHosts
-	}
-	if h.Type == "l4" {
-		h.Fail2BanEnabled = false
-	}
+	h.Fail2BanEnabled = modeOn(h.Fail2BanMode, allHosts) && h.Type != "l4"
 }
 
-// UnmarshalJSON accepts host JSON written before fail2ban_mode existed. Without
-// fail2ban_mode, fail2ban_enabled true becomes "on" and false lifts an "on" (the host
-// inherits again); with neither, a host decoded onto a stored one keeps its mode.
+// ResolveCrowdSec sets CrowdSecEnabled from the host's CrowdSec mode and the global
+// "every host" setting (HTTP and L4 hosts alike).
+func (h *Host) ResolveCrowdSec(allHosts bool) {
+	h.CrowdSecEnabled = modeOn(h.CrowdSecMode, allHosts)
+}
+
+// modeOn resolves an inherit ("") / "on" / "off" choice against the global setting.
+func modeOn(mode string, global bool) bool {
+	switch mode {
+	case "on":
+		return true
+	case "off":
+		return false
+	}
+	return global
+}
+
+// UnmarshalJSON accepts host JSON written before fail2ban_mode and crowdsec_mode
+// existed. Without the mode, its *_enabled true becomes "on" and false lifts an "on"
+// (the host inherits again); with neither, a host decoded onto a stored one keeps its mode.
 func (h *Host) UnmarshalJSON(b []byte) error {
 	type plain Host
 	aux := struct {
 		*plain
-		Mode    *string `json:"fail2ban_mode"`
-		Enabled *bool   `json:"fail2ban_enabled"`
+		F2BMode *string `json:"fail2ban_mode"`
+		F2BOn   *bool   `json:"fail2ban_enabled"`
+		CSMode  *string `json:"crowdsec_mode"`
+		CSOn    *bool   `json:"crowdsec_enabled"`
 	}{plain: (*plain)(h)}
 	if err := json.Unmarshal(b, &aux); err != nil {
 		return err
 	}
-	if aux.Enabled != nil {
-		h.Fail2BanEnabled = *aux.Enabled
+	h.Fail2BanMode = legacyMode(h.Fail2BanMode, aux.F2BMode, aux.F2BOn, &h.Fail2BanEnabled)
+	h.CrowdSecMode = legacyMode(h.CrowdSecMode, aux.CSMode, aux.CSOn, &h.CrowdSecEnabled)
+	return nil
+}
+
+// legacyMode picks a host's inherit/on/off mode from decoded JSON (see UnmarshalJSON).
+func legacyMode(cur string, mode *string, enabled *bool, effective *bool) string {
+	if enabled != nil {
+		*effective = *enabled
 	}
 	switch {
-	case aux.Mode != nil:
-		h.Fail2BanMode = *aux.Mode
-	case aux.Enabled != nil && *aux.Enabled:
-		h.Fail2BanMode = "on"
-	case aux.Enabled != nil && h.Fail2BanMode == "on":
-		h.Fail2BanMode = ""
+	case mode != nil:
+		return *mode
+	case enabled != nil && *enabled:
+		return "on"
+	case enabled != nil && cur == "on":
+		return ""
 	}
-	return nil
+	return cur
 }
 
 // HostOnDemand reports whether a host gets its certificates with on-demand TLS.
@@ -436,6 +453,9 @@ type GlobalSettings struct {
 	// Fail2BanAllHosts turns fail2ban blocking on for every HTTP host that inherits it
 	// (host fail2ban_mode ""); hosts set to "on" or "off" decide for themselves.
 	Fail2BanAllHosts bool `json:"fail2ban_all_hosts"`
+	// CrowdSecAllHosts turns the CrowdSec bouncer on for every host that inherits it
+	// (host crowdsec_mode ""); hosts set to "on" or "off" decide for themselves.
+	CrowdSecAllHosts bool `json:"crowdsec_all_hosts"`
 	// CrowdSec bouncer app (github.com/hslatman/caddy-crowdsec-bouncer)
 	CrowdSecAPIURL         string `json:"crowdsec_api_url"`
 	CrowdSecAPIKey         string `json:"crowdsec_api_key"`

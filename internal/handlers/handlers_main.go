@@ -1363,6 +1363,9 @@ func normalizeHost(host *models.Host) error {
 	if host.TLSProtocols != "default" && !slices.Contains(models.TLSProtocolOptions, host.TLSProtocols) {
 		return fmt.Errorf("invalid TLS versions %q", host.TLSProtocols)
 	}
+	if !slices.Contains([]string{"", "on", "off"}, host.CrowdSecMode) {
+		return fmt.Errorf("invalid CrowdSec setting %q (inherit, on or off)", host.CrowdSecMode)
+	}
 	if !slices.Contains([]string{"", "on", "off"}, host.Fail2BanMode) {
 		return fmt.Errorf("invalid fail2ban setting %q (inherit, on or off)", host.Fail2BanMode)
 	}

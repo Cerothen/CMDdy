@@ -64,6 +64,34 @@ func TestHostJSONFail2BanMode(t *testing.T) {
 	}
 }
 
+func TestHostJSONCrowdSecMode(t *testing.T) {
+	for _, c := range []struct{ stored, in, want string }{
+		{"", `{"crowdsec_enabled": true}`, "on"},
+		{"", `{"crowdsec_enabled": false}`, ""},
+		{"off", `{"name": "x"}`, "off"},
+		{"on", `{"crowdsec_enabled": false}`, ""},
+		{"", `{"crowdsec_mode": "off", "crowdsec_enabled": true}`, "off"},
+	} {
+		h := Host{CrowdSecMode: c.stored}
+		if err := json.Unmarshal([]byte(c.in), &h); err != nil {
+			t.Fatal(err)
+		}
+		if h.CrowdSecMode != c.want {
+			t.Errorf("stored %q + %s: mode %q, want %q", c.stored, c.in, h.CrowdSecMode, c.want)
+		}
+	}
+	for _, c := range []struct {
+		mode, typ string
+		all, want bool
+	}{{"", "l4", true, true}, {"off", "reverse_proxy", true, false}, {"on", "l4", false, true}, {"", "static", false, false}} {
+		h := Host{Type: c.typ, CrowdSecMode: c.mode}
+		h.ResolveCrowdSec(c.all)
+		if h.CrowdSecEnabled != c.want {
+			t.Errorf("CrowdSec mode %q type %s all %v: got %v", c.mode, c.typ, c.all, h.CrowdSecEnabled)
+		}
+	}
+}
+
 func TestNormalizeBanTarget(t *testing.T) {
 	for in, want := range map[string]string{
 		"203.0.113.7":         "203.0.113.7",

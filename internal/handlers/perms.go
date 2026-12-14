@@ -187,7 +187,7 @@ var hostFieldSections = map[string]string{
 	"l4_protocol": "l4", "l4_matcher": "l4",
 	"forward_auth_id": "access", "basic_auth_group_id": "access", "security_policy_id": "access", "access_list_id": "access",
 	"auth_bypass_paths": "access", "lan_only": "access", "ip_match_type": "access", "ip_match_not": "access", "ip_match_values": "access",
-	"geoip_mode": "access", "geoip_countries": "access", "crowdsec_enabled": "access", "fail2ban_mode": "access", "fail2ban_file": "access",
+	"geoip_mode": "access", "geoip_countries": "access", "crowdsec_mode": "access", "fail2ban_mode": "access", "fail2ban_file": "access",
 	"threat": "access", "rate_limit": "access", "waf": "access",
 	"health": "health", "maintenance": "health", "request_log": "health",
 	"color": "org", "notes": "org", "security_tag": "org", "stats_api": "org",

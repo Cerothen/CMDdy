@@ -38,7 +38,7 @@ func redirectScenario(t *testing.T) (*Generator, string) {
 		}
 	}
 	mk(models.Host{Name: "Forced", Hostnames: "forced.example.com", Port80: true, ForceHTTPS: true, Fail2BanMode: "on",
-		CrowdSecEnabled: true, GeoIPMode: "blacklist", GeoIPCountries: "CN"})
+		CrowdSecMode: "on", GeoIPMode: "blacklist", GeoIPCountries: "CN"})
 	mk(models.Host{Name: "Auto", Hostnames: "auto.example.com", Fail2BanMode: "on"})
 	mk(models.Host{Name: "Plain", Hostnames: "plain.example.com"})
 	return New(db, tmp, "http://localhost:2019"), tmp

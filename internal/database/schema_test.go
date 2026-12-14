@@ -1087,3 +1087,62 @@ func TestFail2BanModeMigration(t *testing.T) {
 		}
 	}
 }
+
+// v21: hosts that had the CrowdSec bouncer on keep it ("on"), L4 hosts included; the rest
+// inherit the global setting, which starts off.
+func TestCrowdSecModeMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cs20.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int64{}
+	for _, h := range []models.Host{
+		{Name: "On", Hostnames: "on.example.com", Type: "reverse_proxy"},
+		{Name: "Off", Hostnames: "off.example.com", Type: "reverse_proxy"},
+		{Name: "L4", Type: "l4", CustomPorts: "2222"},
+	} {
+		id, err := db.CreateHost(&h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[h.Name] = id
+	}
+	for _, s := range []string{
+		`UPDATE hosts SET crowdsec_mode = ''`,
+		fmt.Sprintf(`UPDATE hosts SET crowdsec_enabled = 1 WHERE id IN (%d, %d)`, ids["On"], ids["L4"]),
+		`PRAGMA user_version = 20`,
+	} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, cs := db.threatAllHosts(); cs {
+		t.Error("global CrowdSec setting starts on")
+	}
+	for name, w := range map[string]string{"On": "on", "Off": "", "L4": "on"} {
+		h, err := db.GetHost(ids[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.CrowdSecMode != w || h.CrowdSecEnabled != (w == "on") {
+			t.Errorf("%s: mode %q enabled %v, want %q", name, h.CrowdSecMode, h.CrowdSecEnabled, w)
+		}
+	}
+	gs, err := db.GetGlobalSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs.CrowdSecAllHosts = true
+	if err := db.SaveGlobalSettings(gs); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := db.GetHost(ids["Off"]); !h.CrowdSecEnabled || h.Fail2BanEnabled {
+		t.Errorf("inheriting host with only the CrowdSec global on: %+v", h)
+	}
+}
