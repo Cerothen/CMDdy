@@ -1979,7 +1979,7 @@
       ['lan_only', 'host', 'true to allow private network addresses only.'],
       ['ip_match_type / ip_match_not / ip_match_values', 'host', 'remote_ip or remote_ip_list, whether to invert, and the IPs/CIDRs or list file.'],
       ['geoip_mode / geoip_countries', 'host', 'allow or block, and ISO country codes (needs the GeoIP plugin).'],
-      ['fail2ban_mode / crowdsec_enabled', 'host', 'fail2ban blocking: blank (inherit the global setting), on or off; and true to use the CrowdSec bouncer.'],
+      ['fail2ban_mode / crowdsec_mode', 'host', 'fail2ban blocking and the CrowdSec bouncer: blank (inherit the global setting), on or off.'],
       ['access_override / access', 'route', 'true to give the route its own access control (object) instead of the host\'s.'],
       ['rate_limit / waf / threat', 'both', 'Rate limit zones, web application firewall and threat blocking overrides (objects; easiest to copy from a host saved as a template).'],
     ]],
@@ -4329,7 +4329,8 @@
               editable && { sep: true },
               editable && { id: 'btn-import-hosts', label: 'Import hosts...', title: 'Import host files exported from CMDdy' },
               editable && { id: 'btn-import-migrate', label: 'Import from Caddyfile / NPM...', title: 'Bring sites over from a Caddyfile or Nginx Proxy Manager' },
-              canEditGlobal() && { id: 'btn-export-all', label: 'Export full Caddyfile', title: 'Download the complete generated Caddyfile' },
+              canEditGlobal() && { id: 'btn-export-all', label: 'Export full Caddyfile', title: 'Download the complete generated Caddyfile, with shared snippets' },
+              canEditGlobal() && { id: 'btn-export-all-flat', label: 'Export full Caddyfile without snippets', title: 'Download the complete generated Caddyfile with every snippet written out in each site block' },
               { sep: true },
               { href: '#/templates', label: 'Template library' },
             ])}
@@ -4367,6 +4368,10 @@
     const exportAll = document.getElementById('btn-export-all');
     if (exportAll) exportAll.onclick = async () => {
       try { await API.download('/api/caddyfile/export', 'Caddyfile'); } catch (e) { Toast.show(e.message, 'error'); }
+    };
+    const exportFlat = document.getElementById('btn-export-all-flat');
+    if (exportFlat) exportFlat.onclick = async () => {
+      try { await API.download('/api/caddyfile/export?snippets=0', 'Caddyfile'); } catch (e) { Toast.show(e.message, 'error'); }
     };
     document.getElementById('sites-filter').oninput = applySiteFilter;
     const featBtn = document.getElementById('sites-feat-btn');
@@ -5263,7 +5268,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     state.globalGeo = { mode: (gsAll && gsAll.geoip_mode) || '', countries: (gsAll && gsAll.geoip_countries) || '' };
     const gsFail2BanFile = (gsAll && gsAll.fail2ban_file) || '';
     const ht = h.threat || {};
-    const crowdOk = (x) => x.crowdsec_enabled || (x.type === 'l4' ? state.caps.crowdsec_l4 : state.caps.crowdsec) || state.caps.crowdsec || state.caps.crowdsec_l4;
+    const crowdOk = (x) => x.crowdsec_mode || (x.type === 'l4' ? state.caps.crowdsec_l4 : state.caps.crowdsec) || state.caps.crowdsec || state.caps.crowdsec_l4;
     const l4Allowed = state.caps.l4 || h.type === 'l4';
 
     const html = `
@@ -5535,8 +5540,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
                 </div>
               </div>
             </div>
-            <label class="toggle-label block" ${crowdOk(h) ? '' : needsAttr(h.type === 'l4' ? 'crowdsec_l4' : 'crowdsec', false)}>
-              <input type="checkbox" id="h-crowdsec" ${checked(h.crowdsec_enabled)} ${crowdOk(h) ? '' : 'disabled'}> CrowdSec: block clients with a CrowdSec ban decision${needsInline('crowdsec')}</label>
+            <div class="form-group" ${crowdOk(h) ? '' : needsAttr(h.type === 'l4' ? 'crowdsec_l4' : 'crowdsec', false)}><label for="h-crowdsec-mode">CrowdSec Blocking${infoHtml('Blocks clients that have a ban decision in your CrowdSec Local API. Inherit follows "Use CrowdSec on Every Host" on the Threat Blocking CrowdSec tab.')}${needsInline('crowdsec')}</label>
+              <select id="h-crowdsec-mode" ${crowdOk(h) ? '' : 'disabled'}>
+                ${opt('', `Inherit global (${gsAll.crowdsec_all_hosts ? 'enabled' : 'disabled'})`, h.crowdsec_mode || '')}
+                ${opt('on', 'Enabled', h.crowdsec_mode || '')}
+                ${opt('off', 'Disabled', h.crowdsec_mode || '')}
+              </select></div>
             <div class="cs-on indent-block">
               <div class="form-group"><label>Never block these IPs with CrowdSec on this host (one per line)</label>
                 <textarea id="h-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ht.crowdsec_ignore_ips || '')}</textarea>
@@ -5767,16 +5776,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     bindL4Matcher(ov.el, 'h');
     bindCountryPicker(ov.el, 'h-geoip-countries');
     const c0 = (id) => Boolean($(id) && $(id).checked);
-    const f2bOn = () => {
-      const m = $('#h-fail2ban-mode') ? $('#h-fail2ban-mode').value : '';
-      return m === 'on' || (m === '' && Boolean(gsAll.fail2ban_all_hosts));
+    // Whether an Inherit / Enabled / Disabled choice is on, given the global setting.
+    const modeOn = (id, global) => {
+      const m = $(id) ? $(id).value : '';
+      return m === 'on' || (m === '' && Boolean(global));
     };
+    const f2bOn = () => modeOn('#h-fail2ban-mode', gsAll.fail2ban_all_hosts);
     const syncF2B = () => {
       ov.$$('.f2b-on').forEach((el) => el.classList.toggle('hidden', !f2bOn()));
-      ov.$$('.cs-on').forEach((el) => el.classList.toggle('hidden', !c0('#h-crowdsec')));
+      ov.$$('.cs-on').forEach((el) => el.classList.toggle('hidden', !modeOn('#h-crowdsec-mode', gsAll.crowdsec_all_hosts)));
       ov.$$('.thr-override').forEach((el) => el.classList.toggle('hidden', !c0('#h-thr-override')));
     };
-    ['#h-fail2ban-mode', '#h-crowdsec', '#h-thr-override'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncF2B); });
+    ['#h-fail2ban-mode', '#h-crowdsec-mode', '#h-thr-override'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncF2B); });
     const syncHealth = () => syncHealthFields(ov.el, 'hh', healthKind($('#h-type').value, $('#h-l4-transport') ? $('#h-l4-transport').value : h.l4_protocol), gsHealth);
     $('#hh-mode').addEventListener('change', syncHealth);
     $('#h-type').addEventListener('change', syncHealth);
@@ -5892,7 +5903,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         color: v('#h-color'), notes: $('#h-notes').value.trim(), import_notes: $('#h-import-notes') ? $('#h-import-notes').value.trim() : (h.import_notes || ''), security_tag: tagsOf(v('#h-tag')).join('\n'),
         stats_api: { mode: v('#h-sapi-mode'), types: [...ov.$$('.h-sapi-t')].filter((x) => x.checked).map((x) => x.value) },
         status_page: { include: v('#h-sp-include'), name: v('#h-sp-name'), description: v('#h-sp-desc') },
-        crowdsec_enabled: c('#h-crowdsec'), fail2ban_mode: type !== 'l4' ? v('#h-fail2ban-mode') : '', fail2ban_file: v('#h-fail2ban-file'),
+        crowdsec_mode: v('#h-crowdsec-mode'), fail2ban_mode: type !== 'l4' ? v('#h-fail2ban-mode') : '', fail2ban_file: v('#h-fail2ban-file'),
         health: healthIn,
         maintenance: $('#h-maint-box') ? {
           on: c('#h-maint-on'), start: fromLocalInput(v('#h-maint-start')), end: fromLocalInput(v('#h-maint-end')),
@@ -9208,9 +9219,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
         <div class="card" id="gs-cs-card">
           <div class="card-header"><div><h3>CrowdSec Connection ${needsBadge('crowdsec', csOk)}</h3>
-            <p class="muted">Hosts with CrowdSec turned on block clients that have a ban decision in your CrowdSec Local API.</p></div>
+            <p class="muted">Hosts that use CrowdSec blocking block clients that have a ban decision in your CrowdSec Local API.</p></div>
             ${csOk ? '<button type="button" id="cs-test" class="btn btn-secondary btn-sm">Test connection</button>' : ''}</div>
           <fieldset class="plain-fieldset" ${csOk ? '' : `disabled ${needsAttr('crowdsec', false)}`}>
+          <label class="toggle-label block"><input type="checkbox" id="gs-cs-all" ${checked(gs.crowdsec_all_hosts)}> Use CrowdSec on Every Host${infoHtml('Hosts set to Inherit (the default) block clients with a CrowdSec ban decision. A host can still turn CrowdSec blocking on or off for itself on its Threat Blocking tab. Needs the Local API URL and bouncer API key.')}</label>
           <div class="form-row">
             <div class="form-group"><label>Local API URL</label>
               <input type="text" id="gs-cs-url" value="${esc(gs.crowdsec_api_url || '')}" placeholder="http://127.0.0.1:8080"></div>
@@ -9526,6 +9538,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         geoip_countries: document.getElementById('gs-geoip-countries').value,
         fail2ban_file: document.getElementById('gs-f2b-file').value.trim(),
         fail2ban_all_hosts: document.getElementById('gs-f2b-all').checked,
+        crowdsec_all_hosts: document.getElementById('gs-cs-all').checked,
         crowdsec_api_url: document.getElementById('gs-cs-url').value.trim(),
         crowdsec_api_key: document.getElementById('gs-cs-key').value.trim(),
         crowdsec_ticker_interval: document.getElementById('gs-cs-ticker').value.trim(),

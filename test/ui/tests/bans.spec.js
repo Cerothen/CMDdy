@@ -140,3 +140,48 @@ test('fail2ban bans accept CIDR ranges and refuse bad ones', async ({ page }) =>
   for (const x of ['203.0.113.0/24', '2001:db8:77::/48']) await api(page, 'POST', '/api/threat/unban', { ip: x });
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('CrowdSec blocking is global with per-host Inherit, Enabled and Disabled', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const before = (await api(page, 'GET', '/api/settings')).data.crowdsec_all_hosts;
+  await page.goto('/#/threats/crowdsec');
+  await expect(page.locator('#gs-cs-all')).toBeAttached();
+
+  const r = await api(page, 'POST', '/api/hosts', { name: 'cs-mode', hostnames: `cs-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
+  expect(r.status).toBe(201);
+  expect(r.data.crowdsec_mode).toBe('');
+  for (const all of [true, false]) {
+    expect((await api(page, 'PUT', '/api/settings', { crowdsec_all_hosts: all })).status).toBe(200);
+    expect((await api(page, 'GET', `/api/hosts/${r.data.id}`)).data.crowdsec_enabled).toBe(all);
+  }
+  expect((await api(page, 'PUT', `/api/hosts/${r.data.id}`, { crowdsec_mode: 'on' })).status).toBe(200);
+  await api(page, 'PUT', `/api/hosts/${r.data.id}`, { notes: 'kept' });
+  const h = (await api(page, 'GET', `/api/hosts/${r.data.id}`)).data;
+  expect([h.crowdsec_mode, h.crowdsec_enabled]).toEqual(['on', true]);
+  expect((await api(page, 'PUT', `/api/hosts/${r.data.id}`, { crowdsec_mode: 'maybe' })).status).toBe(400);
+
+  await page.goto('/#/sites');
+  await page.locator(`.site-card[data-id="${r.data.id}"] .btn-edit-host`).click();
+  await page.locator('#site-modal-tabs .tab-btn[data-tab="threats"]').click();
+  const sel = page.locator('#h-crowdsec-mode');
+  await expect(sel.locator('option')).toHaveText(['Inherit global (disabled)', 'Enabled', 'Disabled']);
+  await expect(sel).toHaveValue('on');
+  await page.keyboard.press('Escape');
+
+  await api(page, 'PUT', '/api/settings', { crowdsec_all_hosts: Boolean(before) });
+  await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('full Caddyfile export comes with and without snippets', async ({ page }) => {
+  await signIn(page);
+  const text = (p) => page.evaluate(async (u) => (await fetch(u)).text(), p);
+  expect(await text('/api/caddyfile/export')).toContain('import cmddy_');
+  const flat = await text('/api/caddyfile/export?snippets=0');
+  expect(flat).not.toContain('import cmddy_');
+  expect(flat).not.toContain('(cmddy_');
+  await page.goto('/#/sites');
+  await expect(page.locator('#btn-export-all-flat')).toHaveCount(1);
+  await expect(page.locator('#btn-export-all-flat')).toHaveText('Export full Caddyfile without snippets');
+});
