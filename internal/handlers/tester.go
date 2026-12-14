@@ -405,7 +405,7 @@ func (h *Handler) simulate(host *models.Host, in simInput) ([]testStep, string) 
 					banned := ""
 					if list, err := h.db.ActiveBans(); err == nil {
 						for _, b := range list {
-							if b.Covers(ip.String()) && (b.HostID == 0 || b.HostID == host.ID) {
+							if b.Covers(ip.String()) && ((b.HostID == 0 && host.GlobalBans()) || b.HostID == host.ID) {
 								left := "permanently"
 								if b.ExpiresAt != nil {
 									left = "for " + time.Until(*b.ExpiresAt).Round(time.Minute).String() + " more"

@@ -1989,10 +1989,15 @@ func (db *DB) ActiveBans() ([]models.Ban, error) {
 	return db.queryBans(`WHERE b.unbanned_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?) ORDER BY b.created_at DESC`, time.Now().UTC())
 }
 
-// ActiveBanRanges returns the CIDR ranges banned on hostID or on every host, sorted.
-func (db *DB) ActiveBanRanges(hostID int64) []string {
+// ActiveBanRanges returns the CIDR ranges banned on hostID and, with global, on every
+// host, sorted.
+func (db *DB) ActiveBanRanges(hostID int64, global bool) []string {
+	other := hostID
+	if global {
+		other = 0
+	}
 	rows, err := db.conn.Query(`SELECT DISTINCT ip FROM bans WHERE ip LIKE '%/%' AND unbanned_at IS NULL
-		AND (expires_at IS NULL OR expires_at > ?) AND host_id IN (0, ?) ORDER BY ip`, time.Now().UTC(), hostID)
+		AND (expires_at IS NULL OR expires_at > ?) AND host_id IN (?, ?) ORDER BY ip`, time.Now().UTC(), other, hostID)
 	if err != nil {
 		return nil
 	}

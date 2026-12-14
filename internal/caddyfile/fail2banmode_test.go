@@ -92,3 +92,24 @@ func TestFail2BanRangesCaddyValidate(t *testing.T) {
 		t.Fatalf("caddy rejects it: %v\n%s\n--- Caddyfile ---\n%s", err, res, out)
 	}
 }
+
+// A host with fail2ban "on" that leaves out the bans of every host gets no global ranges.
+func TestFail2BanRangesExcludeGlobal(t *testing.T) {
+	gen := fail2banModeScenario(t, true)
+	h := models.Host{Name: "Own", Hostnames: "own.example.com", Fail2BanMode: "on", Threat: models.HostThreat{ExcludeGlobalBans: true},
+		Enabled: true, Type: "reverse_proxy", Port443: true, DestScheme: "http", DestHost: "127.0.0.1", DestPort: "3000"}
+	if _, err := gen.db.CreateHost(&h); err != nil {
+		t.Fatal(err)
+	}
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = expandSnippets(out)
+	if b := siteBlock(t, out, "https://own.example.com {"); strings.Contains(b, "@cmddy_fail2ban_ranges") || !strings.Contains(b, "@cmddy_fail2ban fail2ban ") {
+		t.Errorf("own-bans-only host:\n%s", b)
+	}
+	if b := siteBlock(t, out, "https://inherit.example.com {"); !strings.Contains(b, "@cmddy_fail2ban_ranges") {
+		t.Errorf("inheriting host lost the global ranges:\n%s", b)
+	}
+}

@@ -175,16 +175,18 @@ func (e *Engine) writeFiles() {
 	now := time.Now()
 	// Host 0 is the catch-all sites for unknown hostnames: they block the global bans.
 	ids := []int64{0}
+	global := map[int64]bool{0: true} // whether a host takes the bans of every host
 	for _, h := range e.hosts {
 		if h.Fail2BanEnabled && h.Type != "l4" {
 			ids = append(ids, h.ID)
+			global[h.ID] = h.GlobalBans()
 		}
 	}
 	for _, id := range ids {
 		set := map[string]bool{}
 		for _, b := range e.active {
 			// caddy-fail2ban matches exact addresses only: ranges go in the Caddyfile.
-			if b.Active(now) && !b.IsRange() && (b.HostID == 0 || b.HostID == id) {
+			if b.Active(now) && !b.IsRange() && ((b.HostID == 0 && global[id]) || b.HostID == id) {
 				set[b.IP] = true
 			}
 		}

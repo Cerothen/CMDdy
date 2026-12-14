@@ -2027,7 +2027,7 @@ func (g *Generator) writeFail2Ban(buf *strings.Builder, host *models.Host, inden
 // Caddy when the active ranges change).
 func (g *Generator) writeFail2BanRanges(buf *strings.Builder, host *models.Host, indent string, wl []string, ts models.ThreatSettings) {
 	var ranges []string
-	for _, r := range g.db.ActiveBanRanges(host.ID) {
+	for _, r := range g.db.ActiveBanRanges(host.ID, host.ID == 0 || host.GlobalBans()) {
 		if p, err := netip.ParsePrefix(r); err == nil {
 			ranges = append(ranges, p.String())
 		}

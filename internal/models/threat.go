@@ -120,6 +120,9 @@ type HostThreat struct {
 	Policy            BanPolicy `json:"policy"`
 	IgnoreIPs         string    `json:"ignore_ips"`          // extra fail2ban whitelist for this host
 	CrowdSecIgnoreIPs string    `json:"crowdsec_ignore_ips"` // extra CrowdSec whitelist for this host
+	// ExcludeGlobalBans leaves out the bans that apply to every host (host_id 0), so only
+	// this host's own bans are dropped. Only honoured with fail2ban set to "on".
+	ExcludeGlobalBans bool `json:"exclude_global_bans"`
 }
 
 // Ban is an IP blocked by the built-in ban engine (or by hand).

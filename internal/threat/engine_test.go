@@ -238,3 +238,32 @@ func TestRangeBan(t *testing.T) {
 		t.Fatal("no range change reported after unban")
 	}
 }
+
+// TestExcludeGlobalBans: a host with fail2ban "on" can leave out the bans of every host;
+// a host that inherits fail2ban always takes them.
+func TestExcludeGlobalBans(t *testing.T) {
+	e, db, own, dir := setup(t, models.DefaultThreatSettings(), models.Host{Name: "Own", Hostnames: "own.example.com", Type: "reverse_proxy",
+		Fail2BanMode: "on", Threat: models.HostThreat{ExcludeGlobalBans: true}})
+	gs, _ := db.GetGlobalSettings()
+	gs.Fail2BanAllHosts = true
+	if err := db.SaveGlobalSettings(gs); err != nil {
+		t.Fatal(err)
+	}
+	inh, err := db.CreateHost(&models.Host{Name: "Inherit", Hostnames: "inherit.example.com", Type: "reverse_proxy", Enabled: true,
+		Threat: models.HostThreat{ExcludeGlobalBans: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Ban("203.0.113.7", 0, "global", "manual", time.Hour, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Ban("203.0.113.8", own, "own", "manual", time.Hour, 0); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int64]string{own: "203.0.113.8", inh: "203.0.113.7"} {
+		data, _ := os.ReadFile(BanFile(dir, id))
+		if strings.TrimSpace(string(data)) != want {
+			t.Errorf("host %d ban file = %q, want %q", id, data, want)
+		}
+	}
+}

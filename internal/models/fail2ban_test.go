@@ -92,6 +92,19 @@ func TestHostJSONCrowdSecMode(t *testing.T) {
 	}
 }
 
+func TestGlobalBans(t *testing.T) {
+	for _, c := range []struct {
+		mode    string
+		exclude bool
+		want    bool
+	}{{"", false, true}, {"", true, true}, {"on", false, true}, {"on", true, false}, {"off", true, true}} {
+		h := Host{Fail2BanMode: c.mode, Threat: HostThreat{ExcludeGlobalBans: c.exclude}}
+		if got := h.GlobalBans(); got != c.want {
+			t.Errorf("mode %q exclude %v: %v, want %v", c.mode, c.exclude, got, c.want)
+		}
+	}
+}
+
 func TestNormalizeBanTarget(t *testing.T) {
 	for in, want := range map[string]string{
 		"203.0.113.7":         "203.0.113.7",

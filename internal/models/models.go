@@ -321,6 +321,12 @@ func (h *Host) ResolveFail2Ban(allHosts bool) {
 	h.Fail2BanEnabled = modeOn(h.Fail2BanMode, allHosts) && h.Type != "l4"
 }
 
+// GlobalBans reports whether the host drops clients banned on every host (host_id 0).
+// A host that inherits fail2ban always does; only one set to "on" may leave them out.
+func (h *Host) GlobalBans() bool {
+	return !(h.Fail2BanMode == "on" && h.Threat.ExcludeGlobalBans)
+}
+
 // ResolveCrowdSec sets CrowdSecEnabled from the host's CrowdSec mode and the global
 // "every host" setting (HTTP and L4 hosts alike).
 func (h *Host) ResolveCrowdSec(allHosts bool) {
