@@ -1151,13 +1151,18 @@ func (h *Handler) handleExportAll(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	what := "Exported full Caddyfile"
+	// ?snippets=0 writes CMDdy's shared snippets out in every site block instead.
+	if r.URL.Query().Get("snippets") == "0" {
+		content = caddyfile.ExpandSnippets(content)
+		what += " without snippets"
+	}
 	// Only an admin downloads the credentials (DNS tokens, API keys, hashes).
 	if !h.isAdminReq(r) {
 		content = caddyfile.Redact(content)
-		h.auditLog(r, "caddyfile_export", "Exported full Caddyfile (credentials redacted)")
-	} else {
-		h.auditLog(r, "caddyfile_export", "Exported full Caddyfile")
+		what += " (credentials redacted)"
 	}
+	h.auditLog(r, "caddyfile_export", what)
 	sendDownload(w, "Caddyfile", "text/plain; charset=utf-8", []byte(content))
 }
 
@@ -1778,6 +1783,8 @@ func (h *Handler) handleHostExport(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// A single host's file is meant to be read: everything sits in its own block.
+	preview = caddyfile.ExpandSnippets(preview)
 	if !h.isAdminReq(r) {
 		preview = caddyfile.Redact(preview)
 	}
