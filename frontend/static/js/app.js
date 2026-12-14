@@ -1979,7 +1979,7 @@
       ['lan_only', 'host', 'true to allow private network addresses only.'],
       ['ip_match_type / ip_match_not / ip_match_values', 'host', 'remote_ip or remote_ip_list, whether to invert, and the IPs/CIDRs or list file.'],
       ['geoip_mode / geoip_countries', 'host', 'allow or block, and ISO country codes (needs the GeoIP plugin).'],
-      ['fail2ban_enabled / crowdsec_enabled', 'host', 'Block IPs from the fail2ban ban file, or use the CrowdSec bouncer.'],
+      ['fail2ban_mode / crowdsec_enabled', 'host', 'fail2ban blocking: blank (inherit the global setting), on or off; and true to use the CrowdSec bouncer.'],
       ['access_override / access', 'route', 'true to give the route its own access control (object) instead of the host\'s.'],
       ['rate_limit / waf / threat', 'both', 'Rate limit zones, web application firewall and threat blocking overrides (objects; easiest to copy from a host saved as a template).'],
     ]],
@@ -5515,8 +5515,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <fieldset class="fieldset">
             <legend>Threat blocking</legend>
             <div class="http-only">
-              <label class="toggle-label block" ${needsAttr('fail2ban', state.caps.fail2ban)}>
-                <input type="checkbox" id="h-fail2ban" ${checked(h.fail2ban_enabled)} ${state.caps.fail2ban || h.fail2ban_enabled ? '' : 'disabled'}> fail2ban: ban IPs that keep failing on this host${needsInline('fail2ban')}</label>
+              <div class="form-group" ${needsAttr('fail2ban', state.caps.fail2ban)}><label for="h-fail2ban-mode">fail2ban Blocking${infoHtml('Drops clients banned by the ban engine (and listed in the external ban file) on this host. Inherit follows "Block Banned IPs on Every Host" on the Threat Blocking fail2ban tab.')}${needsInline('fail2ban')}</label>
+                <select id="h-fail2ban-mode" ${state.caps.fail2ban || h.fail2ban_mode ? '' : 'disabled'}>
+                  ${opt('', `Inherit global (${gsAll.fail2ban_all_hosts ? 'enabled' : 'disabled'})`, h.fail2ban_mode || '')}
+                  ${opt('on', 'Enabled', h.fail2ban_mode || '')}
+                  ${opt('off', 'Disabled', h.fail2ban_mode || '')}
+                </select></div>
               <div class="f2b-on indent-block">
                 <p class="muted small">Uses the rules on the Threat Blocking fail2ban tab: ${esc(gsThreat.policy ? `${gsThreat.policy.max_retry} failures in ${durText(gsThreat.policy.find_time)} bans for ${gsThreat.policy.ban_time ? durText(gsThreat.policy.ban_time) : 'ever'}` : '')}${gsThreat.engine_enabled === false ? ' (the ban engine is turned off on the fail2ban tab)' : ''}.</p>
                 <label class="toggle-label block"><input type="checkbox" id="h-thr-override" ${checked(ht.override_policy)}> Use different rules for this host <span class="src-chip" id="h-thr-src"></span></label>
@@ -5763,12 +5767,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     bindL4Matcher(ov.el, 'h');
     bindCountryPicker(ov.el, 'h-geoip-countries');
     const c0 = (id) => Boolean($(id) && $(id).checked);
+    const f2bOn = () => {
+      const m = $('#h-fail2ban-mode') ? $('#h-fail2ban-mode').value : '';
+      return m === 'on' || (m === '' && Boolean(gsAll.fail2ban_all_hosts));
+    };
     const syncF2B = () => {
-      ov.$$('.f2b-on').forEach((el) => el.classList.toggle('hidden', !c0('#h-fail2ban')));
+      ov.$$('.f2b-on').forEach((el) => el.classList.toggle('hidden', !f2bOn()));
       ov.$$('.cs-on').forEach((el) => el.classList.toggle('hidden', !c0('#h-crowdsec')));
       ov.$$('.thr-override').forEach((el) => el.classList.toggle('hidden', !c0('#h-thr-override')));
     };
-    ['#h-fail2ban', '#h-crowdsec', '#h-thr-override'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncF2B); });
+    ['#h-fail2ban-mode', '#h-crowdsec', '#h-thr-override'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncF2B); });
     const syncHealth = () => syncHealthFields(ov.el, 'hh', healthKind($('#h-type').value, $('#h-l4-transport') ? $('#h-l4-transport').value : h.l4_protocol), gsHealth);
     $('#hh-mode').addEventListener('change', syncHealth);
     $('#h-type').addEventListener('change', syncHealth);
@@ -5884,7 +5892,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         color: v('#h-color'), notes: $('#h-notes').value.trim(), import_notes: $('#h-import-notes') ? $('#h-import-notes').value.trim() : (h.import_notes || ''), security_tag: tagsOf(v('#h-tag')).join('\n'),
         stats_api: { mode: v('#h-sapi-mode'), types: [...ov.$$('.h-sapi-t')].filter((x) => x.checked).map((x) => x.value) },
         status_page: { include: v('#h-sp-include'), name: v('#h-sp-name'), description: v('#h-sp-desc') },
-        crowdsec_enabled: c('#h-crowdsec'), fail2ban_enabled: type !== 'l4' && c('#h-fail2ban'), fail2ban_file: v('#h-fail2ban-file'),
+        crowdsec_enabled: c('#h-crowdsec'), fail2ban_mode: type !== 'l4' ? v('#h-fail2ban-mode') : '', fail2ban_file: v('#h-fail2ban-file'),
         health: healthIn,
         maintenance: $('#h-maint-box') ? {
           on: c('#h-maint-on'), start: fromLocalInput(v('#h-maint-start')), end: fromLocalInput(v('#h-maint-end')),
@@ -9143,9 +9151,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="threats">
         <div class="card" id="gs-threat-card">
           <div class="card-header"><div><h3>fail2ban Rules ${needsBadge('fail2ban', f2bOk)}</h3>
-            <p class="muted">CMDdy reads Caddy's access logs and bans IPs that fail too often on hosts with fail2ban turned on (host Threat Blocking tab). Banned IPs are dropped by Caddy within a second.</p></div>
+            <p class="muted">CMDdy reads Caddy's access logs and bans IPs that fail too often on hosts that use fail2ban blocking. Banned IPs are dropped by Caddy within a second (banned CIDR ranges after an automatic reload).</p></div>
             </div>
           <fieldset class="plain-fieldset" ${f2bOk ? '' : `disabled ${needsAttr('fail2ban', false)}`}>
+          <label class="toggle-label block"><input type="checkbox" id="gs-f2b-all" ${checked(gs.fail2ban_all_hosts)}> Block Banned IPs on Every Host${infoHtml('Hosts set to Inherit (the default) drop banned clients. A host can still turn fail2ban blocking on or off for itself on its Threat Blocking tab.')}</label>
           <label class="toggle-label block"><input type="checkbox" id="ts-engine" ${checked(ts.engine_enabled !== false)}> Ban IPs Automatically</label>
           ${policyFieldsHtml('tp', ts.policy)}
           <div class="form-row">
@@ -9516,6 +9525,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         geoip_mode: document.getElementById('gs-geoip-mode').value,
         geoip_countries: document.getElementById('gs-geoip-countries').value,
         fail2ban_file: document.getElementById('gs-f2b-file').value.trim(),
+        fail2ban_all_hosts: document.getElementById('gs-f2b-all').checked,
         crowdsec_api_url: document.getElementById('gs-cs-url').value.trim(),
         crowdsec_api_key: document.getElementById('gs-cs-key').value.trim(),
         crowdsec_ticker_interval: document.getElementById('gs-cs-ticker').value.trim(),
@@ -11074,11 +11084,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
   function banFormHtml(prefix, hosts, fixedHostID) {
     return `<div class="ban-form form-row">
-      <div class="form-group"><label>IP address to ban</label><input type="text" id="${prefix}-ip" class="mono" placeholder="203.0.113.7"></div>
-      ${fixedHostID === undefined ? `<div class="form-group"><label>Applies to</label><select id="${prefix}-host">
+      <div class="form-group"><label for="${prefix}-ip">IP Address or CIDR Range</label><input type="text" id="${prefix}-ip" class="mono" data-ban placeholder="203.0.113.7 or 203.0.113.0/24"></div>
+      ${fixedHostID === undefined ? `<div class="form-group"><label for="${prefix}-host">Applies To</label><select id="${prefix}-host" data-search>
         ${opt('0', 'All hosts', '0')}${hosts.filter((h) => h.type !== 'l4').map((h) => opt(String(h.id), h.name, '')).join('')}</select></div>` : ''}
-      <div class="form-group"><label>Ban for</label><select id="${prefix}-dur">${BAN_DURATIONS.map(([v, l]) => opt(v, l, '86400')).join('')}</select></div>
-      <div class="form-group"><label>Reason (optional)</label><input type="text" id="${prefix}-reason" placeholder="manual ban"></div>
+      <div class="form-group"><label for="${prefix}-dur">Ban For</label><select id="${prefix}-dur">${BAN_DURATIONS.map(([v, l]) => opt(v, l, '86400')).join('')}</select></div>
+      <div class="form-group"><label for="${prefix}-reason">Reason${infoHtml('Optional')}</label><input type="text" id="${prefix}-reason" placeholder="manual ban"></div>
       <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="${prefix}-go" class="btn btn-danger">Ban IP</button></div>
     </div>`;
   }
@@ -11088,7 +11098,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!go) return;
     go.onclick = async () => {
       const ip = $(`#${prefix}-ip`).value.trim();
-      if (!ip) { Toast.show('Enter an IP address', 'error'); return; }
+      if (!ip) { Toast.show('Enter an IP address or CIDR range', 'error'); return; }
       go.disabled = true;
       try {
         await API.post('/api/threat/bans', {

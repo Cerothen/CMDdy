@@ -73,3 +73,70 @@ test('ban tiles say bans are not enforced when Caddy lacks caddy-fail2ban', asyn
   await expect(tile.locator('.plugin-missing')).toBeVisible();
   await expect(tile).not.toContainText('protected');
 });
+
+test('fail2ban blocking is global with per-host Inherit, Enabled and Disabled', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const before = (await api(page, 'GET', '/api/settings')).data.fail2ban_all_hosts;
+  await page.goto('/#/threats/fail2ban');
+  await expect(page.locator('#gs-f2b-all')).toBeVisible();
+
+  const r = await api(page, 'POST', '/api/hosts', { name: 'f2b-mode', hostnames: `f2b-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' });
+  expect(r.status).toBe(201);
+  expect(r.data.fail2ban_mode).toBe('');
+  for (const all of [false, true]) {
+    expect((await api(page, 'PUT', '/api/settings', { fail2ban_all_hosts: all })).status).toBe(200);
+    const h = (await api(page, 'GET', `/api/hosts/${r.data.id}`)).data;
+    expect(h.fail2ban_enabled).toBe(all);
+  }
+  // An explicit choice wins over the global setting; partial updates keep it.
+  expect((await api(page, 'PUT', `/api/hosts/${r.data.id}`, { fail2ban_mode: 'off' })).status).toBe(200);
+  await api(page, 'PUT', `/api/hosts/${r.data.id}`, { notes: 'kept' });
+  let h = (await api(page, 'GET', `/api/hosts/${r.data.id}`)).data;
+  expect([h.fail2ban_mode, h.fail2ban_enabled]).toEqual(['off', false]);
+  expect((await api(page, 'PUT', `/api/hosts/${r.data.id}`, { fail2ban_mode: 'maybe' })).status).toBe(400);
+
+  await page.goto('/#/sites');
+  await page.locator(`.site-card[data-id="${r.data.id}"] .btn-edit-host`).click();
+  await page.locator('#site-modal-tabs .tab-btn[data-tab="threats"]').click();
+  const sel = page.locator('#h-fail2ban-mode');
+  await expect(sel.locator('option')).toHaveText(['Inherit global (enabled)', 'Enabled', 'Disabled']);
+  await expect(sel).toHaveValue('off');
+  await expect(page.locator('.host-bans')).toBeHidden();
+  await sel.selectOption('');
+  await expect(page.locator('.host-bans')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await api(page, 'PUT', '/api/settings', { fail2ban_all_hosts: Boolean(before) });
+  await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('fail2ban bans accept CIDR ranges and refuse bad ones', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  for (const x of ['203.0.113.0/24', '2001:db8:77::/48']) await api(page, 'POST', '/api/threat/unban', { ip: x });
+  const v4 = await api(page, 'POST', '/api/threat/bans', { ip: '203.0.113.9/24', duration: 3600, reason: 'ui range test' });
+  expect(v4.status).toBe(201);
+  expect(v4.data.ip).toBe('203.0.113.0/24');
+  const v6 = await api(page, 'POST', '/api/threat/bans', { ip: '2001:db8:77::1/48', duration: 3600, reason: 'ui range test' });
+  expect(v6.data.ip).toBe('2001:db8:77::/48');
+  for (const bad of ['203.0.113.0/33', '0.0.0.0/0', 'example.com']) {
+    expect((await api(page, 'POST', '/api/threat/bans', { ip: bad, duration: 3600 })).status).toBe(400);
+  }
+
+  await page.goto('/#/threats/overview');
+  const card = page.locator('#thr-f2b-card');
+  await expect(card.locator('tr', { hasText: '203.0.113.0/24' })).toHaveCount(1);
+  await expect(card.locator('label[for="thr-ban-ip"]')).toHaveText('IP Address or CIDR Range');
+  const input = card.locator('#thr-ban-ip');
+  await input.fill('203.0.113.0/40');
+  await input.blur();
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await input.fill('198.51.100.0/24');
+  await input.blur();
+  await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+
+  for (const x of ['203.0.113.0/24', '2001:db8:77::/48']) await api(page, 'POST', '/api/threat/unban', { ip: x });
+  expect(errors, errors.join('\n')).toEqual([]);
+});

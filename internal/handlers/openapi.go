@@ -103,7 +103,7 @@ var apiSummaries = map[string]string{
 	"GET /api/updates/releases":          "The 8 most recent CMDdy releases and pre-releases, newest first.",
 	"PUT /api/settings":                  "Save global settings.",
 	"GET /api/threat/bans":               "Active bans (fail2ban / CrowdSec).",
-	"POST /api/threat/bans":              "Ban an IP: {ip, host_id, duration, reason}; extend: true with {id} or {ip, host_id} pushes out an active ban (duration 0 = permanent).",
+	"POST /api/threat/bans":              "Ban an IP or CIDR range (203.0.113.0/24, 2001:db8::/48): {ip, host_id, duration, reason}; extend: true with {id} or {ip, host_id} pushes out an active ban (duration 0 = permanent).",
 	"POST /api/threat/unban":             "Remove a ban: {ip}.",
 	"GET /api/audit":                     "Audit log.",
 	"GET /api/backup":                    "Full backup (database and data files) as a download.",
