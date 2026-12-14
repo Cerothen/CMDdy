@@ -335,7 +335,7 @@ func fillSnippetArgs(body string, args []string) string {
 				b.WriteString(" ")
 			}
 			if inQuotes {
-				v = unquoteToken(v)
+				v = unquoteSnippetArg(v)
 			}
 			b.WriteString(v)
 		}
@@ -344,7 +344,7 @@ func fillSnippetArgs(body string, args []string) string {
 	return b.String()
 }
 
-func unquoteToken(v string) string {
+func unquoteSnippetArg(v string) string {
 	if len(v) >= 2 && (v[0] == '"' || v[0] == '`') && v[len(v)-1] == v[0] {
 		if u, err := strconv.Unquote(v); err == nil {
 			return u

@@ -176,6 +176,9 @@ test('CrowdSec blocking is global with per-host Inherit, Enabled and Disabled', 
 
 test('full Caddyfile export comes with and without snippets', async ({ page }) => {
   await signIn(page);
+  // A host with fail2ban on imports the shared fail2ban snippet.
+  const r = await api(page, 'POST', '/api/hosts', { name: 'snip-export', hostnames: `snip-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80', fail2ban_mode: 'on' });
+  expect(r.status).toBe(201);
   const text = (p) => page.evaluate(async (u) => (await fetch(u)).text(), p);
   expect(await text('/api/caddyfile/export')).toContain('import cmddy_');
   const flat = await text('/api/caddyfile/export?snippets=0');
@@ -184,4 +187,5 @@ test('full Caddyfile export comes with and without snippets', async ({ page }) =
   await page.goto('/#/sites');
   await expect(page.locator('#btn-export-all-flat')).toHaveCount(1);
   await expect(page.locator('#btn-export-all-flat')).toHaveText('Export full Caddyfile without snippets');
+  await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
 });
