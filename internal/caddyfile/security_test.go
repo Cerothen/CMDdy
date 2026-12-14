@@ -78,6 +78,7 @@ func TestSecurityScenarioContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	out = expandSnippets(out)
 	want := []string{
 		"\tcrowdsec {\n\t\tapi_url http://127.0.0.1:8080\n\t\tapi_key test-key\n\t\tticker_interval 15s\n\t}",
 		"https://a.example.com, https://b.example.com {",
@@ -124,6 +125,7 @@ func TestBlockResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	out = expandSnippets(out)
 	for _, w := range []string{
 		"respond @cmddy_fail2ban \"Forbidden\" 403\n",
 		"respond @cmddy_fail2ban_2 \"Forbidden\" 403\n",

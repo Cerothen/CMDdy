@@ -56,9 +56,9 @@ func TestHTTPSRedirectRunsAbortChecks(t *testing.T) {
 	forced := siteBlock(t, out, "http://forced.example.com {")
 	for _, w := range []string{
 		"\troute {\n",
+		"import cmddy_fail2ban",
 		"fail2ban " + quoteIfNeeded(filepath.Join(tmp, "fail2ban", "host-1.ips")),
-		"abort @cmddy_fail2ban\n",
-		"\t\tcrowdsec\n",
+		"\t\timport cmddy_crowdsec",
 		"\t\tredir https://{host}{uri} permanent\n\t}\n",
 		"\thandle_errors {\n",
 		"abort @cmddy_crowdsec_abort\n",
@@ -76,7 +76,7 @@ func TestHTTPSRedirectRunsAbortChecks(t *testing.T) {
 		t.Errorf("403 check missing on the HTTPS site")
 	}
 	auto := siteBlock(t, out, "http://auto.example.com {")
-	if !strings.Contains(auto, "abort @cmddy_fail2ban\n") || !strings.Contains(auto, "\t\tredir https://{host}{uri} permanent\n") {
+	if !strings.Contains(auto, "import cmddy_fail2ban") || !strings.Contains(auto, "\t\tredir https://{host}{uri} permanent\n") {
 		t.Errorf("automatic redirect not written with fail2ban:\n%s", auto)
 	}
 	if strings.Contains(out, "http://plain.example.com") {

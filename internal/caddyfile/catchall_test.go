@@ -86,9 +86,9 @@ func TestCatchAllSitesGetGlobalBlocking(t *testing.T) {
 		order := []string{
 			"\tlog\n",
 			"\troute {\n",
+			"import cmddy_fail2ban",
 			"fail2ban " + banFile,
-			"abort @cmddy_fail2ban\n",
-			"\t\tcrowdsec\n",
+			"\t\timport cmddy_crowdsec",
 			"import cmddy_geoip @cmddy_geoblock ",
 			"import cmddy_waf On 1 5 0\n",
 			"\t\trate_limit {\n",

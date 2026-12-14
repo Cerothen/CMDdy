@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	testSnipDefRe    = regexp.MustCompile(`(?ms)^\((cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|h\d+_rules))\) \{\n(.*?)^\}\n`)
-	testSnipImportRe = regexp.MustCompile(`(?m)^([ \t]*)import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|h\d+_rules))((?: \S+)*)$`)
+	testSnipDefRe    = regexp.MustCompile(`(?ms)^\((cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|fail2ban|fail2ban_wl|fail2ban_ranges|crowdsec|crowdsec_wl|h\d+_rules))\) \{\n(.*?)^\}\n`)
+	testSnipImportRe = regexp.MustCompile(`(?m)^([ \t]*)import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|fail2ban|fail2ban_wl|fail2ban_ranges|crowdsec|crowdsec_wl|h\d+_rules))((?: \S+)*)$`)
 )
 
 // expandSnippets splices CMDdy's shared snippets back into the sites the way Caddy's
