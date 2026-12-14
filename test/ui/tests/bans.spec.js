@@ -189,3 +189,45 @@ test('full Caddyfile export comes with and without snippets', async ({ page }) =
   await expect(page.locator('#btn-export-all-flat')).toHaveText('Export full Caddyfile without snippets');
   await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
 });
+
+test('host Threat Blocking tab: GeoIP first, separate fail2ban and CrowdSec, own bans paged and searchable', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const r = await api(page, 'POST', '/api/hosts', { name: 'thr-tab', hostnames: `thr-${Date.now()}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80', fail2ban_mode: 'on' });
+  expect(r.status).toBe(201);
+  const ips = Array.from({ length: 7 }, (_, i) => `198.51.100.${200 + i}`);
+  for (const ip of ips) await api(page, 'POST', '/api/threat/bans', { ip, host_id: r.data.id, duration: 3600, reason: `own ${ip}` });
+  await api(page, 'POST', '/api/threat/bans', { ip: '198.51.100.250', duration: 3600, reason: 'global test ban' });
+
+  await page.goto('/#/sites');
+  await page.locator(`.site-card[data-id="${r.data.id}"] .btn-edit-host`).click();
+  await page.locator('#site-modal-tabs .tab-btn[data-tab="threats"]').click();
+  const pane = page.locator('.tab-pane[data-pane="threats"]');
+  const legends = (await pane.locator(':scope > fieldset > legend').allTextContents()).map((s) => s.trim());
+  expect(legends.slice(0, 3).map((s) => s.split(' ')[0])).toEqual(['GeoIP', 'fail2ban', 'CrowdSec']);
+
+  // Include Global Bans: optional with Enabled, forced on with Inherit, and shows the count.
+  const glob = page.locator('#h-f2b-global');
+  await expect(glob).toBeEnabled();
+  await expect(page.locator('#h-f2b-global-count')).toHaveText(/^\(Currently \d+ bans\)$/);
+  await glob.uncheck();
+  await page.selectOption('#h-fail2ban-mode', '');
+  await expect(glob).toBeDisabled();
+  await expect(glob).toBeChecked();
+  await page.selectOption('#h-fail2ban-mode', 'on');
+
+  // Only this host's bans, 5 per page, with a search box.
+  const table = page.locator('#h-bans');
+  await expect(table.locator('tbody tr')).toHaveCount(5);
+  await expect(table).not.toContainText('198.51.100.250');
+  await expect(table.locator('.pager')).toContainText('Page 1 of 2');
+  await table.locator('.pager [data-pg="1"]').last().click();
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await page.fill('#hb-f-q', '198.51.100.203');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  for (const ip of [...ips, '198.51.100.250']) await api(page, 'POST', '/api/threat/unban', { ip });
+  await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});

@@ -5517,50 +5517,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
         <!-- THREAT BLOCKING -->
         <div class="tab-pane" data-pane="threats">
-          <fieldset class="fieldset">
-            <legend>Threat blocking</legend>
-            <div class="http-only">
-              <div class="form-group" ${needsAttr('fail2ban', state.caps.fail2ban)}><label for="h-fail2ban-mode">fail2ban Blocking${infoHtml('Drops clients banned by the ban engine (and listed in the external ban file) on this host. Inherit follows "Block Banned IPs on Every Host" on the Threat Blocking fail2ban tab.')}${needsInline('fail2ban')}</label>
-                <select id="h-fail2ban-mode" ${state.caps.fail2ban || h.fail2ban_mode ? '' : 'disabled'}>
-                  ${opt('', `Inherit global (${gsAll.fail2ban_all_hosts ? 'enabled' : 'disabled'})`, h.fail2ban_mode || '')}
-                  ${opt('on', 'Enabled', h.fail2ban_mode || '')}
-                  ${opt('off', 'Disabled', h.fail2ban_mode || '')}
-                </select></div>
-              <div class="f2b-on indent-block">
-                <p class="muted small">Uses the rules on the Threat Blocking fail2ban tab: ${esc(gsThreat.policy ? `${gsThreat.policy.max_retry} failures in ${durText(gsThreat.policy.find_time)} bans for ${gsThreat.policy.ban_time ? durText(gsThreat.policy.ban_time) : 'ever'}` : '')}${gsThreat.engine_enabled === false ? ' (the ban engine is turned off on the fail2ban tab)' : ''}.</p>
-                <label class="toggle-label block"><input type="checkbox" id="h-thr-override" ${checked(ht.override_policy)}> Use different rules for this host <span class="src-chip" id="h-thr-src"></span></label>
-                <div class="thr-override">${policyFieldsHtml('hp', ht.override_policy ? ht.policy : gsThreat.policy)}</div>
-                <div class="form-row">
-                  <div class="form-group"><label>Never ban these IPs on this host (one per line)</label>
-                    <textarea id="h-thr-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4&#10;10.0.0.0/8">${esc(ht.ignore_ips || '')}</textarea>
-                    <p class="muted small">Added to the global whitelist${gsThreat.ignore_lan ? ', which already covers LAN addresses' : ''}.</p></div>
-                  <div class="form-group"><label>External fail2ban ban file <span class="muted small">(optional)</span></label>
-                    <input type="text" id="h-fail2ban-file" value="${esc(h.fail2ban_file || '')}" placeholder="${esc(gsFail2BanFile || 'none')}" data-global="${esc(gsFail2BanFile || 'none')}">
-                    <p class="muted small">Also drop IPs listed by a separate fail2ban server (blank = the default from the Threat Blocking fail2ban tab).</p></div>
-                </div>
-              </div>
-            </div>
-            <div class="form-group" ${crowdOk(h) ? '' : needsAttr(h.type === 'l4' ? 'crowdsec_l4' : 'crowdsec', false)}><label for="h-crowdsec-mode">CrowdSec Blocking${infoHtml('Blocks clients that have a ban decision in your CrowdSec Local API. Inherit follows "Use CrowdSec on Every Host" on the Threat Blocking CrowdSec tab.')}${needsInline('crowdsec')}</label>
-              <select id="h-crowdsec-mode" ${crowdOk(h) ? '' : 'disabled'}>
-                ${opt('', `Inherit global (${gsAll.crowdsec_all_hosts ? 'enabled' : 'disabled'})`, h.crowdsec_mode || '')}
-                ${opt('on', 'Enabled', h.crowdsec_mode || '')}
-                ${opt('off', 'Disabled', h.crowdsec_mode || '')}
-              </select></div>
-            <div class="cs-on indent-block">
-              <div class="form-group"><label>Never block these IPs with CrowdSec on this host (one per line)</label>
-                <textarea id="h-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ht.crowdsec_ignore_ips || '')}</textarea>
-                <p class="muted small">Added to the CrowdSec whitelist on the Threat Blocking CrowdSec tab.</p></div>
-              <p class="muted small crowd-note">CrowdSec needs the Local API URL and bouncer API key on the Threat Blocking CrowdSec tab. Manage decisions on the <a href="#/threats">Threat Blocking</a> page.</p>
-            </div>
-            ${!isNew ? `<div class="http-only f2b-on host-bans">
-              <h4 class="sub-head">Bans on this host</h4>
-              ${editable ? banFormHtml('hb', [], h.id) : ''}
-              <div id="h-bans"><p class="muted small">Loading...</p></div>
-            </div>` : ''}
-          </fieldset>
-
           <fieldset class="fieldset http-only" ${needsAttr('geoip', state.caps.geoip)}>
-            <legend>GeoIP country filter ${state.caps.geoip ? '' : needsBadge('geoip', false)}</legend>
+            <legend>GeoIP Country Filter ${state.caps.geoip ? '' : needsBadge('geoip', false)}</legend>
             ${state.caps.geoip && !geoDB.exists ? `<div class="pending-banner"><span>The country database is missing (<span class="mono">${esc(geoDB.path || '')}</span>). Download it in <a href="#/threats/geoip">Threat Blocking → GeoIP</a> before applying a country filter.</span></div>` : ''}
             <fieldset class="plain-fieldset" ${state.caps.geoip ? '' : 'disabled'}>
               <div class="form-row">
@@ -5573,6 +5531,49 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               </div>
               <p class="muted small">LAN and private addresses are always let through by the country filter. Use the client IP restrictions on the Access Control tab to block them.</p>
             </fieldset>
+          </fieldset>
+
+          <fieldset class="fieldset http-only" ${needsAttr('fail2ban', state.caps.fail2ban)}>
+            <legend>fail2ban ${state.caps.fail2ban ? '' : needsBadge('fail2ban', false)}</legend>
+            <div class="form-group"><label for="h-fail2ban-mode">fail2ban Blocking${infoHtml('Drops clients banned by the ban engine (and listed in the external ban file) on this host. Inherit follows "Block Banned IPs on Every Host" on the Threat Blocking fail2ban tab.')}</label>
+              <select id="h-fail2ban-mode" ${state.caps.fail2ban || h.fail2ban_mode ? '' : 'disabled'}>
+                ${opt('', `Inherit global (${gsAll.fail2ban_all_hosts ? 'enabled' : 'disabled'})`, h.fail2ban_mode || '')}
+                ${opt('on', 'Enabled', h.fail2ban_mode || '')}
+                ${opt('off', 'Disabled', h.fail2ban_mode || '')}
+              </select></div>
+            <div class="f2b-on indent-block">
+              <label class="toggle-label block"><input type="checkbox" id="h-f2b-global" ${checked(!ht.exclude_global_bans)}> Include Global Bans <span class="muted small" id="h-f2b-global-count"></span>${infoHtml('Also drop clients banned on every host (scanner bans, bans that apply to all hosts). Always on while fail2ban blocking is set to Inherit.')}</label>
+              <p class="muted small">Uses the rules on the Threat Blocking fail2ban tab: ${esc(gsThreat.policy ? `${gsThreat.policy.max_retry} failures in ${durText(gsThreat.policy.find_time)} bans for ${gsThreat.policy.ban_time ? durText(gsThreat.policy.ban_time) : 'ever'}` : '')}${gsThreat.engine_enabled === false ? ' (the ban engine is turned off on the fail2ban tab)' : ''}.</p>
+              <label class="toggle-label block"><input type="checkbox" id="h-thr-override" ${checked(ht.override_policy)}> Use different rules for this host <span class="src-chip" id="h-thr-src"></span></label>
+              <div class="thr-override">${policyFieldsHtml('hp', ht.override_policy ? ht.policy : gsThreat.policy)}</div>
+              <div class="form-row">
+                <div class="form-group"><label for="h-thr-ignore">Never Ban These IPs${infoHtml(`One per line. Added to the global whitelist${gsThreat.ignore_lan ? ', which already covers LAN addresses' : ''}.`)}</label>
+                  <textarea id="h-thr-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4&#10;10.0.0.0/8">${esc(ht.ignore_ips || '')}</textarea></div>
+                <div class="form-group"><label for="h-fail2ban-file">External fail2ban Ban File${infoHtml('Optional. Also drop IPs listed by a separate fail2ban server (blank = the default from the Threat Blocking fail2ban tab).')}</label>
+                  <input type="text" id="h-fail2ban-file" value="${esc(h.fail2ban_file || '')}" placeholder="${esc(gsFail2BanFile || 'none')}" data-global="${esc(gsFail2BanFile || 'none')}"></div>
+              </div>
+            </div>
+            ${!isNew ? `<div class="f2b-on host-bans">
+              <h4 class="sub-head">Bans on This Host</h4>
+              ${editable ? banFormHtml('hb', [], h.id) : ''}
+              <div class="form-group"><label for="hb-f-q">Search</label><input type="search" id="hb-f-q" placeholder="IP address or reason"></div>
+              <div id="h-bans"><p class="muted small">Loading...</p></div>
+            </div>` : ''}
+          </fieldset>
+
+          <fieldset class="fieldset" ${crowdOk(h) ? '' : needsAttr(h.type === 'l4' ? 'crowdsec_l4' : 'crowdsec', false)}>
+            <legend>CrowdSec ${crowdOk(h) ? '' : needsBadge('crowdsec', false)}</legend>
+            <div class="form-group"><label for="h-crowdsec-mode">CrowdSec Blocking${infoHtml('Blocks clients that have a ban decision in your CrowdSec Local API. Inherit follows "Use CrowdSec on Every Host" on the Threat Blocking CrowdSec tab.')}</label>
+              <select id="h-crowdsec-mode" ${crowdOk(h) ? '' : 'disabled'}>
+                ${opt('', `Inherit global (${gsAll.crowdsec_all_hosts ? 'enabled' : 'disabled'})`, h.crowdsec_mode || '')}
+                ${opt('on', 'Enabled', h.crowdsec_mode || '')}
+                ${opt('off', 'Disabled', h.crowdsec_mode || '')}
+              </select></div>
+            <div class="cs-on indent-block">
+              <div class="form-group"><label for="h-cs-ignore">Never Block These IPs${infoHtml('One per line. Added to the CrowdSec whitelist on the Threat Blocking CrowdSec tab.')}</label>
+                <textarea id="h-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ht.crowdsec_ignore_ips || '')}</textarea></div>
+              <p class="muted small crowd-note">CrowdSec needs the Local API URL and bouncer API key on the Threat Blocking CrowdSec tab. Manage decisions on the <a href="#/threats">Threat Blocking</a> page.</p>
+            </div>
           </fieldset>
           ${wafFieldsetHtml('h', h.waf, wafGlobalLabel())}
         </div>
@@ -5784,6 +5785,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const f2bOn = () => modeOn('#h-fail2ban-mode', gsAll.fail2ban_all_hosts);
     const syncF2B = () => {
       ov.$$('.f2b-on').forEach((el) => el.classList.toggle('hidden', !f2bOn()));
+      // Inherit always includes the bans of every host; only Enabled may leave them out.
+      const g = $('#h-f2b-global');
+      if (g) {
+        const inherit = Boolean($('#h-fail2ban-mode')) && $('#h-fail2ban-mode').value === '';
+        if (inherit) g.checked = true;
+        g.disabled = inherit;
+      }
       ov.$$('.cs-on').forEach((el) => el.classList.toggle('hidden', !modeOn('#h-crowdsec-mode', gsAll.crowdsec_all_hosts)));
       ov.$$('.thr-override').forEach((el) => el.classList.toggle('hidden', !c0('#h-thr-override')));
     };
@@ -5799,15 +5807,41 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         try { const st = await API.post(`/api/hosts/${h.id}/health/check`); $('#hh-status-now').innerHTML = healthBadge(st); } catch (e) { Toast.show(e.message, 'error'); }
       };
     }
-    if (!isNew) {
-      const hb = $('#h-bans');
+    // Active bans that apply to every host, for the Include Global Bans count.
+    const showGlobalCount = (bans) => {
+      const el = $('#h-f2b-global-count');
+      if (el) el.textContent = `(Currently ${formatNum(bans.filter((b) => !b.host_id).length)} bans)`;
+    };
+    const hb = $('#h-bans');
+    if (hb) {
+      // Only this host's own bans, 5 per page, filtered by the search box.
+      let hbList = [];
+      let hbPage = 0;
+      const drawHB = () => {
+        const q = $('#hb-f-q').value.trim().toLowerCase();
+        const list = hbList.filter((b) => !q || `${b.ip} ${b.reason || ''}`.toLowerCase().includes(q));
+        const per = 5;
+        const pages = Math.max(1, Math.ceil(list.length / per));
+        hbPage = Math.min(hbPage, pages - 1);
+        hb.innerHTML = bansTableHtml(list.slice(hbPage * per, (hbPage + 1) * per), {
+          canEdit: editable, hideHost: true, nofilter: true,
+          empty: hbList.length ? 'No bans match the search.' : 'No active bans for this host.',
+        }) + pagerHtml('hb-pg', hbPage, pages, list.length);
+        bindBansTable(hb, list, loadHB);
+        bindPager(hb, 'hb-pg', (n) => { hbPage = n; drawHB(); });
+      };
       const loadHB = async () => {
         const bans = await API.get(`/api/threat/bans?host_id=${h.id}`).catch(() => []);
         if (!hb.isConnected) return;
-        hb.innerHTML = bansTableHtml(bans, { canEdit: editable, empty: 'No active bans for this host.' });
-        bindBansTable(hb, bans, loadHB);
+        showGlobalCount(bans);
+        hbList = bans.filter((b) => b.host_id === h.id);
+        drawHB();
       };
-      if (hb) { loadHB(); bindBanForm(ov.el, 'hb', h.id, loadHB); }
+      $('#hb-f-q').addEventListener('input', () => { hbPage = 0; drawHB(); });
+      loadHB();
+      bindBanForm(ov.el, 'hb', h.id, loadHB);
+    } else if ($('#h-f2b-global-count')) {
+      API.get('/api/threat/bans').then(showGlobalCount).catch(() => {});
     }
     const sapiMode = $('#h-sapi-mode');
     if (sapiMode) sapiMode.onchange = () => $('#h-sapi-types').classList.toggle('hidden', sapiMode.value !== 'custom');
@@ -5913,6 +5947,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           override_policy: c('#h-thr-override'),
           policy: policyIn,
           ignore_ips: v('#h-thr-ignore'), crowdsec_ignore_ips: v('#h-cs-ignore'),
+          exclude_global_bans: v('#h-fail2ban-mode') === 'on' && !c('#h-f2b-global'),
         },
       };
       try { payload.rate_limit.zones = readZones(ov.el, 'h-rl-zones'); } catch (err) { Toast.show(err.message, 'error', 7000); activate('access'); return; }
