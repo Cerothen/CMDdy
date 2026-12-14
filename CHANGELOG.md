@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.14.1823] - 2026-12-14
+
 ### Added
 
 - CrowdSec: **Use CrowdSec on Every Host** on the CrowdSec tab, and each host's **CrowdSec Blocking** can be **Inherit global** (the default), **Enabled** or **Disabled**, like fail2ban. Hosts that had CrowdSec on are set to Enabled.
