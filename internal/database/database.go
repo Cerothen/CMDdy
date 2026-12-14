@@ -440,7 +440,8 @@ func (db *DB) migrate() error {
 		{"l4_proxy_protocol", "TEXT NOT NULL DEFAULT ''"},
 		{"tls_cert_file", "TEXT NOT NULL DEFAULT ''"},
 		{"tls_key_file", "TEXT NOT NULL DEFAULT ''"},
-		{"fail2ban_enabled", "INTEGER NOT NULL DEFAULT 0"},
+		{"fail2ban_enabled", "INTEGER NOT NULL DEFAULT 0"}, // before schema v20; replaced by fail2ban_mode
+		{"fail2ban_mode", "TEXT NOT NULL DEFAULT ''"},
 		{"fail2ban_file", "TEXT NOT NULL DEFAULT ''"},
 		{"crowdsec_enabled", "INTEGER NOT NULL DEFAULT 0"},
 		{"threat_config", "TEXT NOT NULL DEFAULT '{}'"},
@@ -489,6 +490,7 @@ func (db *DB) migrate() error {
 		{"caddy_log_file", "INTEGER NOT NULL DEFAULT 0"},
 		{"caddy_mem_limit", "TEXT NOT NULL DEFAULT ''"},
 		{"fail2ban_file", "TEXT NOT NULL DEFAULT ''"},
+		{"fail2ban_all_hosts", "INTEGER NOT NULL DEFAULT 0"},
 		{"crowdsec_api_url", "TEXT NOT NULL DEFAULT ''"},
 		{"crowdsec_api_key", "TEXT NOT NULL DEFAULT ''"},
 		{"crowdsec_ticker_interval", "TEXT NOT NULL DEFAULT ''"},
@@ -856,7 +858,7 @@ const hostSelectCols = `id, name, hostnames, type, enabled, pending, color, note
 	dest_scheme, dest_host, dest_port, strip_prefix, prepend_prefix, websocket, proxy_headers,
 	root_dir, browse_enabled, custom_config, tls_mode, tls_cert_file, tls_key_file, tls_protocols, tls_on_demand, hsts_enabled,
 	forward_auth_id, auth_bypass_paths, basic_auth_group_id, lan_only, ip_match_type, ip_match_not, ip_match_values,
-	geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled, threat_config, health_config,
+	geoip_mode, geoip_countries, fail2ban_mode, fail2ban_file, crowdsec_enabled, threat_config, health_config,
 	l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
 	access_list_id, security_policy_id, ratelimit_config, reqlog_config, stats_api_config, maintenance_config,
 	sort_order, created_at, updated_at, waf_config, endpoints_config, import_notes, status_page_config`
@@ -870,7 +872,7 @@ func scanHost(scan func(...interface{}) error) (models.Host, error) {
 		&h.DestScheme, &h.DestHost, &h.DestPort, &h.StripPrefix, &h.PrependPrefix, &h.WebSocket, &phJSON,
 		&h.RootDir, &h.BrowseEnabled, &h.CustomConfig, &h.TLSMode, &h.TLSCertFile, &h.TLSKeyFile, &h.TLSProtocols, &h.TLSOnDemand, &h.HSTSEnabled,
 		&h.ForwardAuthID, &h.AuthBypassPaths, &h.BasicAuthGroupID, &h.LANOnly, &h.IPMatchType, &h.IPMatchNot, &h.IPMatchValues,
-		&h.GeoIPMode, &h.GeoIPCountries, &h.Fail2BanEnabled, &h.Fail2BanFile, &h.CrowdSecEnabled, &threatJSON, &healthJSON,
+		&h.GeoIPMode, &h.GeoIPCountries, &h.Fail2BanMode, &h.Fail2BanFile, &h.CrowdSecEnabled, &threatJSON, &healthJSON,
 		&h.L4Protocol, &h.L4Matcher, &h.L4SNI, &h.L4ALPN, &h.L4RegexPattern, &h.L4RegexCount, &h.L4ProxyProtocol,
 		&h.AccessListID, &h.SecurityPolicyID, &rlJSON, &logJSON, &apiJSON, &maintJSON,
 		&h.SortOrder, &h.CreatedAt, &h.UpdatedAt, &wafJSON, &epJSON, &h.ImportNotes, &spJSON,
@@ -951,7 +953,7 @@ func (db *DB) CreateHost(h *models.Host) (int64, error) {
 			dest_scheme, dest_host, dest_port, strip_prefix, prepend_prefix, websocket, proxy_headers,
 			root_dir, browse_enabled, custom_config, tls_mode, tls_cert_file, tls_key_file, tls_protocols, tls_on_demand, hsts_enabled,
 			forward_auth_id, auth_bypass_paths, basic_auth_group_id, lan_only, ip_match_type, ip_match_not, ip_match_values,
-			geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled, threat_config, health_config,
+			geoip_mode, geoip_countries, fail2ban_mode, fail2ban_file, crowdsec_enabled, threat_config, health_config,
 			l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
 			access_list_id, security_policy_id, ratelimit_config, reqlog_config, stats_api_config, maintenance_config,
 			sort_order, waf_config, endpoints_config, import_notes, status_page_config)
@@ -961,7 +963,7 @@ func (db *DB) CreateHost(h *models.Host) (int64, error) {
 		h.DestScheme, h.DestHost, h.DestPort, h.StripPrefix, h.PrependPrefix, h.WebSocket, phJSON,
 		h.RootDir, h.BrowseEnabled, h.CustomConfig, h.TLSMode, h.TLSCertFile, h.TLSKeyFile, h.TLSProtocols, h.TLSOnDemand, h.HSTSEnabled,
 		h.ForwardAuthID, h.AuthBypassPaths, h.BasicAuthGroupID, h.LANOnly, h.IPMatchType, h.IPMatchNot, h.IPMatchValues,
-		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanEnabled, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
+		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanMode, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
 		h.L4Protocol, h.L4Matcher, h.L4SNI, h.L4ALPN, h.L4RegexPattern, h.L4RegexCount, h.L4ProxyProtocol,
 		h.AccessListID, h.SecurityPolicyID, marshalJSON(h.RateLimit), marshalJSON(h.RequestLog), marshalJSON(h.StatsAPI), marshalJSON(h.Maintenance),
 		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ImportNotes, marshalJSON(h.StatusPage),
@@ -983,6 +985,7 @@ func (db *DB) GetHost(id int64) (*models.Host, error) {
 	if err != nil {
 		return nil, err
 	}
+	h.ResolveFail2Ban(db.Fail2BanAllHosts())
 	one := []models.Host{h}
 	db.fillClientAuth(one)
 	return &one[0], nil
@@ -1006,6 +1009,10 @@ func (db *DB) ListHosts() ([]models.Host, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	all := db.Fail2BanAllHosts()
+	for i := range hosts {
+		hosts[i].ResolveFail2Ban(all)
+	}
 	db.fillClientAuth(hosts)
 	return hosts, nil
 }
@@ -1026,7 +1033,7 @@ func (db *DB) UpdateHost(h *models.Host) error {
 			dest_scheme=?, dest_host=?, dest_port=?, strip_prefix=?, prepend_prefix=?, websocket=?, proxy_headers=?,
 			root_dir=?, browse_enabled=?, custom_config=?, tls_mode=?, tls_cert_file=?, tls_key_file=?, tls_protocols=?, tls_on_demand=?, hsts_enabled=?,
 			forward_auth_id=?, auth_bypass_paths=?, basic_auth_group_id=?, lan_only=?, ip_match_type=?, ip_match_not=?, ip_match_values=?,
-			geoip_mode=?, geoip_countries=?, fail2ban_enabled=?, fail2ban_file=?, crowdsec_enabled=?, threat_config=?, health_config=?,
+			geoip_mode=?, geoip_countries=?, fail2ban_mode=?, fail2ban_file=?, crowdsec_enabled=?, threat_config=?, health_config=?,
 			l4_protocol=?, l4_matcher=?, l4_sni=?, l4_alpn=?, l4_regex_pattern=?, l4_regex_count=?, l4_proxy_protocol=?,
 			access_list_id=?, security_policy_id=?, ratelimit_config=?, reqlog_config=?, stats_api_config=?, maintenance_config=?,
 			sort_order=?, waf_config=?, endpoints_config=?, import_notes=?, status_page_config=?, updated_at=CURRENT_TIMESTAMP
@@ -1036,7 +1043,7 @@ func (db *DB) UpdateHost(h *models.Host) error {
 		h.DestScheme, h.DestHost, h.DestPort, h.StripPrefix, h.PrependPrefix, h.WebSocket, phJSON,
 		h.RootDir, h.BrowseEnabled, h.CustomConfig, h.TLSMode, h.TLSCertFile, h.TLSKeyFile, h.TLSProtocols, h.TLSOnDemand, h.HSTSEnabled,
 		h.ForwardAuthID, h.AuthBypassPaths, h.BasicAuthGroupID, h.LANOnly, h.IPMatchType, h.IPMatchNot, h.IPMatchValues,
-		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanEnabled, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
+		h.GeoIPMode, h.GeoIPCountries, h.Fail2BanMode, h.Fail2BanFile, h.CrowdSecEnabled, marshalJSON(h.Threat), marshalJSON(h.Health),
 		h.L4Protocol, h.L4Matcher, h.L4SNI, h.L4ALPN, h.L4RegexPattern, h.L4RegexCount, h.L4ProxyProtocol,
 		h.AccessListID, h.SecurityPolicyID, marshalJSON(h.RateLimit), marshalJSON(h.RequestLog), marshalJSON(h.StatsAPI), marshalJSON(h.Maintenance),
 		h.SortOrder, marshalJSON(h.WAF), endpointsJSON(h), h.ImportNotes, marshalJSON(h.StatusPage), h.ID,
@@ -1707,10 +1714,10 @@ func (db *DB) GetGlobalSettings() (*models.GlobalSettings, error) {
 	var threatJSON string
 	err := db.conn.QueryRow(
 		`SELECT id, global_force_https, unknown_host_action, unknown_host_redirect_url, unknown_host_html, geoip_db_path, geoip_mode, geoip_countries,
-			fail2ban_file, crowdsec_api_url, crowdsec_api_key, crowdsec_ticker_interval, storage_dir, threat_settings,
+			fail2ban_file, fail2ban_all_hosts, crowdsec_api_url, crowdsec_api_key, crowdsec_ticker_interval, storage_dir, threat_settings,
 			auto_start_caddy, auto_restart_caddy, restart_max_attempts, restart_delay_seconds, caddy_binary, pending_reload, http_port, https_port, trusted_proxies, caddy_log_file, caddy_mem_limit FROM global_settings WHERE id = 1`,
 	).Scan(&gs.ID, &gs.GlobalForceHTTPS, &gs.UnknownHostAction, &gs.UnknownHostRedirectURL, &gs.UnknownHostHTML, &gs.GeoIPDBPath, &gs.GeoIPMode, &gs.GeoIPCountries,
-		&gs.Fail2BanFile, &gs.CrowdSecAPIURL, &gs.CrowdSecAPIKey, &gs.CrowdSecTickerInterval, &gs.StorageDir, &threatJSON,
+		&gs.Fail2BanFile, &gs.Fail2BanAllHosts, &gs.CrowdSecAPIURL, &gs.CrowdSecAPIKey, &gs.CrowdSecTickerInterval, &gs.StorageDir, &threatJSON,
 		&gs.AutoStartCaddy, &gs.AutoRestartCaddy, &gs.RestartMaxAttempts, &gs.RestartDelaySeconds, &gs.CaddyBinary, &gs.PendingReload, &gs.HTTPPort, &gs.HTTPSPort, &gs.TrustedProxies, &gs.CaddyLogFile, &gs.CaddyMemLimit)
 	if err != nil {
 		return nil, err
@@ -1728,9 +1735,27 @@ func (db *DB) SaveThreatSettings(ts models.ThreatSettings, markPending bool) err
 	_, err := db.conn.Exec(`UPDATE global_settings SET threat_settings = ? WHERE id = 1`, marshalJSON(ts))
 	if err == nil && markPending {
 		_ = db.SetPendingReload(true)
-		_, _ = db.conn.Exec(`UPDATE hosts SET pending = 1 WHERE fail2ban_enabled = 1 OR crowdsec_enabled = 1`)
+		_, _ = db.conn.Exec(`UPDATE hosts SET pending = 1 WHERE ` + fail2banHostsWhere + ` OR crowdsec_enabled = 1`)
 	}
 	return err
+}
+
+// fail2banHostsWhere selects the HTTP hosts that use fail2ban (on, or inheriting a global "on").
+const fail2banHostsWhere = `(type != 'l4' AND (fail2ban_mode = 'on' OR (fail2ban_mode = '' AND
+	(SELECT fail2ban_all_hosts FROM global_settings WHERE id = 1) = 1)))`
+
+// Fail2BanAllHosts reports the global setting that turns fail2ban on for every host
+// that inherits it.
+func (db *DB) Fail2BanAllHosts() bool {
+	var on bool
+	_ = db.conn.QueryRow(`SELECT fail2ban_all_hosts FROM global_settings WHERE id = 1`).Scan(&on)
+	return on
+}
+
+// MarkFail2BanHostsPending flags the hosts using fail2ban as having unapplied changes.
+func (db *DB) MarkFail2BanHostsPending() {
+	_ = db.SetPendingReload(true)
+	_, _ = db.conn.Exec(`UPDATE hosts SET pending = 1 WHERE ` + fail2banHostsWhere)
 }
 
 func marshalJSON(v interface{}) string {
@@ -1744,9 +1769,9 @@ func marshalJSON(v interface{}) string {
 func (db *DB) SaveGlobalSettings(gs *models.GlobalSettings) error {
 	_, err := db.conn.Exec(
 		`UPDATE global_settings SET global_force_https=?, unknown_host_action=?, unknown_host_redirect_url=?, unknown_host_html=?, geoip_db_path=?, geoip_mode=?, geoip_countries=?,
-			fail2ban_file=?, crowdsec_api_url=?, crowdsec_api_key=?, crowdsec_ticker_interval=?, storage_dir=?, http_port=?, https_port=?, trusted_proxies=?, pending_reload=1 WHERE id=1`,
+			fail2ban_file=?, fail2ban_all_hosts=?, crowdsec_api_url=?, crowdsec_api_key=?, crowdsec_ticker_interval=?, storage_dir=?, http_port=?, https_port=?, trusted_proxies=?, pending_reload=1 WHERE id=1`,
 		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.UnknownHostRedirectURL, gs.UnknownHostHTML, gs.GeoIPDBPath, gs.GeoIPMode, gs.GeoIPCountries,
-		gs.Fail2BanFile, gs.CrowdSecAPIURL, gs.CrowdSecAPIKey, gs.CrowdSecTickerInterval, gs.StorageDir, gs.HTTPPort, gs.HTTPSPort, gs.TrustedProxies,
+		gs.Fail2BanFile, gs.Fail2BanAllHosts, gs.CrowdSecAPIURL, gs.CrowdSecAPIKey, gs.CrowdSecTickerInterval, gs.StorageDir, gs.HTTPPort, gs.HTTPSPort, gs.TrustedProxies,
 	)
 	if err == nil {
 		// Global settings affect every generated host block.
@@ -1947,6 +1972,24 @@ func (db *DB) queryBans(where string, args ...interface{}) ([]models.Ban, error)
 // ActiveBans returns bans in force now.
 func (db *DB) ActiveBans() ([]models.Ban, error) {
 	return db.queryBans(`WHERE b.unbanned_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?) ORDER BY b.created_at DESC`, time.Now().UTC())
+}
+
+// ActiveBanRanges returns the CIDR ranges banned on hostID or on every host, sorted.
+func (db *DB) ActiveBanRanges(hostID int64) []string {
+	rows, err := db.conn.Query(`SELECT DISTINCT ip FROM bans WHERE ip LIKE '%/%' AND unbanned_at IS NULL
+		AND (expires_at IS NULL OR expires_at > ?) AND host_id IN (0, ?) ORDER BY ip`, time.Now().UTC(), hostID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var ip string
+		if rows.Scan(&ip) == nil {
+			out = append(out, ip)
+		}
+	}
+	return out
 }
 
 // RecentBans returns the newest bans (active or not).

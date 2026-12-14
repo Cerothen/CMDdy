@@ -60,10 +60,10 @@ func buildSecurityScenarioWith(t *testing.T, edit func(*models.ThreatSettings)) 
 		return id
 	}
 	mk(models.Host{Name: "Guarded", Hostnames: "a.example.com\nb.example.com", Type: "reverse_proxy", Port443: true,
-		DestHost: "127.0.0.1", DestPort: "3000", SecurityTag: "prod\nmedia", Fail2BanEnabled: true, CrowdSecEnabled: true,
+		DestHost: "127.0.0.1", DestPort: "3000", SecurityTag: "prod\nmedia", Fail2BanMode: "on", CrowdSecEnabled: true,
 		IPMatchType: "remote_ip", IPMatchValues: "10.0.0.0/8\n192.168.0.0/16", IPMatchNot: true})
 	mk(models.Host{Name: "Own banfile", Hostnames: "c.example.com", Type: "custom", Port443: true, CustomConfig: "respond ok",
-		Fail2BanEnabled: true, Fail2BanFile: "bans/custom-ips"})
+		Fail2BanMode: "on", Fail2BanFile: "bans/custom-ips"})
 	mk(models.Host{Name: "L4 guarded", Type: "l4", L4Protocol: "tcp", CustomPorts: "2222", L4Matcher: "ssh",
 		DestHost: "10.0.0.2", DestPort: "22", CrowdSecEnabled: true})
 	if err := os.MkdirAll(filepath.Join(tmp, "bans"), 0o755); err != nil {

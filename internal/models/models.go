@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 )
@@ -118,7 +119,8 @@ type Host struct {
 	IPMatchValues    string         `json:"ip_match_values"` // IPs/CIDRs or list file path
 	GeoIPMode        string         `json:"geoip_mode"`      // "" = inherit the global filter, "none", "whitelist", "blacklist"
 	GeoIPCountries   string         `json:"geoip_countries"`
-	Fail2BanEnabled  bool           `json:"fail2ban_enabled"`   // block IPs in the fail2ban ban file
+	Fail2BanMode     string         `json:"fail2ban_mode"`      // "" = inherit the global setting, "on", "off"
+	Fail2BanEnabled  bool           `json:"fail2ban_enabled"`   // effective: Fail2BanMode resolved against the global setting (set on load)
 	Fail2BanFile     string         `json:"fail2ban_file"`      // "" = global default ban file
 	CrowdSecEnabled  bool           `json:"crowdsec_enabled"`   // CrowdSec bouncer (HTTP handler or L4 matcher)
 	Threat           HostThreat     `json:"threat"`             // ban policy override and whitelists
@@ -312,6 +314,44 @@ func HostTLSProtocols(h *Host, tc *TLSConfig) string {
 	return h.TLSProtocols
 }
 
+// ResolveFail2Ban sets Fail2BanEnabled from the host's fail2ban mode and the global
+// "every host" setting. L4 hosts never use fail2ban (it is an HTTP matcher).
+func (h *Host) ResolveFail2Ban(allHosts bool) {
+	switch h.Fail2BanMode {
+	case "on":
+		h.Fail2BanEnabled = true
+	case "off":
+		h.Fail2BanEnabled = false
+	default:
+		h.Fail2BanEnabled = allHosts
+	}
+	if h.Type == "l4" {
+		h.Fail2BanEnabled = false
+	}
+}
+
+// UnmarshalJSON accepts host JSON written before fail2ban_mode existed: without it, a
+// true fail2ban_enabled becomes "on" and anything else inherits the global setting.
+func (h *Host) UnmarshalJSON(b []byte) error {
+	type plain Host
+	aux := struct {
+		*plain
+		Mode *string `json:"fail2ban_mode"`
+	}{plain: (*plain)(h)}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	switch {
+	case aux.Mode != nil:
+		h.Fail2BanMode = *aux.Mode
+	case h.Fail2BanEnabled:
+		h.Fail2BanMode = "on"
+	default:
+		h.Fail2BanMode = ""
+	}
+	return nil
+}
+
 // HostOnDemand reports whether a host gets its certificates with on-demand TLS.
 // Hosts with their own certificate files or TLS off never do.
 func HostOnDemand(h *Host, tc *TLSConfig) bool {
@@ -388,6 +428,9 @@ type GlobalSettings struct {
 	GeoIPCountries string `json:"geoip_countries"`
 	// fail2ban (github.com/Javex/caddy-fail2ban): default ban file for hosts that enable it
 	Fail2BanFile string `json:"fail2ban_file"`
+	// Fail2BanAllHosts turns fail2ban blocking on for every HTTP host that inherits it
+	// (host fail2ban_mode ""); hosts set to "on" or "off" decide for themselves.
+	Fail2BanAllHosts bool `json:"fail2ban_all_hosts"`
 	// CrowdSec bouncer app (github.com/hslatman/caddy-crowdsec-bouncer)
 	CrowdSecAPIURL         string `json:"crowdsec_api_url"`
 	CrowdSecAPIKey         string `json:"crowdsec_api_key"`

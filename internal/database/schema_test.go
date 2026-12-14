@@ -1007,3 +1007,83 @@ func TestTLSResolversMigration(t *testing.T) {
 		t.Fatalf("restored resolvers %q", got.Resolvers)
 	}
 }
+
+// v20: hosts that had fail2ban on keep it ("on"), the rest inherit the global setting,
+// which starts off, so no host changes behaviour.
+func TestFail2BanModeMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f2b19.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int64{}
+	for _, h := range []models.Host{
+		{Name: "On", Hostnames: "on.example.com", Type: "reverse_proxy"},
+		{Name: "Off", Hostnames: "off.example.com", Type: "reverse_proxy"},
+		{Name: "L4", Type: "l4", CustomPorts: "2222"},
+	} {
+		id, err := db.CreateHost(&h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[h.Name] = id
+	}
+	for _, s := range []string{
+		`UPDATE hosts SET fail2ban_mode = ''`,
+		fmt.Sprintf(`UPDATE hosts SET fail2ban_enabled = 1 WHERE id IN (%d, %d)`, ids["On"], ids["L4"]),
+		`PRAGMA user_version = 19`,
+	} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if db.Fail2BanAllHosts() {
+		t.Error("global fail2ban setting starts on")
+	}
+	want := map[string]struct {
+		mode string
+		on   bool
+	}{"On": {"on", true}, "Off": {"", false}, "L4": {"", false}}
+	for name, w := range want {
+		h, err := db.GetHost(ids[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Fail2BanMode != w.mode || h.Fail2BanEnabled != w.on {
+			t.Errorf("%s: mode %q enabled %v, want %q %v", name, h.Fail2BanMode, h.Fail2BanEnabled, w.mode, w.on)
+		}
+	}
+
+	// Turning the global setting on reaches inheriting hosts only.
+	gs, err := db.GetGlobalSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs.Fail2BanAllHosts = true
+	if err := db.SaveGlobalSettings(gs); err != nil {
+		t.Fatal(err)
+	}
+	off, _ := db.GetHost(ids["Off"])
+	if !off.Fail2BanEnabled {
+		t.Error("inheriting host not on with the global setting on")
+	}
+	off.Fail2BanMode = "off"
+	if err := db.UpdateHost(off); err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := db.ListHosts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hosts {
+		wantOn := h.ID == ids["On"]
+		if h.Fail2BanEnabled != wantOn {
+			t.Errorf("%s: enabled %v, want %v", h.Name, h.Fail2BanEnabled, wantOn)
+		}
+	}
+}

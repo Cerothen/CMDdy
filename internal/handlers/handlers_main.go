@@ -1363,6 +1363,9 @@ func normalizeHost(host *models.Host) error {
 	if host.TLSProtocols != "default" && !slices.Contains(models.TLSProtocolOptions, host.TLSProtocols) {
 		return fmt.Errorf("invalid TLS versions %q", host.TLSProtocols)
 	}
+	if !slices.Contains([]string{"", "on", "off"}, host.Fail2BanMode) {
+		return fmt.Errorf("invalid fail2ban setting %q (inherit, on or off)", host.Fail2BanMode)
+	}
 	if !slices.Contains([]string{"", "on", "off"}, host.TLSOnDemand) {
 		return fmt.Errorf("invalid on-demand TLS setting %q (inherit, on or off)", host.TLSOnDemand)
 	}
@@ -1378,7 +1381,7 @@ func normalizeHost(host *models.Host) error {
 		host.BasicAuthGroupID = nil
 		host.ForceHTTPS = false
 		host.HSTSEnabled = false
-		host.Fail2BanEnabled = false // fail2ban is an HTTP matcher only
+		host.Fail2BanMode = "" // fail2ban is an HTTP matcher only
 	}
 	if host.ForwardAuthID != nil && *host.ForwardAuthID <= 0 {
 		host.ForwardAuthID = nil

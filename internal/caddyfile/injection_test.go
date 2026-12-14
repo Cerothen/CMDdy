@@ -83,7 +83,7 @@ func TestHostileFieldsStayInsideHost(t *testing.T) {
 		"security tag":  func(h *models.Host, v string) { h.SecurityTag = v },
 		"static root":   func(h *models.Host, v string) { h.Type = "static"; h.RootDir = v },
 		"tls cert":      func(h *models.Host, v string) { h.TLSMode = "custom"; h.TLSCertFile = v; h.TLSKeyFile = "/k.pem" },
-		"fail2ban file": func(h *models.Host, v string) { h.Fail2BanEnabled = true; h.Fail2BanFile = v },
+		"fail2ban file": func(h *models.Host, v string) { h.Fail2BanMode = "on"; h.Fail2BanFile = v },
 	}
 	// 190 cases: copy one migrated database instead of migrating a new one for each.
 	tpl := t.TempDir()

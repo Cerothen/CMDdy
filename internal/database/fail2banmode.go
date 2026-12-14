@@ -1,0 +1,25 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+)
+
+// v20: fail2ban becomes a global "every host" setting that hosts inherit, enable or
+// disable (hosts.fail2ban_mode "", "on", "off"). The global setting starts off, hosts
+// that had fail2ban turned on get "on" and the rest inherit, so nothing changes until
+// the global setting is turned on.
+func migrateFail2BanMode(ctx context.Context, tx *sql.Tx) error {
+	if err := addFail2BanModeColumns(tx); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE hosts SET fail2ban_mode = 'on' WHERE fail2ban_enabled = 1 AND fail2ban_mode = '' AND type != 'l4'`)
+	return err
+}
+
+func addFail2BanModeColumns(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "hosts", "fail2ban_mode", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(tx, "global_settings", "fail2ban_all_hosts", "INTEGER NOT NULL DEFAULT 0")
+}

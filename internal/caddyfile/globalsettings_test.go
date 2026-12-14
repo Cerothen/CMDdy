@@ -69,10 +69,10 @@ func accessMatrixDB(t *testing.T, gs models.GlobalSettings) (*Generator, string)
 	mk(models.Host{Name: "IPAllow", Hostnames: "ip.example.com", IPMatchType: "remote_ip", IPMatchValues: "192.0.2.0/24"})
 	mk(models.Host{Name: "IPDeny", Hostnames: "ipdeny.example.com", IPMatchType: "remote_ip", IPMatchValues: "192.0.2.1", IPMatchNot: true})
 	mk(models.Host{Name: "List", Hostnames: "list.example.com", AccessListID: &acl})
-	mk(models.Host{Name: "Fail2ban", Hostnames: "f2b.example.com", Fail2BanEnabled: true})
+	mk(models.Host{Name: "Fail2ban", Hostnames: "f2b.example.com", Fail2BanMode: "on"})
 	mk(models.Host{Name: "WAF", Hostnames: "waf.example.com", WAF: models.WAFSettings{Mode: "block", Paranoia: 2}})
 	mk(models.Host{Name: "WAFDetect", Hostnames: "wafd.example.com", WAF: models.WAFSettings{Mode: "detect"}})
-	mk(models.Host{Name: "Everything", Hostnames: "all.example.com", ForwardAuthID: &fa, LANOnly: true, Fail2BanEnabled: true,
+	mk(models.Host{Name: "Everything", Hostnames: "all.example.com", ForwardAuthID: &fa, LANOnly: true, Fail2BanMode: "on",
 		AccessListID: &acl, WAF: models.WAFSettings{Mode: "block"}})
 	return New(db, tmp, "http://localhost:2019"), tmp
 }
