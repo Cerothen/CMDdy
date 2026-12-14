@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -2024,6 +2025,36 @@ func (g *Generator) writeFail2Ban(buf *strings.Builder, host *models.Host, inden
 		buf.WriteString(indent + "log_append " + name + " <cmddy_block fail2ban\n")
 		buf.WriteString(indent + denyDirective(models.BlockResponse(ts.Fail2BanResponse, "abort"), name) + "\n")
 	}
+	if ts.EngineEnabled {
+		g.writeFail2BanRanges(buf, host, indent, wl, ts)
+	}
+}
+
+// writeFail2BanRanges drops clients inside banned CIDR ranges. caddy-fail2ban only
+// matches exact addresses, so ranges are a remote_ip matcher (the ban engine reloads
+// Caddy when the active ranges change).
+func (g *Generator) writeFail2BanRanges(buf *strings.Builder, host *models.Host, indent string, wl []string, ts models.ThreatSettings) {
+	var ranges []string
+	for _, r := range g.db.ActiveBanRanges(host.ID) {
+		if p, err := netip.ParsePrefix(r); err == nil {
+			ranges = append(ranges, p.String())
+		}
+	}
+	if len(ranges) == 0 {
+		return
+	}
+	const name = "@cmddy_fail2ban_ranges"
+	buf.WriteString(indent + "# fail2ban: drop clients in banned CIDR ranges (whitelisted addresses are never dropped)\n")
+	if len(wl) == 0 {
+		buf.WriteString(indent + name + " remote_ip " + strings.Join(ranges, " ") + "\n")
+	} else {
+		buf.WriteString(indent + name + " {\n")
+		buf.WriteString(indent + "\tremote_ip " + strings.Join(ranges, " ") + "\n")
+		buf.WriteString(indent + "\tnot remote_ip " + strings.Join(wl, " ") + "\n")
+		buf.WriteString(indent + "}\n")
+	}
+	buf.WriteString(indent + "log_append " + name + " <cmddy_block fail2ban\n")
+	buf.WriteString(indent + denyDirective(models.BlockResponse(ts.Fail2BanResponse, "abort"), name) + "\n")
 }
 
 // writeCrowdSec emits the CrowdSec bouncer for the host.

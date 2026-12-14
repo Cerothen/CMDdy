@@ -60,6 +60,7 @@ func (h *Handler) wireNotifications(sup *caddy.Supervisor) {
 		h.notifier.Notify(ev)
 	}
 	h.threat.OnBan = h.queueBanNotice
+	h.threat.OnRangesChange = h.applyBanRanges
 	sup.SetEventHook(func(kind, detail string) {
 		title := "Caddy stopped unexpectedly"
 		if kind == "caddy_gave_up" {

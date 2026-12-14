@@ -63,6 +63,23 @@ type Engine struct {
 
 	// OnBan is called (in its own goroutine) after a ban is recorded.
 	OnBan func(models.Ban)
+	// OnRangesChange is called (in its own goroutine) when the active banned CIDR ranges
+	// change: Caddy enforces them from its configuration, so it needs a reload.
+	OnRangesChange func()
+	rangeSig       string
+	rangeSigSet    bool
+}
+
+// rangeSignature lists the active range bans (with their hosts) in a stable order.
+func rangeSignature(active []models.Ban, now time.Time) string {
+	var parts []string
+	for _, b := range active {
+		if b.IsRange() && b.Active(now) {
+			parts = append(parts, fmt.Sprintf("%d %s", b.HostID, b.IP))
+		}
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, "\n")
 }
 
 // NewEngine creates an engine; call Run to start its maintenance loop.
@@ -131,6 +148,10 @@ func (e *Engine) Refresh() {
 	}
 	e.mu.Lock()
 	e.hosts, e.settings, e.active, e.loadedAt = hosts, settings, active, time.Now()
+	sig := rangeSignature(active, e.loadedAt)
+	rangesChanged := e.rangeSigSet && sig != e.rangeSig
+	e.rangeSig, e.rangeSigSet = sig, true
+	onRanges := e.OnRangesChange
 	if missing && !e.pluginMissing {
 		// Drop half-counted failures so they don't carry over once Caddy has the plugin.
 		e.failures, e.scans = map[failKey][]time.Time{}, map[string]*scanTrack{}
@@ -139,6 +160,9 @@ func (e *Engine) Refresh() {
 	e.mu.Unlock()
 	if !missing {
 		e.writeFiles()
+	}
+	if rangesChanged && onRanges != nil {
+		go onRanges()
 	}
 }
 
@@ -159,7 +183,8 @@ func (e *Engine) writeFiles() {
 	for _, id := range ids {
 		set := map[string]bool{}
 		for _, b := range e.active {
-			if b.Active(now) && (b.HostID == 0 || b.HostID == id) {
+			// caddy-fail2ban matches exact addresses only: ranges go in the Caddyfile.
+			if b.Active(now) && !b.IsRange() && (b.HostID == 0 || b.HostID == id) {
 				set[b.IP] = true
 			}
 		}
@@ -329,7 +354,7 @@ func pathMatches(patterns, uri string) bool {
 
 func (e *Engine) bannedLocked(ip string, hostID int64, now time.Time) bool {
 	for _, b := range e.active {
-		if b.IP == ip && (b.HostID == 0 || b.HostID == hostID) && b.Active(now) {
+		if b.Covers(ip) && (b.HostID == 0 || b.HostID == hostID) && b.Active(now) {
 			return true
 		}
 	}
@@ -434,11 +459,11 @@ func (e *Engine) HandleLogLine(line string) {
 
 // Ban blocks ip on hostID (0 = every fail2ban host) for dur (0 = permanent).
 func (e *Engine) Ban(ip string, hostID int64, reason, source string, dur time.Duration, failures int) (models.Ban, error) {
-	parsed := net.ParseIP(strings.TrimSpace(ip))
-	if parsed == nil {
-		return models.Ban{}, fmt.Errorf("%q is not an IP address", ip)
+	target, err := models.NormalizeBanTarget(ip)
+	if err != nil {
+		return models.Ban{}, err
 	}
-	b := models.Ban{IP: parsed.String(), HostID: hostID, Reason: reason, Source: source, Failures: failures, CreatedAt: time.Now()}
+	b := models.Ban{IP: target, HostID: hostID, Reason: reason, Source: source, Failures: failures, CreatedAt: time.Now()}
 	if dur > 0 {
 		t := b.CreatedAt.Add(dur)
 		b.ExpiresAt = &t
@@ -458,7 +483,11 @@ func (e *Engine) Ban(ip string, hostID int64, reason, source string, dur time.Du
 
 // Unban lifts the bans of ip (hostID < 0 = all) and forgets its recent failures.
 func (e *Engine) Unban(ip string, hostID int64, by string) (int64, error) {
-	n, err := e.db.Unban(strings.TrimSpace(ip), hostID, by)
+	ip = strings.TrimSpace(ip)
+	if t, err := models.NormalizeBanTarget(ip); err == nil {
+		ip = t
+	}
+	n, err := e.db.Unban(ip, hostID, by)
 	if err != nil {
 		return 0, err
 	}
