@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.14.2232] - 2026-12-14
+
 ### Added
 
 - Host Threat Blocking tab: **Include Global Bans** in the fail2ban section (on by default, shows how many global bans there are) lets a host with fail2ban Enabled drop only its own bans; it is always on with Inherit global.
