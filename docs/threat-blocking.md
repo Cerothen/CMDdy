@@ -33,6 +33,9 @@ Where bans are enforced: **Block Banned IPs on Every Host** on the fail2ban tab 
 blocking on for every HTTP host set to **Inherit global**, the default. On a host's Threat Blocking tab,
 **fail2ban Blocking** can instead be **Enabled** or **Disabled** for that host whatever the global setting says.
 Hosts that had fail2ban turned on before this setting existed were set to **Enabled**; the rest inherit.
+A host set to **Enabled** can turn off **Include Global Bans** (on by default, with the current number of global
+bans beside it) to drop only its own bans; with **Inherit global** the global bans always apply. The host's
+**Bans on This Host** table lists only that host's own bans, five per page, with a search box.
 
 Manual bans take an IP address or a **CIDR range** (`203.0.113.0/24`, `2001:db8::/48`; host bits are cleared,
 `/0` is refused). caddy-fail2ban only matches exact addresses, so active ranges are written into the Caddyfile

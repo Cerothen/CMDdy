@@ -6,6 +6,15 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- Host Threat Blocking tab: **Include Global Bans** in the fail2ban section (on by default, shows how many global bans there are) lets a host with fail2ban Enabled drop only its own bans; it is always on with Inherit global.
+
+### Changed
+
+- Host Threat Blocking tab: GeoIP comes first, and fail2ban and CrowdSec each have their own section with their own Inherit / Enabled / Disabled choice.
+- The host's **Bans on This Host** table shows only that host's own bans, five per page, with a search box.
+
 ## [2026.12.14.1823] - 2026-12-14
 
 ### Added
