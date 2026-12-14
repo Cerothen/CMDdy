@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.14.1520] - 2026-12-14
+
 ### Added
 
 - fail2ban: **Block Banned IPs on Every Host** on the fail2ban tab turns fail2ban blocking on for every host, and each host's **fail2ban Blocking** can be **Inherit global** (the default), **Enabled** or **Disabled**. Hosts that had fail2ban on are set to Enabled, so nothing changes until the global setting is turned on.
