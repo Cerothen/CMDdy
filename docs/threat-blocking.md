@@ -29,6 +29,16 @@ CMDdy has a **built-in ban engine** that reads Caddy's access logs and bans addr
 bans are written to a ban file that the caddy-fail2ban matcher reads, so a ban takes effect **without a
 reload**.
 
+Where bans are enforced: **Block Banned IPs on Every Host** on the fail2ban tab (off by default) turns fail2ban
+blocking on for every HTTP host set to **Inherit global**, the default. On a host's Threat Blocking tab,
+**fail2ban Blocking** can instead be **Enabled** or **Disabled** for that host whatever the global setting says.
+Hosts that had fail2ban turned on before this setting existed were set to **Enabled**; the rest inherit.
+
+Manual bans take an IP address or a **CIDR range** (`203.0.113.0/24`, `2001:db8::/48`; host bits are cleared,
+`/0` is refused). caddy-fail2ban only matches exact addresses, so active ranges are written into the Caddyfile
+as a `remote_ip` matcher, and CMDdy reloads Caddy by itself when a range is banned, lifted or expires. If other
+changes are waiting to be applied, or Caddy is stopped, the fail2ban hosts are marked as pending instead.
+
 You set:
 
 - **Failure codes and paths** that count as a failure (for example 401, 403 and `/wp-login.php`);

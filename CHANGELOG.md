@@ -6,6 +6,15 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- fail2ban: **Block Banned IPs on Every Host** on the fail2ban tab turns fail2ban blocking on for every host, and each host's **fail2ban Blocking** can be **Inherit global** (the default), **Enabled** or **Disabled**. Hosts that had fail2ban on are set to Enabled, so nothing changes until the global setting is turned on.
+- fail2ban manual bans accept CIDR ranges (IPv4 and IPv6, e.g. `203.0.113.0/24`); Caddy is reloaded automatically when a banned range is added, lifted or expires.
+
+### Changed
+
+- The host's fail2ban option is now a choice that clearly controls blocking of banned clients, instead of a checkbox worded as if it only detected failures.
+
 ## [2026.12.13.1428] - 2026-12-13
 
 ### Added

@@ -145,7 +145,8 @@ Evaluated for every request **before** any route or target, in this order: fail2
 | `ip_match_not` | bool | false | `false` = **allow only** the listed IPs (an empty resolved list denies everyone); `true` = **block** the listed IPs. Denied clients get 403. |
 | `geoip_mode` | string | `""` | `""`/`inherit` = use the global country filter; `none` = no filter; `whitelist` (alias `allow`); `blacklist` (alias `deny`). |
 | `geoip_countries` | string | `""` | ISO 3166-1 alpha-2 codes, comma separated (uppercased on save), e.g. `"US,CA,GB"`. |
-| `fail2ban_enabled` | bool | false | Drop clients in the ban file. Forced false for `l4`. |
+| `fail2ban_mode` | string | `""` | fail2ban blocking (drop banned clients): `""` = inherit the global **Block Banned IPs on Every Host** setting (`fail2ban_all_hosts`, off by default); `on`; `off`. Forced `""` for `l4` (never blocks). |
+| `fail2ban_enabled` | bool | — | Read-only on export: whether fail2ban blocking is in effect (`fail2ban_mode` resolved against the global setting). On import, only used when `fail2ban_mode` is missing (older files): `true` becomes `on`, `false` inherits. |
 | `fail2ban_file` | string | `""` | `""` = global default ban file. |
 | `crowdsec_enabled` | bool | false | CrowdSec bouncer (needs CrowdSec configured globally). Works for L4 too. |
 | `threat` | HostThreat | `{}` | `{ "override_policy": bool, "policy": BanPolicy, "ignore_ips": "IPs/CIDRs per line", "crowdsec_ignore_ips": "IPs/CIDRs per line" }`. Whitelists must be valid IPs/CIDRs. |
@@ -214,7 +215,7 @@ HTTP Active also sends `health_header Host <first domain of the host>` (wildcard
 | `l4_regex_count` | int | 0 | For `regexp`: bytes to read (0 = default). |
 | `l4_proxy_protocol` | string | `""` | `""`, `v1`, `v2`: send a PROXY protocol header to the upstream. |
 
-For `l4` hosts these are forced: `forward_auth_id = null`, `basic_auth_group_id = null`, `force_https = false`, `hsts_enabled = false`, `fail2ban_enabled = false`. GeoIP, access lists, rate limits, WAF and maintenance don't apply to L4; `ip_match_*`, `lan_only` and `crowdsec_enabled` do (as matcher conditions).
+For `l4` hosts these are forced: `forward_auth_id = null`, `basic_auth_group_id = null`, `force_https = false`, `hsts_enabled = false`, `fail2ban_mode = ""` (fail2ban never applies). GeoIP, access lists, rate limits, WAF and maintenance don't apply to L4; `ip_match_*`, `lan_only` and `crowdsec_enabled` do (as matcher conditions).
 
 ## 5. Listeners, upstreams, load balancing, and the derived fields
 
@@ -350,6 +351,8 @@ lan_only, ip_match_type, ip_match_not, ip_match_values,
 geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled,
 threat, access_list_id, rate_limit
 ```
+
+A route's `fail2ban_enabled` is its own on/off choice (routes have no `fail2ban_mode`).
 
 Rules: `forward_auth_id` clears `security_policy_id` and `basic_auth_group_id`. `path_matcher` must be a path, not `@named`. `ip_match_type` must be `""`, `remote_ip` or `remote_ip_list`.
 
@@ -563,7 +566,7 @@ Line positions depend on the generated output, so hand-written bundles should le
     "ip_match_not": false,
     "geoip_mode": "whitelist",
     "geoip_countries": "US,CA",
-    "fail2ban_enabled": true,
+    "fail2ban_mode": "on",
     "fail2ban_file": "",
     "crowdsec_enabled": false,
     "threat": {
