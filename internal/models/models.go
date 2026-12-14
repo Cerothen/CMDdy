@@ -330,23 +330,28 @@ func (h *Host) ResolveFail2Ban(allHosts bool) {
 	}
 }
 
-// UnmarshalJSON accepts host JSON written before fail2ban_mode existed: without it, a
-// true fail2ban_enabled becomes "on" and anything else inherits the global setting.
+// UnmarshalJSON accepts host JSON written before fail2ban_mode existed. Without
+// fail2ban_mode, fail2ban_enabled true becomes "on" and false lifts an "on" (the host
+// inherits again); with neither, a host decoded onto a stored one keeps its mode.
 func (h *Host) UnmarshalJSON(b []byte) error {
 	type plain Host
 	aux := struct {
 		*plain
-		Mode *string `json:"fail2ban_mode"`
+		Mode    *string `json:"fail2ban_mode"`
+		Enabled *bool   `json:"fail2ban_enabled"`
 	}{plain: (*plain)(h)}
 	if err := json.Unmarshal(b, &aux); err != nil {
 		return err
 	}
+	if aux.Enabled != nil {
+		h.Fail2BanEnabled = *aux.Enabled
+	}
 	switch {
 	case aux.Mode != nil:
 		h.Fail2BanMode = *aux.Mode
-	case h.Fail2BanEnabled:
+	case aux.Enabled != nil && *aux.Enabled:
 		h.Fail2BanMode = "on"
-	default:
+	case aux.Enabled != nil && h.Fail2BanMode == "on":
 		h.Fail2BanMode = ""
 	}
 	return nil

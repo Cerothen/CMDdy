@@ -41,6 +41,22 @@ func TestHostJSONFail2BanMode(t *testing.T) {
 			t.Errorf("%s: mode %q, want %q", c.in, h.Fail2BanMode, c.want)
 		}
 	}
+	// Decoded onto a stored host (partial updates): omitted fields keep the mode.
+	for _, c := range []struct{ stored, in, want string }{
+		{"off", `{"name": "x"}`, "off"},
+		{"on", `{"name": "x"}`, "on"},
+		{"on", `{"fail2ban_enabled": false}`, ""},
+		{"off", `{"fail2ban_enabled": false}`, "off"},
+		{"", `{"fail2ban_enabled": true}`, "on"},
+	} {
+		h := Host{Fail2BanMode: c.stored}
+		if err := json.Unmarshal([]byte(c.in), &h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Fail2BanMode != c.want {
+			t.Errorf("stored %q + %s: mode %q, want %q", c.stored, c.in, h.Fail2BanMode, c.want)
+		}
+	}
 	var h Host
 	if err := json.Unmarshal([]byte(`{"name": "App", "hostnames": "a.example.com", "fail2ban_file": "x"}`), &h); err != nil ||
 		h.Name != "App" || h.Hostnames != "a.example.com" || h.Fail2BanFile != "x" {
