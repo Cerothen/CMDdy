@@ -1,6 +1,11 @@
 package models
 
-import "time"
+import (
+	"fmt"
+	"net/netip"
+	"strings"
+	"time"
+)
 
 // BanPolicy is the fail2ban-style policy of CMDdy's built-in ban engine.
 type BanPolicy struct {
@@ -115,6 +120,9 @@ type HostThreat struct {
 	Policy            BanPolicy `json:"policy"`
 	IgnoreIPs         string    `json:"ignore_ips"`          // extra fail2ban whitelist for this host
 	CrowdSecIgnoreIPs string    `json:"crowdsec_ignore_ips"` // extra CrowdSec whitelist for this host
+	// ExcludeGlobalBans leaves out the bans that apply to every host (host_id 0), so only
+	// this host's own bans are dropped. Only honoured with fail2ban set to "on".
+	ExcludeGlobalBans bool `json:"exclude_global_bans"`
 }
 
 // Ban is an IP blocked by the built-in ban engine (or by hand).
@@ -130,6 +138,51 @@ type Ban struct {
 	ExpiresAt  *time.Time `json:"expires_at"` // nil = permanent
 	UnbannedAt *time.Time `json:"unbanned_at,omitempty"`
 	UnbannedBy string     `json:"unbanned_by,omitempty"`
+}
+
+// IsRange reports whether the ban covers a CIDR range rather than one address.
+func (b Ban) IsRange() bool { return strings.Contains(b.IP, "/") }
+
+// Covers reports whether ip is the banned address or lies inside the banned range.
+func (b Ban) Covers(ip string) bool {
+	if !b.IsRange() {
+		return b.IP == ip
+	}
+	p, err := netip.ParsePrefix(b.IP)
+	a, aerr := netip.ParseAddr(ip)
+	return err == nil && aerr == nil && p.Contains(a.Unmap())
+}
+
+// NormalizeBanTarget parses an IP address or a CIDR range (203.0.113.0/24, 2001:db8::/48)
+// to ban. A range is stored with its host bits cleared; a single-address range (/32,
+// /128) becomes a plain address. Ranges of everything (/0) are refused.
+func NormalizeBanTarget(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if !strings.Contains(s, "/") {
+		a, err := netip.ParseAddr(s)
+		if err != nil || a.Zone() != "" {
+			return "", fmt.Errorf("%q is not an IP address or CIDR range", s)
+		}
+		return a.Unmap().String(), nil
+	}
+	p, err := netip.ParsePrefix(s)
+	if err != nil {
+		return "", fmt.Errorf("%q is not an IP address or CIDR range", s)
+	}
+	if p.Addr().Is4In6() {
+		if p.Bits() < 96 {
+			return "", fmt.Errorf("%q is not an IP address or CIDR range", s)
+		}
+		p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+	}
+	if p.Bits() == 0 {
+		return "", fmt.Errorf("%q would ban every address", s)
+	}
+	p = p.Masked()
+	if p.Bits() == p.Addr().BitLen() {
+		return p.Addr().String(), nil
+	}
+	return p.String(), nil
 }
 
 // Active reports whether the ban is in force at t.

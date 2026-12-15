@@ -487,7 +487,7 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	// Only settings that change the generated Caddyfile mark hosts as pending.
 	caddyfileChanged := gs.GlobalForceHTTPS != prev.GlobalForceHTTPS || gs.UnknownHostAction != prev.UnknownHostAction ||
 		gs.UnknownHostRedirectURL != prev.UnknownHostRedirectURL || gs.UnknownHostHTML != prev.UnknownHostHTML ||
-		gs.GeoIPDBPath != prev.GeoIPDBPath || gs.GeoIPMode != prev.GeoIPMode || gs.GeoIPCountries != prev.GeoIPCountries || gs.Fail2BanFile != prev.Fail2BanFile ||
+		gs.GeoIPDBPath != prev.GeoIPDBPath || gs.GeoIPMode != prev.GeoIPMode || gs.GeoIPCountries != prev.GeoIPCountries || gs.Fail2BanFile != prev.Fail2BanFile || gs.Fail2BanAllHosts != prev.Fail2BanAllHosts || gs.CrowdSecAllHosts != prev.CrowdSecAllHosts ||
 		gs.CrowdSecAPIURL != prev.CrowdSecAPIURL || gs.CrowdSecAPIKey != prev.CrowdSecAPIKey ||
 		gs.CrowdSecTickerInterval != prev.CrowdSecTickerInterval || gs.StorageDir != prev.StorageDir ||
 		gs.HTTPPort != prev.HTTPPort || gs.HTTPSPort != prev.HTTPSPort || gs.TrustedProxies != prev.TrustedProxies

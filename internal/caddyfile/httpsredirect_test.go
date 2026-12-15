@@ -37,9 +37,9 @@ func redirectScenario(t *testing.T) (*Generator, string) {
 			t.Fatal(err)
 		}
 	}
-	mk(models.Host{Name: "Forced", Hostnames: "forced.example.com", Port80: true, ForceHTTPS: true, Fail2BanEnabled: true,
-		CrowdSecEnabled: true, GeoIPMode: "blacklist", GeoIPCountries: "CN"})
-	mk(models.Host{Name: "Auto", Hostnames: "auto.example.com", Fail2BanEnabled: true})
+	mk(models.Host{Name: "Forced", Hostnames: "forced.example.com", Port80: true, ForceHTTPS: true, Fail2BanMode: "on",
+		CrowdSecMode: "on", GeoIPMode: "blacklist", GeoIPCountries: "CN"})
+	mk(models.Host{Name: "Auto", Hostnames: "auto.example.com", Fail2BanMode: "on"})
 	mk(models.Host{Name: "Plain", Hostnames: "plain.example.com"})
 	return New(db, tmp, "http://localhost:2019"), tmp
 }
@@ -56,9 +56,9 @@ func TestHTTPSRedirectRunsAbortChecks(t *testing.T) {
 	forced := siteBlock(t, out, "http://forced.example.com {")
 	for _, w := range []string{
 		"\troute {\n",
+		"import cmddy_fail2ban",
 		"fail2ban " + quoteIfNeeded(filepath.Join(tmp, "fail2ban", "host-1.ips")),
-		"abort @cmddy_fail2ban\n",
-		"\t\tcrowdsec\n",
+		"\t\timport cmddy_crowdsec",
 		"\t\tredir https://{host}{uri} permanent\n\t}\n",
 		"\thandle_errors {\n",
 		"abort @cmddy_crowdsec_abort\n",
@@ -76,7 +76,7 @@ func TestHTTPSRedirectRunsAbortChecks(t *testing.T) {
 		t.Errorf("403 check missing on the HTTPS site")
 	}
 	auto := siteBlock(t, out, "http://auto.example.com {")
-	if !strings.Contains(auto, "abort @cmddy_fail2ban\n") || !strings.Contains(auto, "\t\tredir https://{host}{uri} permanent\n") {
+	if !strings.Contains(auto, "import cmddy_fail2ban") || !strings.Contains(auto, "\t\tredir https://{host}{uri} permanent\n") {
 		t.Errorf("automatic redirect not written with fail2ban:\n%s", auto)
 	}
 	if strings.Contains(out, "http://plain.example.com") {

@@ -66,9 +66,12 @@ The generator turns the database into a Caddyfile. Its design rules:
   and backend-down page switch, one import line each with the host's page file and bypass addresses as arguments
   (`cmddy_maint_page`, `cmddy_maint_page_bypass`, `cmddy_down_page`, all serving through `cmddy_page_503`), each host's GeoIP country filter (`cmddy_geoip`, with the
   database, allow or deny, and countries as arguments), the web application firewall when the host adds no
-  exclusions or directives of its own (`cmddy_waf`), and a host's access rules when several of its routes
-  inherit them (`cmddy_h<id>_rules`, defined just before the host). An import is spliced in at its own place,
-  so the order of the checks is unchanged.
+  exclusions or directives of its own (`cmddy_waf`), the fail2ban checks (`cmddy_fail2ban` and
+  `cmddy_fail2ban_wl` with the matcher, ban file and whitelist as arguments, `cmddy_fail2ban_ranges` for banned
+  CIDR ranges), the CrowdSec bouncer (`cmddy_crowdsec`, `cmddy_crowdsec_wl`), and a host's access rules when
+  several of its routes inherit them (`cmddy_h<id>_rules`, defined just before the host). An import is spliced in
+  at its own place, so the order of the checks is unchanged. Diffs and the applied configuration use this form; a
+  single host's Caddyfile download and **Export full Caddyfile without snippets** write the snippets out in place.
 - **Your own lines stay inside their block.** Custom Caddyfile lines added on a host's Advanced (Code) tab are
   checked so that they cannot close the block early or break out into the global options.
 - **Missing plugins never break Apply.** If a feature needs a plugin the running Caddy lacks, it is left out

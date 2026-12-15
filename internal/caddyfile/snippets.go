@@ -3,6 +3,7 @@ package caddyfile
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/Cerothen/CMDdy/internal/models"
@@ -20,6 +21,11 @@ const (
 	snipErrorPages      = "cmddy_error_pages"       // custom status pages (inside handle_errors)
 	snipErrorPagesCS    = "cmddy_error_pages_cs"    // the same, leaving CrowdSec bans to abort
 	snipWAF             = "cmddy_waf"               // args: engine, paranoia, threshold, host id
+	snipFail2Ban        = "cmddy_fail2ban"          // args: matcher, ban file
+	snipFail2BanWL      = "cmddy_fail2ban_wl"       // args: matcher, ban file, whitelisted addresses
+	snipFail2BanRanges  = "cmddy_fail2ban_ranges"   // args: matcher, banned CIDR ranges
+	snipCrowdSec        = "cmddy_crowdsec"          // no args: the CrowdSec bouncer for every client
+	snipCrowdSecWL      = "cmddy_crowdsec_wl"       // args: matcher, whitelisted addresses
 )
 
 // hostRulesSnippet names the snippet holding a host's access rules when several of its
@@ -115,6 +121,42 @@ func errorPagesDef(pages []models.ErrorPage, csAbort bool) string {
 	return b.String()
 }
 
+// fail2banDefs define the fail2ban checks: drop (or refuse) clients in a ban file, with
+// or without a whitelist, and clients in banned CIDR ranges. The response follows the
+// global fail2ban response, and becomes an error when that code has a custom page.
+func (g *Generator) fail2banDefs() map[string]string {
+	_, ts := g.threatSettings()
+	tail := "\tlog_append {args[0]} <cmddy_block fail2ban\n" +
+		"\t" + denyDirective(models.BlockResponse(ts.Fail2BanResponse, "abort"), "{args[0]}") + "\n}\n"
+	pages := g.activeErrorPages()
+	return map[string]string{
+		snipFail2Ban: useErrorPages("("+snipFail2Ban+") {\n"+
+			"\t# fail2ban: drop clients listed in the ban file\n"+
+			"\t{args[0]} fail2ban {args[1]}\n"+tail, pages),
+		snipFail2BanWL: useErrorPages("("+snipFail2BanWL+") {\n"+
+			"\t# fail2ban: drop clients listed in the ban file (whitelisted addresses are never dropped)\n"+
+			"\t{args[0]} {\n\t\tfail2ban {args[1]}\n\t\tnot remote_ip {args[2:]}\n\t}\n"+tail, pages),
+		snipFail2BanRanges: useErrorPages("("+snipFail2BanRanges+") {\n"+
+			"\t# fail2ban: drop clients in banned CIDR ranges\n"+
+			"\t{args[0]} remote_ip {args[1:]}\n"+tail, pages),
+	}
+}
+
+// crowdSecDefs define the CrowdSec bouncer, for every client or all but the whitelisted ones.
+func crowdSecDefs() map[string]string {
+	return map[string]string{
+		snipCrowdSec: "(" + snipCrowdSec + ") {\n" +
+			"\t# CrowdSec bouncer: block clients with a CrowdSec ban decision\n" +
+			"\tlog_append cmddy_crowdsec on\n\tcrowdsec\n}\n",
+		snipCrowdSecWL: "(" + snipCrowdSecWL + ") {\n" +
+			"\t# CrowdSec bouncer: block clients with a CrowdSec ban decision (whitelisted addresses pass)\n" +
+			"\t{args[0]} not remote_ip {args[1:]}\n\tlog_append {args[0]} cmddy_crowdsec on\n\tcrowdsec {args[0]}\n}\n",
+	}
+}
+
+// threatSnippetOrder is the order the fail2ban and CrowdSec snippets are defined in.
+var threatSnippetOrder = []string{snipFail2Ban, snipFail2BanWL, snipFail2BanRanges, snipCrowdSec, snipCrowdSecWL}
+
 func wafDef() string {
 	return "(" + snipWAF + ") {\n" + wafRoute("\t", "{args[0]}", "{args[1]}", "{args[2]}", "{args[3]}", nil, nil, nil) + "}\n"
 }
@@ -144,7 +186,7 @@ func (g *Generator) hostSnippetDefs(host *models.Host, block string) string {
 	return g.hostRulesDef(host) + "\n"
 }
 
-var sharedImportRe = regexp.MustCompile(`(?m)^\s*import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf))(?:\s|$)`)
+var sharedImportRe = regexp.MustCompile(`(?m)^\s*import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|fail2ban|fail2ban_wl|fail2ban_ranges|crowdsec|crowdsec_wl))(?:\s|$)`)
 
 func importRe(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^\s*import ` + regexp.QuoteMeta(name) + `(?:\s|$)`)
@@ -187,5 +229,127 @@ func (g *Generator) sharedSnippetDefs(body string) string {
 	if used[snipWAF] {
 		b.WriteString(wafDef() + "\n")
 	}
+	var threatDefs map[string]string
+	for _, n := range threatSnippetOrder {
+		if !used[n] {
+			continue
+		}
+		if threatDefs == nil {
+			threatDefs = g.fail2banDefs()
+			for k, v := range crowdSecDefs() {
+				threatDefs[k] = v
+			}
+		}
+		b.WriteString(threatDefs[n] + "\n")
+	}
 	return b.String()
+}
+
+var (
+	expandDefRe    = regexp.MustCompile(`(?ms)^(?:# Basic auth group: [^\n]*\n)?\(((?:cmddy|basicauth)_[A-Za-z0-9_]+)\) \{\n(.*?)^\}\n\n?`)
+	expandImportRe = regexp.MustCompile(`(?m)^([ \t]*)import ((?:cmddy|basicauth)_[A-Za-z0-9_]+)((?:[ \t]+[^\n]*)?)$`)
+	expandArgRe    = regexp.MustCompile(`\{args\[(\d+)(:?)\]\}`)
+)
+
+// ExpandSnippets writes the snippets CMDdy generates (shared checks, a host's access
+// rules, basic auth groups) out in place, the way Caddy's import splices them in, and
+// drops their definitions: the same configuration, readable without jumping around.
+// Snippets from custom code are left as they are.
+func ExpandSnippets(src string) string {
+	defs := map[string]string{}
+	src = expandDefRe.ReplaceAllStringFunc(src, func(m string) string {
+		sm := expandDefRe.FindStringSubmatch(m)
+		defs[sm[1]] = sm[2]
+		return ""
+	})
+	for range 5 { // snippets import other snippets
+		changed := false
+		src = expandImportRe.ReplaceAllStringFunc(src, func(m string) string {
+			sm := expandImportRe.FindStringSubmatch(m)
+			body, ok := defs[sm[2]]
+			if !ok {
+				return m
+			}
+			changed = true
+			body = fillSnippetArgs(body, splitArgs(sm[3]))
+			var out []string
+			for _, l := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+				if l == "" {
+					out = append(out, "")
+					continue
+				}
+				out = append(out, sm[1]+strings.TrimPrefix(l, "\t"))
+			}
+			return strings.Join(out, "\n")
+		})
+		if !changed {
+			break
+		}
+	}
+	return src
+}
+
+// splitArgs splits an import's arguments into tokens, keeping quoted ones whole.
+func splitArgs(s string) []string {
+	var out []string
+	for s = strings.TrimSpace(s); s != ""; s = strings.TrimSpace(s) {
+		end := strings.IndexAny(s, " \t")
+		if s[0] == '"' || s[0] == '`' {
+			end = -1
+			for i := 1; i < len(s); i++ {
+				if s[i] == s[0] && (s[0] == '`' || s[i-1] != '\\') {
+					end = i + 1
+					break
+				}
+			}
+		}
+		if end < 0 {
+			end = len(s)
+		}
+		out = append(out, s[:end])
+		s = s[end:]
+	}
+	return out
+}
+
+// fillSnippetArgs replaces {args[N]} and {args[N:]} with the import's tokens. Inside a
+// quoted string the value goes in without its own quotes.
+func fillSnippetArgs(body string, args []string) string {
+	var b strings.Builder
+	last := 0
+	for _, m := range expandArgRe.FindAllStringSubmatchIndex(body, -1) {
+		b.WriteString(body[last:m[0]])
+		last = m[1]
+		n, _ := strconv.Atoi(body[m[2]:m[3]])
+		var vals []string
+		if body[m[4]:m[5]] == ":" {
+			if n < len(args) {
+				vals = args[n:]
+			}
+		} else if n < len(args) {
+			vals = []string{args[n]}
+		}
+		inQuotes := m[0] > 0 && body[m[0]-1] == '"'
+		for i, v := range vals {
+			if i > 0 {
+				b.WriteString(" ")
+			}
+			if inQuotes {
+				v = unquoteSnippetArg(v)
+			}
+			b.WriteString(v)
+		}
+	}
+	b.WriteString(body[last:])
+	return b.String()
+}
+
+func unquoteSnippetArg(v string) string {
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '`') && v[len(v)-1] == v[0] {
+		if u, err := strconv.Unquote(v); err == nil {
+			return u
+		}
+		return v[1 : len(v)-1]
+	}
+	return v
 }

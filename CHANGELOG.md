@@ -6,6 +6,47 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.14.2232] - 2026-12-14
+
+### Added
+
+- Host Threat Blocking tab: **Include Global Bans** in the fail2ban section (on by default, shows how many global bans there are) lets a host with fail2ban Enabled drop only its own bans; it is always on with Inherit global.
+
+### Changed
+
+- Host Threat Blocking tab: GeoIP comes first, and fail2ban and CrowdSec each have their own section with their own Inherit / Enabled / Disabled choice.
+- The host's **Bans on This Host** table shows only that host's own bans, five per page, with a search box.
+
+## [2026.12.14.1823] - 2026-12-14
+
+### Added
+
+- CrowdSec: **Use CrowdSec on Every Host** on the CrowdSec tab, and each host's **CrowdSec Blocking** can be **Inherit global** (the default), **Enabled** or **Disabled**, like fail2ban. Hosts that had CrowdSec on are set to Enabled.
+- Sites & Routes menu: **Export full Caddyfile without snippets** downloads the configuration with every CMDdy snippet written out in each site block.
+
+### Changed
+
+- The fail2ban and CrowdSec checks are shared, parameterised Caddyfile snippets instead of blocks repeated in every host.
+- A single host's Caddyfile download writes everything out in its own block (no snippets), so it reads on its own. Diffs keep the snippet form.
+
+## [2026.12.14.1520] - 2026-12-14
+
+### Added
+
+- fail2ban: **Block Banned IPs on Every Host** on the fail2ban tab turns fail2ban blocking on for every host, and each host's **fail2ban Blocking** can be **Inherit global** (the default), **Enabled** or **Disabled**. Hosts that had fail2ban on are set to Enabled, so nothing changes until the global setting is turned on.
+- fail2ban manual bans accept CIDR ranges (IPv4 and IPv6, e.g. `203.0.113.0/24`); Caddy is reloaded automatically when a banned range is added, lifted or expires.
+
+### Changed
+
+- The host's fail2ban option is now a choice that clearly controls blocking of banned clients, instead of a checkbox worded as if it only detected failures.
+
+## [2026.12.13.1428] - 2026-12-13
+
+### Added
+
+- Local DNS can sync to UniFi Network (UniFi OS consoles and self-hosted Network Servers, with an API key or a local admin's username and password) and OpenWrt routers, GL.iNet included (Dnsmasq hostnames through LuCI's ubus API).
+- The Local DNS provider form shows only the fields for the chosen sign-in method.
+
 ## [2026.12.13.0543] - 2026-12-13
 
 ### Added

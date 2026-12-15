@@ -1151,13 +1151,18 @@ func (h *Handler) handleExportAll(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	what := "Exported full Caddyfile"
+	// ?snippets=0 writes CMDdy's shared snippets out in every site block instead.
+	if r.URL.Query().Get("snippets") == "0" {
+		content = caddyfile.ExpandSnippets(content)
+		what += " without snippets"
+	}
 	// Only an admin downloads the credentials (DNS tokens, API keys, hashes).
 	if !h.isAdminReq(r) {
 		content = caddyfile.Redact(content)
-		h.auditLog(r, "caddyfile_export", "Exported full Caddyfile (credentials redacted)")
-	} else {
-		h.auditLog(r, "caddyfile_export", "Exported full Caddyfile")
+		what += " (credentials redacted)"
 	}
+	h.auditLog(r, "caddyfile_export", what)
 	sendDownload(w, "Caddyfile", "text/plain; charset=utf-8", []byte(content))
 }
 
@@ -1363,6 +1368,12 @@ func normalizeHost(host *models.Host) error {
 	if host.TLSProtocols != "default" && !slices.Contains(models.TLSProtocolOptions, host.TLSProtocols) {
 		return fmt.Errorf("invalid TLS versions %q", host.TLSProtocols)
 	}
+	if !slices.Contains([]string{"", "on", "off"}, host.CrowdSecMode) {
+		return fmt.Errorf("invalid CrowdSec setting %q (inherit, on or off)", host.CrowdSecMode)
+	}
+	if !slices.Contains([]string{"", "on", "off"}, host.Fail2BanMode) {
+		return fmt.Errorf("invalid fail2ban setting %q (inherit, on or off)", host.Fail2BanMode)
+	}
 	if !slices.Contains([]string{"", "on", "off"}, host.TLSOnDemand) {
 		return fmt.Errorf("invalid on-demand TLS setting %q (inherit, on or off)", host.TLSOnDemand)
 	}
@@ -1378,7 +1389,7 @@ func normalizeHost(host *models.Host) error {
 		host.BasicAuthGroupID = nil
 		host.ForceHTTPS = false
 		host.HSTSEnabled = false
-		host.Fail2BanEnabled = false // fail2ban is an HTTP matcher only
+		host.Fail2BanMode = "" // fail2ban is an HTTP matcher only
 	}
 	if host.ForwardAuthID != nil && *host.ForwardAuthID <= 0 {
 		host.ForwardAuthID = nil
@@ -1772,6 +1783,8 @@ func (h *Handler) handleHostExport(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// A single host's file is meant to be read: everything sits in its own block.
+	preview = caddyfile.ExpandSnippets(preview)
 	if !h.isAdminReq(r) {
 		preview = caddyfile.Redact(preview)
 	}

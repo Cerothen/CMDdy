@@ -53,7 +53,7 @@ official download page, or a Docker image), as long as that Caddy has the plugin
 | [Importing a Caddyfile or Nginx Proxy Manager](importing.md) | What the importers convert and what they leave for you |
 | [Application settings](settings.md) | Caddy process, ports, HTTPS, the SSH tunnel, the web interface, SSO and backups |
 | [Dynamic DNS](ddns.md) | Keep DNS records pointing at your public IP, found by web lookups or through the SSH tunnel |
-| [Local DNS](local-dns.md) | Keep host overrides on AdGuard Home, Pi-hole, OPNsense and Technitium pointing at CMDdy |
+| [Local DNS](local-dns.md) | Keep host overrides on AdGuard Home, Pi-hole, OPNsense, Technitium, UniFi and OpenWrt pointing at CMDdy |
 | [Configuration](configuration.md) | Command-line options, `config.yaml`, the data folder and network ports |
 | [Users and permissions](users-permissions.md) | Roles, groups, two-factor sign-in, passkeys, single sign-on and API tokens |
 | [Using the Caddyfile without CMDdy](standalone-caddyfile.md) | Exporting the Caddyfile and running it on any Caddy |

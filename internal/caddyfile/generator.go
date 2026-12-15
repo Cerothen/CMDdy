@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -2010,20 +2011,43 @@ func (g *Generator) writeFail2Ban(buf *strings.Builder, host *models.Host, inden
 		if i > 0 {
 			name = fmt.Sprintf("@cmddy_fail2ban_%d", i+1)
 		}
-		if i == 0 {
-			buf.WriteString(indent + "# fail2ban: drop clients listed in the ban file (whitelisted addresses are never dropped)\n")
-		}
 		if len(wl) == 0 {
-			buf.WriteString(indent + name + " fail2ban " + quoteIfNeeded(f) + "\n")
+			buf.WriteString(indent + "import " + snipFail2Ban + " " + name + " " + quoteIfNeeded(f) + "\n")
 		} else {
-			buf.WriteString(indent + name + " {\n")
-			buf.WriteString(indent + "\tfail2ban " + quoteIfNeeded(f) + "\n")
-			buf.WriteString(indent + "\tnot remote_ip " + strings.Join(wl, " ") + "\n")
-			buf.WriteString(indent + "}\n")
+			buf.WriteString(indent + "import " + snipFail2BanWL + " " + name + " " + quoteIfNeeded(f) + " " + strings.Join(wl, " ") + "\n")
 		}
-		buf.WriteString(indent + "log_append " + name + " <cmddy_block fail2ban\n")
-		buf.WriteString(indent + denyDirective(models.BlockResponse(ts.Fail2BanResponse, "abort"), name) + "\n")
 	}
+	if ts.EngineEnabled {
+		g.writeFail2BanRanges(buf, host, indent, wl, ts)
+	}
+}
+
+// writeFail2BanRanges drops clients inside banned CIDR ranges. caddy-fail2ban only
+// matches exact addresses, so ranges are a remote_ip matcher (the ban engine reloads
+// Caddy when the active ranges change).
+func (g *Generator) writeFail2BanRanges(buf *strings.Builder, host *models.Host, indent string, wl []string, ts models.ThreatSettings) {
+	var ranges []string
+	for _, r := range g.db.ActiveBanRanges(host.ID, host.ID == 0 || host.GlobalBans()) {
+		if p, err := netip.ParsePrefix(r); err == nil {
+			ranges = append(ranges, p.String())
+		}
+	}
+	if len(ranges) == 0 {
+		return
+	}
+	const name = "@cmddy_fail2ban_ranges"
+	if len(wl) == 0 {
+		buf.WriteString(indent + "import " + snipFail2BanRanges + " " + name + " " + strings.Join(ranges, " ") + "\n")
+		return
+	}
+	// Two address lists can't both be snippet arguments: written in place.
+	buf.WriteString(indent + "# fail2ban: drop clients in banned CIDR ranges (whitelisted addresses are never dropped)\n")
+	buf.WriteString(indent + name + " {\n")
+	buf.WriteString(indent + "\tremote_ip " + strings.Join(ranges, " ") + "\n")
+	buf.WriteString(indent + "\tnot remote_ip " + strings.Join(wl, " ") + "\n")
+	buf.WriteString(indent + "}\n")
+	buf.WriteString(indent + "log_append " + name + " <cmddy_block fail2ban\n")
+	buf.WriteString(indent + denyDirective(models.BlockResponse(ts.Fail2BanResponse, "abort"), name) + "\n")
 }
 
 // writeCrowdSec emits the CrowdSec bouncer for the host.
@@ -2041,14 +2065,10 @@ func (g *Generator) writeCrowdSec(buf *strings.Builder, host *models.Host, inden
 		buf.WriteString(indent + "# WARNING: CrowdSec enabled but no API key in Threat Blocking > CrowdSec; skipped\n")
 		return
 	}
-	buf.WriteString(indent + "# CrowdSec bouncer: block clients with a CrowdSec ban decision\n")
 	if wl := whitelistTokens(false, ts.CrowdSecIgnoreIPs, host.Threat.CrowdSecIgnoreIPs); len(wl) > 0 {
-		buf.WriteString(indent + "@cmddy_crowdsec not remote_ip " + strings.Join(wl, " ") + "\n")
-		buf.WriteString(indent + "log_append @cmddy_crowdsec cmddy_crowdsec on\n")
-		buf.WriteString(indent + "crowdsec @cmddy_crowdsec\n")
+		buf.WriteString(indent + "import " + snipCrowdSecWL + " @cmddy_crowdsec " + strings.Join(wl, " ") + "\n")
 	} else {
-		buf.WriteString(indent + "log_append cmddy_crowdsec on\n")
-		buf.WriteString(indent + "crowdsec\n")
+		buf.WriteString(indent + "import " + snipCrowdSec + "\n")
 	}
 }
 

@@ -37,7 +37,7 @@ workflow exercises it on every change; "limited tests" means some unit tests but
 | ![Template library](screenshots/templates.png) | ![API tokens](screenshots/api-tokens.png) |
 | **Templates:** reusable hosts and routes | **API tokens** and the built-in API reference |
 | ![Built-in help](screenshots/help.png) | ![Local DNS](screenshots/local-dns.png) |
-| **Help:** the full documentation, built in and searchable | **Local DNS:** host overrides on Pi-hole, AdGuard Home, OPNsense, Technitium |
+| **Help:** the full documentation, built in and searchable | **Local DNS:** host overrides on Pi-hole, AdGuard Home, OPNsense, Technitium, UniFi, OpenWrt |
 | ![Dynamic DNS](screenshots/dynamic-dns.png) | ![Error Pages](screenshots/error-pages.png) |
 | **Dynamic DNS:** public IP lookups and DDNS updaters | **Error Pages:** custom 401/403/404/429 and unknown-host pages |
 

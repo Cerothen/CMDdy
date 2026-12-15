@@ -179,3 +179,37 @@ func (h *Handler) checkListFiles(seen map[string]time.Time) {
 	_, _ = h.takeSnapshot(applied, "system", "Applied automatically after an IP list file changed", true)
 	_ = h.audit.LogSystem("auto_apply", "Caddy reloaded automatically because IP list file "+changed+" changed")
 }
+
+// applyBanRanges reloads Caddy when the active banned CIDR ranges change: unlike single
+// addresses (ban files), ranges are part of the Caddyfile. With other unapplied changes
+// waiting, or Caddy stopped, the fail2ban hosts are only marked as pending.
+func (h *Handler) applyBanRanges() {
+	h.autoMu.Lock()
+	defer h.autoMu.Unlock()
+	if !h.supervisor.Status().Running || h.hasUnapplied() {
+		h.db.MarkFail2BanHostsPending()
+		_ = h.audit.LogSystem("auto_apply_skipped", "The banned IP ranges changed, but other changes are unapplied or Caddy is stopped; apply to update them")
+		return
+	}
+	if _, err := h.applyConfig(false); err != nil {
+		log.Printf("auto-apply for banned IP ranges: %v", err)
+		h.db.MarkFail2BanHostsPending()
+		_ = h.audit.LogSystem("auto_apply_failed", err.Error())
+		return
+	}
+	_ = h.audit.LogSystem("auto_apply", "Caddy reloaded automatically to update the banned IP ranges")
+}
+
+// hasUnapplied reports whether any host or global setting has unapplied changes.
+func (h *Handler) hasUnapplied() bool {
+	if gs, err := h.db.GetGlobalSettings(); err == nil && gs.PendingReload {
+		return true
+	}
+	hosts, _ := h.db.ListHosts()
+	for _, ho := range hosts {
+		if ho.Pending {
+			return true
+		}
+	}
+	return false
+}

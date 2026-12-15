@@ -1,5 +1,5 @@
 // Package localdns keeps host overrides on LAN DNS servers (AdGuard Home, Pi-hole,
-// OPNsense Unbound and Dnsmasq, Technitium) pointing CMDdy's hostnames at its LAN IP.
+// OPNsense Unbound and Dnsmasq, Technitium, UniFi Network, OpenWrt) pointing CMDdy's hostnames at its LAN IP.
 // It only ever changes or removes records it created (the ledger in the database).
 package localdns
 
@@ -59,6 +59,15 @@ type Field struct {
 	Info        string      `json:"info,omitempty"`
 	Default     string      `json:"default,omitempty"`
 	Options     [][2]string `json:"options,omitempty"`
+	// When ("key=value") shows the field, and makes Required count, only while another
+	// field has that value.
+	When string `json:"when,omitempty"`
+}
+
+// shown reports whether f applies under the cleaned settings cfg.
+func (f Field) shown(cfg map[string]string) bool {
+	k, v, ok := strings.Cut(f.When, "=")
+	return !ok || cfg[k] == v
 }
 
 // Provider is a kind of DNS server.
@@ -115,13 +124,15 @@ func Validate(s *models.LocalDNSServer) error {
 		if v == "" {
 			v = f.Default
 		}
-		if f.Required && strings.TrimSpace(v) == "" {
-			return fmt.Errorf("%s: %s is required", s.Name, f.Label)
-		}
 		if f.Type == "select" && v != "" && !hasOption(f, v) {
 			return fmt.Errorf("%s: %s has an unknown value", s.Name, f.Label)
 		}
 		clean[f.Key] = v
+	}
+	for _, f := range p.Fields {
+		if f.Required && f.shown(clean) && strings.TrimSpace(clean[f.Key]) == "" {
+			return fmt.Errorf("%s: %s is required", s.Name, f.Label)
+		}
 	}
 	s.Config = clean
 	if s.IPv4 = strings.TrimSpace(s.IPv4); s.IPv4 != "" && RecordType(s.IPv4) != "A" {

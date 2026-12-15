@@ -145,10 +145,12 @@ Evaluated for every request **before** any route or target, in this order: fail2
 | `ip_match_not` | bool | false | `false` = **allow only** the listed IPs (an empty resolved list denies everyone); `true` = **block** the listed IPs. Denied clients get 403. |
 | `geoip_mode` | string | `""` | `""`/`inherit` = use the global country filter; `none` = no filter; `whitelist` (alias `allow`); `blacklist` (alias `deny`). |
 | `geoip_countries` | string | `""` | ISO 3166-1 alpha-2 codes, comma separated (uppercased on save), e.g. `"US,CA,GB"`. |
-| `fail2ban_enabled` | bool | false | Drop clients in the ban file. Forced false for `l4`. |
+| `fail2ban_mode` | string | `""` | fail2ban blocking (drop banned clients): `""` = inherit the global **Block Banned IPs on Every Host** setting (`fail2ban_all_hosts`, off by default); `on`; `off`. Forced `""` for `l4` (never blocks). |
+| `fail2ban_enabled` | bool | — | Read-only on export: whether fail2ban blocking is in effect (`fail2ban_mode` resolved against the global setting). On import, only used when `fail2ban_mode` is missing (older files): `true` becomes `on`, `false` inherits. |
 | `fail2ban_file` | string | `""` | `""` = global default ban file. |
-| `crowdsec_enabled` | bool | false | CrowdSec bouncer (needs CrowdSec configured globally). Works for L4 too. |
-| `threat` | HostThreat | `{}` | `{ "override_policy": bool, "policy": BanPolicy, "ignore_ips": "IPs/CIDRs per line", "crowdsec_ignore_ips": "IPs/CIDRs per line" }`. Whitelists must be valid IPs/CIDRs. |
+| `crowdsec_mode` | string | `""` | CrowdSec bouncer (needs CrowdSec configured globally): `""` = inherit the global **Use CrowdSec on Every Host** setting (`crowdsec_all_hosts`, off by default); `on`; `off`. Works for L4 too. |
+| `crowdsec_enabled` | bool | — | Read-only on export: whether the bouncer is in effect (`crowdsec_mode` resolved against the global setting). On import, only used when `crowdsec_mode` is missing (older files): `true` becomes `on`, `false` inherits. |
+| `threat` | HostThreat | `{}` | `{ "override_policy": bool, "policy": BanPolicy, "ignore_ips": "IPs/CIDRs per line", "crowdsec_ignore_ips": "IPs/CIDRs per line", "exclude_global_bans": bool }`. Whitelists must be valid IPs/CIDRs. `exclude_global_bans` (default false) drops only this host's own bans, not those that apply to every host; it is ignored unless `fail2ban_mode` is `on`. |
 | `threat.policy` | BanPolicy | — | Only validated when `override_policy` is true: `{ "max_retry": 1..1000, "find_time": 10..604800 (s), "ban_time": 0..31536000 (s, 0 = permanent), "status_codes": "401\n403\n4xx", "paths": "/wp-login.php\n/admin*" }`. At least one status code or path is required. |
 | `access_list_id` | int or null | null | Reference to an IP access list in `access_lists` (§10.3). `0`/negative = none. |
 | `rate_limit` | HostRateLimit | `{}` | `{ "mode": "", "zones": [] }`. `mode`: `""` = global default, `off`, `global` (global zones even if not applied to all), `custom` (only `zones`), `both`. Unknown mode → `""`. See zone format below. |
@@ -214,7 +216,7 @@ HTTP Active also sends `health_header Host <first domain of the host>` (wildcard
 | `l4_regex_count` | int | 0 | For `regexp`: bytes to read (0 = default). |
 | `l4_proxy_protocol` | string | `""` | `""`, `v1`, `v2`: send a PROXY protocol header to the upstream. |
 
-For `l4` hosts these are forced: `forward_auth_id = null`, `basic_auth_group_id = null`, `force_https = false`, `hsts_enabled = false`, `fail2ban_enabled = false`. GeoIP, access lists, rate limits, WAF and maintenance don't apply to L4; `ip_match_*`, `lan_only` and `crowdsec_enabled` do (as matcher conditions).
+For `l4` hosts these are forced: `forward_auth_id = null`, `basic_auth_group_id = null`, `force_https = false`, `hsts_enabled = false`, `fail2ban_mode = ""` (fail2ban never applies). GeoIP, access lists, rate limits, WAF and maintenance don't apply to L4; `ip_match_*`, `lan_only` and CrowdSec (`crowdsec_mode`) do (as matcher conditions).
 
 ## 5. Listeners, upstreams, load balancing, and the derived fields
 
@@ -351,6 +353,8 @@ geoip_mode, geoip_countries, fail2ban_enabled, fail2ban_file, crowdsec_enabled,
 threat, access_list_id, rate_limit
 ```
 
+A route's `fail2ban_enabled` and `crowdsec_enabled` are its own on/off choices (routes have no `fail2ban_mode` or `crowdsec_mode`).
+
 Rules: `forward_auth_id` clears `security_policy_id` and `basic_auth_group_id`. `path_matcher` must be a path, not `@named`. `ip_match_type` must be `""`, `remote_ip` or `remote_ip_list`.
 
 Typical uses:
@@ -447,7 +451,7 @@ Line positions depend on the generated output, so hand-written bundles should le
 * `type: "l4"`, `hostnames` usually empty, `tls_mode` irrelevant.
 * Listen ports: `listeners` + `custom_ports` as `"tcp:<port>"`, `"udp:<port>"` or `"tcp+udp:<port>"`, with `port_80`/`port_443` false (§5.1).
 * Several L4 hosts can listen on the same port; their routes are combined in host order. A TCP port also used by HTTP hosts (e.g. 443) becomes a `layer4` listener wrapper in front of the HTTP server: connections that no L4 route matches continue to the HTTP sites, so give such hosts a matcher (e.g. `tls` + SNI), never `any`.
-* Matching: the host's **routes** (type `l4`, in order) come first, then the host's own default (`l4_matcher` + `dest_host`). Each is a caddy-l4 `route` with a matcher set: the matcher (`tls`/`quic` with `sni`/`alpn`, `http` with host, `regexp`, `custom` lines from `custom_config`, or a protocol name), AND the host's IP conditions (`ip_match_*`, `lan_only`, `crowdsec_enabled`).
+* Matching: the host's **routes** (type `l4`, in order) come first, then the host's own default (`l4_matcher` + `dest_host`). Each is a caddy-l4 `route` with a matcher set: the matcher (`tls`/`quic` with `sni`/`alpn`, `http` with host, `regexp`, `custom` lines from `custom_config`, or a protocol name), AND the host's IP conditions (`ip_match_*`, `lan_only`, CrowdSec when in effect).
 * A route or host with empty `dest_host` writes nothing.
 * `l4_proxy_protocol` `v1`/`v2` sends the PROXY header upstream.
 
@@ -563,9 +567,9 @@ Line positions depend on the generated output, so hand-written bundles should le
     "ip_match_not": false,
     "geoip_mode": "whitelist",
     "geoip_countries": "US,CA",
-    "fail2ban_enabled": true,
+    "fail2ban_mode": "on",
     "fail2ban_file": "",
-    "crowdsec_enabled": false,
+    "crowdsec_mode": "",
     "threat": {
       "override_policy": true,
       "policy": { "max_retry": 5, "find_time": 600, "ban_time": 3600, "status_codes": "401\n403", "paths": "/wp-login.php" },
@@ -804,7 +808,7 @@ Notes on this example:
       "dest_host": "10.0.0.40",
       "dest_port": "443",
       "ip_match_type": "",
-      "crowdsec_enabled": false
+      "crowdsec_mode": ""
     },
     "routes": [
       {

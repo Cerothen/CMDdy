@@ -8,7 +8,7 @@ test('local DNS: settings, server table and provider dialog', async ({ page }) =
   await signIn(page);
   const got = await api(page, 'GET', '/api/localdns');
   expect(got.status).toBe(200);
-  expect(got.data.providers.map((p) => p.key)).toEqual(expect.arrayContaining(['adguard', 'pihole', 'opnsense_unbound', 'opnsense_dnsmasq', 'technitium']));
+  expect(got.data.providers.map((p) => p.key)).toEqual(expect.arrayContaining(['adguard', 'pihole', 'opnsense_unbound', 'opnsense_dnsmasq', 'technitium', 'unifi', 'openwrt']));
   expect(got.data.settings.host_mode).toBeUndefined(); // host selection is per server
 
   // Manual mode needs an address.
@@ -49,6 +49,15 @@ test('local DNS: settings, server table and provider dialog', async ({ page }) =
   await dlg.locator('#lds-provider').selectOption('technitium');
   await expect(dlg.locator('#ncf-token')).toBeVisible();
   await expect(dlg.locator('#ncf-key')).toHaveCount(0);
+  // UniFi shows only the fields of the chosen sign-in.
+  await dlg.locator('#lds-provider').selectOption('unifi');
+  await expect(dlg.locator('#ncf-api_key')).toBeVisible();
+  await expect(dlg.locator('#ncf-username')).toBeHidden();
+  await dlg.locator('#ncf-auth').selectOption('password');
+  await expect(dlg.locator('#ncf-username')).toBeVisible();
+  await expect(dlg.locator('#ncf-api_key')).toBeHidden();
+  await expect(dlg.locator('#ncf-api_key')).not.toHaveAttribute('required', '');
+  await dlg.locator('#lds-provider').selectOption('technitium');
   // Hosts and Schedule are tabs of the server; hosts are picked from a searchable list, not a wall of checkboxes.
   await expect(dlg.locator('#lds-tabs .tab-btn')).toHaveText(['Connection', 'Hosts', 'Schedule', 'Notes']);
   await dlg.locator('#lds-tabs .tab-btn[data-tab="hosts"]').click();

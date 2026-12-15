@@ -60,12 +60,12 @@ func buildSecurityScenarioWith(t *testing.T, edit func(*models.ThreatSettings)) 
 		return id
 	}
 	mk(models.Host{Name: "Guarded", Hostnames: "a.example.com\nb.example.com", Type: "reverse_proxy", Port443: true,
-		DestHost: "127.0.0.1", DestPort: "3000", SecurityTag: "prod\nmedia", Fail2BanEnabled: true, CrowdSecEnabled: true,
+		DestHost: "127.0.0.1", DestPort: "3000", SecurityTag: "prod\nmedia", Fail2BanMode: "on", CrowdSecMode: "on",
 		IPMatchType: "remote_ip", IPMatchValues: "10.0.0.0/8\n192.168.0.0/16", IPMatchNot: true})
 	mk(models.Host{Name: "Own banfile", Hostnames: "c.example.com", Type: "custom", Port443: true, CustomConfig: "respond ok",
-		Fail2BanEnabled: true, Fail2BanFile: "bans/custom-ips"})
+		Fail2BanMode: "on", Fail2BanFile: "bans/custom-ips"})
 	mk(models.Host{Name: "L4 guarded", Type: "l4", L4Protocol: "tcp", CustomPorts: "2222", L4Matcher: "ssh",
-		DestHost: "10.0.0.2", DestPort: "22", CrowdSecEnabled: true})
+		DestHost: "10.0.0.2", DestPort: "22", CrowdSecMode: "on"})
 	if err := os.MkdirAll(filepath.Join(tmp, "bans"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +78,7 @@ func TestSecurityScenarioContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	out = ExpandSnippets(out) // keeps quoted arguments (Windows paths) as written
 	want := []string{
 		"\tcrowdsec {\n\t\tapi_url http://127.0.0.1:8080\n\t\tapi_key test-key\n\t\tticker_interval 15s\n\t}",
 		"https://a.example.com, https://b.example.com {",
@@ -124,6 +125,7 @@ func TestBlockResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	out = ExpandSnippets(out) // keeps quoted arguments (Windows paths) as written
 	for _, w := range []string{
 		"respond @cmddy_fail2ban \"Forbidden\" 403\n",
 		"respond @cmddy_fail2ban_2 \"Forbidden\" 403\n",
