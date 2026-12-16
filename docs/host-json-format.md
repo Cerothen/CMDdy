@@ -135,7 +135,7 @@ Certificates are **not** referenced by id. Imported custom certificates (Certifi
 
 ### 4.5 Access control (host level)
 
-Evaluated for every request **before** any route or target, in this order: fail2ban → CrowdSec → LAN-only → IP rule → GeoIP → IP access list → rate limits → maintenance page → backend-down page → authentication (one method). A route with `access_override` replaces this whole set for its own path (§8.4).
+Evaluated for every request **before** any route or target, in this order: fail2ban → CrowdSec → LAN-only → IP rule → GeoIP → IP access list → rate limits → maintenance page → backend-down page → authentication (one method). A route with `access_override` replaces this whole set for its own path, and one with `threat_override` replaces fail2ban, CrowdSec and GeoIP (§8.4).
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
@@ -293,7 +293,7 @@ All of a host's rules are wrapped in one Caddy `route { }` so they run in listed
 2. Routes, in `sort_order` order (ties by order in the file). Each route is a `handle <path_matcher> { }` block; `handle` blocks are mutually exclusive, so **the first route whose matcher matches serves the request**. Put specific paths before general ones.
 3. The host's own target (`dest_*` / `root_dir` / `custom_config`) as the final catch-all `handle`.
 
-If any route has `access_override` (or its own WAF settings), the host is rendered "scoped": each route block starts with its own copy of the rules (the host's, or the route's override) and the catch-all block gets the host's rules. The result for the client is the same as above, except that an overriding route uses **only** its own rules.
+If any route has `access_override` or `threat_override` (or its own WAF settings), the host is rendered "scoped": each route block starts with its own copy of the rules (the host's, or the route's override) and the catch-all block gets the host's rules. The result for the client is the same as above, except that an overriding route uses **only** its own rules.
 
 ## 8. Route object
 
@@ -322,6 +322,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `waf` | WAFSettings | `{}` | Inherits the host's unless set (§4.7). |
 | `request_log` | `{ "mode": "", "categories": [] }` | `{}` | The route's own request history choice (HTTP routes). `mode`: `""` (same as the host), `off`, `custom` (only the listed categories, as on the host). Overrides the host's choice, including a host set to `off`. |
 | `access_override` | bool | false | Use `access` instead of the host's access control for this route (§8.4). Ignored on disabled and `l4` routes. |
+| `threat_override` | bool | false | Use the threat blocking fields of `access` (`geoip_*`, `fail2ban_*`, `crowdsec_enabled`, `threat`) instead of the host's, whether or not `access_override` is set (§8.4). Ignored on disabled and `l4` routes. When the key is missing, it follows `access_override` (older exports). |
 | `access` | RouteAccess | `{}` | See §8.4. |
 | `l4_protocol`, `l4_matcher`, `l4_sni`, `l4_alpn`, `l4_regex_pattern`, `l4_regex_count`, `l4_proxy_protocol` | | | For `l4` routes, same meaning as on the host (§4.8). Set `l4_protocol` to the host's. |
 
@@ -344,7 +345,7 @@ Give the route several enabled `upstreams` rows and a `load_balance`. Optionally
 
 ### 8.4 Route access override (`access`)
 
-When `access_override` is `true`, the route uses exactly these settings **instead of** the host's; anything left empty is off for this route. Fields have the same meaning, values and validation as on the host (§4.5):
+When `access_override` is `true`, the route uses these settings **instead of** the host's; anything left empty is off for this route. The threat blocking fields (`geoip_mode`, `geoip_countries`, `fail2ban_enabled`, `fail2ban_file`, `crowdsec_enabled`, `threat`) are chosen separately by `threat_override`: with it `true` they are the route's own, with it `false` they are the host's. `threat_override` alone (without `access_override`) keeps the host's access control and uses only the route's threat blocking. Fields have the same meaning, values and validation as on the host (§4.5):
 
 ```
 forward_auth_id, auth_bypass_paths, basic_auth_group_id, security_policy_id,
@@ -615,6 +616,7 @@ Line positions depend on the generated output, so hand-written bundles should le
         "x_forwarded_prefix": true, "forwarded": true
       },
       "access_override": true,
+      "threat_override": true,
       "access": {
         "forward_auth_id": 1,
         "auth_bypass_paths": "",

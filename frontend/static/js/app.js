@@ -1981,6 +1981,7 @@
       ['geoip_mode / geoip_countries', 'host', 'allow or block, and ISO country codes (needs the GeoIP plugin).'],
       ['fail2ban_mode / crowdsec_mode', 'host', 'fail2ban blocking and the CrowdSec bouncer: blank (inherit the global setting), on or off.'],
       ['access_override / access', 'route', 'true to give the route its own access control (object) instead of the host\'s.'],
+      ['threat_override', 'route', 'true to give the route its own fail2ban, CrowdSec and country filter (from access) instead of the host\'s.'],
       ['rate_limit / waf / threat', 'both', 'Rate limit zones, web application firewall and threat blocking overrides (objects; easiest to copy from a host saved as a template).'],
     ]],
     ['Layer 4 (type l4)', [
