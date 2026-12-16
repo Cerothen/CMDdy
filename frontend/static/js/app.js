@@ -6226,7 +6226,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     syncIP(); syncAuth(); syncRL(); syncThr();
   }
 
-  function readRouteAccess(root, p, base) {
+  // checkAuth: the access control part is the route's own, so its auth pick must be complete.
+  function readRouteAccess(root, p, base, checkAuth = true) {
     const q = (sel) => root.querySelector(sel);
     const v = (sel) => ((q(sel) || {}).value || '').trim();
     const m = (root.querySelector(`input[name="${p}-auth"]:checked`) || {}).value || 'none';
@@ -6243,6 +6244,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       threat: { ...((base && base.threat) || {}), ignore_ips: v(`#${p}-thr-ignore`), crowdsec_ignore_ips: v(`#${p}-cs-ignore`) },
       geoip_mode: v(`#${p}-geoip-mode`), geoip_countries: v(`#${p}-geoip-countries`),
     };
+    if (!checkAuth) return a;
     if (m === 'forward' && !a.forward_auth_id) throw new Error('Pick a forward auth provider (Access Control tab)');
     if (m === 'basic' && !a.basic_auth_group_id) throw new Error('Pick a basic auth group (Access Control tab)');
     if (m === 'security' && !a.security_policy_id) throw new Error('Pick a caddy-security policy (Access Control tab)');
@@ -6283,7 +6285,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const r = route ? { ...route } : {
       path_matcher: '', type: isL4 ? 'l4' : 'reverse_proxy', dest_scheme: 'http', dest_host: '', dest_port: '',
       strip_prefix: '', prepend_prefix: '', websocket: false, proxy_headers: { ...DEFAULT_PROXY_HEADERS }, root_dir: '', browse_enabled: false,
-      custom_config: '', l4_matcher: 'tls', notes: '', access_override: false, access: null,
+      custom_config: '', l4_matcher: 'tls', notes: '', access_override: false, threat_override: false, access: null,
     };
     const generalL4 = `
         ${l4MatcherHtml('r', r)}
@@ -6325,14 +6327,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     (accessLists || []).forEach((x) => { names.acl[x.id] = x.name; });
     const hostAccess = accessOf(host);
     // Override starts from the host's settings, so switching it on changes nothing until edited.
-    const startAccess = r.access_override && r.access ? r.access : hostAccess;
+    // Access control and threat blocking each start from the route's own or the host's.
+    const THREAT_KEYS = ['geoip_mode', 'geoip_countries', 'fail2ban_enabled', 'fail2ban_file', 'crowdsec_enabled', 'threat'];
+    const thrSrc = r.threat_override && r.access ? r.access : hostAccess;
+    const startAccess = { ...(r.access_override && r.access ? r.access : hostAccess), ...Object.fromEntries(THREAT_KEYS.map((k) => [k, thrSrc[k]])) };
     const rq = r.request_log || { mode: '', categories: [] };
     const hostRq = host.request_log || { mode: '', categories: [] };
     const html = `
       <div class="tabs" id="route-modal-tabs">
         <button type="button" class="tab-btn" data-tab="general">General</button>
         <button type="button" class="tab-btn" data-tab="access">Access Control${r.access_override ? ' <span class="tab-plugin" title="This route has its own access control">&#9679;</span>' : ''}</button>
-        <button type="button" class="tab-btn" data-tab="threats">Threat Blocking</button>
+        <button type="button" class="tab-btn" data-tab="threats">Threat Blocking${r.threat_override ? ' <span class="tab-plugin" title="This route has its own threat blocking">&#9679;</span>' : ''}</button>
         <button type="button" class="tab-btn" data-tab="health">Monitoring</button>
         <button type="button" class="tab-btn" data-tab="notes">Notes</button>
         <button type="button" class="tab-btn ${isNew ? 'tab-locked' : ''}" data-tab="advanced">Advanced (Code)</button>
@@ -6389,8 +6394,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="threats">
           ${accessLocked ? '<div class="info-banner">You can view this route\'s threat blocking, but changing it needs permission for the host\'s Access Control section.</div>' : ''}
           <fieldset class="plain-fieldset" ${accessLocked ? 'disabled' : ''}>
-          <p class="muted small r-acc-inherit">Bans, CrowdSec and the country filter follow the host's Threat Blocking tab. To set them for this route only, choose "Use access control specific to this route" on the Access Control tab.</p>
-          <div class="r-acc-own" id="r-thr-own"></div>
+          ${host.type !== 'l4' ? `<fieldset class="fieldset"><legend>Threat Blocking Source${infoHtml('Bans, CrowdSec and the country filter for this path. Inherit uses the host\'s Threat Blocking tab; the firewall below has its own choice.')}</legend>
+            <div class="radio-row">
+              <label class="toggle-label"><input type="radio" name="r-thr-src" value="inherit" ${checked(!r.threat_override)}> Inherit From the Host</label>
+              <label class="toggle-label"><input type="radio" name="r-thr-src" value="own" ${checked(r.threat_override)}> Specific to This Route</label>
+            </div>
+            <p class="muted small r-thr-inherit">Bans, CrowdSec and the country filter follow the host's Threat Blocking tab.</p>
+          </fieldset>` : ''}
+          <div class="r-thr-own" id="r-thr-own"></div>
           ${host.type !== 'l4' ? wafFieldsetHtml('rw', r.waf, `Inherit from the host (${(WAF_MODES[(host.waf && host.waf.mode && host.waf.mode !== 'inherit') ? host.waf.mode : (state.wafGlobal || {}).mode] || 'as set there').toLowerCase()})`) : ''}
           </fieldset>
         </div>
@@ -6447,6 +6458,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     ov.$$('input[name="r-acc-src"]').forEach((x) => { x.onchange = syncSrc; });
     syncSrc();
+    const thrOn = () => (ov.el.querySelector('input[name="r-thr-src"]:checked') || {}).value === 'own';
+    const syncThrSrc = () => {
+      ov.$$('.r-thr-own').forEach((el) => el.classList.toggle('hidden', !thrOn()));
+      ov.$$('.r-thr-inherit').forEach((el) => el.classList.toggle('hidden', thrOn()));
+    };
+    ov.$$('input[name="r-thr-src"]').forEach((x) => { x.onchange = syncThrSrc; });
+    syncThrSrc();
     bindDialogTabs(ov, 'general', (tab) => {
       if (tab === 'advanced' && !isNew) {
         const unsaved = ov.isDirty();
@@ -6457,6 +6475,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       e.preventDefault();
       const v = (id) => ($(id)?.value || '').trim();
       const own = (ov.el.querySelector('input[name="r-acc-src"]:checked') || {}).value === 'own';
+      const ownThr = thrOn();
       let rHealth = { mode: '' };
       if (v('#r-type') === 'reverse_proxy') {
         try { rHealth = readRouteHealth(ov.el); } catch (err) {
@@ -6469,13 +6488,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         path_matcher: v('#r-path'), path_regex: Boolean($('#r-path-regex')?.checked), type: v('#r-type'), ...rUps.read(), load_balance: readLB(ov.el, 'rl'), health: rHealth,
         strip_prefix: v('#r-strip'), prepend_prefix: v('#r-prepend'), websocket: Boolean($('#r-websocket')?.checked),
         proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
-        custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
+        custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own, threat_override: ownThr,
         forward_auth_id: null, auth_bypass_paths: '', waf: readWAF(ov.el, 'rw'),
         request_log: { mode: v('#r-rq-mode'), categories: readCats(ov.el, 'rrq') },
       };
       if (payload.type === 'inherit') Object.assign(payload, { upstreams: [], dest_host: '', dest_port: '', strip_prefix: '', prepend_prefix: '', root_dir: '', custom_config: '' });
       try {
-        if (own) payload.access = readRouteAccess(ov.el, 'ra', startAccess);
+        if (own || ownThr) payload.access = readRouteAccess(ov.el, 'ra', startAccess, own);
         else if (r.access) payload.access = r.access;
       } catch (err) {
         Toast.show(err.message, 'error', 7000);
