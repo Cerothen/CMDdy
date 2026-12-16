@@ -807,7 +807,8 @@ func (h *Handler) geoIPProblem() error {
 		m, _ := models.EffectiveGeoIP(host.GeoIPMode, host.GeoIPCountries, gs)
 		uses := m != ""
 		for _, rt := range h.db.RoutesOverriding(host.ID) {
-			rm, _ := models.EffectiveGeoIP(rt.Access.GeoIPMode, rt.Access.GeoIPCountries, gs)
+			ra := rt.EffectiveAccess(&host)
+			rm, _ := models.EffectiveGeoIP(ra.GeoIPMode, ra.GeoIPCountries, gs)
 			uses = uses || rm != ""
 		}
 		if host.Enabled && host.Type != "l4" && uses {

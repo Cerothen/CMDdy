@@ -1146,3 +1146,52 @@ func TestCrowdSecModeMigration(t *testing.T) {
 		t.Errorf("inheriting host with only the CrowdSec global on: %+v", h)
 	}
 }
+
+// v22: routes with their own access control keep their own threat blocking; the rest
+// inherit the host's.
+func TestRouteThreatOverrideMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rt21.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hid, err := db.CreateHost(&models.Host{Name: "H", Hostnames: "h.example.com", Type: "reverse_proxy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[bool]int64{}
+	for _, own := range []bool{true, false} {
+		id, err := db.CreateRoute(&models.Route{HostID: hid, PathMatcher: fmt.Sprintf("/%v/*", own), Type: "reverse_proxy", AccessOverride: own})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[own] = id
+	}
+	for _, s := range []string{`UPDATE routes SET threat_override = 0`, `PRAGMA user_version = 21`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for own, id := range ids {
+		r, err := db.GetRoute(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.ThreatOverride != own {
+			t.Errorf("route with own access %v: threat_override %v", own, r.ThreatOverride)
+		}
+	}
+	r, _ := db.GetRoute(ids[false])
+	r.ThreatOverride = true
+	if err := db.UpdateRoute(r); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ = db.GetRoute(ids[false]); !r.ThreatOverride || r.AccessOverride {
+		t.Errorf("saved threat-only route: access %v threat %v", r.AccessOverride, r.ThreatOverride)
+	}
+}

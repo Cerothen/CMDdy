@@ -827,7 +827,7 @@ func normalizeRouteAccess(rt *models.Route) error {
 	if rt.RequestLog.Mode != "custom" {
 		rt.RequestLog.Categories = nil
 	}
-	if !rt.AccessOverride {
+	if !rt.AccessOverride && !rt.ThreatOverride {
 		return nil
 	}
 	a := &rt.Access

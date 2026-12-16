@@ -41,3 +41,14 @@ func addCrowdSecModeColumns(tx *sql.Tx) error {
 	}
 	return addColumnIfMissing(tx, "global_settings", "crowdsec_all_hosts", "INTEGER NOT NULL DEFAULT 0")
 }
+
+// v22: a route's threat blocking (fail2ban, CrowdSec, country filter) gets its own
+// inherit / own choice (routes.threat_override). Routes that had their own access control
+// also had their own threat blocking, so they keep it.
+func migrateRouteThreatOverride(ctx context.Context, tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "routes", "threat_override", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE routes SET threat_override = 1 WHERE access_override = 1`)
+	return err
+}

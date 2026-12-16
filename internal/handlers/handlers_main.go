@@ -1202,10 +1202,11 @@ func routeFeatures(routes []models.Route) []string {
 		if m := rt.WAF.Mode; m == "detect" || m == "block" {
 			add("waf", true)
 		}
+		a := rt.Access
+		add("geoip", rt.ThreatOverride && a.GeoIPMode != "" && a.GeoIPMode != "none")
 		if !rt.AccessOverride {
 			continue
 		}
-		a := rt.Access
 		add("forward_auth", a.ForwardAuthID != nil)
 		add("basic_auth", a.BasicAuthGroupID != nil)
 		add("security_policy", a.SecurityPolicyID != nil)
@@ -1213,7 +1214,6 @@ func routeFeatures(routes []models.Route) []string {
 		add("rate_limit", a.RateLimit.Mode == "custom" || a.RateLimit.Mode == "both")
 		add("lan_only", a.LANOnly)
 		add("ip_list", a.IPMatchType != "" && a.IPMatchValues != "")
-		add("geoip", a.GeoIPMode != "" && a.GeoIPMode != "none")
 	}
 	return out
 }
@@ -1890,7 +1890,7 @@ func (h *Handler) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusForbidden, err.Error())
 		return
 	}
-	if !h.hasHostSection(r, host, "access") && (route.AccessOverride || len(route.CustomConfig) > 0 || route.OwnWAF()) {
+	if !h.hasHostSection(r, host, "access") && (route.AccessOverride || route.ThreatOverride || len(route.CustomConfig) > 0 || route.OwnWAF()) {
 		middleware.ErrorResponse(w, http.StatusForbidden, "you do not have permission to change the access control or custom code of this host's routes")
 		return
 	}
@@ -2005,16 +2005,18 @@ func (h *Handler) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 		// Route access control and custom code belong to the Access Control section.
 		ob, _ := json.Marshal(struct {
 			O bool
+			T bool
 			A models.RouteAccess
 			C string
 			W models.WAFSettings
-		}{existing.AccessOverride, existing.Access, existing.CustomConfig, existing.WAF})
+		}{existing.AccessOverride, existing.ThreatOverride, existing.Access, existing.CustomConfig, existing.WAF})
 		nb, _ := json.Marshal(struct {
 			O bool
+			T bool
 			A models.RouteAccess
 			C string
 			W models.WAFSettings
-		}{updated.AccessOverride, updated.Access, updated.CustomConfig, updated.WAF})
+		}{updated.AccessOverride, updated.ThreatOverride, updated.Access, updated.CustomConfig, updated.WAF})
 		if string(ob) != string(nb) {
 			middleware.ErrorResponse(w, http.StatusForbidden, "you do not have permission to change the access control or custom code of this host's routes")
 			return

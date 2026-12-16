@@ -383,9 +383,16 @@ func (h *Handler) simulate(host *models.Host, in simInput) ([]testStep, string) 
 	}
 	acc := host
 	if rt != nil && rt.Overrides() {
-		a := host.WithAccess(rt.Access)
+		a := host.WithAccess(rt.EffectiveAccess(host))
 		acc = &a
-		add("Route "+rtMatch, "info", "This route has its own access control, so its rules apply instead of the host's.", "Host editor → Routes")
+		what := "access control and threat blocking"
+		switch {
+		case !rt.ThreatOverride:
+			what = "access control"
+		case !rt.AccessOverride:
+			what = "threat blocking"
+		}
+		add("Route "+rtMatch, "info", "This route has its own "+what+", so its rules apply instead of the host's.", "Host editor → Routes")
 	}
 
 	// Blocking checks, in the order the generated Caddyfile runs them: the most
@@ -638,7 +645,7 @@ func (h *Handler) simulate(host *models.Host, in simInput) ([]testStep, string) 
 		add("Destination", "final", fmt.Sprintf("Proxied to %s:%s.", host.DestHost, host.DestPort), "")
 		return steps, "Allowed"
 	}
-	if rt != nil && rt.ForwardAuthID != nil && !rt.Overrides() {
+	if rt != nil && rt.ForwardAuthID != nil && !rt.OwnAccess() {
 		if st, done, verdict := h.simulateForwardAuth(*rt.ForwardAuthID, rt.AuthBypassPaths, path, &steps); done {
 			return st, verdict
 		}

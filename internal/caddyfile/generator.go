@@ -1560,7 +1560,7 @@ func (g *Generator) basicAuthGroupsOf(h *models.Host) []int64 {
 	}
 	add(h)
 	for _, r := range g.db.RoutesOverriding(h.ID) {
-		acc := h.WithAccess(r.Access)
+		acc := h.WithAccess(r.EffectiveAccess(h))
 		add(&acc)
 	}
 	return out
@@ -1656,13 +1656,17 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 		if r.Overrides() || r.OwnWAF() {
 			acc, lab := host, inherited
 			if r.Overrides() {
-				a := host.WithAccess(r.Access)
-				acc, lab = &a, routeLabel(hl, i, r)+" > Access Control (this route's own)"
+				a := host.WithAccess(r.EffectiveAccess(host))
+				tab := "Access Control"
+				if !r.AccessOverride {
+					tab = "Threat Blocking"
+				}
+				acc, lab = &a, routeLabel(hl, i, r)+" > "+tab+" (this route's own)"
 			}
 			if p, err = g.accessPre(host, acc, r, hl, lab, pi); err != nil {
 				return "", err
 			}
-			p = scoped(p, scope, r.Overrides())
+			p = scoped(p, scope, r.OwnAccess())
 		}
 		pre := orderedPre(p, bi)
 		pushSrc(buf, routeLabel(hl, i, r))

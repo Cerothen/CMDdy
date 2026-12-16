@@ -178,7 +178,7 @@ func validateRouteText(r *models.Route) error {
 	if strings.Count(r.Notes, "\n") > 50 || len(r.Notes) > 4000 {
 		return fmt.Errorf("notes are too long")
 	}
-	if r.AccessOverride {
+	if r.AccessOverride || r.ThreatOverride {
 		a := &r.Access
 		for _, err := range []error{
 			tokensOf("auth bypass path", a.AuthBypassPaths),
