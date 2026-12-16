@@ -9233,8 +9233,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <select id="ts-f2b-resp">${opt('abort', 'Connection closed', ts.fail2ban_response || 'abort')}${opt('403', '403 Forbidden', ts.fail2ban_response)}</select></div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label>Never Ban These IPs <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges, one per line." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-              <textarea id="ts-ignore" rows="3" class="lines-input code-input" placeholder="198.51.100.4&#10;203.0.113.0/24">${esc(ts.ignore_ips || '')}</textarea>
+            <div class="form-group"><label>Never Ban These IPs <button type="button" class="info-btn" data-info="IP addresses, CIDR ranges or hostnames, one per line. Hostnames are looked up every 10 minutes; when a hostname moves to a new address, its old address stays on the list for 6 hours." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+              <textarea id="ts-ignore" rows="3" class="lines-input code-input" placeholder="198.51.100.4&#10;203.0.113.0/24&#10;home.example.org">${esc(ts.ignore_ips || '')}</textarea>
               <label class="toggle-label block"><input type="checkbox" id="ts-ignore-lan" ${checked(ts.ignore_lan !== false)}> Never Ban LAN / Private Addresses</label></div>
             <div class="form-group"><label>External fail2ban Ban File <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <input type="text" id="gs-f2b-file" value="${esc(gs.fail2ban_file || '')}" placeholder="fail2ban/banned-ips (relative to the data directory)">
@@ -14010,8 +14010,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       msg: 'Enter the domain only, e.g. example.com (it covers *.example.com and example.com)' },
     { sel: '[id$="-l4-sni"], [id$="-l4-httphost"]', list: 'comma', v: ['isFQDN'], opts: { isFQDN: FQDN_WILD },
       msg: 'Host names, comma separated (wildcards like *.example.com allowed)' },
-    { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"], #ts-ignore, #ts-cs-ignore, #h-maint-bypass, #sa-ips, input[id$="-ip"][data-ban]',
+    { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"], #ts-cs-ignore, #h-maint-bypass, #sa-ips, input[id$="-ip"][data-ban]',
       list: 'lines', v: ['isIP', 'isIPRange'], allow: ['private_ranges'], msg: 'Not an IP address or CIDR range: "{item}"' },
+    { sel: '#ts-ignore', list: 'lines', v: ['isIP', 'isIPRange', 'isFQDN'], msg: 'Not an IP address, CIDR range or hostname: "{item}"' },
     { sel: '[id$="-ip-values"]', list: 'space', v: ['isIP', 'isIPRange'], allow: ['private_ranges'], when: ['[id$="-ip-type"]', 'remote_ip'],
       msg: 'Not an IP address or CIDR range: "{item}"' },
     { sel: '#tls-email, #su-email, #wz-email, input[type="email"]', strip: /\s/g, v: ['isEmail'], msg: 'Enter an email address' },
