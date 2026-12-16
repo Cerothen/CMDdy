@@ -59,3 +59,39 @@ func TestValidateHostTextRejectsBreakouts(t *testing.T) {
 		t.Errorf("valid host rejected: %v", err)
 	}
 }
+
+// A redirect needs a single-token target and a redirect status code (0 becomes 302).
+func TestRedirectFields(t *testing.T) {
+	for _, c := range []struct {
+		to   string
+		code int
+		ok   bool
+		want int
+	}{
+		{"https://new.example.com{uri}", 0, true, 302},
+		{" /new ", 308, true, 308},
+		{"", 301, false, 0},
+		{"https://a b", 301, false, 0},
+		{"https://a\n}", 301, false, 0},
+		{`"x"`, 301, false, 0},
+		{"/x", 200, false, 0},
+	} {
+		r := models.Route{Type: models.TypeRedirect, PathMatcher: "/old/*", RedirectTo: c.to, RedirectCode: c.code}
+		err := validateRouteText(&r)
+		if (err == nil) != c.ok {
+			t.Errorf("%q %d: err %v", c.to, c.code, err)
+		}
+		if c.ok && r.RedirectCode != c.want {
+			t.Errorf("%q: code %d, want %d", c.to, r.RedirectCode, c.want)
+		}
+		h := models.Host{Name: "M", Hostnames: "m.example.com", Type: models.TypeRedirect, RedirectTo: c.to, RedirectCode: c.code}
+		if err := validateHostText(&h); (err == nil) != c.ok {
+			t.Errorf("host %q %d: err %v", c.to, c.code, err)
+		}
+	}
+	// Other types ignore the redirect fields.
+	r := models.Route{Type: "reverse_proxy", PathMatcher: "/a/*", DestHost: "10.0.0.1", DestPort: "80", RedirectCode: 999}
+	if err := validateRouteText(&r); err != nil {
+		t.Error(err)
+	}
+}

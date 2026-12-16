@@ -1350,7 +1350,7 @@ func normalizeHost(host *models.Host) error {
 		host.RequestLog.Mode = ""
 	}
 	switch host.Type {
-	case "reverse_proxy", "static", "custom", "l4", models.HostTypeStatus, models.HostTypePortal:
+	case "reverse_proxy", "static", models.TypeRedirect, "custom", "l4", models.HostTypeStatus, models.HostTypePortal:
 	case "":
 		host.Type = "reverse_proxy"
 	default:

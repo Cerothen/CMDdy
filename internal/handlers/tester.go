@@ -805,6 +805,8 @@ func routeDest(typ, scheme, host, port, root string) string {
 	switch typ {
 	case "static":
 		return "static files from " + root
+	case models.TypeRedirect:
+		return "a redirect"
 	case "custom":
 		return "custom Caddyfile code"
 	}

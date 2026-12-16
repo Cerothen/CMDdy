@@ -66,7 +66,7 @@ The response is `201 {"imported": [{"host": {...}, "warnings": ["..."]}]}`.
 |---|---|---|---|
 | `id` | int | — | Bundle-local only. Ignored for the host (but used by `custom_blocks[].host_id`, §11). Any number, e.g. `1`. |
 | `name` | string | — | **Required**, non-empty, single line. Display name. Renamed on conflict. |
-| `type` | string | `"reverse_proxy"` (if `""`) | `reverse_proxy`, `static`, `custom`, `l4`. Anything else is an error. `status` marks the status page host: it is exported but refused on import (enable Monitoring & Alerts > Status Page instead), and no other host can become one. `portal` marks a sign-in portal host (Access Control > caddy-security): exported but refused on import, created only by adding a portal. |
+| `type` | string | `"reverse_proxy"` (if `""`) | `reverse_proxy`, `static`, `redirect`, `custom`, `l4`. Anything else is an error. `status` marks the status page host: it is exported but refused on import (enable Monitoring & Alerts > Status Page instead), and no other host can become one. `portal` marks a sign-in portal host (Access Control > caddy-security): exported but refused on import, created only by adding a portal. |
 | `hostnames` | string | `""` | Domain names, one per line (commas accepted). E.g. `"app.example.com\nwww.app.example.com"`. `http://`/`https://` prefixes and trailing `/` are stripped when generating. Wildcards like `*.example.com` are allowed. Empty = the host binds to bare ports (`:80`, `:443`, …) and matches any name. Not used for `l4` (L4 uses SNI/matchers instead). |
 | `enabled` | bool | **false** | Set `true` to have it served. |
 | `pending` | bool | forced `true` | Ignored on import. |
@@ -103,6 +103,8 @@ Address rules (from `siteAddresses`): with hostnames and TLS on, `port_443` → 
 | `proxy_headers` | ProxyHeaders | all false | reverse_proxy | See §6. **Set it explicitly** — omitted means no forwarding headers. |
 | `root_dir` | string | `""` | static | Folder to serve (`root * <dir>`), single line. A full path; it may not be, contain or lie inside CMDdy's data folder. |
 | `browse_enabled` | bool | false | static | `file_server browse` (directory listing). |
+| `redirect_to` | string | `""` | redirect | **Required** for `redirect`. Target URL or path, single token (no spaces or quotes); Caddy placeholders allowed, e.g. `https://example.com{uri}` keeps the path and query. Emits `redir <redirect_to> <redirect_code>`. |
+| `redirect_code` | int | `302` (if 0) | redirect | `301`, `302`, `303`, `307` or `308`. Anything else is an error. |
 | `custom_config` | string | `""` | custom, l4 | `custom`: raw Caddyfile directives placed inside the site block (multi-line, must have balanced braces). `l4` with `l4_matcher: "custom"`: raw caddy-l4 matcher lines. Only admins may set or change it; an import from a non-admin that carries it is refused. |
 
 ### 4.4 TLS
@@ -303,7 +305,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `host_id` | int | — | Ignored (set to the new host). |
 | `path_matcher` | string | `""` | Caddy path matcher(s), space/comma separated tokens, e.g. `/api/*`, `/grafana /grafana/*`, `*.php`. May be a named matcher like `@websockets` defined in host custom code (not allowed with `access_override`). Empty + `strip_prefix` → matcher becomes `<strip_prefix>*`. Empty and no prefix → matches everything. |
 | `path_regex` | bool | `false` | `path_matcher` is one regular expression (RE2, Caddy's `path_regexp`) matched against the path, e.g. `^/api/v[0-9]+/`. Must compile; ignored for L4 routes. See [Routes](routes.md#regular-expressions). |
-| `type` | string | **must set** | `reverse_proxy`, `static`, `custom` (HTTP hosts); `l4` (L4 hosts). An empty type renders an empty handler — always set it. |
+| `type` | string | **must set** | `reverse_proxy`, `static`, `redirect`, `custom`, `inherit` (HTTP hosts); `l4` (L4 hosts). An empty type renders an empty handler — always set it. |
 | `disabled` | bool | false | Kept but left out of the Caddyfile. |
 | `sort_order` | int | 0 | Evaluation order (ascending). Give each route a distinct increasing value. |
 | `notes` | string | `""` | Written as comments in the block. ≤ 50 lines, ≤ 4000 chars. |
@@ -315,6 +317,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `prepend_prefix` | string | `""` | As host. |
 | `proxy_headers` | ProxyHeaders | all false | As host (§6). Set explicitly. |
 | `root_dir`, `browse_enabled` | | | For `static` routes. |
+| `redirect_to`, `redirect_code` | | | For `redirect` routes, as on the host (§4.3). A route `strip_prefix` is applied first, so `{uri}` is the stripped path. |
 | `custom_config` | string | `""` | `custom` routes: raw Caddyfile directives inside the `handle`. `l4` routes with matcher `custom`: raw caddy-l4 matcher lines. Admin-only, as for hosts. |
 | `forward_auth_id` | int or null | null | Adds forward auth **inside this route**, in addition to whatever the host already enforces. Reference into `forward_auth_providers`. |
 | `auth_bypass_paths` | string | `""` | **Deprecated**, not shown in the UI. Paths that skip the route's `forward_auth_id`. |
@@ -331,6 +334,7 @@ A route that fails validation is **skipped with a warning**; the host and other 
 
 * `reverse_proxy`: proxy to `upstreams`/`dest_*`.
 * `static`: `root * <root_dir>` + `file_server [browse]`.
+* `redirect`: `redir <redirect_to> <redirect_code>`.
 * `custom`: your Caddyfile directives (`custom_config`), e.g. `respond "OK" 200` or `redir https://example.com{uri} 301`.
 * `inherit` ("Inherit from host"): serves the host's own target (its upstreams, static files, custom block or status page), exactly as if the route weren't there. Use it to give a path its own `access`, `waf` or threat settings. Its target fields (`upstreams`, `dest_*`, `root_dir`, `custom_config`, prefixes) are ignored; leave them empty.
 
