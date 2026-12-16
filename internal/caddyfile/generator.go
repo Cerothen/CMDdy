@@ -1920,12 +1920,10 @@ func whitelistTokens(lan bool, lists ...string) []string {
 	if lan {
 		out = append(out, "private_ranges")
 	}
-	for _, l := range lists {
-		for _, v := range models.SplitList(strings.ReplaceAll(l, " ", "\n")) {
-			if !seen[v] {
-				seen[v] = true
-				out = append(out, v)
-			}
+	for _, v := range threat.Hostnames.Expand(lists...) { // hostnames become their addresses
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
 		}
 	}
 	return out

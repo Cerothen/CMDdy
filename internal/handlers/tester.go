@@ -21,6 +21,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/threat"
 	"github.com/Cerothen/CMDdy/internal/waflog"
 )
 
@@ -836,7 +837,7 @@ func fmtTime(t *time.Time) string {
 
 // whitelistTokensH mirrors the generator's whitelist for fail2ban.
 func whitelistTokensH(lan bool, lists ...string) []string {
-	out := splitTokens(lists...)
+	out := threat.Hostnames.Expand(strings.Join(splitTokens(lists...), "\n"))
 	if lan {
 		out = append(out, "private_ranges")
 	}

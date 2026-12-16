@@ -61,6 +61,21 @@ func validList(name, s string) (string, error) {
 	return strings.Join(out, "\n"), nil
 }
 
+// validNeverBanList checks the global fail2ban whitelist: IP addresses, CIDR ranges or
+// hostnames (looked up by the ban engine every 10 minutes).
+func validNeverBanList(s string) (string, error) {
+	var out []string
+	for _, v := range models.SplitList(strings.ReplaceAll(s, " ", "\n")) {
+		if !threat.IsHostname(v) {
+			if _, err := validList("fail2ban whitelist", v); err != nil {
+				return "", fmt.Errorf("fail2ban whitelist: %q is not a valid IP address, CIDR range or hostname", v)
+			}
+		}
+		out = append(out, v)
+	}
+	return strings.Join(out, "\n"), nil
+}
+
 // validTrustedProxies checks the trusted proxy list: IPs, CIDR ranges and private_ranges.
 func validTrustedProxies(s string) (string, error) {
 	var out, rest []string
@@ -155,7 +170,7 @@ func (h *Handler) handleSaveThreatSettings(w http.ResponseWriter, r *http.Reques
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if ts.IgnoreIPs, err = validList("fail2ban whitelist", ts.IgnoreIPs); err != nil {
+	if ts.IgnoreIPs, err = validNeverBanList(ts.IgnoreIPs); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
