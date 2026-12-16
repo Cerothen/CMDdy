@@ -150,7 +150,7 @@ func usesForwardAuth(host *models.Host, routes []models.Route) bool {
 		if r.ForwardAuthID != nil && *r.ForwardAuthID > 0 {
 			return true
 		}
-		if r.Overrides() && r.Access.ForwardAuthID != nil && *r.Access.ForwardAuthID > 0 {
+		if r.OwnAccess() && r.Access.ForwardAuthID != nil && *r.Access.ForwardAuthID > 0 {
 			return true
 		}
 	}
@@ -162,7 +162,7 @@ func (g *Generator) authPageProvider(host *models.Host, routes []models.Route) *
 	ids := []*int64{host.ForwardAuthID}
 	for i := range routes {
 		ids = append(ids, routes[i].ForwardAuthID)
-		if routes[i].Overrides() {
+		if routes[i].OwnAccess() {
 			ids = append(ids, routes[i].Access.ForwardAuthID)
 		}
 	}

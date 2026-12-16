@@ -5,7 +5,7 @@ import (
 	"database/sql"
 )
 
-// v22: hosts and routes of type "redirect" answer with a redirect to redirect_to using
+// v23: hosts and routes of type "redirect" answer with a redirect to redirect_to using
 // redirect_code (301, 302, 303, 307 or 308).
 func migrateRedirects(_ context.Context, tx *sql.Tx) error {
 	return addRedirectColumns(tx)

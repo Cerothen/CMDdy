@@ -536,6 +536,9 @@ func (db *DB) migrate() error {
 	if err := addColumnIfMissing(tx, "routes", "request_log", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	if err := addColumnIfMissing(tx, "routes", "threat_override", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
 	if err := addColumnIfMissing(tx, "routes", "path_regex", "INTEGER NOT NULL DEFAULT 0"); err != nil {
 		return err
 	}
@@ -1134,7 +1137,7 @@ const routeSelectCols = `id, host_id, path_matcher, type, dest_scheme, dest_host
 	strip_prefix, prepend_prefix, websocket, proxy_headers, root_dir, browse_enabled, custom_config,
 	forward_auth_id, auth_bypass_paths,
 	l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
-	disabled, sort_order, created_at, updated_at, access_override, access, notes, waf, endpoints_config, health_config, request_log, path_regex, redirect_to, redirect_code`
+	disabled, sort_order, created_at, updated_at, access_override, access, notes, waf, endpoints_config, health_config, request_log, path_regex, threat_override, redirect_to, redirect_code`
 
 func scanRoute(scan func(...interface{}) error) (models.Route, error) {
 	var r models.Route
@@ -1144,7 +1147,7 @@ func scanRoute(scan func(...interface{}) error) (models.Route, error) {
 		&r.StripPrefix, &r.PrependPrefix, &r.WebSocket, &phJSON, &r.RootDir, &r.BrowseEnabled, &r.CustomConfig,
 		&r.ForwardAuthID, &r.AuthBypassPaths,
 		&r.L4Protocol, &r.L4Matcher, &r.L4SNI, &r.L4ALPN, &r.L4RegexPattern, &r.L4RegexCount, &r.L4ProxyProtocol,
-		&r.Disabled, &r.SortOrder, &r.CreatedAt, &r.UpdatedAt, &r.AccessOverride, &accJSON, &r.Notes, &wafJSON, &epJSON, &hcJSON, &rqJSON, &r.PathRegex, &r.RedirectTo, &r.RedirectCode,
+		&r.Disabled, &r.SortOrder, &r.CreatedAt, &r.UpdatedAt, &r.AccessOverride, &accJSON, &r.Notes, &wafJSON, &epJSON, &hcJSON, &rqJSON, &r.PathRegex, &r.ThreatOverride, &r.RedirectTo, &r.RedirectCode,
 	)
 	if err == nil && rqJSON != "" {
 		_ = json.Unmarshal([]byte(rqJSON), &r.RequestLog)
@@ -1238,8 +1241,9 @@ func (db *DB) RoutesOverriding(hostID int64) []models.Route {
 // routes does, for the ban engine and the threat summary.
 func (db *DB) HostWithRouteAccess(h models.Host) models.Host {
 	for _, r := range db.RoutesOverriding(h.ID) {
-		h.Fail2BanEnabled = h.Fail2BanEnabled || r.Access.Fail2BanEnabled
-		h.CrowdSecEnabled = h.CrowdSecEnabled || r.Access.CrowdSecEnabled
+		a := r.EffectiveAccess(&h)
+		h.Fail2BanEnabled = h.Fail2BanEnabled || a.Fail2BanEnabled
+		h.CrowdSecEnabled = h.CrowdSecEnabled || a.CrowdSecEnabled
 	}
 	return h
 }
@@ -1251,14 +1255,14 @@ func (db *DB) CreateRoute(r *models.Route) (int64, error) {
 			strip_prefix, prepend_prefix, websocket, proxy_headers, root_dir, browse_enabled, custom_config,
 			forward_auth_id, auth_bypass_paths,
 			l4_protocol, l4_matcher, l4_sni, l4_alpn, l4_regex_pattern, l4_regex_count, l4_proxy_protocol,
-			disabled, sort_order, access_override, access, notes, waf, endpoints_config, health_config, request_log, path_regex, redirect_to, redirect_code)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			disabled, sort_order, access_override, access, notes, waf, endpoints_config, health_config, request_log, path_regex, threat_override, redirect_to, redirect_code)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.HostID, r.PathMatcher, r.Type, r.DestScheme, r.DestHost, r.DestPort,
 		r.StripPrefix, r.PrependPrefix, r.WebSocket, phJSON, r.RootDir, r.BrowseEnabled, r.CustomConfig,
 		r.ForwardAuthID, r.AuthBypassPaths,
 		r.L4Protocol, r.L4Matcher, r.L4SNI, r.L4ALPN, r.L4RegexPattern, r.L4RegexCount, r.L4ProxyProtocol,
 		r.Disabled, r.SortOrder, r.AccessOverride, marshalRouteAccess(r.Access), r.Notes, marshalJSON(r.WAF),
-		routeEndpointsJSON(r), marshalJSON(r.Health), marshalJSON(r.RequestLog), r.PathRegex, r.RedirectTo, r.RedirectCode,
+		routeEndpointsJSON(r), marshalJSON(r.Health), marshalJSON(r.RequestLog), r.PathRegex, r.ThreatOverride, r.RedirectTo, r.RedirectCode,
 	)
 	if err != nil {
 		return 0, err
@@ -1316,14 +1320,14 @@ func (db *DB) UpdateRoute(r *models.Route) error {
 			strip_prefix=?, prepend_prefix=?, websocket=?, proxy_headers=?, root_dir=?, browse_enabled=?, custom_config=?,
 			forward_auth_id=?, auth_bypass_paths=?,
 			l4_protocol=?, l4_matcher=?, l4_sni=?, l4_alpn=?, l4_regex_pattern=?, l4_regex_count=?, l4_proxy_protocol=?,
-			disabled=?, sort_order=?, access_override=?, access=?, notes=?, waf=?, endpoints_config=?, health_config=?, request_log=?, path_regex=?, redirect_to=?, redirect_code=?, updated_at=CURRENT_TIMESTAMP
+			disabled=?, sort_order=?, access_override=?, access=?, notes=?, waf=?, endpoints_config=?, health_config=?, request_log=?, path_regex=?, threat_override=?, redirect_to=?, redirect_code=?, updated_at=CURRENT_TIMESTAMP
 		WHERE id=?`,
 		r.PathMatcher, r.Type, r.DestScheme, r.DestHost, r.DestPort,
 		r.StripPrefix, r.PrependPrefix, r.WebSocket, phJSON, r.RootDir, r.BrowseEnabled, r.CustomConfig,
 		r.ForwardAuthID, r.AuthBypassPaths,
 		r.L4Protocol, r.L4Matcher, r.L4SNI, r.L4ALPN, r.L4RegexPattern, r.L4RegexCount, r.L4ProxyProtocol,
 		r.Disabled, r.SortOrder, r.AccessOverride, marshalRouteAccess(r.Access), r.Notes, marshalJSON(r.WAF),
-		routeEndpointsJSON(r), marshalJSON(r.Health), marshalJSON(r.RequestLog), r.PathRegex, r.RedirectTo, r.RedirectCode, r.ID,
+		routeEndpointsJSON(r), marshalJSON(r.Health), marshalJSON(r.RequestLog), r.PathRegex, r.ThreatOverride, r.RedirectTo, r.RedirectCode, r.ID,
 	)
 	if err == nil {
 		_ = db.MarkHostPending(r.HostID)

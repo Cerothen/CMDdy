@@ -206,6 +206,9 @@ type Route struct {
 	// AccessOverride: the route uses Access instead of the host's access control.
 	AccessOverride bool        `json:"access_override"`
 	Access         RouteAccess `json:"access"`
+	// ThreatOverride: the route uses Access's threat blocking (fail2ban, CrowdSec,
+	// country filter) instead of the host's, whether or not AccessOverride is on.
+	ThreatOverride bool `json:"threat_override"`
 	// Notes are written as a comment above the route.
 	Notes string `json:"notes"`
 	// WAF: the route's firewall (inherits the host's unless set).

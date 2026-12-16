@@ -1981,6 +1981,7 @@
       ['geoip_mode / geoip_countries', 'host', 'allow or block, and ISO country codes (needs the GeoIP plugin).'],
       ['fail2ban_mode / crowdsec_mode', 'host', 'fail2ban blocking and the CrowdSec bouncer: blank (inherit the global setting), on or off.'],
       ['access_override / access', 'route', 'true to give the route its own access control (object) instead of the host\'s.'],
+      ['threat_override', 'route', 'true to give the route its own fail2ban, CrowdSec and country filter (from access) instead of the host\'s.'],
       ['rate_limit / waf / threat', 'both', 'Rate limit zones, web application firewall and threat blocking overrides (objects; easiest to copy from a host saved as a template).'],
     ]],
     ['Layer 4 (type l4)', [
@@ -6247,7 +6248,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     syncIP(); syncAuth(); syncRL(); syncThr();
   }
 
-  function readRouteAccess(root, p, base) {
+  // checkAuth: the access control part is the route's own, so its auth pick must be complete.
+  function readRouteAccess(root, p, base, checkAuth = true) {
     const q = (sel) => root.querySelector(sel);
     const v = (sel) => ((q(sel) || {}).value || '').trim();
     const m = (root.querySelector(`input[name="${p}-auth"]:checked`) || {}).value || 'none';
@@ -6264,6 +6266,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       threat: { ...((base && base.threat) || {}), ignore_ips: v(`#${p}-thr-ignore`), crowdsec_ignore_ips: v(`#${p}-cs-ignore`) },
       geoip_mode: v(`#${p}-geoip-mode`), geoip_countries: v(`#${p}-geoip-countries`),
     };
+    if (!checkAuth) return a;
     if (m === 'forward' && !a.forward_auth_id) throw new Error('Pick a forward auth provider (Access Control tab)');
     if (m === 'basic' && !a.basic_auth_group_id) throw new Error('Pick a basic auth group (Access Control tab)');
     if (m === 'security' && !a.security_policy_id) throw new Error('Pick a caddy-security policy (Access Control tab)');
@@ -6304,7 +6307,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const r = route ? { ...route } : {
       path_matcher: '', type: isL4 ? 'l4' : 'reverse_proxy', dest_scheme: 'http', dest_host: '', dest_port: '',
       strip_prefix: '', prepend_prefix: '', websocket: false, proxy_headers: { ...DEFAULT_PROXY_HEADERS }, root_dir: '', browse_enabled: false,
-      custom_config: '', l4_matcher: 'tls', notes: '', access_override: false, access: null,
+      custom_config: '', l4_matcher: 'tls', notes: '', access_override: false, threat_override: false, access: null,
     };
     const generalL4 = `
         ${l4MatcherHtml('r', r)}
@@ -6346,14 +6349,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     (accessLists || []).forEach((x) => { names.acl[x.id] = x.name; });
     const hostAccess = accessOf(host);
     // Override starts from the host's settings, so switching it on changes nothing until edited.
-    const startAccess = r.access_override && r.access ? r.access : hostAccess;
+    // Access control and threat blocking each start from the route's own or the host's.
+    const THREAT_KEYS = ['geoip_mode', 'geoip_countries', 'fail2ban_enabled', 'fail2ban_file', 'crowdsec_enabled', 'threat'];
+    const thrSrc = r.threat_override && r.access ? r.access : hostAccess;
+    const startAccess = { ...(r.access_override && r.access ? r.access : hostAccess), ...Object.fromEntries(THREAT_KEYS.map((k) => [k, thrSrc[k]])) };
     const rq = r.request_log || { mode: '', categories: [] };
     const hostRq = host.request_log || { mode: '', categories: [] };
     const html = `
       <div class="tabs" id="route-modal-tabs">
         <button type="button" class="tab-btn" data-tab="general">General</button>
         <button type="button" class="tab-btn" data-tab="access">Access Control${r.access_override ? ' <span class="tab-plugin" title="This route has its own access control">&#9679;</span>' : ''}</button>
-        <button type="button" class="tab-btn" data-tab="threats">Threat Blocking</button>
+        <button type="button" class="tab-btn" data-tab="threats">Threat Blocking${r.threat_override ? ' <span class="tab-plugin" title="This route has its own threat blocking">&#9679;</span>' : ''}</button>
         <button type="button" class="tab-btn" data-tab="health">Monitoring</button>
         <button type="button" class="tab-btn" data-tab="notes">Notes</button>
         <button type="button" class="tab-btn ${isNew ? 'tab-locked' : ''}" data-tab="advanced">Advanced (Code)</button>
@@ -6413,8 +6419,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="threats">
           ${accessLocked ? '<div class="info-banner">You can view this route\'s threat blocking, but changing it needs permission for the host\'s Access Control section.</div>' : ''}
           <fieldset class="plain-fieldset" ${accessLocked ? 'disabled' : ''}>
-          <p class="muted small r-acc-inherit">Bans, CrowdSec and the country filter follow the host's Threat Blocking tab. To set them for this route only, choose "Use access control specific to this route" on the Access Control tab.</p>
-          <div class="r-acc-own" id="r-thr-own"></div>
+          ${host.type !== 'l4' ? `<fieldset class="fieldset"><legend>Threat Blocking Source${infoHtml('Bans, CrowdSec and the country filter for this path. Inherit uses the host\'s Threat Blocking tab; the firewall below has its own choice.')}</legend>
+            <div class="radio-row">
+              <label class="toggle-label"><input type="radio" name="r-thr-src" value="inherit" ${checked(!r.threat_override)}> Inherit From the Host</label>
+              <label class="toggle-label"><input type="radio" name="r-thr-src" value="own" ${checked(r.threat_override)}> Specific to This Route</label>
+            </div>
+            <p class="muted small r-thr-inherit">Bans, CrowdSec and the country filter follow the host's Threat Blocking tab.</p>
+          </fieldset>` : ''}
+          <div class="r-thr-own" id="r-thr-own"></div>
           ${host.type !== 'l4' ? wafFieldsetHtml('rw', r.waf, `Inherit from the host (${(WAF_MODES[(host.waf && host.waf.mode && host.waf.mode !== 'inherit') ? host.waf.mode : (state.wafGlobal || {}).mode] || 'as set there').toLowerCase()})`) : ''}
           </fieldset>
         </div>
@@ -6475,6 +6487,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     ov.$$('input[name="r-acc-src"]').forEach((x) => { x.onchange = syncSrc; });
     syncSrc();
+    const thrOn = () => (ov.el.querySelector('input[name="r-thr-src"]:checked') || {}).value === 'own';
+    const syncThrSrc = () => {
+      ov.$$('.r-thr-own').forEach((el) => el.classList.toggle('hidden', !thrOn()));
+      ov.$$('.r-thr-inherit').forEach((el) => el.classList.toggle('hidden', thrOn()));
+    };
+    ov.$$('input[name="r-thr-src"]').forEach((x) => { x.onchange = syncThrSrc; });
+    syncThrSrc();
     bindDialogTabs(ov, 'general', (tab) => {
       if (tab === 'advanced' && !isNew) {
         const unsaved = ov.isDirty();
@@ -6485,6 +6504,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       e.preventDefault();
       const v = (id) => ($(id)?.value || '').trim();
       const own = (ov.el.querySelector('input[name="r-acc-src"]:checked') || {}).value === 'own';
+      const ownThr = thrOn();
       let rHealth = { mode: '' };
       if (v('#r-type') === 'reverse_proxy') {
         try { rHealth = readRouteHealth(ov.el); } catch (err) {
@@ -6498,13 +6518,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         strip_prefix: v('#r-strip'), prepend_prefix: v('#r-prepend'), websocket: Boolean($('#r-websocket')?.checked),
         proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
         redirect_to: v('#r-redirect-to'), redirect_code: Number(v('#r-redirect-code')) || 302,
-        custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
+        custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own, threat_override: ownThr,
         forward_auth_id: null, auth_bypass_paths: '', waf: readWAF(ov.el, 'rw'),
         request_log: { mode: v('#r-rq-mode'), categories: readCats(ov.el, 'rrq') },
       };
       if (payload.type === 'inherit') Object.assign(payload, { upstreams: [], dest_host: '', dest_port: '', strip_prefix: '', prepend_prefix: '', root_dir: '', custom_config: '' });
       try {
-        if (own) payload.access = readRouteAccess(ov.el, 'ra', startAccess);
+        if (own || ownThr) payload.access = readRouteAccess(ov.el, 'ra', startAccess, own);
         else if (r.access) payload.access = r.access;
       } catch (err) {
         Toast.show(err.message, 'error', 7000);
@@ -9242,8 +9262,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <select id="ts-f2b-resp">${opt('abort', 'Connection closed', ts.fail2ban_response || 'abort')}${opt('403', '403 Forbidden', ts.fail2ban_response)}</select></div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label>Never Ban These IPs <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges, one per line." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-              <textarea id="ts-ignore" rows="3" class="lines-input code-input" placeholder="198.51.100.4&#10;203.0.113.0/24">${esc(ts.ignore_ips || '')}</textarea>
+            <div class="form-group"><label>Never Ban These IPs <button type="button" class="info-btn" data-info="IP addresses, CIDR ranges or hostnames, one per line. Hostnames are looked up every 10 minutes; when a hostname moves to a new address, its old address stays on the list for 6 hours." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+              <textarea id="ts-ignore" rows="3" class="lines-input code-input" placeholder="198.51.100.4&#10;203.0.113.0/24&#10;home.example.org">${esc(ts.ignore_ips || '')}</textarea>
               <label class="toggle-label block"><input type="checkbox" id="ts-ignore-lan" ${checked(ts.ignore_lan !== false)}> Never Ban LAN / Private Addresses</label></div>
             <div class="form-group"><label>External fail2ban Ban File <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <input type="text" id="gs-f2b-file" value="${esc(gs.fail2ban_file || '')}" placeholder="fail2ban/banned-ips (relative to the data directory)">
@@ -14019,8 +14039,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       msg: 'Enter the domain only, e.g. example.com (it covers *.example.com and example.com)' },
     { sel: '[id$="-l4-sni"], [id$="-l4-httphost"]', list: 'comma', v: ['isFQDN'], opts: { isFQDN: FQDN_WILD },
       msg: 'Host names, comma separated (wildcards like *.example.com allowed)' },
-    { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"], #ts-ignore, #ts-cs-ignore, #h-maint-bypass, #sa-ips, input[id$="-ip"][data-ban]',
+    { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"], #ts-cs-ignore, #h-maint-bypass, #sa-ips, input[id$="-ip"][data-ban]',
       list: 'lines', v: ['isIP', 'isIPRange'], allow: ['private_ranges'], msg: 'Not an IP address or CIDR range: "{item}"' },
+    { sel: '#ts-ignore', list: 'lines', v: ['isIP', 'isIPRange', 'isFQDN'], msg: 'Not an IP address, CIDR range or hostname: "{item}"' },
     { sel: '[id$="-ip-values"]', list: 'space', v: ['isIP', 'isIPRange'], allow: ['private_ranges'], when: ['[id$="-ip-type"]', 'remote_ip'],
       msg: 'Not an IP address or CIDR range: "{item}"' },
     { sel: '#tls-email, #su-email, #wz-email, input[type="email"]', strip: /\s/g, v: ['isEmail'], msg: 'Enter an email address' },
