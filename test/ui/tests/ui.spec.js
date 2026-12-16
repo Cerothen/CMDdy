@@ -818,8 +818,8 @@ test('host and route editors have a Redirect type with a target and status code'
   const route = (await api(page, 'GET', `/api/hosts/${id}/routes`)).data[0];
   expect(route).toMatchObject({ type: 'redirect', redirect_to: '/new{uri}', redirect_code: 308 });
   const preview = (await api(page, 'GET', `/api/hosts/${id}/preview`)).data.preview;
-  expect(preview).toContain('redir https://new.example.com{uri} 301');
-  expect(preview).toContain('redir /new{uri} 308');
+  expect(preview).toContain('redir `https://new.example.com{uri}` 301');
+  expect(preview).toContain('redir `/new{uri}` 308');
   await api(page, 'DELETE', `/api/hosts/${id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });

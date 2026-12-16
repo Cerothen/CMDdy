@@ -28,13 +28,13 @@ func addRedirects(t *testing.T) *Generator {
 	return gen
 }
 
-// Redirect hosts and routes write redir with the chosen status code.
+// Redirect hosts and routes write redir with the chosen status code; targets with placeholders are quoted.
 func TestRedirectHostAndRoute(t *testing.T) {
 	out, err := addRedirects(t).Render()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"redir https://new.example.com{uri} 301\n", "redir /new{uri} 308\n"} {
+	for _, want := range []string{"redir `https://new.example.com{uri}` 301\n", "redir `/new{uri}` 308\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
