@@ -11,6 +11,7 @@ manage hosts on **Sites & Routes**.
 | --- | --- | --- |
 | **Reverse proxy** | Forwards requests to one or more backends (upstreams) | `reverse_proxy` |
 | **Static site** | Serves files from a folder, optionally with a directory listing | `root`, `file_server` |
+| **Redirect** | Sends every visitor to another URL with the status code you pick (301, 302, 303, 307 or 308); `https://example.com{uri}` keeps the path and query | `redir` |
 | **Custom** | Uses Caddyfile lines you write | your own lines, checked to stay inside the block |
 | **Layer 4** | Proxies raw TCP or UDP connections (needs the caddy-l4 plugin) | `layer4` app, see [Layer 4 hosts](layer4.md) |
 

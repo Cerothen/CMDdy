@@ -10,6 +10,7 @@ A **route** is a path inside a host that is handled differently from the rest of
 | --- | --- |
 | **Reverse proxy** | Send matching paths to another backend. Optional strip prefix or prepend prefix. |
 | **Static** | Serve matching paths from a folder. |
+| **Redirect** | Send visitors on matching paths to another URL or path with the status code you pick (301, 302, 303, 307 or 308). `{uri}` in the target keeps the requested path and query. |
 | **Custom** | Your own Caddyfile lines for the matching paths. |
 | **Inherit from host** | Serves what the host serves, unchanged. Use it to give a path its own access control (for example a public path on a host behind sign-in, which replaces the old "bypass paths"), threat blocking or monitoring. |
 | **Layer 4** | For L4 hosts: a matcher that sends some connections to another upstream ([Layer 4](layer4.md)). |

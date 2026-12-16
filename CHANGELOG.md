@@ -6,6 +6,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- **Redirect** host and route type: enter a target URL or path (Caddy placeholders such as `{uri}` work) and pick the status code (301, 302, 303, 307 or 308). Schema v22 adds the two fields.
+
 ## [2026.12.14.2232] - 2026-12-14
 
 ### Added
