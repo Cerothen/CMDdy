@@ -6,6 +6,17 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.16.0715] - 2026-12-16
+
+### Added
+
+- **Redirect** host and route type: enter a target URL or path (Caddy placeholders such as `{uri}` work) and pick the status code (301, 302, 303, 307 or 308). Schema v23 adds the two fields.
+- fail2ban **Never Ban These IPs** accepts hostnames. They are looked up every 10 minutes and cached; when a hostname moves to a new address, its old address stays on the list for 6 hours.
+
+### Changed
+
+- Route editor: the **Threat Blocking** tab has its own **Inherit From the Host** / **Specific to This Route** choice instead of following the Access Control tab. Routes that had their own access control keep their own threat blocking (schema v22).
+
 ## [2026.12.14.2232] - 2026-12-14
 
 ### Added

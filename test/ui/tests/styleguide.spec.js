@@ -108,6 +108,10 @@ test('validator.js rules show errors beneath the field', async ({ page }) => {
     await expect(page.locator('#ts-ignore + .field-error')).toContainText('not-an-ip');
     await ignore.fill('10.0.0.0/8\n192.0.2.7');
     await expect(page.locator('#ts-ignore + .field-error')).toHaveCount(0);
+    await ignore.fill('192.0.2.7\nhome.example.org');
+    await expect(page.locator('#ts-ignore + .field-error')).toHaveCount(0);
+    await ignore.fill('bad_name.example');
+    await expect(page.locator('#ts-ignore + .field-error')).toContainText('bad_name.example');
   }
 });
 

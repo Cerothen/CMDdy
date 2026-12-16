@@ -1,7 +1,10 @@
 package models
 
+import "encoding/json"
+
 // RouteAccess is the access control a route uses instead of its host's when
-// Route.AccessOverride is on. The fields mean the same as the host's.
+// Route.AccessOverride is on; its threat blocking fields (GeoIP*, Fail2Ban*, CrowdSec*,
+// Threat) apply when Route.ThreatOverride is on. The fields mean the same as the host's.
 type RouteAccess struct {
 	ForwardAuthID    *int64        `json:"forward_auth_id"`
 	AuthBypassPaths  string        `json:"auth_bypass_paths"`
@@ -42,7 +45,53 @@ func (h Host) WithAccess(a RouteAccess) Host {
 	return h
 }
 
-// Overrides reports whether the route has its own access control in effect.
+// Overrides reports whether the route has its own access control or threat blocking in effect.
 func (r *Route) Overrides() bool {
-	return r.AccessOverride && !r.Disabled && r.Type != "l4"
+	return (r.AccessOverride || r.ThreatOverride) && !r.Disabled && r.Type != "l4"
+}
+
+// OwnAccess reports whether the route has its own access control (not only its own
+// threat blocking) in effect.
+func (r *Route) OwnAccess() bool {
+	return r.AccessOverride && r.Overrides()
+}
+
+// EffectiveAccess is what the route runs with: its own access control or the host's,
+// and its own threat blocking or the host's.
+func (r *Route) EffectiveAccess(h *Host) RouteAccess {
+	host := AccessOf(h)
+	a, t := host, host
+	if r.AccessOverride {
+		a = r.Access
+	}
+	if r.ThreatOverride {
+		t = r.Access
+	}
+	a.GeoIPMode, a.GeoIPCountries = t.GeoIPMode, t.GeoIPCountries
+	a.Fail2BanEnabled, a.Fail2BanFile, a.CrowdSecEnabled, a.Threat = t.Fail2BanEnabled, t.Fail2BanFile, t.CrowdSecEnabled, t.Threat
+	return a
+}
+
+// UnmarshalJSON keeps older exports working: a route with its own access control and
+// no threat_override key had its own threat blocking too.
+func (r *Route) UnmarshalJSON(b []byte) error {
+	type plain Route
+	aux := struct {
+		*plain
+		Access *bool `json:"access_override"`
+		Threat *bool `json:"threat_override"`
+	}{plain: (*plain)(r)}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	if aux.Access != nil {
+		r.AccessOverride = *aux.Access
+	}
+	switch {
+	case aux.Threat != nil:
+		r.ThreatOverride = *aux.Threat
+	case aux.Access != nil:
+		r.ThreatOverride = r.AccessOverride
+	}
+	return nil
 }

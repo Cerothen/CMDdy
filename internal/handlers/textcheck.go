@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -97,6 +98,28 @@ func headerLines(name, s string) error {
 	return nil
 }
 
+// redirectFields checks a redirect host's or route's target and status code; an unset
+// code becomes 302. Other types keep whatever was stored.
+func redirectFields(typ string, to *string, code *int) error {
+	if typ != models.TypeRedirect {
+		return nil
+	}
+	*to = strings.TrimSpace(*to)
+	if *to == "" {
+		return fmt.Errorf("a redirect needs a target URL")
+	}
+	if err := singleToken("redirect target", *to); err != nil {
+		return err
+	}
+	if *code == 0 {
+		*code = 302
+	}
+	if !slices.Contains(models.RedirectCodes, *code) {
+		return fmt.Errorf("invalid redirect status code %d (301, 302, 303, 307 or 308)", *code)
+	}
+	return nil
+}
+
 func validateHostText(h *models.Host) error {
 	checks := []error{
 		tokensOf("hostname", h.Hostnames),
@@ -120,6 +143,7 @@ func validateHostText(h *models.Host) error {
 		durationText("keep connections open", h.ProxyHeaders.StreamCloseDelay),
 		singleLine("name", h.Name),
 		colourValue(h.Color),
+		redirectFields(h.Type, &h.RedirectTo, &h.RedirectCode),
 	}
 	for _, err := range checks {
 		if err != nil {
@@ -153,6 +177,7 @@ func validateRouteText(r *models.Route) error {
 		singleLine("health check expected text", r.Health.ExpectBody),
 		singleToken("health check expected status", r.Health.ExpectStatus),
 		pathMatcherText(r),
+		redirectFields(r.Type, &r.RedirectTo, &r.RedirectCode),
 		singleToken("target host", r.DestHost),
 		singleToken("target port", r.DestPort),
 		singleToken("strip prefix", r.StripPrefix),
@@ -178,7 +203,7 @@ func validateRouteText(r *models.Route) error {
 	if strings.Count(r.Notes, "\n") > 50 || len(r.Notes) > 4000 {
 		return fmt.Errorf("notes are too long")
 	}
-	if r.AccessOverride {
+	if r.AccessOverride || r.ThreatOverride {
 		a := &r.Access
 		for _, err := range []error{
 			tokensOf("auth bypass path", a.AuthBypassPaths),

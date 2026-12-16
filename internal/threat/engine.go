@@ -66,8 +66,11 @@ type Engine struct {
 	// OnRangesChange is called (in its own goroutine) when the active banned CIDR ranges
 	// change: Caddy enforces them from its configuration, so it needs a reload.
 	OnRangesChange func()
-	rangeSig       string
-	rangeSigSet    bool
+	// OnWhitelistChange is called (in its own goroutine) when a hostname in the fail2ban
+	// whitelist resolves to different addresses: they are in the Caddyfile, so Caddy needs a reload.
+	OnWhitelistChange func()
+	rangeSig          string
+	rangeSigSet       bool
 }
 
 // rangeSignature lists the active range bans (with their hosts) in a stable order.
@@ -111,6 +114,8 @@ func (e *Engine) Run(stop <-chan struct{}) {
 	defer t.Stop()
 	prune := time.NewTicker(6 * time.Hour)
 	defer prune.Stop()
+	names := time.NewTicker(HostRefresh)
+	defer names.Stop()
 	for {
 		select {
 		case <-stop:
@@ -122,6 +127,15 @@ func (e *Engine) Run(stop <-chan struct{}) {
 			e.mu.Unlock()
 		case <-prune.C:
 			e.db.PruneBans(time.Now().AddDate(0, 0, -90))
+		case <-names.C:
+			if Hostnames.Refresh() {
+				e.mu.Lock()
+				fn := e.OnWhitelistChange
+				e.mu.Unlock()
+				if fn != nil {
+					go fn()
+				}
+			}
 		}
 	}
 }
@@ -138,6 +152,9 @@ func (e *Engine) Refresh() {
 		settings = gs.Threat
 	}
 	active, _ := e.db.ActiveBans()
+	// Track the whitelist's hostnames: look up new ones, forget removed ones.
+	Hostnames.Keep(settings.IgnoreIPs)
+	Hostnames.Expand(settings.IgnoreIPs)
 	e.mu.Lock()
 	fn := e.supported
 	e.mu.Unlock()
@@ -283,7 +300,7 @@ func PolicyFor(h *models.Host, ts models.ThreatSettings) models.BanPolicy {
 	return p
 }
 
-// Ignored reports whether ip is on a whitelist (entries are IPs or CIDRs, one per line).
+// Ignored reports whether ip is on a whitelist (entries are IPs, CIDRs or hostnames, one per line).
 func Ignored(ip string, lan bool, lists ...string) bool {
 	parsed := net.ParseIP(ip)
 	if parsed == nil {
@@ -293,7 +310,7 @@ func Ignored(ip string, lan bool, lists ...string) bool {
 		return true
 	}
 	for _, l := range lists {
-		for _, entry := range models.SplitList(strings.ReplaceAll(l, " ", "\n")) {
+		for _, entry := range Hostnames.Expand(l) {
 			if strings.Contains(entry, "/") {
 				if _, n, err := net.ParseCIDR(entry); err == nil && n.Contains(parsed) {
 					return true

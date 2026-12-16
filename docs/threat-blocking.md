@@ -47,7 +47,9 @@ You set:
 - **Failure codes and paths** that count as a failure (for example 401, 403 and `/wp-login.php`);
 - **Counting window** and **maximum failures**;
 - **Ban length**, and longer bans for repeat offenders;
-- a **whitelist**, and **never ban LAN** addresses;
+- a **whitelist** (**Never Ban These IPs**: IP addresses, CIDR ranges or hostnames), and **never ban LAN** addresses.
+  Hostnames are looked up every 10 minutes; when one moves to a new address, the old address stays whitelisted
+  for 6 hours. A change reloads Caddy automatically (or marks fail2ban hosts as pending if other changes are unapplied);
 - whether bans cover every host or only the host where the failures happened;
 - what banned clients get: the **connection closed** (default) or **403 Forbidden**.
 

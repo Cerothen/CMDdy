@@ -154,3 +154,31 @@ func TestRouteAccessCaddyValidate(t *testing.T) {
 		t.Fatalf("caddy rejects it: %v\n%s\n%s", err, res, out)
 	}
 }
+
+// A route with only its own threat blocking keeps the host's access control: the
+// access fields stored on the route are not used.
+func TestRouteThreatOverrideOnly(t *testing.T) {
+	gen, _, hid, _ := routeAccessScenario(t)
+	if _, err := gen.db.CreateRoute(&models.Route{HostID: hid, PathMatcher: "/thr/*", Type: "reverse_proxy", DestScheme: "http", DestHost: "127.0.0.1", DestPort: "9001",
+		ThreatOverride: true, SortOrder: 6,
+		Access: models.RouteAccess{IPMatchType: "remote_ip", IPMatchValues: "203.0.113.0/24"}}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = expandSnippets(out)
+	i := strings.Index(out, "handle /thr/* {")
+	if i < 0 {
+		t.Fatalf("no threat-only route:\n%s", out)
+	}
+	j := i + strings.Index(out[i:], "\n\t\t}\n")
+	blk := out[i:j]
+	if !strings.Contains(blk, "forward_auth") {
+		t.Errorf("threat-only route lost the host's forward auth:\n%s", blk)
+	}
+	if strings.Contains(blk, "203.0.113.0/24") {
+		t.Errorf("threat-only route used its stored access rules:\n%s", blk)
+	}
+}

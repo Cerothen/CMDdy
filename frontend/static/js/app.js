@@ -1981,6 +1981,7 @@
       ['geoip_mode / geoip_countries', 'host', 'allow or block, and ISO country codes (needs the GeoIP plugin).'],
       ['fail2ban_mode / crowdsec_mode', 'host', 'fail2ban blocking and the CrowdSec bouncer: blank (inherit the global setting), on or off.'],
       ['access_override / access', 'route', 'true to give the route its own access control (object) instead of the host\'s.'],
+      ['threat_override', 'route', 'true to give the route its own fail2ban, CrowdSec and country filter (from access) instead of the host\'s.'],
       ['rate_limit / waf / threat', 'both', 'Rate limit zones, web application firewall and threat blocking overrides (objects; easiest to copy from a host saved as a template).'],
     ]],
     ['Layer 4 (type l4)', [
@@ -4002,7 +4003,18 @@
     host: true, host_value: '{host}', x_real_ip: true, x_forwarded_for: true, x_forwarded_proto: true,
     x_forwarded_host: true, x_forwarded_port: true, x_forwarded_prefix: true, forwarded: true,
   };
-  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)', status: 'Status page', portal: 'Sign-in portal', inherit: 'Inherit from host' };
+  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', redirect: 'Redirect', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)', status: 'Status page', portal: 'Sign-in portal', inherit: 'Inherit from host' };
+  const REDIRECT_CODES = [[301, '301 Moved Permanently'], [302, '302 Found'], [303, '303 See Other'], [307, '307 Temporary Redirect'], [308, '308 Permanent Redirect']];
+  // Redirect target and status code of a redirect host (p = 'h') or route (p = 'r').
+  function redirectFieldsHtml(p, to, code) {
+    return `<div class="form-row">
+      <div class="form-group"><label for="${p}-redirect-to">Redirect To${infoHtml('URL or path visitors are sent to. Caddy placeholders work: https://example.com{uri} keeps the requested path and query.')}</label>
+        <input type="text" id="${p}-redirect-to" class="mono" value="${esc(to || '')}" placeholder="https://example.com{uri}" pattern="\\S+" maxlength="2048"></div>
+      <div class="form-group"><label for="${p}-redirect-code">Status Code${infoHtml('301 and 308 are permanent (browsers cache them); 302, 303 and 307 are temporary. 307 and 308 keep the request method and body.')}</label>
+        <select id="${p}-redirect-code">${REDIRECT_CODES.map(([c, l]) => opt(c, l, code || 302)).join('')}</select></div>
+    </div>`;
+  }
+  const redirectSummary = (x) => `Redirect ${x.redirect_code || 302} → ${x.redirect_to || '(unset)'}`;
   const L4_MATCHER_LABELS = {
     any: 'Any (all traffic on the port)', tls: 'TLS (SNI / ALPN)', quic: 'QUIC (SNI / ALPN)', http: 'HTTP (Host header)',
     ssh: 'SSH', rdp: 'RDP', postgres: 'PostgreSQL', openvpn: 'OpenVPN', wireguard: 'WireGuard', dns: 'DNS',
@@ -4093,6 +4105,7 @@
       return `→ ${h.dest_scheme || 'http'}://${h.dest_host || '?'}${h.dest_port ? ':' + h.dest_port : ''}`;
     }
     if (h.type === 'static') return `Root: ${h.root_dir || '(unset)'}${h.browse_enabled ? ' (browse)' : ''}`;
+    if (h.type === 'redirect') return redirectSummary(h);
     if (h.type === 'l4') {
       const m = h.l4_matcher || 'any';
       const crit = [h.l4_sni && `SNI ${h.l4_sni}`, h.l4_alpn && `ALPN ${h.l4_alpn}`].filter(Boolean).join(', ');
@@ -5054,7 +5067,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     let isL4 = h.type === 'l4';
     let listen = isNew ? [{ enabled: true, scheme: 'http', port: String(mp.http) }, { enabled: true, scheme: 'https', port: String(mp.https) }] : hostListenRows(h);
     let ups = hostUpstreamRows(h);
-    if (!ups.length && h.type !== 'static' && h.type !== 'custom') ups = [{ enabled: true, scheme: isL4 ? 'tcp' : 'http', host: '', port: '' }];
+    if (!ups.length && !['static', 'redirect', 'custom'].includes(h.type)) ups = [{ enabled: true, scheme: isL4 ? 'tcp' : 'http', host: '', port: '' }];
     const listenSchemes = () => (isL4 ? [['tcp', 'TCP'], ['udp', 'UDP'], ['tcp+udp', 'TCP + UDP']] : [['http', 'HTTP'], ['https', 'HTTPS']]);
     const upSchemes = () => (isL4 ? [['tcp', 'TCP'], ['udp', 'UDP']] : [['http', 'http'], ['https', 'https']]);
     // L4 hosts use one transport for every row, picked next to Match protocol.
@@ -5299,6 +5312,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
                   ${h.type === 'status' || h.type === 'portal' ? opt(h.type, TYPE_LABELS[h.type], h.type) : ''}
                   ${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, h.type)}
                   ${opt('static', TYPE_LABELS.static, h.type)}
+                  ${opt('redirect', TYPE_LABELS.redirect, h.type)}
                   ${opt('custom', TYPE_LABELS.custom, h.type)}
                   ${l4Allowed ? opt('l4', TYPE_LABELS.l4, h.type) : `<option value="l4" disabled ${needsAttr('l4', false)}>Layer 4 (needs ${esc(pluginShort('l4'))})</option>`}
                 </select></div>
@@ -5354,6 +5368,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>&nbsp;</label>
                 <label class="toggle-label"><input type="checkbox" id="h-browse" ${checked(h.browse_enabled)}> Enable directory browsing</label></div>
             </div>
+          </fieldset>
+
+          <fieldset class="fieldset type-section" data-type="redirect">
+            <legend>Redirect</legend>
+            ${redirectFieldsHtml('h', h.redirect_to, h.redirect_code)}
           </fieldset>
 
           <fieldset class="fieldset type-section" data-type="custom">
@@ -5697,6 +5716,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const t = $('#h-type').value;
       const isL4 = t === 'l4';
       ov.$$('.type-section').forEach((s) => s.classList.toggle('hidden', !s.dataset.type.split(' ').includes(t)));
+      $('#h-redirect-to').required = t === 'redirect';
       ov.$$('.http-only').forEach((el) => el.classList.toggle('hidden', isL4));
       ov.$$('.l4-only').forEach((el) => el.classList.toggle('hidden', !isL4));
       ep.retype(isL4);
@@ -5925,6 +5945,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         strip_prefix: v('#h-strip-prefix'), prepend_prefix: v('#h-prepend-prefix'),
         websocket: c('#h-websocket'), proxy_headers: readProxyHeaders(ov.el, 'h'),
         root_dir: v('#h-root-dir'), browse_enabled: c('#h-browse'),
+        redirect_to: v('#h-redirect-to'), redirect_code: Number(v('#h-redirect-code')) || 302,
         tls_mode: v('#h-tls-mode'), tls_protocols: v('#h-tls-protocols'), tls_on_demand: v('#h-tls-ondemand'), tls_cert_file: v('#h-tls-cert'), tls_key_file: v('#h-tls-key'),
         force_https: (state.lastStatus || {}).global_force_https ? Boolean(h.force_https) : c('#h-force-https'), hsts_enabled: c('#h-hsts'),
         ...readClientCertFieldset(ov.el),
@@ -6037,6 +6058,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const isL4 = host.type === 'l4';
     const target = (r) => {
       if (r.type === 'static') return `Static: ${r.root_dir}`;
+      if (r.type === 'redirect') return redirectSummary(r);
       if (r.type === 'custom' && !isL4) return 'Custom directives';
       const scheme = isL4 ? '' : `${r.dest_scheme || 'http'}://`;
       return `${scheme}${r.dest_host}${r.dest_port ? ':' + r.dest_port : ''}`;
@@ -6226,7 +6248,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     syncIP(); syncAuth(); syncRL(); syncThr();
   }
 
-  function readRouteAccess(root, p, base) {
+  // checkAuth: the access control part is the route's own, so its auth pick must be complete.
+  function readRouteAccess(root, p, base, checkAuth = true) {
     const q = (sel) => root.querySelector(sel);
     const v = (sel) => ((q(sel) || {}).value || '').trim();
     const m = (root.querySelector(`input[name="${p}-auth"]:checked`) || {}).value || 'none';
@@ -6243,6 +6266,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       threat: { ...((base && base.threat) || {}), ignore_ips: v(`#${p}-thr-ignore`), crowdsec_ignore_ips: v(`#${p}-cs-ignore`) },
       geoip_mode: v(`#${p}-geoip-mode`), geoip_countries: v(`#${p}-geoip-countries`),
     };
+    if (!checkAuth) return a;
     if (m === 'forward' && !a.forward_auth_id) throw new Error('Pick a forward auth provider (Access Control tab)');
     if (m === 'basic' && !a.basic_auth_group_id) throw new Error('Pick a basic auth group (Access Control tab)');
     if (m === 'security' && !a.security_policy_id) throw new Error('Pick a caddy-security policy (Access Control tab)');
@@ -6283,7 +6307,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const r = route ? { ...route } : {
       path_matcher: '', type: isL4 ? 'l4' : 'reverse_proxy', dest_scheme: 'http', dest_host: '', dest_port: '',
       strip_prefix: '', prepend_prefix: '', websocket: false, proxy_headers: { ...DEFAULT_PROXY_HEADERS }, root_dir: '', browse_enabled: false,
-      custom_config: '', l4_matcher: 'tls', notes: '', access_override: false, access: null,
+      custom_config: '', l4_matcher: 'tls', notes: '', access_override: false, threat_override: false, access: null,
     };
     const generalL4 = `
         ${l4MatcherHtml('r', r)}
@@ -6325,14 +6349,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     (accessLists || []).forEach((x) => { names.acl[x.id] = x.name; });
     const hostAccess = accessOf(host);
     // Override starts from the host's settings, so switching it on changes nothing until edited.
-    const startAccess = r.access_override && r.access ? r.access : hostAccess;
+    // Access control and threat blocking each start from the route's own or the host's.
+    const THREAT_KEYS = ['geoip_mode', 'geoip_countries', 'fail2ban_enabled', 'fail2ban_file', 'crowdsec_enabled', 'threat'];
+    const thrSrc = r.threat_override && r.access ? r.access : hostAccess;
+    const startAccess = { ...(r.access_override && r.access ? r.access : hostAccess), ...Object.fromEntries(THREAT_KEYS.map((k) => [k, thrSrc[k]])) };
     const rq = r.request_log || { mode: '', categories: [] };
     const hostRq = host.request_log || { mode: '', categories: [] };
     const html = `
       <div class="tabs" id="route-modal-tabs">
         <button type="button" class="tab-btn" data-tab="general">General</button>
         <button type="button" class="tab-btn" data-tab="access">Access Control${r.access_override ? ' <span class="tab-plugin" title="This route has its own access control">&#9679;</span>' : ''}</button>
-        <button type="button" class="tab-btn" data-tab="threats">Threat Blocking</button>
+        <button type="button" class="tab-btn" data-tab="threats">Threat Blocking${r.threat_override ? ' <span class="tab-plugin" title="This route has its own threat blocking">&#9679;</span>' : ''}</button>
         <button type="button" class="tab-btn" data-tab="health">Monitoring</button>
         <button type="button" class="tab-btn" data-tab="notes">Notes</button>
         <button type="button" class="tab-btn ${isNew ? 'tab-locked' : ''}" data-tab="advanced">Advanced (Code)</button>
@@ -6344,7 +6371,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>Path matcher</label><input type="text" id="r-path" value="${esc(r.path_matcher)}" placeholder="${r.path_regex ? '^/api/v[0-9]+/' : '/api/*'}">
                 <label class="toggle-label" title="Match the path with one regular expression (RE2 syntax, as Caddy's path_regexp) instead of path patterns"><input type="checkbox" id="r-path-regex" ${checked(r.path_regex)}> Regular Expression</label></div>
               <div class="form-group"><label>Route type</label>
-                <select id="r-type">${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, r.type)}${opt('static', TYPE_LABELS.static, r.type)}${opt('custom', 'Custom directives', r.type)}${opt('inherit', 'Inherit from host', r.type)}</select></div>
+                <select id="r-type">${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, r.type)}${opt('static', TYPE_LABELS.static, r.type)}${opt('redirect', TYPE_LABELS.redirect, r.type)}${opt('custom', 'Custom directives', r.type)}${opt('inherit', 'Inherit from host', r.type)}</select></div>
             </div>
           </fieldset>
           <fieldset class="fieldset rt-section" data-type="reverse_proxy"><legend>Load balancer</legend>
@@ -6365,6 +6392,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>Root directory</label><input type="text" id="r-root" value="${esc(r.root_dir)}"></div>
               <div class="form-group"><label>&nbsp;</label><label class="toggle-label"><input type="checkbox" id="r-browse" ${checked(r.browse_enabled)}> Directory browsing</label></div>
             </div>
+          </fieldset>
+          <fieldset class="fieldset rt-section" data-type="redirect"><legend>Redirect</legend>
+            ${redirectFieldsHtml('r', r.redirect_to, r.redirect_code)}
           </fieldset>
           <fieldset class="fieldset rt-section" data-type="custom"><legend>Target</legend>
             <div class="form-group"><label>Directives inside the handle block</label><textarea id="r-custom" class="code-input" rows="5" ${isAdmin() ? '' : 'disabled'}>${esc(r.custom_config)}</textarea>
@@ -6389,14 +6419,21 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="threats">
           ${accessLocked ? '<div class="info-banner">You can view this route\'s threat blocking, but changing it needs permission for the host\'s Access Control section.</div>' : ''}
           <fieldset class="plain-fieldset" ${accessLocked ? 'disabled' : ''}>
-          <p class="muted small r-acc-inherit">Bans, CrowdSec and the country filter follow the host's Threat Blocking tab. To set them for this route only, choose "Use access control specific to this route" on the Access Control tab.</p>
-          <div class="r-acc-own" id="r-thr-own"></div>
+          ${host.type !== 'l4' ? `<fieldset class="fieldset"><legend>Threat Blocking Source${infoHtml('Bans, CrowdSec and the country filter for this path. Inherit uses the host\'s Threat Blocking tab; the firewall below has its own choice.')}</legend>
+            <div class="radio-row">
+              <label class="toggle-label"><input type="radio" name="r-thr-src" value="inherit" ${checked(!r.threat_override)}> Inherit From the Host</label>
+              <label class="toggle-label"><input type="radio" name="r-thr-src" value="own" ${checked(r.threat_override)}> Specific to This Route</label>
+            </div>
+            <p class="muted small r-thr-inherit">Bans, CrowdSec and the country filter follow the host's Threat Blocking tab.</p>
+          </fieldset>` : ''}
+          <div class="r-thr-own" id="r-thr-own"></div>
           ${host.type !== 'l4' ? wafFieldsetHtml('rw', r.waf, `Inherit from the host (${(WAF_MODES[(host.waf && host.waf.mode && host.waf.mode !== 'inherit') ? host.waf.mode : (state.wafGlobal || {}).mode] || 'as set there').toLowerCase()})`) : ''}
           </fieldset>
         </div>
         <div class="tab-pane" data-pane="health">
           <fieldset class="fieldset rt-section" data-type="reverse_proxy">${routeHealthHtml(r.health, host)}</fieldset>
           <p class="muted rt-section" data-type="static">Static file routes are served by Caddy itself, so they have no upstream to health-check.</p>
+          <p class="muted rt-section" data-type="redirect">Redirect routes answer without an upstream, so they have no health check.</p>
           <p class="muted rt-section" data-type="custom">Custom directive routes aren't health-checked; the host's check still applies.</p>
           <p class="muted rt-section" data-type="inherit">This route uses the host's target, so the host's health check covers it.</p>
           <fieldset class="fieldset">
@@ -6428,7 +6465,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const thrOwn = $('#r-thr-own');
     if (thrOwn) ov.$$('.ra-threats').forEach((el) => thrOwn.appendChild(el));
     $('#r-cancel').onclick = ov.close;
-    const sync = () => ov.$$('.rt-section').forEach((sct) => sct.classList.toggle('hidden', sct.dataset.type !== $('#r-type').value));
+    const sync = () => {
+      ov.$$('.rt-section').forEach((sct) => sct.classList.toggle('hidden', sct.dataset.type !== $('#r-type').value));
+      $('#r-redirect-to').required = $('#r-type').value === 'redirect';
+    };
     $('#r-type').onchange = sync;
     sync();
     const syncRQ = () => $('.r-rq-custom').classList.toggle('hidden', $('#r-rq-mode').value !== 'custom');
@@ -6447,6 +6487,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     ov.$$('input[name="r-acc-src"]').forEach((x) => { x.onchange = syncSrc; });
     syncSrc();
+    const thrOn = () => (ov.el.querySelector('input[name="r-thr-src"]:checked') || {}).value === 'own';
+    const syncThrSrc = () => {
+      ov.$$('.r-thr-own').forEach((el) => el.classList.toggle('hidden', !thrOn()));
+      ov.$$('.r-thr-inherit').forEach((el) => el.classList.toggle('hidden', thrOn()));
+    };
+    ov.$$('input[name="r-thr-src"]').forEach((x) => { x.onchange = syncThrSrc; });
+    syncThrSrc();
     bindDialogTabs(ov, 'general', (tab) => {
       if (tab === 'advanced' && !isNew) {
         const unsaved = ov.isDirty();
@@ -6457,6 +6504,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       e.preventDefault();
       const v = (id) => ($(id)?.value || '').trim();
       const own = (ov.el.querySelector('input[name="r-acc-src"]:checked') || {}).value === 'own';
+      const ownThr = thrOn();
       let rHealth = { mode: '' };
       if (v('#r-type') === 'reverse_proxy') {
         try { rHealth = readRouteHealth(ov.el); } catch (err) {
@@ -6469,13 +6517,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         path_matcher: v('#r-path'), path_regex: Boolean($('#r-path-regex')?.checked), type: v('#r-type'), ...rUps.read(), load_balance: readLB(ov.el, 'rl'), health: rHealth,
         strip_prefix: v('#r-strip'), prepend_prefix: v('#r-prepend'), websocket: Boolean($('#r-websocket')?.checked),
         proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
-        custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
+        redirect_to: v('#r-redirect-to'), redirect_code: Number(v('#r-redirect-code')) || 302,
+        custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own, threat_override: ownThr,
         forward_auth_id: null, auth_bypass_paths: '', waf: readWAF(ov.el, 'rw'),
         request_log: { mode: v('#r-rq-mode'), categories: readCats(ov.el, 'rrq') },
       };
       if (payload.type === 'inherit') Object.assign(payload, { upstreams: [], dest_host: '', dest_port: '', strip_prefix: '', prepend_prefix: '', root_dir: '', custom_config: '' });
       try {
-        if (own) payload.access = readRouteAccess(ov.el, 'ra', startAccess);
+        if (own || ownThr) payload.access = readRouteAccess(ov.el, 'ra', startAccess, own);
         else if (r.access) payload.access = r.access;
       } catch (err) {
         Toast.show(err.message, 'error', 7000);
@@ -9213,8 +9262,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <select id="ts-f2b-resp">${opt('abort', 'Connection closed', ts.fail2ban_response || 'abort')}${opt('403', '403 Forbidden', ts.fail2ban_response)}</select></div>
           </div>
           <div class="form-row">
-            <div class="form-group"><label>Never Ban These IPs <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges, one per line." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-              <textarea id="ts-ignore" rows="3" class="lines-input code-input" placeholder="198.51.100.4&#10;203.0.113.0/24">${esc(ts.ignore_ips || '')}</textarea>
+            <div class="form-group"><label>Never Ban These IPs <button type="button" class="info-btn" data-info="IP addresses, CIDR ranges or hostnames, one per line. Hostnames are looked up every 10 minutes; when a hostname moves to a new address, its old address stays on the list for 6 hours." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+              <textarea id="ts-ignore" rows="3" class="lines-input code-input" placeholder="198.51.100.4&#10;203.0.113.0/24&#10;home.example.org">${esc(ts.ignore_ips || '')}</textarea>
               <label class="toggle-label block"><input type="checkbox" id="ts-ignore-lan" ${checked(ts.ignore_lan !== false)}> Never Ban LAN / Private Addresses</label></div>
             <div class="form-group"><label>External fail2ban Ban File <button type="button" class="info-btn" data-info="Optional" aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <input type="text" id="gs-f2b-file" value="${esc(gs.fail2ban_file || '')}" placeholder="fail2ban/banned-ips (relative to the data directory)">
@@ -13990,8 +14039,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       msg: 'Enter the domain only, e.g. example.com (it covers *.example.com and example.com)' },
     { sel: '[id$="-l4-sni"], [id$="-l4-httphost"]', list: 'comma', v: ['isFQDN'], opts: { isFQDN: FQDN_WILD },
       msg: 'Host names, comma separated (wildcards like *.example.com allowed)' },
-    { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"], #ts-ignore, #ts-cs-ignore, #h-maint-bypass, #sa-ips, input[id$="-ip"][data-ban]',
+    { sel: 'textarea[id$="-thr-ignore"], textarea[id$="-cs-ignore"], #thr-cs-ban-ip, #thr-cs-unban-ip, #thr-cs-lookup-ip, .tester-row input[id$="-ip"], #ts-cs-ignore, #h-maint-bypass, #sa-ips, input[id$="-ip"][data-ban]',
       list: 'lines', v: ['isIP', 'isIPRange'], allow: ['private_ranges'], msg: 'Not an IP address or CIDR range: "{item}"' },
+    { sel: '#ts-ignore', list: 'lines', v: ['isIP', 'isIPRange', 'isFQDN'], msg: 'Not an IP address, CIDR range or hostname: "{item}"' },
     { sel: '[id$="-ip-values"]', list: 'space', v: ['isIP', 'isIPRange'], allow: ['private_ranges'], when: ['[id$="-ip-type"]', 'remote_ip'],
       msg: 'Not an IP address or CIDR range: "{item}"' },
     { sel: '#tls-email, #su-email, #wz-email, input[type="email"]', strip: /\s/g, v: ['isEmail'], msg: 'Enter an email address' },

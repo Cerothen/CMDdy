@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1445,12 +1446,26 @@ func hasHostRootHandler(host *models.Host) bool {
 		return host.DestHost != ""
 	case "static":
 		return host.RootDir != "" || host.BrowseEnabled
+	case models.TypeRedirect:
+		return strings.TrimSpace(host.RedirectTo) != ""
 	case "custom":
 		return strings.TrimSpace(host.CustomConfig) != ""
 	case models.HostTypeStatus, models.HostTypePortal:
 		return true
 	}
 	return false
+}
+
+// writeRedirect answers with a redirect to target (placeholders such as {uri} allowed).
+func writeRedirect(buf *strings.Builder, target string, code int, indent string) {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return
+	}
+	if !slices.Contains(models.RedirectCodes, code) {
+		code = 302
+	}
+	fmt.Fprintf(buf, "%sredir %s %d\n", indent, quoteIfNeeded(target), code)
 }
 
 func (g *Generator) writeHostRootDirectives(buf *strings.Builder, host *models.Host, indent string) {
@@ -1460,6 +1475,8 @@ func (g *Generator) writeHostRootDirectives(buf *strings.Builder, host *models.H
 			host.WebSocket, host.ProxyHeaders, host.StripPrefix, host.PrependPrefix, indent, &host.LoadBalance, g.hostHealthLines(host))
 	case "static":
 		g.writeStaticSite(buf, host.RootDir, host.BrowseEnabled, indent)
+	case models.TypeRedirect:
+		writeRedirect(buf, host.RedirectTo, host.RedirectCode, indent)
 	case "custom":
 		if host.CustomConfig != "" {
 			writeIndentedBlock(buf, host.CustomConfig, indent)
@@ -1560,7 +1577,7 @@ func (g *Generator) basicAuthGroupsOf(h *models.Host) []int64 {
 	}
 	add(h)
 	for _, r := range g.db.RoutesOverriding(h.ID) {
-		acc := h.WithAccess(r.Access)
+		acc := h.WithAccess(r.EffectiveAccess(h))
 		add(&acc)
 	}
 	return out
@@ -1656,13 +1673,17 @@ func (g *Generator) renderHostScoped(buf *strings.Builder, host *models.Host, ro
 		if r.Overrides() || r.OwnWAF() {
 			acc, lab := host, inherited
 			if r.Overrides() {
-				a := host.WithAccess(r.Access)
-				acc, lab = &a, routeLabel(hl, i, r)+" > Access Control (this route's own)"
+				a := host.WithAccess(r.EffectiveAccess(host))
+				tab := "Access Control"
+				if !r.AccessOverride {
+					tab = "Threat Blocking"
+				}
+				acc, lab = &a, routeLabel(hl, i, r)+" > "+tab+" (this route's own)"
 			}
 			if p, err = g.accessPre(host, acc, r, hl, lab, pi); err != nil {
 				return "", err
 			}
-			p = scoped(p, scope, r.Overrides())
+			p = scoped(p, scope, r.OwnAccess())
 		}
 		pre := orderedPre(p, bi)
 		pushSrc(buf, routeLabel(hl, i, r))
@@ -1789,6 +1810,8 @@ func (g *Generator) writeRouteBlock(buf *strings.Builder, host *models.Host, rou
 			route.WebSocket, route.ProxyHeaders, strip, route.PrependPrefix, in, &route.LoadBalance, hLines, strings.TrimRight(route.StripPrefix, "/"))
 	case "static":
 		g.writeStaticSite(buf, route.RootDir, route.BrowseEnabled, in)
+	case models.TypeRedirect:
+		writeRedirect(buf, route.RedirectTo, route.RedirectCode, in)
 	case "custom":
 		if route.CustomConfig != "" {
 			writeIndentedBlock(buf, route.CustomConfig, in)
@@ -1916,12 +1939,10 @@ func whitelistTokens(lan bool, lists ...string) []string {
 	if lan {
 		out = append(out, "private_ranges")
 	}
-	for _, l := range lists {
-		for _, v := range models.SplitList(strings.ReplaceAll(l, " ", "\n")) {
-			if !seen[v] {
-				seen[v] = true
-				out = append(out, v)
-			}
+	for _, v := range threat.Hostnames.Expand(lists...) { // hostnames become their addresses
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
 		}
 	}
 	return out

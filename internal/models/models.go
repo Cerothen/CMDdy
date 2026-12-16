@@ -81,7 +81,7 @@ type Host struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	Hostnames string `json:"hostnames"`
-	Type      string `json:"type"` // "reverse_proxy", "static", "custom", "l4", "status"
+	Type      string `json:"type"` // "reverse_proxy", "static", "redirect", "custom", "l4", "status"
 	Enabled   bool   `json:"enabled"`
 	Pending   bool   `json:"pending"`
 	Color     string `json:"color"`
@@ -104,6 +104,8 @@ type Host struct {
 	RootDir          string         `json:"root_dir"`
 	BrowseEnabled    bool           `json:"browse_enabled"`
 	CustomConfig     string         `json:"custom_config"`
+	RedirectTo       string         `json:"redirect_to"`   // type "redirect": target URL or path (placeholders allowed)
+	RedirectCode     int            `json:"redirect_code"` // type "redirect": 301, 302, 303, 307 or 308
 	TLSMode          string         `json:"tls_mode"`      // "global", "internal", "custom", "off"
 	TLSCertFile      string         `json:"tls_cert_file"` // for tls_mode=custom
 	TLSKeyFile       string         `json:"tls_key_file"`  // for tls_mode=custom
@@ -162,6 +164,12 @@ type Host struct {
 // RouteTypeInherit is a route that serves the host's own target.
 const RouteTypeInherit = "inherit"
 
+// TypeRedirect is a host or route that answers every request with a redirect.
+const TypeRedirect = "redirect"
+
+// RedirectCodes are the status codes a redirect host or route may use.
+var RedirectCodes = []int{301, 302, 303, 307, 308}
+
 // Route represents a nested path route (or L4 route matcher) within a host.
 type Route struct {
 	ID          int64  `json:"id"`
@@ -170,7 +178,7 @@ type Route struct {
 	// PathRegex: PathMatcher is one regular expression (Caddy's path_regexp, RE2 syntax)
 	// matched against the request path instead of path patterns.
 	PathRegex bool `json:"path_regex"`
-	// Type: "reverse_proxy", "static", "custom", "l4", or "inherit" (serves what the host
+	// Type: "reverse_proxy", "static", "redirect", "custom", "l4", or "inherit" (serves what the host
 	// serves; used to give a path its own access control, threat blocking or monitoring).
 	Type            string       `json:"type"`
 	DestScheme      string       `json:"dest_scheme"`
@@ -183,6 +191,8 @@ type Route struct {
 	RootDir         string       `json:"root_dir"`
 	BrowseEnabled   bool         `json:"browse_enabled"`
 	CustomConfig    string       `json:"custom_config"`
+	RedirectTo      string       `json:"redirect_to"`   // type "redirect": target URL or path
+	RedirectCode    int          `json:"redirect_code"` // type "redirect": 301, 302, 303, 307 or 308
 	ForwardAuthID   *int64       `json:"forward_auth_id"`
 	AuthBypassPaths string       `json:"auth_bypass_paths"`
 	// L4 route matcher fields
@@ -196,6 +206,9 @@ type Route struct {
 	// AccessOverride: the route uses Access instead of the host's access control.
 	AccessOverride bool        `json:"access_override"`
 	Access         RouteAccess `json:"access"`
+	// ThreatOverride: the route uses Access's threat blocking (fail2ban, CrowdSec,
+	// country filter) instead of the host's, whether or not AccessOverride is on.
+	ThreatOverride bool `json:"threat_override"`
 	// Notes are written as a comment above the route.
 	Notes string `json:"notes"`
 	// WAF: the route's firewall (inherits the host's unless set).

@@ -66,7 +66,7 @@ The response is `201 {"imported": [{"host": {...}, "warnings": ["..."]}]}`.
 |---|---|---|---|
 | `id` | int | — | Bundle-local only. Ignored for the host (but used by `custom_blocks[].host_id`, §11). Any number, e.g. `1`. |
 | `name` | string | — | **Required**, non-empty, single line. Display name. Renamed on conflict. |
-| `type` | string | `"reverse_proxy"` (if `""`) | `reverse_proxy`, `static`, `custom`, `l4`. Anything else is an error. `status` marks the status page host: it is exported but refused on import (enable Monitoring & Alerts > Status Page instead), and no other host can become one. `portal` marks a sign-in portal host (Access Control > caddy-security): exported but refused on import, created only by adding a portal. |
+| `type` | string | `"reverse_proxy"` (if `""`) | `reverse_proxy`, `static`, `redirect`, `custom`, `l4`. Anything else is an error. `status` marks the status page host: it is exported but refused on import (enable Monitoring & Alerts > Status Page instead), and no other host can become one. `portal` marks a sign-in portal host (Access Control > caddy-security): exported but refused on import, created only by adding a portal. |
 | `hostnames` | string | `""` | Domain names, one per line (commas accepted). E.g. `"app.example.com\nwww.app.example.com"`. `http://`/`https://` prefixes and trailing `/` are stripped when generating. Wildcards like `*.example.com` are allowed. Empty = the host binds to bare ports (`:80`, `:443`, …) and matches any name. Not used for `l4` (L4 uses SNI/matchers instead). |
 | `enabled` | bool | **false** | Set `true` to have it served. |
 | `pending` | bool | forced `true` | Ignored on import. |
@@ -103,6 +103,8 @@ Address rules (from `siteAddresses`): with hostnames and TLS on, `port_443` → 
 | `proxy_headers` | ProxyHeaders | all false | reverse_proxy | See §6. **Set it explicitly** — omitted means no forwarding headers. |
 | `root_dir` | string | `""` | static | Folder to serve (`root * <dir>`), single line. A full path; it may not be, contain or lie inside CMDdy's data folder. |
 | `browse_enabled` | bool | false | static | `file_server browse` (directory listing). |
+| `redirect_to` | string | `""` | redirect | **Required** for `redirect`. Target URL or path, single token (no spaces or quotes); Caddy placeholders allowed, e.g. `https://example.com{uri}` keeps the path and query. Emits `redir <redirect_to> <redirect_code>`. |
+| `redirect_code` | int | `302` (if 0) | redirect | `301`, `302`, `303`, `307` or `308`. Anything else is an error. |
 | `custom_config` | string | `""` | custom, l4 | `custom`: raw Caddyfile directives placed inside the site block (multi-line, must have balanced braces). `l4` with `l4_matcher: "custom"`: raw caddy-l4 matcher lines. Only admins may set or change it; an import from a non-admin that carries it is refused. |
 
 ### 4.4 TLS
@@ -135,7 +137,7 @@ Certificates are **not** referenced by id. Imported custom certificates (Certifi
 
 ### 4.5 Access control (host level)
 
-Evaluated for every request **before** any route or target, in this order: fail2ban → CrowdSec → LAN-only → IP rule → GeoIP → IP access list → rate limits → maintenance page → backend-down page → authentication (one method). A route with `access_override` replaces this whole set for its own path (§8.4).
+Evaluated for every request **before** any route or target, in this order: fail2ban → CrowdSec → LAN-only → IP rule → GeoIP → IP access list → rate limits → maintenance page → backend-down page → authentication (one method). A route with `access_override` replaces this whole set for its own path, and one with `threat_override` replaces fail2ban, CrowdSec and GeoIP (§8.4).
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
@@ -293,7 +295,7 @@ All of a host's rules are wrapped in one Caddy `route { }` so they run in listed
 2. Routes, in `sort_order` order (ties by order in the file). Each route is a `handle <path_matcher> { }` block; `handle` blocks are mutually exclusive, so **the first route whose matcher matches serves the request**. Put specific paths before general ones.
 3. The host's own target (`dest_*` / `root_dir` / `custom_config`) as the final catch-all `handle`.
 
-If any route has `access_override` (or its own WAF settings), the host is rendered "scoped": each route block starts with its own copy of the rules (the host's, or the route's override) and the catch-all block gets the host's rules. The result for the client is the same as above, except that an overriding route uses **only** its own rules.
+If any route has `access_override` or `threat_override` (or its own WAF settings), the host is rendered "scoped": each route block starts with its own copy of the rules (the host's, or the route's override) and the catch-all block gets the host's rules. The result for the client is the same as above, except that an overriding route uses **only** its own rules.
 
 ## 8. Route object
 
@@ -303,7 +305,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `host_id` | int | — | Ignored (set to the new host). |
 | `path_matcher` | string | `""` | Caddy path matcher(s), space/comma separated tokens, e.g. `/api/*`, `/grafana /grafana/*`, `*.php`. May be a named matcher like `@websockets` defined in host custom code (not allowed with `access_override`). Empty + `strip_prefix` → matcher becomes `<strip_prefix>*`. Empty and no prefix → matches everything. |
 | `path_regex` | bool | `false` | `path_matcher` is one regular expression (RE2, Caddy's `path_regexp`) matched against the path, e.g. `^/api/v[0-9]+/`. Must compile; ignored for L4 routes. See [Routes](routes.md#regular-expressions). |
-| `type` | string | **must set** | `reverse_proxy`, `static`, `custom` (HTTP hosts); `l4` (L4 hosts). An empty type renders an empty handler — always set it. |
+| `type` | string | **must set** | `reverse_proxy`, `static`, `redirect`, `custom`, `inherit` (HTTP hosts); `l4` (L4 hosts). An empty type renders an empty handler — always set it. |
 | `disabled` | bool | false | Kept but left out of the Caddyfile. |
 | `sort_order` | int | 0 | Evaluation order (ascending). Give each route a distinct increasing value. |
 | `notes` | string | `""` | Written as comments in the block. ≤ 50 lines, ≤ 4000 chars. |
@@ -315,6 +317,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `prepend_prefix` | string | `""` | As host. |
 | `proxy_headers` | ProxyHeaders | all false | As host (§6). Set explicitly. |
 | `root_dir`, `browse_enabled` | | | For `static` routes. |
+| `redirect_to`, `redirect_code` | | | For `redirect` routes, as on the host (§4.3). A route `strip_prefix` is applied first, so `{uri}` is the stripped path. |
 | `custom_config` | string | `""` | `custom` routes: raw Caddyfile directives inside the `handle`. `l4` routes with matcher `custom`: raw caddy-l4 matcher lines. Admin-only, as for hosts. |
 | `forward_auth_id` | int or null | null | Adds forward auth **inside this route**, in addition to whatever the host already enforces. Reference into `forward_auth_providers`. |
 | `auth_bypass_paths` | string | `""` | **Deprecated**, not shown in the UI. Paths that skip the route's `forward_auth_id`. |
@@ -322,6 +325,7 @@ If any route has `access_override` (or its own WAF settings), the host is render
 | `waf` | WAFSettings | `{}` | Inherits the host's unless set (§4.7). |
 | `request_log` | `{ "mode": "", "categories": [] }` | `{}` | The route's own request history choice (HTTP routes). `mode`: `""` (same as the host), `off`, `custom` (only the listed categories, as on the host). Overrides the host's choice, including a host set to `off`. |
 | `access_override` | bool | false | Use `access` instead of the host's access control for this route (§8.4). Ignored on disabled and `l4` routes. |
+| `threat_override` | bool | false | Use the threat blocking fields of `access` (`geoip_*`, `fail2ban_*`, `crowdsec_enabled`, `threat`) instead of the host's, whether or not `access_override` is set (§8.4). Ignored on disabled and `l4` routes. When the key is missing, it follows `access_override` (older exports). |
 | `access` | RouteAccess | `{}` | See §8.4. |
 | `l4_protocol`, `l4_matcher`, `l4_sni`, `l4_alpn`, `l4_regex_pattern`, `l4_regex_count`, `l4_proxy_protocol` | | | For `l4` routes, same meaning as on the host (§4.8). Set `l4_protocol` to the host's. |
 
@@ -331,6 +335,7 @@ A route that fails validation is **skipped with a warning**; the host and other 
 
 * `reverse_proxy`: proxy to `upstreams`/`dest_*`.
 * `static`: `root * <root_dir>` + `file_server [browse]`.
+* `redirect`: `redir <redirect_to> <redirect_code>`.
 * `custom`: your Caddyfile directives (`custom_config`), e.g. `respond "OK" 200` or `redir https://example.com{uri} 301`.
 * `inherit` ("Inherit from host"): serves the host's own target (its upstreams, static files, custom block or status page), exactly as if the route weren't there. Use it to give a path its own `access`, `waf` or threat settings. Its target fields (`upstreams`, `dest_*`, `root_dir`, `custom_config`, prefixes) are ignored; leave them empty.
 
@@ -344,7 +349,7 @@ Give the route several enabled `upstreams` rows and a `load_balance`. Optionally
 
 ### 8.4 Route access override (`access`)
 
-When `access_override` is `true`, the route uses exactly these settings **instead of** the host's; anything left empty is off for this route. Fields have the same meaning, values and validation as on the host (§4.5):
+When `access_override` is `true`, the route uses these settings **instead of** the host's; anything left empty is off for this route. The threat blocking fields (`geoip_mode`, `geoip_countries`, `fail2ban_enabled`, `fail2ban_file`, `crowdsec_enabled`, `threat`) are chosen separately by `threat_override`: with it `true` they are the route's own, with it `false` they are the host's. `threat_override` alone (without `access_override`) keeps the host's access control and uses only the route's threat blocking. Fields have the same meaning, values and validation as on the host (§4.5):
 
 ```
 forward_auth_id, auth_bypass_paths, basic_auth_group_id, security_policy_id,
@@ -615,6 +620,7 @@ Line positions depend on the generated output, so hand-written bundles should le
         "x_forwarded_prefix": true, "forwarded": true
       },
       "access_override": true,
+      "threat_override": true,
       "access": {
         "forward_auth_id": 1,
         "auth_bypass_paths": "",
