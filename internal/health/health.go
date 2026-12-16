@@ -138,7 +138,7 @@ func Effective(h *models.Host, gs models.HealthSettings) Config {
 	target := strings.TrimSpace(hh.Target)
 	if hh.Mode == "" || !models.HealthModeAllowed(models.HealthKind(h), hh.Mode) {
 		// The global default only applies to hosts that have a backend to check.
-		if target == "" && (h.Type == "static" || h.Type == "custom" || strings.TrimSpace(h.DestHost) == "") {
+		if target == "" && (h.Type == "static" || h.Type == models.TypeRedirect || h.Type == "custom" || strings.TrimSpace(h.DestHost) == "") {
 			c.Mode = models.HealthOff
 		}
 	}

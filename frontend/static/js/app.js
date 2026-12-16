@@ -4002,7 +4002,18 @@
     host: true, host_value: '{host}', x_real_ip: true, x_forwarded_for: true, x_forwarded_proto: true,
     x_forwarded_host: true, x_forwarded_port: true, x_forwarded_prefix: true, forwarded: true,
   };
-  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)', status: 'Status page', portal: 'Sign-in portal', inherit: 'Inherit from host' };
+  const TYPE_LABELS = { reverse_proxy: 'Reverse proxy', static: 'Static files', redirect: 'Redirect', custom: 'Custom block', l4: 'Layer 4 (TCP/UDP)', status: 'Status page', portal: 'Sign-in portal', inherit: 'Inherit from host' };
+  const REDIRECT_CODES = [[301, '301 Moved Permanently'], [302, '302 Found'], [303, '303 See Other'], [307, '307 Temporary Redirect'], [308, '308 Permanent Redirect']];
+  // Redirect target and status code of a redirect host (p = 'h') or route (p = 'r').
+  function redirectFieldsHtml(p, to, code) {
+    return `<div class="form-row">
+      <div class="form-group"><label for="${p}-redirect-to">Redirect To${infoHtml('URL or path visitors are sent to. Caddy placeholders work: https://example.com{uri} keeps the requested path and query.')}</label>
+        <input type="text" id="${p}-redirect-to" class="mono" value="${esc(to || '')}" placeholder="https://example.com{uri}" pattern="\\S+" maxlength="2048"></div>
+      <div class="form-group"><label for="${p}-redirect-code">Status Code${infoHtml('301 and 308 are permanent (browsers cache them); 302, 303 and 307 are temporary. 307 and 308 keep the request method and body.')}</label>
+        <select id="${p}-redirect-code">${REDIRECT_CODES.map(([c, l]) => opt(c, l, code || 302)).join('')}</select></div>
+    </div>`;
+  }
+  const redirectSummary = (x) => `Redirect ${x.redirect_code || 302} → ${x.redirect_to || '(unset)'}`;
   const L4_MATCHER_LABELS = {
     any: 'Any (all traffic on the port)', tls: 'TLS (SNI / ALPN)', quic: 'QUIC (SNI / ALPN)', http: 'HTTP (Host header)',
     ssh: 'SSH', rdp: 'RDP', postgres: 'PostgreSQL', openvpn: 'OpenVPN', wireguard: 'WireGuard', dns: 'DNS',
@@ -4093,6 +4104,7 @@
       return `→ ${h.dest_scheme || 'http'}://${h.dest_host || '?'}${h.dest_port ? ':' + h.dest_port : ''}`;
     }
     if (h.type === 'static') return `Root: ${h.root_dir || '(unset)'}${h.browse_enabled ? ' (browse)' : ''}`;
+    if (h.type === 'redirect') return redirectSummary(h);
     if (h.type === 'l4') {
       const m = h.l4_matcher || 'any';
       const crit = [h.l4_sni && `SNI ${h.l4_sni}`, h.l4_alpn && `ALPN ${h.l4_alpn}`].filter(Boolean).join(', ');
@@ -5054,7 +5066,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     let isL4 = h.type === 'l4';
     let listen = isNew ? [{ enabled: true, scheme: 'http', port: String(mp.http) }, { enabled: true, scheme: 'https', port: String(mp.https) }] : hostListenRows(h);
     let ups = hostUpstreamRows(h);
-    if (!ups.length && h.type !== 'static' && h.type !== 'custom') ups = [{ enabled: true, scheme: isL4 ? 'tcp' : 'http', host: '', port: '' }];
+    if (!ups.length && !['static', 'redirect', 'custom'].includes(h.type)) ups = [{ enabled: true, scheme: isL4 ? 'tcp' : 'http', host: '', port: '' }];
     const listenSchemes = () => (isL4 ? [['tcp', 'TCP'], ['udp', 'UDP'], ['tcp+udp', 'TCP + UDP']] : [['http', 'HTTP'], ['https', 'HTTPS']]);
     const upSchemes = () => (isL4 ? [['tcp', 'TCP'], ['udp', 'UDP']] : [['http', 'http'], ['https', 'https']]);
     // L4 hosts use one transport for every row, picked next to Match protocol.
@@ -5299,6 +5311,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
                   ${h.type === 'status' || h.type === 'portal' ? opt(h.type, TYPE_LABELS[h.type], h.type) : ''}
                   ${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, h.type)}
                   ${opt('static', TYPE_LABELS.static, h.type)}
+                  ${opt('redirect', TYPE_LABELS.redirect, h.type)}
                   ${opt('custom', TYPE_LABELS.custom, h.type)}
                   ${l4Allowed ? opt('l4', TYPE_LABELS.l4, h.type) : `<option value="l4" disabled ${needsAttr('l4', false)}>Layer 4 (needs ${esc(pluginShort('l4'))})</option>`}
                 </select></div>
@@ -5354,6 +5367,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>&nbsp;</label>
                 <label class="toggle-label"><input type="checkbox" id="h-browse" ${checked(h.browse_enabled)}> Enable directory browsing</label></div>
             </div>
+          </fieldset>
+
+          <fieldset class="fieldset type-section" data-type="redirect">
+            <legend>Redirect</legend>
+            ${redirectFieldsHtml('h', h.redirect_to, h.redirect_code)}
           </fieldset>
 
           <fieldset class="fieldset type-section" data-type="custom">
@@ -5697,6 +5715,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const t = $('#h-type').value;
       const isL4 = t === 'l4';
       ov.$$('.type-section').forEach((s) => s.classList.toggle('hidden', !s.dataset.type.split(' ').includes(t)));
+      $('#h-redirect-to').required = t === 'redirect';
       ov.$$('.http-only').forEach((el) => el.classList.toggle('hidden', isL4));
       ov.$$('.l4-only').forEach((el) => el.classList.toggle('hidden', !isL4));
       ep.retype(isL4);
@@ -5925,6 +5944,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         strip_prefix: v('#h-strip-prefix'), prepend_prefix: v('#h-prepend-prefix'),
         websocket: c('#h-websocket'), proxy_headers: readProxyHeaders(ov.el, 'h'),
         root_dir: v('#h-root-dir'), browse_enabled: c('#h-browse'),
+        redirect_to: v('#h-redirect-to'), redirect_code: Number(v('#h-redirect-code')) || 302,
         tls_mode: v('#h-tls-mode'), tls_protocols: v('#h-tls-protocols'), tls_on_demand: v('#h-tls-ondemand'), tls_cert_file: v('#h-tls-cert'), tls_key_file: v('#h-tls-key'),
         force_https: (state.lastStatus || {}).global_force_https ? Boolean(h.force_https) : c('#h-force-https'), hsts_enabled: c('#h-hsts'),
         ...readClientCertFieldset(ov.el),
@@ -6037,6 +6057,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const isL4 = host.type === 'l4';
     const target = (r) => {
       if (r.type === 'static') return `Static: ${r.root_dir}`;
+      if (r.type === 'redirect') return redirectSummary(r);
       if (r.type === 'custom' && !isL4) return 'Custom directives';
       const scheme = isL4 ? '' : `${r.dest_scheme || 'http'}://`;
       return `${scheme}${r.dest_host}${r.dest_port ? ':' + r.dest_port : ''}`;
@@ -6344,7 +6365,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>Path matcher</label><input type="text" id="r-path" value="${esc(r.path_matcher)}" placeholder="${r.path_regex ? '^/api/v[0-9]+/' : '/api/*'}">
                 <label class="toggle-label" title="Match the path with one regular expression (RE2 syntax, as Caddy's path_regexp) instead of path patterns"><input type="checkbox" id="r-path-regex" ${checked(r.path_regex)}> Regular Expression</label></div>
               <div class="form-group"><label>Route type</label>
-                <select id="r-type">${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, r.type)}${opt('static', TYPE_LABELS.static, r.type)}${opt('custom', 'Custom directives', r.type)}${opt('inherit', 'Inherit from host', r.type)}</select></div>
+                <select id="r-type">${opt('reverse_proxy', TYPE_LABELS.reverse_proxy, r.type)}${opt('static', TYPE_LABELS.static, r.type)}${opt('redirect', TYPE_LABELS.redirect, r.type)}${opt('custom', 'Custom directives', r.type)}${opt('inherit', 'Inherit from host', r.type)}</select></div>
             </div>
           </fieldset>
           <fieldset class="fieldset rt-section" data-type="reverse_proxy"><legend>Load balancer</legend>
@@ -6365,6 +6386,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label>Root directory</label><input type="text" id="r-root" value="${esc(r.root_dir)}"></div>
               <div class="form-group"><label>&nbsp;</label><label class="toggle-label"><input type="checkbox" id="r-browse" ${checked(r.browse_enabled)}> Directory browsing</label></div>
             </div>
+          </fieldset>
+          <fieldset class="fieldset rt-section" data-type="redirect"><legend>Redirect</legend>
+            ${redirectFieldsHtml('r', r.redirect_to, r.redirect_code)}
           </fieldset>
           <fieldset class="fieldset rt-section" data-type="custom"><legend>Target</legend>
             <div class="form-group"><label>Directives inside the handle block</label><textarea id="r-custom" class="code-input" rows="5" ${isAdmin() ? '' : 'disabled'}>${esc(r.custom_config)}</textarea>
@@ -6397,6 +6421,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="tab-pane" data-pane="health">
           <fieldset class="fieldset rt-section" data-type="reverse_proxy">${routeHealthHtml(r.health, host)}</fieldset>
           <p class="muted rt-section" data-type="static">Static file routes are served by Caddy itself, so they have no upstream to health-check.</p>
+          <p class="muted rt-section" data-type="redirect">Redirect routes answer without an upstream, so they have no health check.</p>
           <p class="muted rt-section" data-type="custom">Custom directive routes aren't health-checked; the host's check still applies.</p>
           <p class="muted rt-section" data-type="inherit">This route uses the host's target, so the host's health check covers it.</p>
           <fieldset class="fieldset">
@@ -6428,7 +6453,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const thrOwn = $('#r-thr-own');
     if (thrOwn) ov.$$('.ra-threats').forEach((el) => thrOwn.appendChild(el));
     $('#r-cancel').onclick = ov.close;
-    const sync = () => ov.$$('.rt-section').forEach((sct) => sct.classList.toggle('hidden', sct.dataset.type !== $('#r-type').value));
+    const sync = () => {
+      ov.$$('.rt-section').forEach((sct) => sct.classList.toggle('hidden', sct.dataset.type !== $('#r-type').value));
+      $('#r-redirect-to').required = $('#r-type').value === 'redirect';
+    };
     $('#r-type').onchange = sync;
     sync();
     const syncRQ = () => $('.r-rq-custom').classList.toggle('hidden', $('#r-rq-mode').value !== 'custom');
@@ -6469,6 +6497,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         path_matcher: v('#r-path'), path_regex: Boolean($('#r-path-regex')?.checked), type: v('#r-type'), ...rUps.read(), load_balance: readLB(ov.el, 'rl'), health: rHealth,
         strip_prefix: v('#r-strip'), prepend_prefix: v('#r-prepend'), websocket: Boolean($('#r-websocket')?.checked),
         proxy_headers: readProxyHeaders(ov.el, 'r'), root_dir: v('#r-root'), browse_enabled: Boolean($('#r-browse')?.checked),
+        redirect_to: v('#r-redirect-to'), redirect_code: Number(v('#r-redirect-code')) || 302,
         custom_config: $('#r-custom').value, notes: $('#r-notes').value, access_override: own,
         forward_auth_id: null, auth_bypass_paths: '', waf: readWAF(ov.el, 'rw'),
         request_log: { mode: v('#r-rq-mode'), categories: readCats(ov.el, 'rrq') },

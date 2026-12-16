@@ -203,3 +203,12 @@ func TestLegacySettings(t *testing.T) {
 		}
 	}
 }
+
+// A redirect host has no backend: the global default check leaves it alone, even with
+// upstreams left over from an earlier type.
+func TestRedirectHostNotChecked(t *testing.T) {
+	h := &models.Host{Type: models.TypeRedirect, Enabled: true, DestHost: "10.0.0.5", DestPort: "80", RedirectTo: "https://example.com"}
+	if c := Effective(h, models.DefaultHealthSettings()); c.Mode != models.HealthOff {
+		t.Errorf("redirect host checked with mode %q", c.Mode)
+	}
+}

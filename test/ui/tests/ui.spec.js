@@ -780,3 +780,46 @@ test('setup guide: the SSH tunnel path sets the tunnel up without leaving the gu
   for (const label of ['ACME Email', 'Certificate Authority']) await expect(overlay.locator('label', { hasText: label })).toBeVisible();
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('host and route editors have a Redirect type with a target and status code', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  const stamp = Date.now();
+  const id = (await api(page, 'POST', '/api/hosts', { name: `redir-${stamp}`, hostnames: `redir-${stamp}.example.com`, type: 'reverse_proxy', dest_host: '127.0.0.1', dest_port: '80' })).data.id;
+  // The API refuses a redirect without a target or with a non-redirect code.
+  expect((await api(page, 'POST', '/api/hosts', { name: `redir-bad-${stamp}`, hostnames: `rb-${stamp}.example.com`, type: 'redirect', redirect_to: '' })).status).toBe(400);
+  expect((await api(page, 'POST', '/api/hosts', { name: `redir-bad-${stamp}`, hostnames: `rb-${stamp}.example.com`, type: 'redirect', redirect_to: '/x', redirect_code: 200 })).status).toBe(400);
+
+  await page.goto('/#/sites');
+  await page.locator(`.site-card[data-id="${id}"] .btn-edit-host`).click();
+  await expect(page.locator('#h-redirect-to')).toBeHidden();
+  await page.selectOption('#h-type', 'redirect');
+  await expect(page.locator('#h-redirect-to')).toBeVisible();
+  await page.fill('#h-redirect-to', 'https://new.example.com{uri}');
+  await page.selectOption('#h-redirect-code', '301');
+
+  await page.locator('.tab-btn[data-tab="routes"]').click();
+  await page.click('#btn-add-route');
+  const dlg = page.locator('#route-form');
+  await page.fill('#r-path', '/old/*');
+  await page.selectOption('#r-type', 'redirect');
+  await expect(dlg.locator('#r-redirect-to')).toBeVisible();
+  await expect(dlg.locator('#r-upstreams')).toBeHidden();
+  await page.fill('#r-redirect-to', '/new{uri}');
+  await page.selectOption('#r-redirect-code', '308');
+  await page.getByRole('button', { name: 'Add route', exact: true }).click();
+  await expect(page.locator('#routes-wrap tbody tr')).toContainText('Redirect 308');
+  await page.locator('.modal-footer-fixed button[type=submit]').last().click();
+
+  await expect.poll(async () => (await api(page, 'GET', `/api/hosts/${id}`)).data.type).toBe('redirect');
+  const host = (await api(page, 'GET', `/api/hosts/${id}`)).data;
+  expect(host).toMatchObject({ redirect_to: 'https://new.example.com{uri}', redirect_code: 301 });
+  await expect.poll(async () => ((await api(page, 'GET', `/api/hosts/${id}/routes`)).data || []).length).toBe(1);
+  const route = (await api(page, 'GET', `/api/hosts/${id}/routes`)).data[0];
+  expect(route).toMatchObject({ type: 'redirect', redirect_to: '/new{uri}', redirect_code: 308 });
+  const preview = (await api(page, 'GET', `/api/hosts/${id}/preview`)).data.preview;
+  expect(preview).toContain('redir https://new.example.com{uri} 301');
+  expect(preview).toContain('redir /new{uri} 308');
+  await api(page, 'DELETE', `/api/hosts/${id}`);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
