@@ -10,7 +10,10 @@ mv -f .gobin/caddy caddy-stock && rm -rf .gobin
 args=()
 while read -r mod; do
   mod="${mod%%#*}"; mod="${mod//[[:space:]]/}"
-  [ -n "$mod" ] && args+=(--with "$mod")
+  case "$mod" in
+    replace:*) args+=(--replace "${mod#replace:}") ;;
+    ?*) args+=(--with "$mod") ;;
+  esac
 done < plugins.txt
 go run github.com/caddyserver/xcaddy/cmd/xcaddy@latest build --output caddy-full "${args[@]}"
 ./caddy-full list-modules --packages >/dev/null

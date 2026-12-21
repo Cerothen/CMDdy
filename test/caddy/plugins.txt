@@ -1,5 +1,6 @@
 # Caddy plugins in the prebuilt test Caddy (test/caddy/caddy-full).
 # One module per line; build.sh passes each to xcaddy as --with.
+# "replace:module=module@version" lines are passed as --replace (dependency pins).
 github.com/mholt/caddy-l4
 github.com/Javex/caddy-fail2ban
 github.com/hslatman/caddy-crowdsec-bouncer/http
@@ -12,3 +13,5 @@ github.com/porech/caddy-maxmind-geolocation
 github.com/corazawaf/coraza-caddy/v2
 github.com/caddy-dns/cloudflare
 github.com/gr33nbl00d/caddy-revocation-validator
+# coraza v3.8.2 calls Schema.GetUnresolvedReferenceURIs, removed in jsonschema v0.6.11.
+replace:github.com/kaptinlin/jsonschema=github.com/kaptinlin/jsonschema@v0.6.10
