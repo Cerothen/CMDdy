@@ -3,6 +3,8 @@ package plugins
 import (
 	"fmt"
 	"strings"
+
+	"github.com/Cerothen/CMDdy/internal/buildmem"
 )
 
 // BuildSteps is the number of stages BuildProgress reports.
@@ -21,6 +23,8 @@ func BuildProgress(log string) (step int, label string) {
 	switch {
 	case strings.Contains(log, "\nCleaning up build files"):
 		return 6, "Cleaning up build files"
+	case strings.Contains(run, buildmem.LowMemMarker):
+		return 5, "Compiling Caddy (low-memory retry)"
 	case strings.Contains(run, "Build environment ready") || strings.Contains(run, "[INFO] Building Caddy"):
 		return 5, "Compiling Caddy"
 	case strings.Contains(run, "Pinning versions") || strings.Contains(run, "go: downloading"):

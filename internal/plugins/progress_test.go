@@ -21,6 +21,7 @@ func TestBuildProgress(t *testing.T) {
 		{hdr + "go: downloading a v1\ngo: downloading b v2\n", 4, "(2 so far)"},
 		{hdr + "go: downloading a\n[INFO] Build environment ready\n[INFO] Building Caddy\n", 5, "Compiling"},
 		{hdr + "[INFO] Building Caddy\n\nCleaning up build files ...\n", 6, "Cleaning up"},
+		{hdr + "[INFO] Building Caddy\n\nRetrying in low-memory mode: the build failed\n", 5, "low-memory retry"},
 	}
 	for _, c := range cases {
 		step, label := BuildProgress(c.log)

@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Cerothen/CMDdy/internal/buildmem"
 )
 
 // BuildResult describes a finished custom Caddy build.
@@ -229,23 +231,28 @@ func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (Bui
 		res.Output = buf.String()
 		return res, ErrBuildCancelled
 	}
-	var cmd *exec.Cmd
 	xcaddyDesc := xcBin
-	if err != nil {
-		fmt.Fprintf(out, "%v\nFalling back to go run %s\n", err, xcaddyModule)
+	xcErr := err
+	if xcErr != nil {
+		fmt.Fprintf(out, "%v\nFalling back to go run %s\n", xcErr, xcaddyModule)
 		xcaddyDesc = "go run " + xcaddyModule
-		cmd = exec.CommandContext(ctx, goBin, append([]string{"run", xcaddyModule}, args...)...)
-	} else {
-		cmd = exec.CommandContext(ctx, xcBin, args...)
 	}
-	cmd.WaitDelay = 10 * time.Second // don't hang on output pipes held by go's child processes
-	cmd.Dir = filepath.Join(m.BuildDir(), "tmp")
-	cmd.Env = env
-	cmd.Stdout = out
-	cmd.Stderr = out
-
 	fmt.Fprintf(out, "Go:      %s\nGOROOT:  %s\nxcaddy:  %s\nTarget:  %s\nWorkdir: %s\nOutput:  %s\n\n", goBin, goRoot, xcaddyDesc, TargetPlatform(), m.BuildDir(), target)
-	err = cmd.Run()
+	err = buildmem.Run(ctx, out, env, buf.String, func(ctx context.Context, env []string, _ bool) error {
+		_ = os.Remove(target)
+		var cmd *exec.Cmd
+		if xcErr != nil {
+			cmd = exec.CommandContext(ctx, goBin, append([]string{"run", xcaddyModule}, args...)...)
+		} else {
+			cmd = exec.CommandContext(ctx, xcBin, args...)
+		}
+		cmd.WaitDelay = 10 * time.Second // don't hang on output pipes held by go's child processes
+		cmd.Dir = filepath.Join(m.BuildDir(), "tmp")
+		cmd.Env = env
+		cmd.Stdout = out
+		cmd.Stderr = out
+		return cmd.Run()
+	})
 
 	if cleanup {
 		m.cleanBuildFiles(out, goBin, env)

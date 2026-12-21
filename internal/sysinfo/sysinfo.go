@@ -207,3 +207,9 @@ func disks(paths []string) []Disk {
 	}
 	return out
 }
+
+// Memory returns the host's total and available RAM in bytes (not counting cgroup limits).
+func Memory() (total, avail uint64, ok bool) {
+	m, ok := memory()
+	return m.total, m.avail, ok && m.total > 0
+}
