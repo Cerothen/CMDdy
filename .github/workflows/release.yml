@@ -151,6 +151,7 @@ jobs:
         with:
           name: dist-packages
           path: dist/*
+          retention-days: 3
 
   flatpak:
     name: Flatpak (${{ matrix.farch }})
@@ -186,6 +187,7 @@ jobs:
         with:
           name: dist-flatpak-${{ matrix.farch }}
           path: out/*
+          retention-days: 3
 
   publish:
     name: Publish release
@@ -213,6 +215,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run == 'true'
     env:
+      DOCKER_BUILD_RECORD_RETENTION_DAYS: 3
       TAG: ${{ needs.plan.outputs.tag }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
     runs-on: ubuntu-latest
