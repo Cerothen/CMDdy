@@ -347,6 +347,7 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		gen.SetOnDemandAsk(askURL)
 	}
 	plug := plugins.New(db, cfg.GoBin, cfg.XcaddyBin, cfg.CaddyBin, dataDir)
+	plug.SetAgentSource(agentSource)
 	aud := audit.New(db)
 
 	_ = aud.LogSystem("startup", fmt.Sprintf("cmddy %s started (datadir=%s, listen=%s)", version, dataDir, cfg.ListenAddr))
@@ -359,6 +360,7 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	h.SetUITLS(uiTLS)
 	h.RegisterRoutes(mux)
 	h.SetConfigFile(cfg.LoadedFrom)
+	h.SetListenAddr(cfg.ListenAddr)
 	installedState(cfg, db)
 	h.SetTunnelBinaries(cfg.SSHBin, cfg.PlinkBin)
 	restartCh := make(chan struct{}, 1)

@@ -88,8 +88,11 @@ type Handler struct {
 	stopBg   chan struct{}
 	tunnel   *tunnel.Manager
 	tunStop  chan struct{}
-	updates  *updater.Manager // CMDdy's own update check
-	restart  func()           // shuts CMDdy down and starts it again (set by main)
+	// builds are the port tunnel agent builds; listenAddr is CMDdy's UI address.
+	builds     agentBuilds
+	listenAddr string
+	updates    *updater.Manager // CMDdy's own update check
+	restart    func()           // shuts CMDdy down and starts it again (set by main)
 }
 
 // New creates a new Handler with all dependencies.
@@ -184,6 +187,9 @@ func (h *Handler) StartThreatEngine() {
 		go h.reqlog.Run(h.stopBg)
 	}
 }
+
+// SetListenAddr records CMDdy's own listen address (the default UDP port of new agents).
+func (h *Handler) SetListenAddr(addr string) { h.listenAddr = addr }
 
 // SetConfigFile records which config.yaml is in use (included in full backups).
 func (h *Handler) SetConfigFile(p string) {
@@ -439,6 +445,14 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/settings/tunnel/logs", authed(h.handleTunnelLogs))
 	mux.Handle("PUT /api/settings/tunnel", adminMw(h.handleSaveTunnel))
 	mux.Handle("POST /api/settings/tunnel/restart", adminMw(h.handleRestartTunnel))
+	mux.Handle("GET /api/settings/tunnel/wg", adminMw(h.handleGetWG))
+	mux.Handle("POST /api/settings/tunnel/wg/regenerate", adminMw(h.handleRegenerateWG))
+	mux.Handle("POST /api/settings/tunnel/agents", adminMw(h.handleCreateWGAgent))
+	mux.Handle("PUT /api/settings/tunnel/agents/{id}", adminMw(h.handleUpdateWGAgent))
+	mux.Handle("DELETE /api/settings/tunnel/agents/{id}", adminMw(h.handleDeleteWGAgent))
+	mux.Handle("POST /api/settings/tunnel/agents/{id}/build", adminMw(h.handleBuildWGAgent))
+	mux.Handle("GET /api/settings/tunnel/agents/{id}/build", adminMw(h.handleWGAgentBuildStatus))
+	mux.Handle("GET /api/settings/tunnel/agents/{id}/download", adminMw(h.handleDownloadWGAgent))
 	mux.Handle("POST /api/settings/tunnel/enabled", adminMw(h.handleTunnelEnabled))
 	mux.Handle("POST /api/settings/tunnel/forget-hostkey", adminMw(h.handleForgetTunnelHostKey))
 	mux.Handle("POST /api/settings/tunnel/setup-key", adminMw(h.handleTunnelSetupKey))
