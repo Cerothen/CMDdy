@@ -25,6 +25,14 @@ checksum database before use. Builds are stored in `data/bin` and listed in **Se
 binaries. There you can **switch** between them, list each one's **Modules**, and delete old ones (also in
 bulk). If a new build fails to start, CMDdy rolls back to the previous one automatically.
 
+**Low-memory hosts:** when a build fails because the compiler ran out of memory (killed by the OOM killer, or any
+failure on a host with less than 2 GB of RAM), CMDdy tries once more in low-memory mode: one CPU (`GOMAXPROCS=1`),
+`GOGC=20`, a `GOMEMLIMIT` of the total RAM (or a lower cgroup limit) minus about 28% headroom, lowered to the free
+RAM when less is free and never below 180 MiB, one package at a time (`-p=1`) and no inlining. The build log and
+the build notification show the switch with the total and free RAM and the limit used. When that also fails, the
+log shows the RAM figures, and on hosts with 512 MB or less a tip to add swap. Port tunnel agent builds use the
+same retry.
+
 The result is an ordinary Caddy executable. You can copy it and run it anywhere with the same operating system
 and CPU.
 

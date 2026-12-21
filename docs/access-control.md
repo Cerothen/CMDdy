@@ -23,7 +23,7 @@ come after. A route with its own access control keeps the same order. A request 
 The simplest rule: only private addresses (`private_ranges`: 10/8, 172.16/12, 192.168/16, 127/8, fc00::/7,
 ::1) may connect. Everyone else gets 403. Use it for admin panels you only use at home.
 
-> **Note:** With the [SSH tunnel](settings.md#ssh-tunnel) the real visitor address is passed to Caddy with the
+> **Note:** With the [SSH tunnel](settings.md#port-tunnel) the real visitor address is passed to Caddy with the
 > PROXY protocol, so LAN only still works correctly.
 
 ## IP rules on a host

@@ -99,10 +99,19 @@ values. The pages are global: every host uses them.
   between `[%` and `%]`, such as `[% .Req.Host | html %]` (a new file already has them). Built-in pages and
   redirects always stay in the Caddyfile.
 
-## SSH tunnel
+## Port tunnel
 
-For servers without a public IP. CMDdy signs in to a server that has one and asks it to forward ports (80 and
-443, or any) down an SSH tunnel to Caddy. Nothing is installed on that server.
+For servers without a public IP. A server that has one listens on the forwarded ports (80 and 443, or any) and
+sends each connection through a tunnel to Caddy here. The **Tunnel Type** picks how:
+
+| Type | Carries | On the remote server |
+| --- | --- | --- |
+| **Native SSH** (recommended for TCP-only Caddy) | TCP | Nothing: CMDdy's own SSH client asks sshd for the forwards. |
+| **WireGuard (SSH Controlled)** (recommended for TCP and UDP) | TCP, UDP | Nothing to install: CMDdy logs in over SSH, uploads a small agent built for the server's OS and architecture to `~/.cache/cmddy` and starts it for the connection. |
+| **WireGuard Agent** (manual remote install) | TCP, UDP | A `cmddy-port-agent` service per server, downloaded from CMDdy. |
+| **OpenSSH** / **PLink** (separate binary) | TCP | sshd, like Native SSH; offered only when the program is found. |
+
+The rest of this section describes the SSH types; see [WireGuard types](#wireguard-types) for the others.
 
 - **Built-in SSH client** (default) passes each visitor's real IP to Caddy with the PROXY protocol, so IP rules,
   GeoIP, bans, rate limits and logs see the real visitor. The system OpenSSH or PuTTY plink can be used instead.
@@ -117,7 +126,7 @@ For servers without a public IP. CMDdy signs in to a server that has one and ask
   by the SSH user), so it takes no TCP port there; where the server can't forward Unix sockets (Windows OpenSSH,
   or `AllowStreamLocalForwarding no`) and with the system clients it uses a loopback-only port (37583 by default).
   The forwarded ports themselves are always TCP, since visitors connect to them over the network.
-- **Status at a glance:** the SSH Tunnel card shows a status light, the SSH client's process ID and a
+- **Status at a glance:** the Port Tunnel card shows a status light, the SSH client's process ID and a
   **Tunnel stats** button (status and history). The tunnel's log is on the **Logs** page; the SSH Tunnel
   dashboard widgets show the same live.
 - **Audit history and notifications:** connects, disconnects and failed connection attempts go to the audit
@@ -127,6 +136,43 @@ For servers without a public IP. CMDdy signs in to a server that has one and ask
 
 The server needs `AllowTcpForwarding yes` and `GatewayPorts clientspecified` in `sshd_config`. See
 [Remote server setup](#remote-server-setup).
+
+### WireGuard types
+
+The WireGuard types need no TUN device or root on either side: both ends run WireGuard in userspace
+(wireguard-go on its own TCP/IP stack, MTU 1280, keepalive every 25 seconds). CMDdy dials the server, so
+nothing has to be opened at home. TCP connections reach Caddy with a PROXY header carrying the visitor's
+address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwarded without it.
+
+- **WireGuard Interface:** created on first start with a key and the subnet `172.27.232.0/24` (CMDdy takes the
+  first address, agents the next ones). **Show** lists its details (the private key stays encrypted in the
+  database). **Regenerate** (type `REGENERATE`) makes a new key and can change the subnet; every installed agent
+  then has to be rebuilt and installed again, and the Agents table marks them **Out of sync** until then.
+- **SSH Controlled:** the agent's WireGuard port is the SSH port number when that UDP port is free on the server,
+  otherwise the **WireGuard UDP Port** setting (51820). Open that UDP port in the server's firewall. The agent stops
+  when the SSH session ends. Each OS/architecture is built once per CMDdy version (Go toolchain downloaded
+  automatically) and reused; builds are kept in `build/agents/cache` in the data folder.
+- **WireGuard Agent:** **+ Add Agent** takes the OS and architecture, the server's hostname and the WireGuard
+  UDP port (default: the port CMDdy's own UI listens on) and builds an agent with its keys, CMDdy's interface and
+  that port compiled in. The build is stored in `build/agents/agent-<id>` until the agent is deleted; backups
+  leave it out, and **Rebuild** in the agent's popup makes it again from the database. Copy it to the server and
+  run `sudo ./cmddy-port-agent --install` (an Administrator prompt on Windows):
+  - Linux: systemd service running as the unprivileged `cmddyagent` user with `CAP_NET_BIND_SERVICE`;
+    FreeBSD: rc.d service via `daemon -u cmddyagent` (allow ports below 1024 with `mac_portacl` or
+    `sysctl net.inet.ip.portrange.reservedhigh=0`); macOS: launch daemon as `cmddyagent`; Windows: a service
+    running as `NT AUTHORITY\LocalService` with a firewall rule.
+  - Running `--install` again updates the program in place and keeps the service's port unless `--port` or
+    `CMDDY_WG_PORT` is given; it asks before replacing (`-y` confirms without a terminal).
+  - `--uninstall` removes the service, the program and the `cmddyagent` user. Without `--install` the agent just
+    runs in the foreground. Port order: `--port`, then `CMDDY_WG_PORT`, then the compiled-in port.
+  - CMDdy sets the agent's ports and checks its health over SSH inside the tunnel (the agent's SSH server only
+    listens on its tunnel address). When checks fail it looks the hostname up again and reconnects. Two enabled
+    agents that resolve to the same address and port: the later one is skipped, marked with an error, written to
+    the audit history and notified. **Disable** closes its ports and connections at once.
+- **Ports to Forward:** each port has a protocol (UDP only with a WireGuard type; UDP rows turn red with an SSH
+  type), a remote bind address and port, a local destination (`loopback:caddy_http`, `loopback:caddy_https`, a
+  port your hosts use, or a custom IP and port) and, for WireGuard Agent, the agents that open it (none = all).
+- **Compress Agents with UPX** shrinks agent builds when `upx` is installed on the CMDdy machine.
 
 ### Remote server setup
 
