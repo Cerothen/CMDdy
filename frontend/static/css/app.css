@@ -1059,8 +1059,9 @@ option:disabled { color: var(--text-muted); }
 .tn-stats { margin: 0.75rem 0; }
 .tn-chart { color: var(--info); margin: 0.5rem 0 0.75rem; }
 .tn-chart .sparkline { width: 100%; max-width: 600px; display: block; }
-.tn-fwds input { width: 100%; min-width: 5rem; }
-.tn-fwds td:last-child { width: 2.5rem; }
+.tn-fwds tr.row-error td { color: var(--danger); background: var(--danger-soft); }
+.tn-section-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.tn-build-log { max-height: 240px; }
 
 /* Missing plugin notice: badge (tooltip has the module path), effect, Build Center link */
 .plugin-banner { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }

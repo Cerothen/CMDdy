@@ -1,0 +1,101 @@
+const { test, expect } = require('@playwright/test');
+const { signIn, watchErrors } = require('./helpers');
+
+// Proxy Settings > Port Tunnel: tunnel types, the WireGuard interface, agents and the Ports to Forward table.
+
+const settings = {
+  enabled: false, host: 'vps.example.com', port: 22, user: 'tun', auth: 'key', key_file: '/data/tunnel/id_tunnel', client: 'builtin', wg_port: 51820,
+  forwards: [
+    { protocol: 'tcp', remote_bind: '0.0.0.0', remote_port: 443, local_port: 443, dest_host: '', note: 'HTTPS', agents: [] },
+    { protocol: 'udp', remote_bind: '0.0.0.0', remote_port: 443, local_port: 443, dest_host: '', note: 'HTTP/3', agents: [7] },
+  ],
+};
+const wg = {
+  interface: { public_key: 'cHVibGljLWtleS1vZi1jbWRkeS1pbnRlcmZhY2UxMjM0NQ==', subnet: '172.27.232.0/24', address: '172.27.232.1', created_at: new Date().toISOString() },
+  agents: [{ id: 7, name: 'VPS', host: 'vps.example.com', os_arch: 'linux-amd64', udp_port: 8443, tunnel_ip: '172.27.232.2', enabled: true, public_key: 'agentkey', server_key: 'other', has_build: true, out_of_sync: true }],
+  os_arch: ['linux-amd64', 'linux-arm64', 'windows-amd64'], default_udp_port: 8443, version: 'test',
+};
+
+async function mock(page, saved) {
+  await page.route('**/api/settings/tunnel', (r) => {
+    if (r.request().method() === 'PUT') { saved.body = r.request().postDataJSON(); }
+    return r.fulfill({ json: { settings, status: { state: 'off' }, key_dir: '/data/tunnel', admin_port: 2019, clients: { openssh: true, plink: false } } });
+  });
+  await page.route('**/api/settings/tunnel/wg', (r) => r.fulfill({ json: wg }));
+}
+
+test('Port Tunnel: tab name, tunnel types and the fields each type shows', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await mock(page, {});
+  await page.goto('/#/settings/tunnel');
+  await expect(page.locator('#cat-tabs .tab-btn[data-tab="tunnel"]')).toContainText('Port Tunnel');
+  await expect(page.locator('#tn-card h3')).toHaveText('Port Tunnel');
+  const type = page.locator('#tn-client');
+  await expect(type.locator('option')).toHaveCount(5);
+  await expect(type.locator('option[value="plink"]')).toBeDisabled();
+  await expect(type.locator('option[value="openssh"]')).toBeEnabled();
+  // Native SSH: a UDP forward is marked as not supported.
+  await expect(page.locator('.tn-fwd').nth(1)).toHaveClass(/row-error/);
+  await expect(page.locator('legend', { hasText: 'WireGuard Interface' })).toBeHidden();
+  // WireGuard Agent: no SSH login fields, the interface and the agents appear.
+  await type.selectOption('wg_agent');
+  await expect(page.locator('#tn-host')).toBeHidden();
+  await expect(page.locator('legend', { hasText: 'WireGuard Interface' })).toBeVisible();
+  await expect(page.locator('.tn-fwd').nth(1)).not.toHaveClass(/row-error/);
+  await expect(page.locator('#tn-agents tr[data-id="7"]')).toContainText('Out of sync');
+  await expect(page.locator('.tn-fwds th', { hasText: 'Agents' })).toBeVisible();
+  // SSH controlled: the fallback WireGuard port shows.
+  await type.selectOption('wg_ssh');
+  await expect(page.locator('#tn-wg-port')).toBeVisible();
+  await expect(page.locator('#tn-host')).toBeVisible();
+  // Section titles follow Proper Case.
+  const bad = await page.locator('#tn-card legend:visible').evaluateAll((ls) => ls.map((l) => l.textContent.trim()).filter((x) => window.cmddyProperCase(x) !== x));
+  expect(bad).toEqual([]);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('Port Tunnel: ports are added in a dialog and saved with the settings', async ({ page }) => {
+  const errors = watchErrors(page);
+  const saved = {};
+  await signIn(page);
+  await mock(page, saved);
+  await page.goto('/#/settings/tunnel');
+  await page.click('#tn-add');
+  const dlg = page.locator('.modal-card', { hasText: 'Add Port to Forward' });
+  // Native SSH carries TCP only.
+  await expect(dlg.locator('#tf-proto')).toBeDisabled();
+  await dlg.locator('#tf-rport').fill('8080');
+  // A searchable select: the native element keeps the value.
+  await dlg.locator('#tf-dest').evaluate((el) => { el.value = 'custom'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await dlg.locator('#tf-dhost').fill('192.168.1.20');
+  await dlg.locator('#tf-dport').fill('80');
+  await dlg.locator('button[type="submit"]').click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('.tn-fwd')).toHaveCount(3);
+  await expect(page.locator('.tn-fwd').nth(2)).toContainText('192.168.1.20:80');
+  await page.click('#tn-save');
+  await expect.poll(() => saved.body && saved.body.forwards.length).toBe(3);
+  expect(saved.body.forwards[2]).toMatchObject({ protocol: 'tcp', remote_port: 8080, dest_host: '192.168.1.20', local_port: 80 });
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('Port Tunnel: regenerating the interface needs the word REGENERATE and warns about agents', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await mock(page, {});
+  let posted = null;
+  await page.route('**/api/settings/tunnel/wg/regenerate', (r) => { posted = r.request().postDataJSON(); r.fulfill({ json: wg }); });
+  await page.goto('/#/settings/tunnel');
+  await page.locator('#tn-client').selectOption('wg_agent');
+  await page.click('#tn-wg-regen');
+  const dlg = page.locator('.modal-card', { hasText: 'Regenerate WireGuard Interface' });
+  await expect(dlg).toContainText('invalidates all 1 agent');
+  await dlg.locator('#wg-regen-confirm').fill('regen');
+  await dlg.locator('button[type="submit"]').click();
+  expect(posted).toBeNull();
+  await dlg.locator('#wg-regen-confirm').fill('REGENERATE');
+  await dlg.locator('button[type="submit"]').click();
+  await expect.poll(() => posted && posted.confirm).toBe('REGENERATE');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
