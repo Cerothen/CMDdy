@@ -24,7 +24,6 @@ import (
 // agent is an installed agent: WireGuard on its port plus an SSH server that only
 // listens on the agent's tunnel address, where CMDdy sends its commands.
 type agent struct {
-	cfg     portagent.Config
 	tun     *portagent.Tunnel
 	fw      *portagent.Forwarder
 	started time.Time
@@ -54,7 +53,7 @@ func runAgent(ctx context.Context, cfg portagent.Config, port int) error {
 		return err
 	}
 	defer tun.Close()
-	a := &agent{cfg: cfg, tun: tun, started: time.Now(), fw: &portagent.Forwarder{Tun: tun, Peer: peer, Logf: log.Printf}}
+	a := &agent{tun: tun, started: time.Now(), fw: &portagent.Forwarder{Tun: tun, Peer: peer, Logf: log.Printf}}
 	defer a.fw.Stop()
 
 	sc := &ssh.ServerConfig{
