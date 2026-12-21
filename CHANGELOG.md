@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.21.1400] - 2026-12-21
+
 ### Added
 
 - **Port Tunnel** (was SSH Tunnel) has a **Tunnel Type** choice: Native SSH [TCP], WireGuard [TCP/UDP] (SSH Controlled), WireGuard Agent [TCP/UDP] (manual remote install), OpenSSH [TCP] and PLink [TCP] (offered only when the program is found). The WireGuard types run WireGuard in userspace on both ends (no TUN device or root) and forward UDP too, such as HTTP/3.
