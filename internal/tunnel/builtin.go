@@ -390,12 +390,12 @@ func (m *Manager) serveForward(ctx context.Context, gen int, ln net.Listener, f 
 		}
 		go func() {
 			defer c.Close()
-			local, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(f.LocalPort)), 5*time.Second)
+			local, err := net.DialTimeout("tcp", net.JoinHostPort(destHost(f), strconv.Itoa(f.LocalPort)), 5*time.Second)
 			if err != nil {
 				m.mu.Lock()
 				if time.Since(lastWarn) > time.Minute {
 					lastWarn = time.Now()
-					m.addLogLocked(fmt.Sprintf("[tunnel] nothing answers on local port %d (is Caddy running?): %v", f.LocalPort, err))
+					m.addLogLocked(fmt.Sprintf("[tunnel] nothing answers on %s port %d (is Caddy running?): %v", destHost(f), f.LocalPort, err))
 				}
 				m.mu.Unlock()
 				return
@@ -403,7 +403,7 @@ func (m *Manager) serveForward(ctx context.Context, gen int, ln net.Listener, f 
 			defer local.Close()
 			src, _ := c.RemoteAddr().(*net.TCPAddr)
 			dst, _ := c.LocalAddr().(*net.TCPAddr)
-			sendIP := passIP && m.ProxyPorts != nil && m.ProxyPorts()[f.LocalPort]
+			sendIP := passIP && f.Loopback() && m.ProxyPorts != nil && m.ProxyPorts()[f.LocalPort]
 			if sendIP {
 				if err := writeProxyHeader(local, src, dst); err != nil {
 					return
@@ -455,6 +455,14 @@ func (m *Manager) serveForward(ctx context.Context, gen int, ln net.Listener, f 
 			m.mu.Unlock()
 		}()
 	}
+}
+
+// destHost is where a forward's connections go on this side.
+func destHost(f models.TunnelForward) string {
+	if f.DestHost == "" {
+		return "127.0.0.1"
+	}
+	return strings.Trim(f.DestHost, "[]")
 }
 
 // sessionOutput runs one command on the server over its own session of the connection.

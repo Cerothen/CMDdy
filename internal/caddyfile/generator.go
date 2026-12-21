@@ -766,6 +766,9 @@ func (g *Generator) tunnelProxyPorts(httpHosts []models.Host) map[string]bool {
 		}
 	}
 	for _, f := range ts.Forwards {
+		if !f.Loopback() {
+			continue // UDP or another machine: no PROXY header
+		}
 		if p := strconv.Itoa(f.LocalPort); listen[p] {
 			out[p] = true
 		}

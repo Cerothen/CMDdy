@@ -8,6 +8,56 @@ type TunnelForward struct {
 	RemotePort int    `json:"remote_port"`
 	LocalPort  int    `json:"local_port"`
 	Note       string `json:"note"`
+	// Protocol is "tcp" or "udp"; UDP needs a WireGuard client.
+	Protocol string `json:"protocol"`
+	// DestHost is the local destination address ("" = 127.0.0.1, where Caddy listens).
+	DestHost string `json:"dest_host"`
+	// Agents are the WireGuard agents that open this port (none = every agent).
+	Agents []int64 `json:"agents"`
+}
+
+// Loopback reports whether the forward goes to a TCP port on this machine's loopback,
+// where Caddy can read the visitor's address from a PROXY header.
+func (f TunnelForward) Loopback() bool {
+	switch f.DestHost {
+	case "", "127.0.0.1", "::1", "localhost":
+		return f.Protocol != "udp"
+	}
+	return false
+}
+
+// ForAgent reports whether agent id opens this forward.
+func (f TunnelForward) ForAgent(id int64) bool {
+	if len(f.Agents) == 0 {
+		return true
+	}
+	for _, a := range f.Agents {
+		if a == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Tunnel clients (TunnelSettings.Client).
+const (
+	TunnelBuiltin = "builtin"  // CMDdy's own SSH client (TCP)
+	TunnelWGSSH   = "wg_ssh"   // WireGuard agent started over SSH for each connection (TCP and UDP)
+	TunnelWGAgent = "wg_agent" // installed cmddy-port-agent services (TCP and UDP)
+	TunnelOpenSSH = "openssh"  // the OpenSSH ssh program (TCP)
+	TunnelPlink   = "plink"    // PuTTY's plink program (TCP)
+	// TunnelSystem is the old "system client" choice: plink on Windows when present, else OpenSSH.
+	TunnelSystem = "system"
+)
+
+// WireGuard reports whether the client is one of the WireGuard modes.
+func (s TunnelSettings) WireGuard() bool {
+	return s.Client == TunnelWGSSH || s.Client == TunnelWGAgent
+}
+
+// External reports whether the client is a separate SSH program.
+func (s TunnelSettings) External() bool {
+	return s.Client == TunnelOpenSSH || s.Client == TunnelPlink || s.Client == TunnelSystem
 }
 
 // TunnelSettings configures the SSH reverse tunnel that brings Caddy's ports in from a
@@ -50,11 +100,19 @@ type TunnelSettings struct {
 	PassClientIP bool `json:"pass_client_ip"`
 	// LogToFile also writes the tunnel's log to tunnel/tunnel.log in the data folder.
 	LogToFile bool `json:"log_to_file"`
+	// WGPort is the UDP port the SSH-controlled WireGuard agent listens on when the
+	// SSH port number can't be used for UDP on the remote host.
+	WGPort int `json:"wg_port"`
+	// AgentUPX compresses built agents with upx when it is installed.
+	AgentUPX bool `json:"agent_upx"`
 }
+
+// DefaultWGPort is the fallback UDP port of the SSH-controlled WireGuard agent.
+const DefaultWGPort = 51820
 
 // PassesClientIP reports whether visitors' addresses reach Caddy through the tunnel.
 func (s TunnelSettings) PassesClientIP() bool {
-	return s.Enabled && s.Client == "builtin" && s.PassClientIP
+	return s.Enabled && (s.Client == TunnelBuiltin || s.WireGuard()) && s.PassClientIP
 }
 
 // TunnelCiphers are the cipher choices offered for the tunnel (besides "auto").
@@ -78,8 +136,8 @@ const DefaultTunnelCheckPort = 37583
 
 // DefaultTunnelSettings returns the defaults: off, HTTP and HTTPS forwarded.
 func DefaultTunnelSettings() TunnelSettings {
-	return TunnelSettings{Port: 22, Auth: "key", Client: "builtin", Cipher: "auto", PassClientIP: true, KeepAliveSec: 15, Probe: true, CheckPort: DefaultTunnelCheckPort, ProbeSec: 30, ProbeFailures: 3, RetrySec: 5,
-		Forwards: []TunnelForward{{RemoteBind: "0.0.0.0", RemotePort: 80, LocalPort: 80, Note: "HTTP"}, {RemoteBind: "0.0.0.0", RemotePort: 443, LocalPort: 443, Note: "HTTPS"}}}
+	return TunnelSettings{Port: 22, Auth: "key", WGPort: DefaultWGPort, Client: "builtin", Cipher: "auto", PassClientIP: true, KeepAliveSec: 15, Probe: true, CheckPort: DefaultTunnelCheckPort, ProbeSec: 30, ProbeFailures: 3, RetrySec: 5,
+		Forwards: []TunnelForward{{RemoteBind: "0.0.0.0", RemotePort: 80, LocalPort: 80, Note: "HTTP", Protocol: "tcp"}, {RemoteBind: "0.0.0.0", RemotePort: 443, LocalPort: 443, Note: "HTTPS", Protocol: "tcp"}}}
 }
 
 // Normalized fills in defaults.
@@ -97,8 +155,13 @@ func (s TunnelSettings) Normalized() TunnelSettings {
 	if s.LatencyAlertMs < 0 {
 		s.LatencyAlertMs = 0
 	}
-	if s.Client != "system" {
-		s.Client = "builtin"
+	switch s.Client {
+	case TunnelWGSSH, TunnelWGAgent, TunnelOpenSSH, TunnelPlink, TunnelSystem:
+	default:
+		s.Client = TunnelBuiltin
+	}
+	if s.WGPort <= 0 || s.WGPort > 65535 {
+		s.WGPort = DefaultWGPort
 	}
 	if s.KeepAliveSec <= 0 {
 		s.KeepAliveSec = d.KeepAliveSec
@@ -117,6 +180,14 @@ func (s TunnelSettings) Normalized() TunnelSettings {
 	}
 	if s.Forwards == nil {
 		s.Forwards = []TunnelForward{}
+	}
+	for i := range s.Forwards {
+		if s.Forwards[i].Protocol != "udp" {
+			s.Forwards[i].Protocol = "tcp"
+		}
+		if s.Forwards[i].Agents == nil {
+			s.Forwards[i].Agents = []int64{}
+		}
 	}
 	return s
 }

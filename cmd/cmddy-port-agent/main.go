@@ -1,0 +1,173 @@
+// Command cmddy-port-agent is CMDdy's port tunnel agent. It runs on a host with a public
+// address, opens the ports CMDdy asks for and sends what arrives to CMDdy through a
+// userspace WireGuard tunnel (no TUN device or root needed for the tunnel itself).
+//
+// With --stdin CMDdy starts it over SSH for one connection and passes the settings on
+// standard input; it exits when the SSH session ends. Without --stdin it is an installed
+// agent: its keys are compiled in, and CMDdy controls it over SSH inside the tunnel.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/netip"
+	"os"
+	"os/signal"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"golang.org/x/term"
+
+	"github.com/Cerothen/CMDdy/internal/portagent"
+)
+
+// Set at build time with -ldflags "-X main.version=... -X main.embedded=...".
+var (
+	version  = "dev"
+	embedded = ""
+)
+
+const serviceName = "cmddy-port-agent"
+
+func main() {
+	stdin := flag.Bool("stdin", false, "read the settings from standard input and run until it closes (started by CMDdy over SSH)")
+	port := flag.Int("port", 0, "WireGuard UDP port (default: CMDDY_WG_PORT, else the port set in CMDdy)")
+	install := flag.Bool("install", false, "install or update the agent as a system service")
+	uninstall := flag.Bool("uninstall", false, "remove the service, the installed program and the cmddyagent user")
+	yes := flag.Bool("y", false, "with --install: replace an existing install without asking")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Parse()
+	log.SetFlags(log.LstdFlags)
+
+	var err error
+	switch {
+	case *showVersion:
+		fmt.Printf("cmddy-port-agent %s %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
+		return
+	case *uninstall:
+		err = uninstallService()
+	case *install:
+		p, set := explicitPort(*port)
+		if !set {
+			p = 0 // keep the port of an existing install
+		}
+		err = installService(p, *yes)
+	case *stdin:
+		err = runStdin()
+	default:
+		cfg, cerr := portagent.DecodeConfig(embedded)
+		if cerr != nil {
+			err = fmt.Errorf("%v: download this agent from CMDdy (Port Tunnel, Agents)", cerr)
+			break
+		}
+		p, set := explicitPort(*port)
+		if !set {
+			p = cfg.Port
+		}
+		var ran bool
+		if ran, err = runService(p); !ran {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			err = runAgent(ctx, cfg, p)
+			stop()
+		}
+	}
+	if err != nil {
+		log.Printf("error: %v", err)
+		os.Exit(1)
+	}
+}
+
+// explicitPort applies --port, then CMDDY_WG_PORT.
+func explicitPort(flagPort int) (int, bool) {
+	if flagPort > 0 && flagPort <= 65535 {
+		return flagPort, true
+	}
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("CMDDY_WG_PORT"))); err == nil && v > 0 && v <= 65535 {
+		return v, true
+	}
+	return 0, false
+}
+
+var errAborted = errors.New("cancelled: the existing install was kept")
+
+// confirm asks a yes/no question on the terminal; without one it needs -y.
+func confirm(q string, yes bool) error {
+	if yes {
+		return nil
+	}
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return errors.New(q + " Run again with -y to confirm (no terminal to ask on)")
+	}
+	fmt.Print(q + " [y/N] ")
+	ans, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	if a := strings.ToLower(strings.TrimSpace(ans)); a == "y" || a == "yes" {
+		return nil
+	}
+	return errAborted
+}
+
+// emit writes one event line for CMDdy.
+func emit(w io.Writer, e portagent.Event) {
+	b, _ := json.Marshal(e)
+	_, _ = w.Write(append(b, '\n'))
+}
+
+// runStdin is the SSH-controlled mode: settings on stdin, events on stdout, logs on stderr.
+func runStdin() error {
+	log.SetOutput(os.Stderr)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	dec := json.NewDecoder(os.Stdin)
+	var spec portagent.Spec
+	if err := dec.Decode(&spec); err != nil {
+		emit(os.Stdout, portagent.Event{Event: "error", Error: "read settings: " + err.Error()})
+		return err
+	}
+	addr, err1 := netip.ParseAddr(spec.Address)
+	peer, err2 := netip.ParseAddr(spec.PeerIP)
+	if err := errors.Join(err1, err2); err != nil {
+		emit(os.Stdout, portagent.Event{Event: "error", Error: err.Error()})
+		return err
+	}
+	var tun *portagent.Tunnel
+	var lastErr error
+	for _, p := range spec.Ports {
+		if p <= 0 || p > 65535 || !portagent.UDPPortFree(p) {
+			lastErr = fmt.Errorf("UDP port %d is not available", p)
+			continue
+		}
+		tun, lastErr = portagent.Open(spec.PrivateKey, addr, p, []portagent.Peer{{PublicKey: spec.PeerKey, Address: peer}}, log.Printf)
+		if lastErr == nil {
+			break
+		}
+	}
+	if tun == nil {
+		emit(os.Stdout, portagent.Event{Event: "error", Error: fmt.Sprintf("no UDP port for WireGuard: %v", lastErr)})
+		return lastErr
+	}
+	defer tun.Close()
+	emit(os.Stdout, portagent.Event{Event: "ready", Version: version, OS: runtime.GOOS + "/" + runtime.GOARCH, WGPort: tun.Port})
+	fw := &portagent.Forwarder{Tun: tun, Peer: peer, Logf: log.Printf}
+	defer fw.Stop()
+	emit(os.Stdout, portagent.Event{Event: "forwards", Forwards: fw.Start(spec.Forwards)})
+	// The session ending (stdin closing) stops the agent.
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, dec.Buffered())
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		close(done)
+	}()
+	select {
+	case <-ctx.Done():
+	case <-done:
+	}
+	return nil
+}

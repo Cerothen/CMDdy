@@ -1,0 +1,88 @@
+package portagent
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+)
+
+// MTU of the WireGuard interfaces on both ends.
+const MTU = 1280
+
+// Keepalive is the WireGuard persistent keepalive CMDdy sends (seconds).
+const Keepalive = 25
+
+// SSHPort is the port of the agent's control SSH server on its tunnel address.
+const SSHPort = 22
+
+// Forward is one public port the agent opens. Connections are sent through the tunnel
+// to CMDdy's tunnel address on VPort, which CMDdy maps to the local destination.
+type Forward struct {
+	ID    int    `json:"id"`
+	Proto string `json:"proto"` // tcp or udp
+	Bind  string `json:"bind"`  // "" or 0.0.0.0 = every address
+	Port  int    `json:"port"`
+	VPort int    `json:"vport"`
+}
+
+// Spec is what the SSH-controlled agent reads from its standard input.
+type Spec struct {
+	PrivateKey string `json:"private_key"` // the agent's WireGuard key (base64)
+	Address    string `json:"address"`     // the agent's tunnel IP
+	PeerKey    string `json:"peer_key"`    // CMDdy's public key
+	PeerIP     string `json:"peer_ip"`     // CMDdy's tunnel IP
+	// Ports are the UDP ports to try for WireGuard, in order.
+	Ports    []int     `json:"ports"`
+	Forwards []Forward `json:"forwards"`
+}
+
+// Config is compiled into an installed agent (WireGuard Agent mode).
+type Config struct {
+	PrivateKey string `json:"private_key"`
+	Address    string `json:"address"`
+	PeerKey    string `json:"peer_key"`
+	PeerIP     string `json:"peer_ip"`
+	Port       int    `json:"port"` // default WireGuard UDP port
+	// HostKey is the agent's SSH host key (PEM); ClientKey is the authorized_keys line
+	// CMDdy logs in with.
+	HostKey   string `json:"host_key"`
+	ClientKey string `json:"client_key"`
+}
+
+// EncodeConfig turns c into the string placed in the agent binary at build time.
+func EncodeConfig(c Config) string {
+	b, _ := json.Marshal(c)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// DecodeConfig reads a compiled-in configuration.
+func DecodeConfig(s string) (Config, error) {
+	var c Config
+	if s == "" {
+		return c, errors.New("no configuration is compiled into this agent")
+	}
+	b, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return c, err
+	}
+	err = json.Unmarshal(b, &c)
+	return c, err
+}
+
+// ForwardStatus reports whether the agent could open a forward.
+type ForwardStatus struct {
+	ID    int    `json:"id"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// Event is one line of JSON the agent writes to CMDdy.
+type Event struct {
+	Event    string          `json:"event"` // ready, forwards, health, error
+	Version  string          `json:"version,omitempty"`
+	OS       string          `json:"os,omitempty"`
+	WGPort   int             `json:"wg_port,omitempty"`
+	Forwards []ForwardStatus `json:"forwards,omitempty"`
+	Uptime   int64           `json:"uptime,omitempty"`
+	Error    string          `json:"error,omitempty"`
+}

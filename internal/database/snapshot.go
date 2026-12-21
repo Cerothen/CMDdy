@@ -11,7 +11,7 @@ import (
 // bans, statistics, health events and the audit log are not part of a config snapshot.
 var ConfigTables = []string{"hosts", "routes", "custom_blocks", "forward_auth_providers", "basic_auth_groups",
 	"basic_auth_users", "tls_config", "global_settings", "caddy_plugins", "wildcard_certs", "access_lists", "waf_exclusions", "error_pages", "error_page_settings", "tls_resolvers",
-	"host_client_auth", "host_client_auth_users", "host_client_auth_groups", "host_client_auth_certs"}
+	"host_client_auth", "host_client_auth_users", "host_client_auth_groups", "host_client_auth_certs", "tunnel_forwards"}
 
 func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
