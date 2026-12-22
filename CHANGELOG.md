@@ -6,6 +6,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Fixed
+
+- Docker image: it builds again. v2026.12.21.1400 and v2026.12.22.0438 were released without one because the port agent's source was missing from the build.
+
 ## [2026.12.22.0438] - 2026-12-22
 
 ### Added
