@@ -86,6 +86,7 @@ colour in `app.css`.
 | `menuHtml(id, items)` | Row overflow menu (`⋯`). Group with `{ sep: true }`; items with `danger: true` always go last, red, after a divider. The menu floats above scrolling tables. |
 | `confirmAction(message, {target, danger, ok})` | The one confirmation dialog. Every destructive action uses it and names the item with `target`. |
 | `skeletonHtml('table'|'card'|'form', rows)` | Layout-shaped loading placeholder instead of a spinner or "Loading...". |
+| `loadingCoverHtml()` | Last child of a `.loading-box`: CMDdy's animation over the box while it has `is-loading`. For cards that can load slowly; the card and its old content stay in place. |
 | `emptyHtml(text, cta)` | Empty state with a clear next step. |
 | `pagerHtml(id, page, pages, total)` + `bindPager()` | Pagination for long lists (logs, bans, history). |
 | `Toast.show(msg, type)` | Feedback for every async mutation: `success`, `error`, `warning`, `info`. |
@@ -155,7 +156,7 @@ until the request ends (automatic, via `API.request`). Don't build your own.
 
 ## 9. Feedback & Performance
 
-- Skeletons, not full-page spinners. Keep the loaded layout's height to avoid jumps.
+- Skeletons, not full-page spinners (`loadingCoverHtml()` for a card with a slow query). Keep the loaded layout's height to avoid jumps.
 - Heavy views (logs, request history, charts, editors) load their data when opened.
 - Every destructive action goes through `confirmAction` with the item's name.
 - Every async mutation ends with a toast.

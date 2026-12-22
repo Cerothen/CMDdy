@@ -39,6 +39,46 @@ test('requests summary shows the top 5 and picks several of the top 100', async 
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+// The summary card is there before its numbers are, with the loading animation when they take a while.
+test('requests summary card stays in place while it loads', async ({ page }) => {
+  const errors = watchErrors(page);
+  const answer = (ip) => ({ total: 5, avg_ms: 5, p95_ms: 9, bucket_sec: 3600, buckets: [{ ts: Date.now(), by_group: { permitted: 5 } }],
+    categories: [{ key: 'permitted', count: 5 }], hosts: [], ips: [{ key: ip, count: 5 }], paths: [], statuses: [],
+    countries: [{ key: 'VC', count: 5 }], country_map: [] });
+  const waiting = [];
+  await page.route(/\/api\/requests\/summary\?/, (route) => { waiting.push(route); });
+  await page.route(/\/api\/requests\?/, (route) => route.fulfill({ json: { total: 0, rows: [] } }));
+  await signIn(page);
+  await page.evaluate(() => localStorage.setItem('cmddy_req_filter', JSON.stringify({ country: 'CA, US' })));
+  await page.goto('/#/requests');
+  const card = page.locator('#rq-summary-card');
+  await expect(card.locator('.loading-cover img')).toBeVisible();
+  expect((await card.boundingBox()).height).toBeGreaterThan(600);
+  await expect(page.locator('#rf-country')).toHaveValue('CA, US'); // a saved list stays selected
+  await expect.poll(() => waiting.length).toBe(1);
+  await waiting[0].fulfill({ json: answer('203.0.113.1') });
+  await expect(card).toContainText('203.0.113.1');
+  await expect(card.locator('.loading-cover')).toBeHidden();
+  // A long name is cut off on its line.
+  const name = card.locator('.rq-top li button', { hasText: 'VC - ' });
+  expect(await name.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  // A new search keeps the old numbers under the animation; only the newest answer counts.
+  const search = page.locator('#rq-filters button[type="submit"]');
+  await search.click();
+  await expect(card.locator('.loading-cover')).toBeVisible();
+  await expect(card).toContainText('203.0.113.1');
+  await search.click();
+  await expect.poll(() => waiting.length).toBe(3);
+  await waiting[2].fulfill({ json: answer('203.0.113.3') });
+  await expect(card).toContainText('203.0.113.3');
+  await waiting[1].fulfill({ json: answer('203.0.113.2') });
+  await page.waitForTimeout(200);
+  await expect(card).toContainText('203.0.113.3');
+  await expect(card.locator('.loading-cover')).toBeHidden();
+  await page.evaluate(() => localStorage.removeItem('cmddy_req_filter'));
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 // The globe beside Countries opens a world map shaded by requests, with totals and blocks on hover.
 test('requests summary country map shows totals and blocked per country', async ({ page }) => {
   const errors = watchErrors(page);
@@ -74,6 +114,9 @@ test('requests summary country map shows totals and blocked per country', async 
   await dlg.locator('path[data-id="br"]').dispatchEvent('click');
   await expect(dlg).toHaveCount(0);
   await expect(page.locator('#rf-country')).toHaveValue('BR');
+  await expect(page.locator('#rf-country-search')).toHaveValue('BR - Brazil');
+  await expect(list.locator('li button').first()).toHaveText('BR - Brazil');
+  await expect(list.locator('li button').first()).toHaveAttribute('title', 'BR - Brazil');
   await expect.poll(() => queries[queries.length - 1].get('country')).toBe('BR');
   // A blocked outcome filter shades the map in the danger colour, and the note lists the filters.
   await page.locator('#rf-outcome').selectOption('blocked');

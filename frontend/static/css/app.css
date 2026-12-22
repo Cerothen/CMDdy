@@ -980,6 +980,8 @@ option:disabled { color: var(--text-muted); }
 .cat-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 14px; }
 .rq-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
 .rq-filters .form-group { margin: 0; min-width: 110px; }
+.rq-filters .rf-country .ss-wrap { width: 140px; min-width: 0; }
+#rq-summary:empty { min-height: 600px; } /* about the height with numbers, so the table below stays put */
 .rq-filters .rf-q { flex: 1 1 220px; }
 .rq-filters .rf-btns { flex-basis: 100%; }
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
@@ -1462,6 +1464,7 @@ option:disabled { color: var(--text-muted); }
 .ss-native { position: absolute !important; inset: 0; opacity: 0; pointer-events: none; }
 .ss-input { width: 100%; padding-right: 28px !important; background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%); background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px; background-repeat: no-repeat; cursor: pointer; }
 .ss-input:focus { cursor: text; }
+.ss-input:not(:focus) { text-overflow: ellipsis; }
 .ss-list { position: fixed; z-index: 10000; margin: 0; padding: 4px; list-style: none; overflow-y: auto; max-width: 95vw; background: var(--surface-popover); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
 .ss-list li { padding: 8px 10px; min-height: var(--touch); display: flex; align-items: center; border-radius: 6px; cursor: pointer; font-size: 0.88rem; }
 .ss-list li.act, .ss-list li:hover { background: var(--accent-soft); }
@@ -1483,6 +1486,12 @@ td .copy-btn { min-height: 26px; min-width: 26px; padding: 0 4px; font-size: 0.8
 .btn-busy::after { content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border: 2px solid var(--text-muted); border-right-color: transparent; border-radius: 50%; animation: btn-spin 0.7s linear infinite; }
 @keyframes btn-spin { to { transform: rotate(360deg); } }
 /* Skeletons and empty states */
+/* loadingCoverHtml(): the animation appears only when loading takes more than a moment. */
+.loading-box { position: relative; }
+.loading-cover { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; }
+.loading-box.is-loading > .loading-cover { display: flex; animation: loading-in 0.2s 0.25s both; }
+.loading-box.is-loading > :first-child { opacity: 0.35; transition: opacity 0.2s 0.25s; }
+@keyframes loading-in { from { opacity: 0; } }
 .skeleton { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
 .sk-line, .sk-box { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--card-hover) 25%, var(--border) 50%, var(--card-hover) 75%); background-size: 200% 100%; animation: sk-shimmer 1.3s ease-in-out infinite; }
 .sk-box { height: 34px; width: 100%; margin-top: 6px; }

@@ -147,8 +147,9 @@ not a server error. Search it, chart it, and export CSV or JSONL. It is kept in 
 period you choose. Hosts and routes can choose what they record.
 
 The summary above the list shows the top 5 outcomes, hosts, client IPs, paths, statuses, countries and users.
-Click one to filter on it, or click &#9776; beside a list's title to pick one or more of its top 100. The Status,
-Client IP, Country, Path, User and Hostname filters take comma-separated lists: a request matches any entry.
+Click one to filter on it, or click &#9776; beside a list's title to pick one or more of its top 100. Countries are
+shown by code and name (`CA - Canada`); the Country filter is a searchable list, or takes several from that button. The
+Status, Client IP, Path, User and Hostname filters take comma-separated lists: a request matches any entry.
 
 Click &#127760; beside **Countries** for a world map of the requests that match the current filters. Countries
 are shaded from light to the theme's accent colour by request count (log scale); hover one to see its requests

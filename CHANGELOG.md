@@ -6,6 +6,15 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Changed
+
+- Request History: countries in the summary, its pickers and the Country filter show their name, such as `CA - Canada`. The filter is a searchable list.
+- Dynamic DNS updaters: the record lists also offer the names of your wildcard certificates, such as `*.example.com`.
+
+### Fixed
+
+- Request History: the summary card is always in place and shows the loading animation while its numbers are read, instead of appearing late and moving the page. A slow answer to an earlier search no longer replaces a newer one.
+
 ## [2026.12.22.0700] - 2026-12-22
 
 ### Added

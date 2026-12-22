@@ -393,6 +393,9 @@
     if (kind === 'card') return `<div class="skeleton" aria-busy="true" aria-label="Loading">${line(40)}${line(90)}${line(75)}</div>`;
     return `<div class="skeleton" aria-busy="true" aria-label="Loading">${Array.from({ length: rows }, (_, i) => `<div class="sk-row">${line(90 - (i % 3) * 12)}</div>`).join('')}</div>`;
   }
+  // Covers the box it is the last child of with CMDdy's loading animation while the box has
+  // the class is-loading. For a card whose data can take a while; the old content stays.
+  const loadingCoverHtml = () => `<div class="loading-cover" role="status" aria-label="${esc(t('Loading...'))}"><img src="/static/brand/loading.svg" width="56" height="56" alt=""></div>`;
   function emptyHtml(text, cta = '') {
     return `<div class="empty-state"><p>${esc(text)}</p>${cta}</div>`;
   }
@@ -9016,7 +9019,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Status</label><input type="text" id="rf-status" class="input-xs" value="${esc(f.status)}" placeholder="404, 5xx, 400-499"></div>
           <div class="form-group"><label>Method</label><select id="rf-method">${['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => opt(m, m || 'Any', f.method)).join('')}</select></div>
           <div class="form-group"><label>Client IP</label><input type="text" id="rf-ip" value="${esc(f.ip)}" placeholder="1.2.3.4 or 10.0.0.0/8"></div>
-          <div class="form-group"><label>Country</label><input type="text" id="rf-country" class="input-xs" maxlength="2" value="${esc(f.country)}" placeholder="CA"></div>
+          <div class="form-group rf-country"><label>Country</label><select id="rf-country" data-search>${opt('', 'Any', f.country)}${[...COUNTRIES].sort((a, b) => a.code.localeCompare(b.code)).map((c) => opt(c.code, countryLabel(c.code), f.country)).join('')}${f.country && !COUNTRIES.some((c) => c.code === f.country) ? opt(f.country, countryLabel(f.country), f.country) : ''}</select></div>
           <div class="form-group"><label>Path</label><input type="text" id="rf-path" value="${esc(f.path)}" placeholder="/api/* or part of a path"></div>
           <div class="form-group"><label>User</label><input type="text" id="rf-user" value="${esc(f.user)}"></div>
           <div class="form-group"><label>Slower Than (ms)</label><input type="number" id="rf-minms" class="input-xs" min="0" value="${esc(f.min_ms)}"></div>
@@ -9027,12 +9030,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             ${isAdmin() ? '<a class="btn btn-ghost btn-sm" href="#/monitoring/reqlog">Retention settings</a>' : ''}</div>
         </form>
       </div>
-      <div id="rq-summary"></div>
+      <div class="card loading-box is-loading" id="rq-summary-card" aria-busy="true"><div id="rq-summary"></div>${loadingCoverHtml()}</div>
       <div class="card"><div id="rq-table"><p class="muted">Loading...</p></div></div>`;
     const $f = (id) => document.getElementById(id);
     const read = () => {
       Object.assign(f, { range: $f('rf-range').value, from: $f('rf-from').value, to: $f('rf-to').value, host: $f('rf-host').value, hostname: $f('rf-hostname').value.trim(), outcome: $f('rf-outcome').value,
-        status: $f('rf-status').value.trim(), method: $f('rf-method').value, ip: $f('rf-ip').value.trim(), country: $f('rf-country').value.trim().toUpperCase(),
+        status: $f('rf-status').value.trim(), method: $f('rf-method').value, ip: $f('rf-ip').value.trim(), country: $f('rf-country').value,
         path: $f('rf-path').value.trim(), user: $f('rf-user').value.trim(), min_ms: $f('rf-minms').value, q: $f('rf-q').value.trim(), sort: $f('rf-sort').value });
       localStorage.setItem('cmddy_req_filter', JSON.stringify(f));
     };
@@ -9043,8 +9046,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     let tops = {};
     let countryMap = [];
     let summaryTotal = 0;
-    const topLabel = (k, v) => (k === 'outcome' ? reqCatLabel(v) : v);
+    const topLabel = (k, v) => (k === 'outcome' ? reqCatLabel(v) : k === 'country' ? countryLabel(v) : v);
     // applyPick filters on one or more values from a top list (comma-separated: any of them).
+    // Searchable selects show the chosen option in their own text box, which follows the change event.
+    const setSelect = (id, v) => { const sel = $f(id); sel.value = v; sel.dispatchEvent(new Event('change')); };
     const applyPick = (k, vals) => {
       const v = vals.join(', ');
       if (k === 'outcome') {
@@ -9052,15 +9057,19 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const joined = vals.join(',');
         if (![...sel.options].some((o) => o.value === joined)) sel.insertAdjacentHTML('beforeend', opt(joined, vals.length === 1 ? reqCatLabel(joined) : `${vals.length} outcomes`, joined));
         sel.value = joined;
+      } else if (k === 'country') {
+        const sel = $f('rf-country');
+        if (![...sel.options].some((o) => o.value === v)) sel.insertAdjacentHTML('beforeend', opt(v, countryLabel(v), v));
+        setSelect('rf-country', v);
       } else if (k === 'hostname') {
         const h = vals.length === 1 ? httpHosts.find((x) => (x.hostnames || '').toLowerCase().split(/[\s,]+/).includes(vals[0])) : null;
-        if (h) { $f('rf-host').value = String(h.id); $f('rf-hostname').value = ''; } else $f('rf-hostname').value = v;
+        if (h) { setSelect('rf-host', String(h.id)); $f('rf-hostname').value = ''; } else $f('rf-hostname').value = v;
       } else $f(`rf-${k}`).value = v;
       offset = 0;
       read(); setExport(); loadAll();
     };
     const clearPick = (k) => {
-      if (k === 'outcome') $f('rf-outcome').value = '';
+      if (k === 'outcome' || k === 'country') setSelect(`rf-${k}`, '');
       else $f(`rf-${k}`).value = '';
       offset = 0;
       read(); setExport(); loadAll();
@@ -9102,7 +9111,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const parts = [`Time: ${f.range === 'custom' ? `${f.from || 'start'} to ${f.to || 'now'}` : label(REQ_RANGES, f.range)}`];
       if (f.host) parts.push(`Host: ${(httpHosts.find((h) => String(h.id) === String(f.host)) || { name: f.host }).name}`);
       if (f.outcome) parts.push(`Outcome: ${f.outcome.split(',').map((o) => (REQ_OUTCOMES.some(([x]) => x === o) ? label(REQ_OUTCOMES, o) : reqCatLabel(o))).join(', ')}`);
-      for (const [k, l] of [['hostname', 'Hostname'], ['status', 'Status'], ['method', 'Method'], ['ip', 'Client IP'], ['country', 'Country'], ['path', 'Path'], ['user', 'User'], ['q', 'Search']]) if (f[k]) parts.push(`${l}: ${f[k]}`);
+      for (const [k, l] of [['hostname', 'Hostname'], ['status', 'Status'], ['method', 'Method'], ['ip', 'Client IP'], ['country', 'Country'], ['path', 'Path'], ['user', 'User'], ['q', 'Search']]) if (f[k]) parts.push(`${l}: ${k === 'country' ? countryLabel(f[k]) : f[k]}`);
       if (f.min_ms) parts.push(`Slower than ${f.min_ms} ms`);
       return parts.join(' · ');
     };
@@ -9128,11 +9137,24 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         applyPick('country', [p.dataset.id.toUpperCase()]);
       });
     };
-    const loadSummary = async () => {
+    // The card stays in place: a new search shows the loading animation over it, the
+    // timed refresh (quiet) swaps the numbers without one.
+    let sumRun = 0;
+    let sumBusy = false;
+    const loadSummary = async (quiet) => {
       const box = $f('rq-summary');
-      if (!box) return;
+      const card = $f('rq-summary-card');
+      if (!box || (quiet && sumBusy)) return;
+      const run = ++sumRun;
+      if (!quiet) {
+        sumBusy = true;
+        card.classList.add('is-loading');
+        card.setAttribute('aria-busy', 'true');
+      }
+      const current = () => run === sumRun && box.isConnected;
       try {
         const s = await API.get(`/api/requests/summary?${reqQuery(f)}`);
+        if (!current()) return; // a newer search is on its way
         const blocked = (s.categories || []).filter((c) => c.key.startsWith('blocked_')).reduce((a, c) => a + c.count, 0);
         const errs = (s.categories || []).filter((c) => ['client_error', 'server_error', 'outage'].includes(c.key)).reduce((a, c) => a + c.count, 0);
         const res = s.bucket_sec >= 86400 ? 'd' : s.bucket_sec >= 3600 ? 'h' : 'm';
@@ -9148,8 +9170,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         countryMap = s.country_map || [];
         summaryTotal = Number(s.total) || 0;
         // Each list shows its top 5; the button beside the title picks one or more of the top 100.
-        const topList = (title, list, key, fmt) => `<div class="rq-top"><h4>${title}${(list || []).length ? ` <button type="button" class="btn btn-ghost btn-icon btn-sm rq-more" data-k="${key}" data-title="${esc(title)}" title="Choose from the top ${Math.min(list.length, 100)}" aria-label="Choose from the top ${Math.min(list.length, 100)}">&#9776;</button>${key === 'country' ? '<button type="button" class="btn btn-ghost btn-icon btn-sm rq-more rq-map-btn" title="Show on a world map" aria-label="Show on a world map">&#127760;</button>' : ''}` : ''}</h4>${(list || []).length ? `<ul>${list.slice(0, 5).map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}">${fmt ? fmt(c.key) : esc(c.key)}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
-        box.innerHTML = `<div class="card">
+        const topList = (title, list, key) => `<div class="rq-top"><h4>${title}${(list || []).length ? ` <button type="button" class="btn btn-ghost btn-icon btn-sm rq-more" data-k="${key}" data-title="${esc(title)}" title="Choose from the top ${Math.min(list.length, 100)}" aria-label="Choose from the top ${Math.min(list.length, 100)}">&#9776;</button>${key === 'country' ? '<button type="button" class="btn btn-ghost btn-icon btn-sm rq-more rq-map-btn" title="Show on a world map" aria-label="Show on a world map">&#127760;</button>' : ''}` : ''}</h4>${(list || []).length ? `<ul>${list.slice(0, 5).map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}" title="${esc(topLabel(key, c.key))}">${esc(topLabel(key, c.key))}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
+        box.innerHTML = `
           <div class="stat-tiles">
             <div class="stat-tile"><span class="muted small">Requests</span><strong>${Number(s.total).toLocaleString()}</strong></div>
             <div class="stat-tile"><span class="muted small">Blocked</span><strong>${blocked.toLocaleString()}</strong><span class="muted small">${s.total ? pct((blocked / s.total) * 100) : '0%'}</span></div>
@@ -9159,19 +9181,27 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </div>
           ${s.total ? timeChart('rq-chart', buckets, res, series, (v) => Number(v).toLocaleString(), { title: 'Requests over time by outcome' }) : '<p class="muted">No requests match these filters.</p>'}
           ${s.total ? `<div class="rq-tops">
-            ${topList('Outcomes', s.categories, 'outcome', (k) => reqCatLabel(k))}
+            ${topList('Outcomes', s.categories, 'outcome')}
             ${topList('Hosts', s.hosts, 'hostname')}
             ${topList('Client IPs', s.ips, 'ip')}
             ${topList('Paths', s.paths, 'path')}
             ${topList('Status', s.statuses, 'status')}
             ${(s.countries || []).length ? topList('Countries', s.countries, 'country') : ''}
             ${(s.users || []).length ? topList('Users', s.users, 'user') : ''}
-          </div>` : ''}</div>`;
+          </div>` : ''}`;
         if (s.total) bindTimeChart(box, 'rq-chart', buckets, res, series, (v) => Number(v).toLocaleString());
         box.querySelectorAll('.rq-pick').forEach((b) => { b.onclick = () => applyPick(b.dataset.k, [b.dataset.v]); });
         box.querySelectorAll('.rq-more:not(.rq-map-btn)').forEach((b) => { b.onclick = () => openTopPicker(b.dataset.k, b.dataset.title); });
         box.querySelectorAll('.rq-map-btn').forEach((b) => { b.onclick = openCountryMap; });
-      } catch (e) { box.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; }
+      } catch (e) {
+        if (current()) box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+      } finally {
+        if (current()) {
+          sumBusy = false;
+          card.classList.remove('is-loading');
+          card.removeAttribute('aria-busy');
+        }
+      }
     };
     const loadTable = async () => {
       const box = $f('rq-table');
@@ -9200,13 +9230,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         $f('rq-next').onclick = () => { offset += limit; loadTable(); };
       } catch (e) { box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
     };
-    const loadAll = () => { loadSummary(); loadTable(); };
+    const loadAll = (quiet) => { loadSummary(quiet); loadTable(); };
     $f('rf-range').onchange = () => document.querySelectorAll('.rf-custom').forEach((x) => x.classList.toggle('hidden', $f('rf-range').value !== 'custom'));
     $f('rq-filters').onsubmit = (e) => { e.preventDefault(); offset = 0; read(); setExport(); loadAll(); };
     $f('rf-reset').onclick = () => { localStorage.removeItem('cmddy_req_filter'); state.subRoute = ''; renderRequests(); };
     setExport();
     loadAll();
-    startPageTimer('requests', () => { if (offset === 0) loadAll(); });
+    startPageTimer('requests', () => { if (offset === 0) loadAll(true); });
   }
 
   function openRequestDetail(e) {
@@ -13319,6 +13349,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return { code, name: label, en: name };
   }).sort((a, b) => a.name.localeCompare(b.name));
   const countryName = (code) => (COUNTRIES.find((c) => c.code === code) || { name: code }).name;
+  // "CA - Canada"; codes without a name and lists of codes stay as they are.
+  const countryLabel = (code) => { const n = countryName(code); return n === code ? code : `${code} - ${n}`; };
   const flagOf = (code) => (/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map((ch) => 0x1F1E6 + ch.charCodeAt(0) - 65)) : '');
 
   function countryPickerHtml(id, value) {
@@ -14587,7 +14619,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { sel: '#sp-host, #sp-cookie', strip: /\s/g, v: ['isFQDN'], opts: { isFQDN: FQDN_LOOSE }, alt: [/^\.[\w.-]+$/], msg: 'Enter a host name, e.g. auth.example.com' },
     { sel: '#sp-admins', list: 'lines', v: ['isEmail'], msg: 'Not an email address: "{item}"' },
     { sel: '#ts-mm-id', strip: /[^0-9]/g, v: ['isInt'], opts: { isInt: { min: 1 } }, msg: 'Enter the numeric MaxMind account ID' },
-    { sel: '#rf-country', v: ['isISO31661Alpha2'], msg: 'Enter a two-letter country code, e.g. DE' },
     { sel: '#tls-resolvers', list: 'space', port: true, v: ['isIP'], msg: 'Not an IP address: "{item}" (space separated, each with an optional :port)' },
     { sel: '#ld-ipv4, #lds-ipv4', strip: /\s/g, v: ['isIP'], opts: { isIP: 4 }, msg: 'Enter an IPv4 address, e.g. 192.168.1.10' },
     { sel: '#ld-ipv6, #lds-ipv6', strip: /\s/g, v: ['isIP'], opts: { isIP: 6 }, msg: 'Enter an IPv6 address, e.g. fd00::10' },
