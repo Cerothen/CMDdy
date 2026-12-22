@@ -11,7 +11,8 @@ test('dashboard widget explains a request by hostname', async ({ page }) => {
   let body = null;
   await page.route('**/api/test-request', (route) => { body = route.request().postDataJSON(); route.fulfill({ json: result }); });
   await signIn(page);
-  await page.goto('/#/dashboard');
+  // A full load: a hash change would draw the dashboard a second time, over the filled form.
+  await page.goto('/?p=dash#/dashboard');
   await showWidgets(page, ['why-blocked']);
   const card = page.locator('#dash-why-card');
   await card.locator('#dw-why-host').fill('shop.example.com');

@@ -66,7 +66,7 @@ test('dashboard SSH tunnel log widget shows the tunnel log while a tunnel is set
   await showWidgets(page, ['tunnel-log']);
   const w = page.locator('#dash-grid .dw[data-w="tunnel-log"]');
   await expect(w).toBeVisible();
-  await expect(w.locator('#dash-tunnel-log')).toContainText('tunnel-log-marker connected');
+  await expect(w.locator('#dash-tunnel-log')).toContainText('tunnel-log-marker connected', { timeout: 15000 }); // filled by the next refresh
   expect(errors).toEqual([]);
 });
 

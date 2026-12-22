@@ -110,7 +110,7 @@ test('Port Tunnel: a shared agent offers its config and the generic program', as
   await page.route('**/api/settings/tunnel/agents', (r) => { posted = r.request().postDataJSON(); return r.fulfill({ json: { ...wg, agents: [...wg.agents, shared] } }); });
   await page.route('**/api/settings/tunnel/agents/8/config', (r) => r.fulfill({ json: { version: 1 }, headers: { 'Content-Disposition': 'attachment; filename="tunnel.json"' } }));
   await page.route('**/api/settings/tunnel/shared-agent/*/build', (r) => { built = r.request().url(); return r.fulfill({ json: { running: false, log: '', error: '', step: 1, label: '' } }); });
-  await page.route('**/api/settings/tunnel/shared-agent/*/download', (r) => r.fulfill({ body: 'agent', headers: { 'Content-Disposition': 'attachment; filename="cmddy-port-agent"' } }));
+  await page.route('**/api/settings/tunnel/shared-agent/*/download', (r) => r.fulfill({ body: 'agent', contentType: 'application/octet-stream', headers: { 'Content-Disposition': 'attachment; filename="cmddy-port-agent"' } }));
   await page.goto('/#/settings/tunnel');
   await page.locator('#tn-client').selectOption('wg_agent');
   await page.click('#tn-agent-add');
