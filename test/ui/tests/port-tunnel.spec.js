@@ -138,3 +138,32 @@ test('Port Tunnel: a shared agent offers its config and the generic program', as
   expect(built).toContain('/shared-agent/linux-amd64/');
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Port Tunnel: agent refreshes keep unsaved tunnel settings', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await mock(page, {});
+  let list = wg.agents;
+  let loads = 0;
+  const added = { ...wg.agents[0], id: 9, name: 'New VPS', tunnel_ip: '172.27.232.3', has_build: false, out_of_sync: false, building: true };
+  await page.route('**/api/settings/tunnel/wg', (r) => { loads++; return r.fulfill({ json: { ...wg, agents: list } }); });
+  await page.route('**/api/settings/tunnel/agents', (r) => { list = [...wg.agents, added]; return r.fulfill({ json: { ...wg, agents: list } }); });
+  await page.goto('/#/settings/tunnel');
+  await page.locator('#tn-client').selectOption('wg_agent');
+  await page.locator('#tn-ka').fill('42');
+  await page.click('#tn-agent-add');
+  const add = page.locator('.modal-card', { hasText: 'Add Agent' });
+  await add.locator('#ag-host').fill('vps.example.com');
+  await add.locator('#ag-save').click();
+  const row = page.locator('#tn-agents tr[data-id="9"]');
+  await expect(row).toContainText('Building');
+  await expect(page.locator('#tn-client')).toHaveValue('wg_agent');
+  // The build finishes: only the table changes.
+  const before = loads;
+  list = [...wg.agents, { ...added, building: false, has_build: true, enabled: false }];
+  await expect(row).toContainText('Disabled', { timeout: 10000 });
+  expect(loads).toBeGreaterThan(before);
+  await expect(page.locator('#tn-client')).toHaveValue('wg_agent');
+  await expect(page.locator('#tn-ka')).toHaveValue('42');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
