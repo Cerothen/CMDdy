@@ -49,6 +49,8 @@ Two more suites run in CI, both against the prebuilt `caddy-full`:
   it: hosts with and without routes, forward auth, IP rules and access lists, fail2ban, rate limits, the web
   application firewall (per host and inherited), basic auth, unknown-host settings and refused configuration
   injection.
+  Its `TestPortTunnel…` tests build real port agents, run them locally and send HTTP, HTTPS, HTTP/3
+  (through the small client in `test/h3get`) and UDP through them; CI runs each one as its own job.
 - `test/ui` runs Playwright browser tests against a running CMDdy (see `test/ui/README.md`).
 
 Add or update tests with every change that needs them.

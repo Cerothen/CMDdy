@@ -31,12 +31,13 @@ import (
 )
 
 type env struct {
-	t        *testing.T
-	ui       string // http://127.0.0.1:<port>
-	httpPort int
-	client   *http.Client // signed-in admin
-	backend  *httptest.Server
-	dataDir  string
+	t         *testing.T
+	ui        string // http://127.0.0.1:<port>
+	httpPort  int
+	httpsPort int
+	client    *http.Client // signed-in admin
+	backend   *httptest.Server
+	dataDir   string
 }
 
 func freePort(t *testing.T) int {
@@ -99,7 +100,7 @@ https_port: %d
 	})
 
 	jar, _ := cookiejar.New(nil)
-	e = &env{t: t, ui: fmt.Sprintf("http://127.0.0.1:%d", uiPort), httpPort: httpPort,
+	e = &env{t: t, ui: fmt.Sprintf("http://127.0.0.1:%d", uiPort), httpPort: httpPort, httpsPort: httpsPort,
 		client: &http.Client{Jar: jar, Timeout: 30 * time.Second}, dataDir: dataDir}
 	e.backend = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "backend ok path=%s xff=%s", r.URL.Path, r.Header.Get("X-Forwarded-For"))

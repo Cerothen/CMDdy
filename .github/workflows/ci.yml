@@ -231,7 +231,32 @@ jobs:
       - name: End-to-end tests
         env:
           CMDDY_TEST_CADDY_REQUIRED: "1"
-        run: go test -tags e2e -count=1 -v ./test/e2e
+        run: go test -tags e2e -count=1 -v -skip '^TestPortTunnel' ./test/e2e
+
+  tunnel-e2e:
+    # Builds real port agents through CMDdy, runs them on the runner and sends HTTP, HTTPS,
+    # HTTP/3 and UDP through them: a dedicated agent, two CMDdys on one shared agent, and
+    # the agent CMDdy uploads over SSH.
+    name: End-to-end (Port Tunnel, ${{ matrix.type }})
+    needs: caddy
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        type: [DedicatedAgent, SharedAgent, SSHControlled]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            test/h3get/go.sum
+      - uses: ./.github/actions/test-caddy
+      - name: Port Tunnel tests
+        env:
+          CMDDY_TEST_CADDY_REQUIRED: "1"
+        run: go test -tags e2e -count=1 -v -timeout 20m -run '^TestPortTunnel${{ matrix.type }}$' ./test/e2e
 
   ui:
     name: Web UI (Playwright)

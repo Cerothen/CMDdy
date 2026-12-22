@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: ["/", "/packaging/linuxpkg"]
+    directories: ["/", "/packaging/linuxpkg", "/test/h3get"]
     target-branch: dev
     schedule: { interval: weekly }
     groups:
