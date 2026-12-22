@@ -8023,11 +8023,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     waiting_for_caddy: ['Waiting for Caddy', 'badge-warning'],
   };
 
-  // Tunnel types: the SSH ones carry TCP only; the WireGuard ones carry TCP and UDP.
+  // Tunnel types: the SSH ones carry TCP only. A CMDdy Agent carries UDP when it is connected with WireGuard.
   const TUNNEL_TYPES = [
     ['builtin', 'Native SSH [TCP]', 'Recommended for TCP-only Caddy. CMDdy\'s own SSH client; Caddy sees each visitor\'s real IP address.'],
     ['wg_ssh', 'WireGuard [TCP/UDP] (SSH Controlled)', 'Recommended for TCP and UDP (HTTP/3). CMDdy logs in with SSH, uploads a small agent built for the server and starts it for each connection. No root or TUN device needed.'],
-    ['wg_agent', 'WireGuard Agent [TCP/UDP] (Manual Remote Install)', 'Install cmddy-port-agent as a service on one or more servers; CMDdy controls it over SSH inside the WireGuard tunnel.'],
+    ['wg_agent', 'CMDdy Agent [TCP/UDP] (Manual Remote Install)', 'Install cmddy-port-agent as a service on one or more servers. CMDdy connects to each over WireGuard or a WebSocket and controls it from here.'],
     ['openssh', 'OpenSSH [TCP] (Separate Binary)', 'The ssh program from PATH or ssh_bin in config.yaml. Visitors appear as 127.0.0.1.'],
     ['plink', 'PLink [TCP] (Separate Binary)', 'PuTTY\'s plink from the data directory, PATH or plink_bin in config.yaml. Visitors appear as 127.0.0.1.'],
   ];
@@ -8040,11 +8040,23 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (f.protocol !== 'udp' && f.local_port === mp.https) return `loopback:caddy_https (${f.local_port})`;
     return `loopback:${f.local_port}`;
   }
+  // A forward as shown for one agent, such as "REMOTE 0.0.0.0:80 > CADDY:http".
+  function tunnelFwdText(f) {
+    const mp = mainPorts();
+    const host = (h) => (h.includes(':') ? `[${h}]` : h);
+    let dest = `LOCAL:${f.local_port}`;
+    if (f.dest_host) dest = `${host(f.dest_host)}:${f.local_port}`;
+    else if (f.protocol !== 'udp' && f.local_port === mp.http) dest = 'CADDY:http';
+    else if (f.local_port === mp.https) dest = 'CADDY:https';
+    return `REMOTE ${host(f.remote_bind || '0.0.0.0')}:${f.remote_port} > ${dest}`;
+  }
   function tunnelFwdRow(f, i, client, agents) {
-    const udpOff = f.protocol === 'udp' && !tunnelIsWG(client);
+    const used = (f.agents || []).length ? agents.filter((a) => f.agents.includes(a.id)) : agents;
+    const wsOnly = client === 'wg_agent' && used.length > 0 && used.every((a) => a.transport === 'websocket');
+    const udpOff = f.protocol === 'udp' && (!tunnelIsWG(client) || wsOnly);
     const names = (f.agents || []).map((id) => { const a = agents.find((x) => x.id === id); return a ? (a.name || a.host) : `#${id}`; });
     return `<tr class="tn-fwd ${udpOff ? 'row-error' : ''}" data-i="${i}">
-      <td>${esc((f.protocol || 'tcp').toUpperCase())}${udpOff ? ` ${infoHtml('UDP is not supported by this tunnel type. Choose a WireGuard type, or remove this port.')}` : ''}</td>
+      <td>${esc((f.protocol || 'tcp').toUpperCase())}${udpOff ? ` ${infoHtml(wsOnly ? 'The agents for this port are connected with a WebSocket, which carries TCP only. Use an agent connected with WireGuard, or remove this port.' : 'UDP is not supported by this tunnel type. Choose a WireGuard type or CMDdy Agent, or remove this port.')}` : ''}</td>
       <td class="mono">${esc(f.remote_bind || '0.0.0.0')}:${esc(f.remote_port)}</td>
       <td class="mono">${esc(tunnelDestText(f))}</td>
       ${client === 'wg_agent' ? `<td>${names.length ? badgeList(names) : '<span class="muted">All agents</span>'}</td>` : ''}
@@ -8086,7 +8098,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const dest0 = destOf({ ...f, protocol: proto0 });
     const dlg = openOverlay(f.remote_port ? 'Edit Port to Forward' : 'Add Port to Forward', `<form id="tf-form" novalidate>
       <div class="form-row">
-        <div class="form-group"><label>Protocol${infoHtml('UDP needs a WireGuard tunnel type.')}</label><select id="tf-proto" ${wg ? '' : 'disabled'}>
+        <div class="form-group"><label>Protocol${infoHtml('UDP needs a WireGuard tunnel type, or a CMDdy Agent connected with WireGuard.')}</label><select id="tf-proto" ${wg ? '' : 'disabled'}>
           <option value="tcp" ${proto0 === 'tcp' ? 'selected' : ''}>TCP</option><option value="udp" ${proto0 === 'udp' ? 'selected' : ''}>UDP</option></select></div>
         <div class="form-group"><label>Note</label><input type="text" id="tf-note" maxlength="80" value="${esc(f.note || '')}" placeholder="HTTPS"></div>
       </div>
@@ -8135,29 +8147,47 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
   }
 
-  // WireGuard interface and agents (WireGuard tunnel types).
+  // WireGuard interface and agents (WireGuard and CMDdy Agent tunnel types).
+  // Whether the agent was built, or its config downloaded.
+  const tunnelAgentMade = (a) => !!a.built_at && !String(a.built_at).startsWith('0001');
   function tunnelAgentBadge(a) {
     const st = a.status || {};
     const shared = a.kind === 'shared';
     if (a.building) return '<span class="badge badge-warning">Building</span>';
-    if (shared && !a.server_key) return '<span class="badge badge-warning">Config not downloaded</span>';
+    if (shared && !tunnelAgentMade(a)) return '<span class="badge badge-warning">Config not downloaded</span>';
     if (!shared && !a.has_build) return '<span class="badge badge-warning">Not built</span>';
     if (a.out_of_sync) return `<span class="badge badge-danger" title="${esc(shared ? 'Exported for an older WireGuard interface: download the config again and import it.' : 'Built for an older WireGuard interface: rebuild and reinstall it.')}">Out of sync</span>`;
     if (!a.enabled) return '<span class="badge badge-muted">Disabled</span>';
     if (st.error) return `<span class="badge badge-danger" title="${esc(st.error)}">Error</span>`;
     if (st.state === 'connected') {
-      const lost = tunnelRefusedHosts(st);
+      const lost = (st.forwards || []).flatMap(tunnelRefusedHosts);
       return `<span class="badge badge-accent">Connected</span>${lost.length ? ` <span class="badge badge-warning" title="${esc(lost.join('; '))}">Hostname conflict</span>` : ''}`;
     }
     return '<span class="badge badge-muted">Waiting</span>';
   }
 
-  // Hostnames a shared agent doesn't send to this CMDdy.
-  function tunnelRefusedHosts(st) {
+  // Hostnames of one port that a shared agent doesn't send to this CMDdy.
+  function tunnelRefusedHosts(x) {
     const names = (hs) => hs.map((h) => (h === '*' ? 'unmatched traffic' : h)).join(', ');
-    return (st.forwards || []).flatMap((x) => [
-      ...((x.conflicts || []).length ? [`Port ${x.id + 1}: another CMDdy already serves ${names(x.conflicts)}`] : []),
-      ...((x.denied || []).length ? [`Port ${x.id + 1}: allow_hosts on the agent does not include ${names(x.denied)}`] : [])]);
+    return [
+      ...((x.conflicts || []).length ? [`Another CMDdy already serves ${names(x.conflicts)}`] : []),
+      ...((x.denied || []).length ? [`allow_hosts on the agent does not include ${names(x.denied)}`] : [])];
+  }
+
+  // The ports an agent opens, where each leads and what is wrong with it.
+  function tunnelAgentPorts(a, forwards) {
+    const st = a.status || {};
+    const rows = forwards.map((f, i) => {
+      if ((f.agents || []).length && !f.agents.includes(a.id)) return '';
+      const x = (st.forwards || []).find((y) => y.id === i);
+      const skipped = f.protocol === 'udp' && a.transport === 'websocket';
+      let badge = '<span class="badge badge-muted">Waiting</span>';
+      if (skipped) badge = '<span class="badge badge-muted">Not opened</span>';
+      else if (x) badge = x.ok ? '<span class="badge badge-accent">Open</span>' : '<span class="badge badge-danger">Failed</span>';
+      const problems = skipped ? ['UDP needs an agent connected with WireGuard'] : (x ? [...(x.error ? [x.error] : []), ...tunnelRefusedHosts(x)] : []);
+      return `<li data-fwd="${i}">${badge} <span class="mono small">${esc((f.protocol || 'tcp').toUpperCase())} ${esc(tunnelFwdText(f))}</span>${problems.map((p) => `<div class="${skipped ? 'muted' : 'form-error'} small">${esc(p)}</div>`).join('')}</li>`;
+    }).join('');
+    return rows ? `<ul class="plain-list">${rows}</ul>` : '<p class="muted small">No saved port uses this agent. Add one under Ports to Forward.</p>';
   }
 
   function tunnelIfaceHtml(iface) {
@@ -8175,10 +8205,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function renderTunnelAgents(wrap, wgd) {
     const { agents } = wgd;
     const box = wrap.querySelector('#tn-agents');
-    const html = agents.length ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>Agent</th><th>Platform</th><th>UDP Port</th><th>Tunnel IP</th><th>Status</th><th></th></tr></thead><tbody>
-        ${agents.map((a) => `<tr data-id="${a.id}"><td>${esc(a.name || a.host)}<div class="muted small mono">${esc(a.host)}</div></td><td class="mono">${a.kind === 'shared' ? 'Shared' : esc(a.os_arch)}</td><td class="mono">${esc(a.udp_port)}</td><td class="mono">${esc(a.tunnel_ip)}</td>
+    const html = agents.length ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>Agent</th><th>Platform</th><th>Connection</th><th>Tunnel IP</th><th>Status</th><th></th></tr></thead><tbody>
+        ${agents.map((a) => `<tr data-id="${a.id}"><td>${esc(a.name || a.host)}<div class="muted small mono">${esc(a.host)}</div></td><td class="mono">${a.kind === 'shared' ? 'Shared' : esc(a.os_arch)}</td><td>${a.transport === 'websocket' ? 'WebSocket' : 'WireGuard'}<div class="muted small mono">${a.transport === 'websocket' ? 'TCP' : 'UDP'} ${esc(a.udp_port)}</div></td><td class="mono">${a.transport === 'websocket' ? '–' : esc(a.tunnel_ip)}</td>
           <td>${tunnelAgentBadge(a)}</td>
-          <td class="col-actions"><div class="btn-row"><button type="button" class="btn btn-secondary btn-sm tn-ag-edit">Edit</button>${menuHtml(`tn-ag-menu-${a.id}`, [
+          <td class="col-actions"><div class="btn-row"><button type="button" class="btn btn-secondary btn-sm tn-ag-edit">Manage</button>${menuHtml(`tn-ag-menu-${a.id}`, [
             ...(a.kind === 'shared' ? [{ label: 'Download Config', cls: 'tn-ag-config' }, { label: 'Download Agent', cls: 'tn-ag-shared' }]
               : [{ label: 'Download', cls: 'tn-ag-dl', disabled: !a.has_build }, { label: 'Rebuild', cls: 'tn-ag-build' }]),
             { label: a.enabled ? 'Disable' : 'Enable', cls: 'tn-ag-toggle' },
@@ -8327,31 +8357,33 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!st.running) { Toast.show(st.error ? `Agent build failed: ${st.error}` : 'Agent built', st.error ? 'error' : 'success'); refreshTunnelAgents(); }
   }
 
-  // Add an agent, or edit one and see its status.
+  // Add an agent, or manage one and see its status and ports.
   function tunnelAgentDialog(a, wgd) {
     const st = (a && a.status) || {};
     const shared = !!a && a.kind === 'shared';
     const cmd = (c) => `<p class="mono small">${esc(c)} ${copyHtml(c, 'Copy command')}</p>`;
-    const refused = tunnelRefusedHosts(st);
-    const fwdStatus = (st.forwards || []).map((x) => `<li>${x.ok ? '<span class="badge badge-accent">Open</span>' : '<span class="badge badge-danger">Failed</span>'} Port ${esc(x.id + 1)}${x.error ? `: <span class="form-error">${esc(x.error)}</span>` : ''}</li>`).join('');
+    const isWS = !!a && a.transport === 'websocket';
     const dlg = openOverlay(a ? `Agent: ${esc(a.name || a.host)}` : 'Add Agent', `<form id="ag-form" novalidate>
       ${a ? `<table class="data-table compact"><tbody>
         <tr><th>${shared ? 'Agent Type' : 'Platform'}</th><td class="mono">${shared ? 'Shared' : esc(a.os_arch)}</td></tr>
-        <tr><th>Tunnel IP</th><td class="mono">${esc(a.tunnel_ip)}</td></tr>
+        <tr><th>Connection</th><td>${isWS ? 'WebSocket [TCP]' : 'WireGuard [TCP/UDP]'}${st.endpoint ? ` <span class="muted small mono">${esc(st.endpoint)}</span>` : ''}</td></tr>
+        ${isWS ? '' : `<tr><th>Tunnel IP</th><td class="mono">${esc(a.tunnel_ip)}</td></tr>
         <tr><th>Public Key</th><td class="mono">${esc(a.public_key)} ${copyHtml(a.public_key, 'Copy public key')}</td></tr>
-        <tr><th>Interface</th><td>${a.out_of_sync ? `<span class="badge badge-danger">Out of sync: ${shared ? 'download and import the config again' : 'rebuild and reinstall'}</span>` : (a.server_key ? '<span class="badge badge-accent">Matches</span>' : `<span class="badge badge-muted">${shared ? 'Config not downloaded' : 'Not built'}</span>`)}</td></tr>
-        <tr><th>${shared ? 'Config Downloaded' : 'Built'}</th><td>${a.built_at && !String(a.built_at).startsWith('0001') ? timeHtml(a.built_at) : '–'}</td></tr>
+        <tr><th>Interface</th><td>${a.out_of_sync ? `<span class="badge badge-danger">Out of sync: ${shared ? 'download and import the config again' : 'rebuild and reinstall'}</span>` : (a.server_key ? '<span class="badge badge-accent">Matches</span>' : `<span class="badge badge-muted">${shared ? 'Config not downloaded' : 'Not built'}</span>`)}</td></tr>`}
+        <tr><th>${shared ? 'Config Downloaded' : 'Built'}</th><td>${tunnelAgentMade(a) ? timeHtml(a.built_at) : '–'}</td></tr>
         <tr><th>Agent Version</th><td class="mono">${esc(st.version || a.agent_version || '–')}</td></tr>
         <tr><th>Status</th><td>${tunnelAgentBadge(a)}${st.error ? ` <span class="form-error small">${esc(st.error)}</span>` : ''}</td></tr>
       </tbody></table>
-      ${sectionHtml({ title: 'Forwarded Ports Status', body: fwdStatus ? `<ul class="plain-list">${fwdStatus}</ul>${refused.map((x) => `<p class="form-error small">${esc(x)}</p>`).join('')}` : '<p class="muted small">No status yet: the agent reports it once it connects.</p>' })}` : `
-      <div class="form-group"><label>Agent Type${infoHtml('Dedicated: a program built for this CMDdy with its keys inside. Shared: one program on the server that several separate CMDdy instances use on the same UDP port; each imports its own config, and web traffic goes to the instance that serves the hostname.')}</label><select id="ag-kind"><option value="dedicated">Dedicated (This CMDdy Only)</option><option value="shared">Shared (Several CMDdy Instances)</option></select></div>
+      ${sectionHtml({ title: 'Forwarded Ports', body: tunnelAgentPorts(a, wgd.forwards || []) })}` : `
+      <div class="form-group"><label>Connection${infoHtml('CMDdy connects out to the agent with both, so nothing has to be opened at home. WebSocket looks like normal HTTPS: it gets through NAT, firewalls and proxies that block UDP, but carries TCP only, so no HTTP/3. WireGuard also carries UDP (HTTP/3, DNS, games) and copes better with a poor connection, but the network has to let UDP through.')}</label><select id="ag-transport"><option value="wireguard">WireGuard [TCP/UDP]</option><option value="websocket">WebSocket [TCP]</option></select></div>
+      <div class="form-group"><label>Agent Type${infoHtml('Dedicated: a program built for this CMDdy with its keys inside. Shared: one program on the server that several separate CMDdy instances use on the same port; each imports its own config, and web traffic goes to the instance that serves the hostname.')}</label><select id="ag-kind"><option value="dedicated">Dedicated (This CMDdy Only)</option><option value="shared">Shared (Several CMDdy Instances)</option></select></div>
       <div class="form-group ag-dedicated"><label>OS and Architecture</label><select id="ag-os" data-search required>${(wgd.os_arch || []).map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>`}
       <div class="form-row">
         <div class="form-group"><label>Name</label><input type="text" id="ag-name" maxlength="64" value="${esc((a && a.name) || '')}" placeholder="VPS Frankfurt"></div>
         <div class="form-group"><label>Hostname or IP</label><input type="text" id="ag-host" class="mono" required data-v="isFQDN|isIP" data-v-opts='{"isFQDN":{"require_tld":false}}' data-v-msg="Enter one host name or IP address" value="${esc((a && a.host) || '')}"></div>
-        <div class="form-group"><label>UDP Port${infoHtml('WireGuard port of the agent. A dedicated agent has it built in: after a change rebuild it, or start it with --port. A shared agent uses one port for every CMDdy: enter the port in its config file.')}</label><input type="number" id="ag-port" min="1" max="65535" step="1" required value="${esc((a && a.udp_port) || wgd.default_udp_port || 51820)}"></div>
+        <div class="form-group"><label>Agent Port${infoHtml('The port CMDdy connects to: UDP for WireGuard, TCP for WebSocket. A dedicated agent has it built in: after a change rebuild it, or start it with --port. A shared agent uses one port for every CMDdy: enter the port in its config file. For a WebSocket, 443 gets through most firewalls and can be a forwarded port as well; behind a proxy, enter the port of the proxy.')}</label><input type="number" id="ag-port" min="1" max="65535" step="1" required value="${esc((a && a.udp_port) || wgd.default_udp_port || 51820)}"></div>
       </div>
+      <div class="form-group ag-ws ${isWS ? '' : 'hidden'}"><label>URL Path${infoHtml('Only needed when a proxy in front of the agent passes on one path. The agent itself accepts any path.')}</label><input type="text" id="ag-path" class="mono" maxlength="200" pattern="/(?!/)[^\\s#&quot;]*" title="Start with one / and leave out spaces and #" value="${esc((a && a.ws_path) || '')}" placeholder="/"></div>
       <div class="form-group ag-shared ${shared ? '' : 'hidden'}"><label class="toggle-label"><input type="checkbox" id="ag-catchall" ${a && a.catch_all ? 'checked' : ''}> Receive Unmatched Traffic ${infoHtml('Also send this CMDdy web traffic for hostnames no instance on the agent serves, for example for a catch-all host. Only one instance can have it.')}</label></div>
       ${shared ? sectionHtml({ title: 'Set Up on the Server', body: `<p class="muted small">Copy the agent and tunnel.json to the server. First CMDdy on it:</p>${cmd('sudo ./cmddy-port-agent --install --import tunnel.json')}
         <p class="muted small">Agent already installed there:</p>${cmd('sudo cmddy-port-agent --import tunnel.json')}
@@ -8361,6 +8393,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <button type="submit" class="btn btn-primary" id="ag-save">${a ? 'Save Agent' : 'Add and Build'}</button></div>
     </form>`, { large: true });
     const kind = dlg.$('#ag-kind');
+    const transport = dlg.$('#ag-transport');
+    if (transport) {
+      const port = dlg.$('#ag-port');
+      const usual = { wireguard: port.value, websocket: '443' };
+      transport.onchange = () => {
+        const ws = transport.value === 'websocket';
+        dlg.$('.ag-ws').classList.toggle('hidden', !ws);
+        dlg.$('#ag-path').disabled = !ws;
+        // Offer the usual port of the type unless another one was entered.
+        if (port.value === usual[ws ? 'wireguard' : 'websocket']) port.value = usual[transport.value];
+      };
+    }
     if (kind) {
       kind.onchange = () => {
         const sh = kind.value === 'shared';
@@ -8373,20 +8417,20 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     dlg.$('#ag-form').onsubmit = async (e) => {
       e.preventDefault();
       if (!dlg.$('#ag-form').reportValidity()) return;
-      const body = { name: dlg.$('#ag-name').value.trim(), host: dlg.$('#ag-host').value.trim(), udp_port: Number(dlg.$('#ag-port').value) || 0, catch_all: dlg.$('#ag-catchall').checked };
+      const body = { name: dlg.$('#ag-name').value.trim(), host: dlg.$('#ag-host').value.trim(), udp_port: Number(dlg.$('#ag-port').value) || 0, ws_path: dlg.$('#ag-path').value.trim(), catch_all: dlg.$('#ag-catchall').checked };
       try {
         if (a) {
           await API.put(`/api/settings/tunnel/agents/${a.id}`, body);
           Toast.show('Agent saved', 'success');
         } else {
           const sh = kind.value === 'shared';
-          const res = await API.post('/api/settings/tunnel/agents', { ...body, kind: kind.value, os_arch: sh ? '' : dlg.$('#ag-os').value, enabled: true });
+          const res = await API.post('/api/settings/tunnel/agents', { ...body, transport: transport.value, kind: kind.value, os_arch: sh ? '' : dlg.$('#ag-os').value, enabled: true });
           Toast.show(sh ? 'Agent added: download its config next' : 'Agent added: building it now (see the Agents table)', 'success');
           if (sh) {
             dlg.close();
             refreshTunnelAgents();
             const added = (res.agents || []).reduce((m, x) => (!m || x.id > m.id ? x : m), null);
-            if (added) tunnelAgentDialog(added, res);
+            if (added) tunnelAgentDialog(added, { ...wgd, ...res });
             return;
           }
         }
@@ -8529,6 +8573,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const fwds = (s.forwards || []).map((f) => ({ ...f }));
     const agents = wgd.agents || [];
     wgd.agents = agents;
+    wgd.forwards = s.forwards || []; // as saved: the agents report on these
     // Status light, process ID and the stats dialog sit at the top right of the SSH Tunnel card.
     const DOT = { connected: 'running', connecting: 'restarting', retrying: 'restarting', waiting_for_caddy: 'restarting', error: 'stopped', forwarding_refused: 'stopped' };
     const headState = (st) => {
@@ -8538,7 +8583,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     wrap.innerHTML = `<div class="card" id="tn-card">
       <div class="card-header"><div><h3>Port Tunnel</h3>
-        <p class="muted">For a proxy without a public IP address: a remote server with a public address listens on the ports below and sends each connection through a tunnel to Caddy here, over SSH or WireGuard. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded. The tunnel's log is on the <a href="#/logs">Logs</a> page.</p></div>
+        <p class="muted">For a proxy without a public IP address: a remote server with a public address listens on the ports below and sends each connection through a tunnel to Caddy here, over SSH, WireGuard or a WebSocket. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded. The tunnel's log is on the <a href="#/logs">Logs</a> page.</p></div>
         <div class="btn-row"><span class="tn-head-state" id="tn-head-state" title="Tunnel state and SSH client process">${headState(d.status || {})}</span>
           <button type="button" class="btn btn-secondary btn-sm" id="tn-stats-btn">Tunnel stats</button></div></div>
       <fieldset class="plain-fieldset" ${admin ? '' : 'disabled'} id="tn-form">
@@ -8548,7 +8593,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="muted small">${s.enabled ? 'Connects once Caddy is listening on the forwarded ports, and reconnects when it drops.' : 'Nothing is connected. Switching on uses the settings below.'}</div></div>
         </div>
         <fieldset class="fieldset"><legend>Connection</legend>
-        <div class="form-group"><label>Tunnel Type${infoHtml('SSH types carry TCP only. WireGuard types carry TCP and UDP (HTTP/3, UDP hosts).')}</label><select id="tn-client">
+        <div class="form-group"><label>Tunnel Type${infoHtml('SSH types carry TCP only. WireGuard carries TCP and UDP (HTTP/3, UDP hosts). A CMDdy Agent is connected with WireGuard, or with a WebSocket for TCP only.')}</label><select id="tn-client">
           ${TUNNEL_TYPES.map(([k, l]) => { const off = (k === 'openssh' || k === 'plink') && !clients[k]; return `<option value="${k}" ${s.client === k ? 'selected' : ''} ${off && s.client !== k ? 'disabled' : ''}>${esc(l)}${off ? ' (not found)' : ''}</option>`; }).join('')}
         </select><p class="muted small" id="tn-client-desc"></p></div>
         <div class="form-row tn-ssh-only">

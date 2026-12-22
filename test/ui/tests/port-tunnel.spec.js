@@ -38,7 +38,8 @@ test('Port Tunnel: tab name, tunnel types and the fields each type shows', async
   // Native SSH: a UDP forward is marked as not supported.
   await expect(page.locator('.tn-fwd').nth(1)).toHaveClass(/row-error/);
   await expect(page.locator('legend', { hasText: 'WireGuard Interface' })).toBeHidden();
-  // WireGuard Agent: no SSH login fields, the interface and the agents appear.
+  // CMDdy Agent: no SSH login fields, the interface and the agents appear.
+  await expect(type.locator('option[value="wg_agent"]')).toContainText('CMDdy Agent');
   await type.selectOption('wg_agent');
   await expect(page.locator('#tn-host')).toBeHidden();
   await expect(page.locator('legend', { hasText: 'WireGuard Interface' })).toBeVisible();
@@ -165,5 +166,73 @@ test('Port Tunnel: agent refreshes keep unsaved tunnel settings', async ({ page 
   expect(loads).toBeGreaterThan(before);
   await expect(page.locator('#tn-client')).toHaveValue('wg_agent');
   await expect(page.locator('#tn-ka')).toHaveValue('42');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('Port Tunnel: an agent can be connected with a WebSocket', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await mock(page, {});
+  let posted = null;
+  await page.route('**/api/settings/tunnel/agents', (r) => { posted = r.request().postDataJSON(); return r.fulfill({ json: wg }); });
+  await page.goto('/#/settings/tunnel');
+  await page.locator('#tn-client').selectOption('wg_agent');
+  await page.click('#tn-agent-add');
+  const add = page.locator('.modal-card', { hasText: 'Add Agent' });
+  const type = add.locator('#ag-transport');
+  await expect(type.locator('option')).toHaveText(['WireGuard [TCP/UDP]', 'WebSocket [TCP]']);
+  await expect(add.locator('#ag-path')).toBeHidden();
+  await expect(add.locator('#ag-port')).toHaveValue('8443');
+  await type.selectOption('websocket');
+  await expect(add.locator('#ag-port')).toHaveValue('443');
+  await type.selectOption('wireguard');
+  await expect(add.locator('#ag-port')).toHaveValue('8443');
+  // A port that was entered stays.
+  await add.locator('#ag-port').fill('9443');
+  await type.selectOption('websocket');
+  await expect(add.locator('#ag-port')).toHaveValue('9443');
+  const bad = await add.locator('label:visible').evaluateAll((ls) => ls.map((l) => l.childNodes[0].textContent.trim()).filter((x) => x && window.cmddyProperCase(x) !== x));
+  expect(bad).toEqual([]);
+  await add.locator('#ag-host').fill('vps.example.com');
+  await add.locator('#ag-path').fill('no slash');
+  await add.locator('#ag-save').click();
+  expect(posted).toBeNull();
+  await add.locator('#ag-path').fill('/tunnel');
+  await add.locator('#ag-save').click();
+  await expect.poll(() => posted && posted.transport).toBe('websocket');
+  expect(posted).toMatchObject({ transport: 'websocket', ws_path: '/tunnel', udp_port: 9443, kind: 'dedicated', os_arch: 'linux-amd64' });
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('Port Tunnel: Manage shows where each port leads and what is wrong with it', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await mock(page, {});
+  const base = { host: 'vps.example.com', os_arch: 'linux-amd64', udp_port: 443, tunnel_ip: '172.27.232.4', enabled: true, public_key: 'k', server_key: '', has_build: true, out_of_sync: false, built_at: new Date().toISOString() };
+  const agents = [
+    { ...base, id: 7, name: 'Socket', transport: 'websocket', status: { state: 'error', error: 'port forward failed', endpoint: 'wss://vps.example.com:443/', forwards: [{ id: 0, ok: false, error: 'bind: address already in use' }, { id: 1, ok: true, skipped: true }] } },
+    { ...base, id: 8, name: 'Guard', transport: 'wireguard', status: { state: 'connected', forwards: [{ id: 0, ok: true, conflicts: ['a.test'] }] } },
+  ];
+  await page.route('**/api/settings/tunnel/wg', (r) => r.fulfill({ json: { ...wg, agents } }));
+  await page.goto('/#/settings/tunnel');
+  await page.locator('#tn-client').selectOption('wg_agent');
+  await expect(page.locator('#tn-agents tr[data-id="7"]')).toContainText('WebSocket');
+  // The UDP port only goes to the WebSocket agent, which can't carry it.
+  await expect(page.locator('.tn-fwd').nth(1)).toHaveClass(/row-error/);
+  await expect(page.locator('#tn-agents tr[data-id="7"] .tn-ag-edit')).toHaveText('Manage');
+  await page.locator('#tn-agents tr[data-id="7"] .tn-ag-edit').click();
+  let dlg = page.locator('.modal-card', { hasText: 'Agent: Socket' });
+  await expect(dlg.locator('[data-fwd="0"]')).toContainText('Failed TCP REMOTE 0.0.0.0:443 > ');
+  await expect(dlg.locator('[data-fwd="0"] .form-error')).toHaveText('bind: address already in use');
+  await expect(dlg.locator('[data-fwd="1"]')).toContainText('Not opened');
+  await expect(dlg).toContainText('wss://vps.example.com:443/');
+  await expect(dlg).not.toContainText('Tunnel IP');
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+  await page.locator('#tn-agents tr[data-id="8"] .tn-ag-edit').click();
+  dlg = page.locator('.modal-card', { hasText: 'Agent: Guard' });
+  await expect(dlg.locator('[data-fwd="0"]')).toContainText('Open');
+  await expect(dlg.locator('[data-fwd="0"] .form-error')).toHaveText('Another CMDdy already serves a.test');
+  await expect(dlg.locator('[data-fwd="1"]')).toHaveCount(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });
