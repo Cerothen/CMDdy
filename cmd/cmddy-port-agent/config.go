@@ -32,7 +32,7 @@ func loadSource(config string) (source, error) {
 	}
 	cfg, err := portagent.DecodeConfig(embedded)
 	if err != nil {
-		return source{}, fmt.Errorf("%v: add one exported from CMDdy (Port Tunnel, Agents, Download Config) with --config config.json --import tunnel.json, then run --config config.json", err)
+		return source{}, fmt.Errorf("%v: add one exported from CMDdy (Tunnels, Agents, Download Config) with --config config.json --import tunnel.json, then run --config config.json", err)
 	}
 	return source{file: portagent.File{Port: cfg.Port, Tunnels: []portagent.TunnelEntry{{Config: cfg}}}}, nil
 }

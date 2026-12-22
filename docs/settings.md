@@ -99,7 +99,7 @@ values. The pages are global: every host uses them.
   between `[%` and `%]`, such as `[% .Req.Host | html %]` (a new file already has them). Built-in pages and
   redirects always stay in the Caddyfile.
 
-## Port tunnel
+## Tunnels
 
 For servers without a public IP. A server that has one listens on the forwarded ports (80 and 443, or any) and
 sends each connection through a tunnel to Caddy here. The **Tunnel Type** picks how:
@@ -126,7 +126,7 @@ The rest of this section describes the SSH types; see [WireGuard types](#wiregua
   by the SSH user), so it takes no TCP port there; where the server can't forward Unix sockets (Windows OpenSSH,
   or `AllowStreamLocalForwarding no`) and with the system clients it uses a loopback-only port (37583 by default).
   The forwarded ports themselves are always TCP, since visitors connect to them over the network.
-- **Status at a glance:** the Port Tunnel card shows a status light, the SSH client's process ID and a
+- **Status at a glance:** the Tunnels card shows a status light, the SSH client's process ID and a
   **Tunnel stats** button (status and history). The tunnel's log is on the **Logs** page; the SSH Tunnel
   dashboard widgets show the same live.
 - **Audit history and notifications:** connects, disconnects and failed connection attempts go to the audit
@@ -174,7 +174,8 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
   UDP rows turn red otherwise), a remote bind address and port, a local destination (`loopback:caddy_http`, `loopback:caddy_https`, a
   port your hosts use, or a custom IP and port) and, for CMDdy Agent, the agents that open it (none = all).
   **Manage** in the Agents table shows each of an agent's ports as `REMOTE 0.0.0.0:80 > CADDY:http`, whether it is
-  open, and the error if it is not.
+  open, and the error if it is not. **Reconnect** drops one agent's connection and connects again at once, instead of
+  at the next retry (at most 10 seconds later); other agents stay connected.
 - **Compress Agents with UPX** shrinks agent builds when `upx` is installed on the CMDdy machine.
 
 #### Agent connections

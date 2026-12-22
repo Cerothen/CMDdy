@@ -47,7 +47,7 @@ and send **HSTS** for this host.
 ### HTTP-01 / TLS-ALPN-01 (the default)
 
 The CA connects to your server on port 80 or 443 to check you own the name. Both ports must reach Caddy from
-the internet (directly, through port forwarding, or through the [SSH tunnel](settings.md#port-tunnel)).
+the internet (directly, through port forwarding, or through the [SSH tunnel](settings.md#tunnels)).
 
 ### DNS-01
 

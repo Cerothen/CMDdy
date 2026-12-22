@@ -234,7 +234,7 @@ More: [Build Center and plugins](build-center.md).
   drop history.
 
 
-More: [Application settings](settings.md#port-tunnel).
+More: [Application settings](settings.md#tunnels).
 
 ## Users and sign-in
 

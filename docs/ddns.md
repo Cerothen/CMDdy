@@ -21,7 +21,7 @@ The **Public IP** card shows the current IPv4 and IPv6 addresses, with **Check I
 Lookups are tried top to bottom (**Move Up** / **Move Down**) for each IP version; the first good answer wins.
 CMDdy comes with ipify, icanhazip and Cloudflare's trace page (IPv6 ones start disabled), plus **SSH Tunnel End**.
 
-- **SSH Tunnel End:** while the [SSH tunnel](settings.md#port-tunnel) is enabled these lookups go first, because the
+- **SSH Tunnel End:** while the [SSH tunnel](settings.md#tunnels) is enabled these lookups go first, because the
   tunnel's server is the assumed public entry point. The server fetches the URL itself with the first tool it has:
   `curl`, `wget`, `python3`, `python2` or `python`. Without any of them, the server's own address (the tunnel host,
   resolved when it is a name) is used. They are skipped while the tunnel is disabled.

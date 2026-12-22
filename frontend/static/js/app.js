@@ -2707,7 +2707,7 @@
     // Proxy Settings: Caddy, how it is reached, and what unmatched or refused requests get.
     settings: [
       { k: 'caddy', l: 'Caddy', help: 'docs/settings.md#caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
-      { k: 'tunnel', l: 'Port Tunnel', help: 'docs/settings.md#port-tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
+      { k: 'tunnel', l: 'Tunnels', help: 'docs/settings.md#tunnels', feat: 'settings', src: [{ settings: 'tunnel' }] },
       { k: 'errors', l: 'Error Pages', help: 'docs/settings.md#error-pages', feat: 'settings', src: [{ settings: 'errors' }] },
     ],
     // CMDdy Settings: CMDdy's own updates, web interface, sign-in and backups.
@@ -8582,14 +8582,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       return `<span class="status-dot ${DOT[st.state] || 'off'}" aria-hidden="true"></span><span>${esc(label)}</span>${proc ? `<span class="muted small mono">${esc(proc)}</span>` : ''}`;
     };
     wrap.innerHTML = `<div class="card" id="tn-card">
-      <div class="card-header"><div><h3>Port Tunnel</h3>
+      <div class="card-header"><div><h3>Tunnels</h3>
         <p class="muted">For a proxy without a public IP address: a remote server with a public address listens on the ports below and sends each connection through a tunnel to Caddy here, over SSH, WireGuard or a WebSocket. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded. The tunnel's log is on the <a href="#/logs">Logs</a> page.</p></div>
         <div class="btn-row"><span class="tn-head-state" id="tn-head-state" title="Tunnel state and SSH client process">${headState(d.status || {})}</span>
           <button type="button" class="btn btn-secondary btn-sm" id="tn-stats-btn">Tunnel stats</button></div></div>
       <fieldset class="plain-fieldset" ${admin ? '' : 'disabled'} id="tn-form">
         <div class="tn-switch-row">
           <label class="switch"><input type="checkbox" id="tn-enabled" ${checked(s.enabled)} ${admin ? '' : 'disabled'}><span class="slider"></span></label>
-          <div><strong id="tn-switch-label">${s.enabled ? 'Port tunnel on' : 'Port tunnel off'}</strong>
+          <div><strong id="tn-switch-label">${s.enabled ? 'Tunnel on' : 'Tunnel off'}</strong>
             <div class="muted small">${s.enabled ? 'Connects once Caddy is listening on the forwarded ports, and reconnects when it drops.' : 'Nothing is connected. Switching on uses the settings below.'}</div></div>
         </div>
         <fieldset class="fieldset"><legend>Connection</legend>
@@ -8754,7 +8754,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const on = e.target.checked;
         try {
           await API.post('/api/settings/tunnel/enabled', { enabled: on });
-          Toast.show(on ? 'Port tunnel on: it connects once Caddy is ready' : 'Port tunnel off', 'success');
+          Toast.show(on ? 'Tunnel on: it connects once Caddy is ready' : 'Tunnel off', 'success');
           refreshTopbarStatus();
           loadTunnelPane();
         } catch (err) { e.target.checked = !on; Toast.show(err.message, 'error'); }
