@@ -104,6 +104,13 @@ func TestWebSocketAgentAPI(t *testing.T) {
 	if err := h.createWGInterface(models.DefaultWGSubnet); err != nil {
 		t.Fatal(err)
 	}
+	// Nothing to reconnect while the tunnel is off.
+	if code, _ = call20(t, mux, c, "POST", base+"/reconnect", ""); code != http.StatusConflict {
+		t.Errorf("reconnect while off: %d", code)
+	}
+	if code, _ = call20(t, mux, c, "POST", "/api/settings/tunnel/agents/999/reconnect", ""); code != http.StatusNotFound {
+		t.Errorf("reconnect an unknown agent: %d", code)
+	}
 	// Saving other fields keeps the connection type and path.
 	code, b = call20(t, mux, c, "PUT", base, `{"name":"Edge"}`)
 	if code != http.StatusOK || json.Unmarshal(b, &wg) != nil {

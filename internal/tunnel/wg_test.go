@@ -1,6 +1,9 @@
 package tunnel
 
 import (
+	"context"
+	"errors"
+	"net"
 	"reflect"
 	"slices"
 	"testing"
@@ -139,5 +142,51 @@ func TestAgentRetryWait(t *testing.T) {
 	}
 	if w := agentRetryWait(agentRetryMax, true); w != time.Second {
 		t.Errorf("after a connection: %v, want 1s", w)
+	}
+}
+
+func TestReconnectAgent(t *testing.T) {
+	m := New(t.TempDir())
+	if m.ReconnectAgent(7) {
+		t.Error("an agent that isn't running was reconnected")
+	}
+	key, _, err := portagent.GenerateSSHKey("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dials := make(chan struct{}, 8)
+	link := agentLink{
+		dial: func(ctx context.Context) (net.Conn, error) { // hangs like an agent that never answers
+			dials <- struct{}{}
+			<-ctx.Done()
+			return nil, errors.New("no answer")
+		},
+		failed:    func(bool) {},
+		handshake: func() time.Time { return time.Time{} },
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan struct{})
+	go func() {
+		m.controlAgent(ctx, models.WGAgent{ID: 7, SSHClientKey: key, SSHHostKey: key}, nil, models.TunnelSettings{}, link, func() {})
+		close(ended)
+	}()
+	wait := func(ch <-chan struct{}, what string) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatal(what)
+		}
+	}
+	wait(dials, "no first try")
+	if !m.ReconnectAgent(7) {
+		t.Fatal("the running agent was not found")
+	}
+	wait(dials, "no new try after ReconnectAgent")
+	cancel()
+	wait(ended, "controlAgent did not stop")
+	if m.ReconnectAgent(7) {
+		t.Error("a stopped agent was reconnected")
 	}
 }

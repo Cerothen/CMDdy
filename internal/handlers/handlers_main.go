@@ -451,6 +451,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/settings/tunnel/agents", adminMw(h.handleCreateWGAgent))
 	mux.Handle("PUT /api/settings/tunnel/agents/{id}", adminMw(h.handleUpdateWGAgent))
 	mux.Handle("DELETE /api/settings/tunnel/agents/{id}", adminMw(h.handleDeleteWGAgent))
+	mux.Handle("POST /api/settings/tunnel/agents/{id}/reconnect", adminMw(h.handleReconnectWGAgent))
 	mux.Handle("POST /api/settings/tunnel/agents/{id}/build", adminMw(h.handleBuildWGAgent))
 	mux.Handle("GET /api/settings/tunnel/agents/{id}/build", adminMw(h.handleWGAgentBuildStatus))
 	mux.Handle("GET /api/settings/tunnel/agents/{id}/download", adminMw(h.handleDownloadWGAgent))

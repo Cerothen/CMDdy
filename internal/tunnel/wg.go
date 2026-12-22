@@ -749,7 +749,7 @@ func (m *Manager) runWGAgents(s models.TunnelSettings, stop <-chan struct{}) (ti
 			if m.Audit != nil {
 				m.Audit("tunnel_agent_duplicate", msg)
 			}
-			m.notify("agent-duplicate", "Port tunnel: duplicate agent address", msg)
+			m.notify("agent-duplicate", "Tunnels: duplicate agent address", msg)
 		default:
 			seen[ep] = st.Name
 			st.Endpoint = ep
@@ -906,6 +906,50 @@ func webSocketNames(a models.WGAgent, fwds []portagent.Forward) []string {
 	return []string{""}
 }
 
+// agentTry is an agent's current session and the wait after it.
+type agentTry struct{ cancel context.CancelFunc }
+
+// beginTry registers the next try of an agent, which ReconnectAgent can end.
+func (m *Manager) beginTry(ctx context.Context, id int64) (context.Context, *agentTry) {
+	ctx, cancel := context.WithCancel(ctx)
+	t := &agentTry{cancel}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.tries == nil {
+		m.tries = map[int64]*agentTry{}
+	}
+	m.tries[id] = t
+	return ctx, t
+}
+
+// endTry ends t, unless a later try has taken its place already.
+func (m *Manager) endTry(id int64, t *agentTry) {
+	t.cancel()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.tries[id] == t {
+		delete(m.tries, id)
+	}
+}
+
+// ReconnectAgent drops one agent's connection, if it has one, and connects again at once.
+// Other agents stay connected. It reports whether the tunnel is running this agent.
+func (m *Manager) ReconnectAgent(id int64) bool {
+	m.mu.Lock()
+	t := m.tries[id]
+	m.mu.Unlock()
+	if t == nil {
+		return false
+	}
+	m.updateAgent(id, reconnecting)
+	t.cancel()
+	return true
+}
+
+func reconnecting(x *AgentStatus) {
+	x.State, x.Error, x.Forwards = StateConnecting, "", []portagent.ForwardStatus{}
+}
+
 // controlAgent keeps one installed agent's forwards open over SSH inside the connection,
 // checks its health and reconnects when it fails.
 func (m *Manager) controlAgent(ctx context.Context, a models.WGAgent, fwds []portagent.Forward, s models.TunnelSettings, link agentLink, markUp func()) {
@@ -920,11 +964,14 @@ func (m *Manager) controlAgent(ctx context.Context, a models.WGAgent, fwds []por
 		Timeout: 15 * time.Second, ClientVersion: "SSH-2.0-cmddy"}
 	var wait time.Duration
 	last := ""
-	for ctx.Err() == nil {
+	// try returns false when it was ended by ReconnectAgent or the tunnel stopping.
+	try := func() bool {
+		tctx, t := m.beginTry(ctx, a.ID)
+		defer m.endTry(a.ID, t)
 		connected := false
-		err := m.agentSession(ctx, a, fwds, skipped, s, link, cfg, func() { connected = true; markUp() })
-		if ctx.Err() != nil {
-			return
+		err := m.agentSession(tctx, a, fwds, skipped, s, link, cfg, func() { connected = true; markUp() })
+		if tctx.Err() != nil {
+			return false
 		}
 		m.updateAgent(a.ID, func(x *AgentStatus) {
 			x.State, x.Error = StateError, err.Error()
@@ -938,9 +985,18 @@ func (m *Manager) controlAgent(ctx context.Context, a models.WGAgent, fwds []por
 		link.failed(connected)
 		wait = agentRetryWait(wait, connected)
 		select {
-		case <-ctx.Done():
-			return
+		case <-tctx.Done():
+			return false
 		case <-time.After(wait):
+			return true
+		}
+	}
+	for ctx.Err() == nil {
+		if !try() && ctx.Err() == nil {
+			m.logf("[tunnel] agent %s: reconnecting on request", agentName(a))
+			m.updateAgent(a.ID, reconnecting)
+			link.failed(true)
+			wait, last = 0, ""
 		}
 	}
 }

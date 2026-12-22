@@ -151,6 +151,7 @@ type Manager struct {
 	ports     map[int]*portCounter
 	lat       latencyWatch
 	hosts     chan struct{} // closed when the served hostnames change (see HostsChanged)
+	tries     map[int64]*agentTry
 }
 
 // New makes a manager.

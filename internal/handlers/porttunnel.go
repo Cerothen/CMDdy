@@ -186,7 +186,7 @@ func (h *Handler) cachedAgent(ctx context.Context, osArch string, logf func(stri
 		UPX: h.db.GetTunnelSettings().AgentUPX}, lw)
 	lw.flush()
 	if err != nil {
-		h.notifyAgentBuild("Port tunnel: agent build failed", fmt.Sprintf("Building the agent for %s failed: %v", osArch, err))
+		h.notifyAgentBuild("Tunnels: agent build failed", fmt.Sprintf("Building the agent for %s failed: %v", osArch, err))
 		return "", err
 	}
 	return out, nil
@@ -423,7 +423,7 @@ func (h *Handler) handleCreateWGAgent(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	h.auditLog(r, "tunnel_agent_create", fmt.Sprintf("Port tunnel agent %d added (%s, %s, %s:%d)", a.ID, agentPlatform(a), a.Transport, a.Host, a.UDPPort))
+	h.auditLog(r, "tunnel_agent_create", fmt.Sprintf("Tunnel agent %d added (%s, %s, %s:%d)", a.ID, agentPlatform(a), a.Transport, a.Host, a.UDPPort))
 	if !a.Shared() {
 		h.startAgentBuild(a.ID)
 	}
@@ -486,7 +486,7 @@ func (h *Handler) handleUpdateWGAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.sharedAgentChanged(inUse)
-	h.auditLog(r, "tunnel_agent_update", fmt.Sprintf("Port tunnel agent %d saved (%s:%d, enabled %v)", id, in.Host, in.UDPPort, enabled))
+	h.auditLog(r, "tunnel_agent_update", fmt.Sprintf("Tunnel agent %d saved (%s:%d, enabled %v)", id, in.Host, in.UDPPort, enabled))
 	h.restartIfWG() // disabling closes the agent's ports and connections at once
 	middleware.JSONResponse(w, http.StatusOK, h.wgResponse())
 }
@@ -512,8 +512,27 @@ func (h *Handler) handleDeleteWGAgent(w http.ResponseWriter, r *http.Request) {
 	h.builds.mu.Lock()
 	delete(h.builds.jobs, agentJobKey(id))
 	h.builds.mu.Unlock()
-	h.auditLog(r, "tunnel_agent_delete", fmt.Sprintf("Port tunnel agent %d deleted (%s)", id, a.Host))
+	h.auditLog(r, "tunnel_agent_delete", fmt.Sprintf("Tunnel agent %d deleted (%s)", id, a.Host))
 	h.restartIfWG()
+	middleware.JSONResponse(w, http.StatusOK, h.wgResponse())
+}
+
+// handleReconnectWGAgent makes CMDdy connect to one agent again without waiting.
+func (h *Handler) handleReconnectWGAgent(w http.ResponseWriter, r *http.Request) {
+	id, err := agentID(r)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	if _, err := h.db.GetWGAgent(id); err != nil {
+		middleware.ErrorResponse(w, http.StatusNotFound, "agent not found")
+		return
+	}
+	if !h.tunnel.ReconnectAgent(id) {
+		middleware.ErrorResponse(w, http.StatusConflict, "the tunnel is not connecting to this agent: check that the tunnel is on, uses CMDdy Agent and the agent is enabled")
+		return
+	}
+	h.auditLog(r, "tunnel_agent_reconnect", fmt.Sprintf("Tunnel agent %d reconnect requested", id))
 	middleware.JSONResponse(w, http.StatusOK, h.wgResponse())
 }
 
@@ -565,9 +584,9 @@ func (h *Handler) startAgentBuild(id int64) bool {
 	return h.startJob(agentJobKey(id), func(j *agentJob) error { return h.buildInstalledAgent(id, j) }, func(err error) {
 		a, _ := h.db.GetWGAgent(id)
 		if err != nil {
-			h.notifyAgentBuild("Port tunnel: agent build failed", fmt.Sprintf("Agent %s: %v", agentLabel(a), err))
+			h.notifyAgentBuild("Tunnels: agent build failed", fmt.Sprintf("Agent %s: %v", agentLabel(a), err))
 		} else {
-			h.notifyAgentBuild("Port tunnel: agent built", fmt.Sprintf("Agent %s (%s) is ready to download and install.", agentLabel(a), a.OSArch))
+			h.notifyAgentBuild("Tunnels: agent built", fmt.Sprintf("Agent %s (%s) is ready to download and install.", agentLabel(a), a.OSArch))
 		}
 	})
 }
@@ -629,7 +648,7 @@ func (h *Handler) handleBuildWGAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.startAgentBuild(id) {
-		h.auditLog(r, "tunnel_agent_build", fmt.Sprintf("Port tunnel agent %d build started", id))
+		h.auditLog(r, "tunnel_agent_build", fmt.Sprintf("Tunnel agent %d build started", id))
 	}
 	h.handleWGAgentBuildStatus(w, r)
 }
@@ -670,7 +689,7 @@ func (h *Handler) handleDownloadWGAgent(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if h.sendAgentFile(w, h.agentPath(a), agentFileName(a.OSArch), "this agent has not been built yet: build it first") {
-		h.auditLog(r, "tunnel_agent_download", fmt.Sprintf("Port tunnel agent %d downloaded", id))
+		h.auditLog(r, "tunnel_agent_download", fmt.Sprintf("Tunnel agent %d downloaded", id))
 	}
 }
 
@@ -731,7 +750,7 @@ func (h *Handler) handleExportWGAgent(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	h.auditLog(r, "tunnel_agent_export", fmt.Sprintf("Port tunnel agent %d config downloaded", id))
+	h.auditLog(r, "tunnel_agent_export", fmt.Sprintf("Tunnel agent %d config downloaded", id))
 	if a.OutOfSync(cfg.PeerKey) {
 		h.restartIfWG() // it can connect again once the config is imported
 	}
