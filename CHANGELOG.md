@@ -8,6 +8,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Fixed
 
+- Shared port agents: `--config tunnel.json` runs with the exported tunnel. Before, the agent started without any tunnel and never answered. It also warns when its config has no tunnels, and refuses a file name given without an option (such as `--install tunnel.json`) instead of ignoring it.
 - Port Tunnel agents: CMDdy connects within about 15 seconds of an agent starting. The wait between tries had grown to two minutes and stayed that long after a connection. An agent that doesn't answer is logged once instead of on every try.
 - Docker image: it builds again. v2026.12.21.1400 and v2026.12.22.0438 were released without one because the port agent's source was missing from the build.
 - Dashboard: much lower CPU use while it is open. Only the data of the widgets you have added is read, live traffic is sampled only while a live widget is on screen in a visible tab, and a slow refresh no longer overlaps the next one.

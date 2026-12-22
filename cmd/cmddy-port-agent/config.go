@@ -72,7 +72,10 @@ func editConfig(path, imp, remove string, list bool, port int) error {
 		if t.Port != f.Port {
 			fmt.Printf("Warning: this agent uses UDP port %d, but that CMDdy connects to port %d. Change the agent's UDP port there.\n", f.Port, t.Port)
 		}
-		fmt.Printf("A running agent picks this up within a few seconds. %s holds a private key: delete it now.\n", imp)
+		fmt.Println("A running agent picks this up within a few seconds.")
+		if filepath.Clean(imp) != filepath.Clean(path) {
+			fmt.Printf("%s holds a private key: delete it now.\n", imp)
+		}
 	}
 	if remove != "" {
 		if err := f.Remove(remove); err != nil {

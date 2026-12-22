@@ -55,8 +55,9 @@ func main() {
 	flag.Parse()
 	log.SetFlags(log.LstdFlags)
 
-	var err error
+	err := checkArgs(flag.Args())
 	switch {
+	case err != nil:
 	case *showVersion:
 		fmt.Printf("cmddy-port-agent %s %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
 		return
@@ -92,6 +93,15 @@ func main() {
 		log.Printf("error: %v", err)
 		os.Exit(1)
 	}
+}
+
+// checkArgs refuses words that belong to no option: they would be ignored, along with every
+// option after them.
+func checkArgs(args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%q belongs to no option (to add a tunnel use --import FILE); see -h", args[0])
 }
 
 // explicitPort applies --port, then CMDDY_WG_PORT.

@@ -189,7 +189,7 @@ sudo cmddy-port-agent --import tunnel.json               # each further CMDdy; n
 | Option | What it does |
 | --- | --- |
 | `--import FILE` | Adds the tunnel to the config file, or updates it if it is already there. Creates the file if needed, with the port from `tunnel.json` or `--port`. |
-| `--config PATH` | The config file to use. Alone, the agent runs with it; with `--install`, its tunnels are copied to the service's config. Without it, the other options use the service's config. |
+| `--config PATH` | The config file to use. Alone, the agent runs with it; with `--install`, its tunnels are copied to the service's config. A `tunnel.json` from CMDdy works here too. Without it, the other options use the service's config. |
 | `--list`, `--remove NAME` | Show the tunnels, or remove one. |
 
 The service's config is `/etc/cmddy-port-agent/config.json` (Linux), `/usr/local/etc/cmddy-port-agent/config.json`

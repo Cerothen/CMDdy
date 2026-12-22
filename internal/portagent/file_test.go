@@ -1,6 +1,7 @@
 package portagent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,6 +62,18 @@ func TestConfigFile(t *testing.T) {
 	}
 	if err := got.Remove("TWO"); err != nil || len(got.Tunnels) != 1 {
 		t.Errorf("remove: %v, %d left", err, len(got.Tunnels))
+	}
+	// The tunnel.json from CMDdy can be used as the config itself.
+	exported := filepath.Join(t.TempDir(), "tunnel.json")
+	b, err := json.Marshal(TunnelFile{Version: FileVersion, TunnelEntry: two})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exported, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := LoadFile(exported); err != nil || f.Port != two.Port || len(f.Tunnels) != 1 || f.Tunnels[0].PrivateKey != two.PrivateKey {
+		t.Errorf("tunnel.json as config: %+v %v", f, err)
 	}
 	for name, body := range map[string]string{
 		"version": `{"version": 2, "port": 1}`, "port": `{"version": 1, "port": 0}`, "json": `{`,

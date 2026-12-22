@@ -63,7 +63,8 @@ func checkVersion(v int, what string) error {
 	return nil
 }
 
-// LoadFile reads and checks a config file.
+// LoadFile reads and checks a config file. A tunnel.json exported by CMDdy works too, as a
+// config with that one tunnel.
 func LoadFile(path string) (File, error) {
 	var f File
 	b, err := os.ReadFile(path) // #nosec G304 -- the path is the agent owner's --config
@@ -78,6 +79,15 @@ func LoadFile(path string) (File, error) {
 	}
 	if f.Port < 1 || f.Port > 65535 {
 		return f, fmt.Errorf("%s: port %d is not 1-65535", path, f.Port)
+	}
+	if f.Tunnels == nil {
+		var t TunnelEntry
+		if err := json.Unmarshal(b, &t); err != nil {
+			return f, fmt.Errorf("%s: %w", path, err)
+		}
+		if t.PrivateKey != "" {
+			f.Tunnels = []TunnelEntry{t}
+		}
 	}
 	seen := map[string]bool{}
 	for _, t := range f.Tunnels {

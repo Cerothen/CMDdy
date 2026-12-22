@@ -131,6 +131,9 @@ func (s *server) apply(f portagent.File) error {
 			delete(s.agents, k)
 		}
 	}
+	if len(f.Tunnels) == 0 {
+		log.Printf("the config has no tunnels, so no CMDdy can connect: add one with --import tunnel.json")
+	}
 	var errs []error
 	for i, t := range f.Tunnels {
 		if a := s.agents[t.PrivateKey]; a != nil {

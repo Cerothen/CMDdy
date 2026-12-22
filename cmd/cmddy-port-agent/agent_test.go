@@ -249,6 +249,25 @@ func TestEditConfig(t *testing.T) {
 	}
 }
 
+// Importing tunnel.json into itself turns it into a config file with that tunnel.
+func TestImportIntoItself(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tunnel.json")
+	writeTunnel(t, path, newTestCMDdy(t, "home", 4500).entry)
+	check(t, editConfig(path, path, "", false, 0))
+	if f := must(portagent.LoadFile(path)); f.Port != 4500 || len(f.Tunnels) != 1 || f.Tunnels[0].Name != "home" {
+		t.Fatalf("config %+v", f)
+	}
+}
+
+func TestCheckArgs(t *testing.T) {
+	if err := checkArgs(nil); err != nil {
+		t.Error(err)
+	}
+	if err := checkArgs([]string{"./tunnel.json"}); err == nil {
+		t.Error("a file without an option was accepted")
+	}
+}
+
 func writeTunnel(t *testing.T, path string, e portagent.TunnelEntry) {
 	t.Helper()
 	b := must(json.Marshal(portagent.TunnelFile{Version: portagent.FileVersion, TunnelEntry: e}))
