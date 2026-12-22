@@ -18,7 +18,8 @@ workflow exercises it (started by hand); "limited tests" means some unit tests b
 | Passkeys (WebAuthn) | Beta, limited tests | Uses `go-webauthn`; no automated end-to-end test yet |
 | Threat blocking (fail2ban, CrowdSec), web firewall, Layer 4 | Beta, limited tests | Generated config validated with Caddy; integrations tested manually |
 | Monitoring, notifications, statistics, request history | Beta, limited tests | Unit tests |
-| Build Center, importer, SSH tunnel | Beta, limited tests | Unit tests; real builds and tunnels tested manually |
+| Tunnels (SSH, WireGuard, CMDdy Agent) | Beta, automated tests | End-to-end tests send HTTP, HTTPS, HTTP/3 and UDP through real agents |
+| Build Center, importer | Beta, limited tests | Unit tests; real builds tested manually |
 | Windows (x64), Linux, Docker, .deb, .rpm, Arch, Alpine packages | Beta | Built in CI; installed and run by hand |
 | Windows on ARM, macOS, Flatpak, OPNsense | **Experimental** | Built only; not run on the target system |
 
@@ -40,6 +41,10 @@ workflow exercises it (started by hand); "limited tests" means some unit tests b
 | **Help:** the full documentation, built in and searchable | **Local DNS:** host overrides on Pi-hole, AdGuard Home, OPNsense, Technitium, UniFi, OpenWrt |
 | ![Dynamic DNS](screenshots/dynamic-dns.png) | ![Error Pages](screenshots/error-pages.png) |
 | **Dynamic DNS:** public IP lookups and DDNS updaters | **Error Pages:** custom 401/403/404/429 and unknown-host pages |
+| ![Tunnels](screenshots/tunnels.png) | ![A tunnel agent's ports and status](screenshots/tunnel-agent.png) |
+| **Tunnels:** serve sites without a public IP through your own servers | **Manage an agent:** each port, where it leads and what is wrong |
+| ![Web firewall](screenshots/web-firewall.png) | ![Client Certificates](screenshots/client-certificates.png) |
+| **Web Firewall (WAF):** Coraza with the OWASP Core Rule Set | **Client Certificates:** your own CA for mutual TLS |
 
 ## Hosts and routes (Sites & Routes)
 
@@ -218,20 +223,29 @@ More: [Monitoring and alerts](monitoring.md).
 
 More: [Build Center and plugins](build-center.md).
 
-## SSH tunnel (no public IP needed)
+## Tunnels (no public IP needed)
 
-- CMDdy signs in to a server with a public address over SSH and asks it to forward ports 80/443 (or
-  any ports) down the tunnel to Caddy. Nothing needs to be installed on that server.
-- **Built-in SSH client** (default, all systems). It passes each visitor's real IP to Caddy with the PROXY
-  protocol, so IP rules, GeoIP, bans, rate limits and logs see the real visitor. Alternatively, use the system
-  OpenSSH or PuTTY plink.
-- **Key or password sign-in.** The host key is remembered on first connect.
+A server with a public address listens on ports 80/443 (or any others) and sends each connection through a tunnel
+to Caddy at home. CMDdy connects out to that server, so nothing has to be opened at home.
+
+- **Tunnel types:**
+  - **Native SSH:** CMDdy's own SSH client; carries TCP and needs nothing installed on the server. The system
+    OpenSSH or PuTTY plink can be used instead.
+  - **WireGuard (SSH Controlled):** CMDdy logs in over SSH and starts a small agent there. Carries TCP and UDP, so
+    HTTP/3 and UDP hosts work. No root or TUN device needed.
+  - **CMDdy Agent:** a service you install once on one or more servers (Linux, Windows, macOS, FreeBSD), connected
+    with **WireGuard** (TCP and UDP) or a **WebSocket** (TCP, for networks that block UDP or behind a proxy).
+- **Shared agents:** several separate CMDdy instances can use one server on the same ports; web traffic goes to the
+  instance that serves the hostname, for HTTP, HTTPS and HTTP/3.
+- **Real visitor addresses:** each visitor's IP is passed to Caddy with the PROXY protocol, so IP rules, GeoIP, bans,
+  rate limits and logs see the real visitor (not for UDP or the system SSH clients).
+- **Locked to your CMDdy:** both ends check each other's keys, made for each agent; no passwords on the agent.
+- **Live agent status:** connected, partial or failed, with every port, where it leads and what is wrong with it.
+  **Reconnect** retries one agent at once.
 - **On/off switch.** The tunnel only connects once Caddy is listening, and pauses if Caddy stops.
-- **Server check on connect:** confirms over SSH that each forwarded port listens where it should (using `ss`,
-  `netstat`, `/proc/net/tcp` or `lsof`). If not, it shows a warning with fixes.
-- **Health checks only through the tunnel:** a round-trip echo through a loopback-only port on the server (37583
-  by default) plus a check that Caddy answers. Monitoring shows uptime, round trip, failed checks, traffic and
-  drop history.
+- **Checks:** a round-trip and a check that Caddy answers run through the tunnel; it reconnects by itself, and
+  Monitoring shows uptime, round trip, failed checks, traffic and drop history. With SSH, CMDdy also confirms on
+  connect that each forwarded port listens where it should and explains how to fix it if not.
 
 
 More: [Application settings](settings.md#tunnels).

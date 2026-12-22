@@ -101,6 +101,8 @@ values. The pages are global: every host uses them.
 
 ## Tunnels
 
+![Tunnels](screenshots/tunnels.png)
+
 For servers without a public IP. A server that has one listens on the forwarded ports (80 and 443, or any) and
 sends each connection through a tunnel to Caddy here. The **Tunnel Type** picks how:
 
@@ -138,6 +140,8 @@ The server needs `AllowTcpForwarding yes` and `GatewayPorts clientspecified` in 
 [Remote server setup](#remote-server-setup).
 
 ### WireGuard types
+
+![A tunnel agent's ports and status](screenshots/tunnel-agent.png)
 
 The WireGuard types need no TUN device or root on either side: both ends run WireGuard in userspace
 (wireguard-go on its own TCP/IP stack, MTU 1280, keepalive every 25 seconds). CMDdy dials the server, so

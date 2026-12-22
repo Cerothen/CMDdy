@@ -1,5 +1,7 @@
 # Client Certificates
 
+![Client Certificates](screenshots/client-certificates.png)
+
 **Certificates & TLS > Client Certificates** (administrators only) lets hosts require a certificate from
 CMDdy's own certificate authority (mutual TLS). Only browsers and devices you issued a certificate to can
 reach those hosts; everyone else is refused during the TLS handshake or with 403.
