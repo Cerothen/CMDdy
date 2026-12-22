@@ -3,7 +3,8 @@
 ## Workflow
 
 1. Open an issue first for anything larger than a small fix.
-2. Work on a branch and open a pull request against `main`. CI must pass before it is merged.
+2. Work on a branch and open a pull request against `main`. CI does not start by itself: a maintainer runs it
+   (Actions > CI > Run workflow), and it must pass before the merge.
 3. Keep each pull request to one change, with tests for new behaviour.
 
 ## Web UI

@@ -5,7 +5,7 @@ What CMDdy can do, by area. Each section links to the page that explains it in d
 ## Project status
 
 CMDdy is in **beta**. The table shows how well each area is checked today. "Automated tests" means the CI
-workflow exercises it on every change; "limited tests" means some unit tests but no end-to-end coverage;
+workflow exercises it (started by hand); "limited tests" means some unit tests but no end-to-end coverage;
 "experimental" means it has not been verified on the real target and may not work.
 
 | Area | Status | How it is checked |

@@ -33,7 +33,8 @@
 ## Git, CI & Attribution Rules
 - **Branch & Commits**: Work exclusively on `dev`—never commit to `main` and never open PRs unless asked. Commit each logical step separately with a plain imperative message and push to `dev` immediately when ready.
 - **Zero AI Attribution**: Never mention Claude, Anthropic, or AI assistance in commit messages, trailers, code comments, docs, or release notes (enforced by `.github/workflows/ci.yml`).
-- **Offload Verification to CI**: Never run `go test`, `go build`, `golangci-lint`, Playwright, Docker builds, or CodeQL locally unless explicitly instructed, and never wait or poll for GitHub Actions to finish. Push cleanly and stop; the user will report any CI failures.
+- **Offload Verification to CI**: Never run `go test`, `go build`, `golangci-lint`, Playwright, Docker builds, or CodeQL locally unless explicitly instructed, and never wait or poll for GitHub Actions to finish. Push cleanly and stop; pushes do not start CI, and the user will ask for a run when one is wanted.
+- **CI Runs on Request Only**: CI, CodeQL and Screenshots are `workflow_dispatch` only (Actions minutes are limited). Never add `push`, `pull_request` or `schedule` triggers, and never start a run or push `docs/releases/<tag>.md` unless the user asks for it.
 - **CodeQL Alerts**: GitHub Code Scanning REST API is disabled for tokens, but `.github/workflows/codeql.yml` logs `FINDING ...` lines directly in workflow run logs and uploads `codeql-sarif-<language>` artifacts.
 - **Privacy & Secrets**: Never commit secrets, tokens, or the owner's real name (always use `Cerothen`).
 - **Releases**: Versions follow `vYYYY.MM.DD.HHmm` (UTC). Pushing `docs/releases/<tag>.md` to `dev` creates a pre-release; merging `dev` into `main` creates a full release. Notes use concise bullets under `New`, `Improved`, and `Fixed`.
