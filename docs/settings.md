@@ -108,7 +108,7 @@ sends each connection through a tunnel to Caddy here. The **Tunnel Type** picks 
 | --- | --- | --- |
 | **Native SSH** (recommended for TCP-only Caddy) | TCP | Nothing: CMDdy's own SSH client asks sshd for the forwards. |
 | **WireGuard (SSH Controlled)** (recommended for TCP and UDP) | TCP, UDP | Nothing to install: CMDdy logs in over SSH, uploads a small agent built for the server's OS and architecture to `~/.cache/cmddy` and starts it for the connection. |
-| **WireGuard Agent** (manual remote install) | TCP, UDP | A `cmddy-port-agent` service per server, downloaded from CMDdy. |
+| **CMDdy Agent** (manual remote install) | TCP, UDP | A `cmddy-port-agent` service per server, downloaded from CMDdy and connected with WireGuard (TCP and UDP) or a WebSocket (TCP). |
 | **OpenSSH** / **PLink** (separate binary) | TCP | sshd, like Native SSH; offered only when the program is found. |
 
 The rest of this section describes the SSH types; see [WireGuard types](#wireguard-types) for the others.
@@ -152,8 +152,8 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
   otherwise the **WireGuard UDP Port** setting (51820). Open that UDP port in the server's firewall. The agent stops
   when the SSH session ends. Each OS/architecture is built once per CMDdy version (Go toolchain downloaded
   automatically) and reused; builds are kept in `build/agents/cache` in the data folder.
-- **WireGuard Agent (dedicated):** **+ Add Agent** takes the OS and architecture, the server's hostname and the WireGuard
-  UDP port (default: the port CMDdy's own UI listens on) and builds an agent with its keys, CMDdy's interface and
+- **CMDdy Agent (dedicated):** **+ Add Agent** takes the connection (see [Agent connections](#agent-connections)), the
+  OS and architecture, the server's hostname and the agent's port (default: the port CMDdy's own UI listens on) and builds an agent with its keys, CMDdy's interface and
   that port compiled in. The build is stored in `build/agents/agent-<id>` until the agent is deleted; backups
   leave it out, and **Rebuild** in the agent's popup makes it again from the database. Copy it to the server and
   run `sudo ./cmddy-port-agent --install` (an Administrator prompt on Windows):
@@ -169,15 +169,39 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
     listens on its tunnel address). When checks fail it looks the hostname up again and reconnects. Two enabled
     agents that resolve to the same address and port: the later one is skipped, marked with an error, written to
     the audit history and notified. **Disable** closes its ports and connections at once.
-- **WireGuard Agent (shared):** see [Shared agents](#shared-agents).
-- **Ports to Forward:** each port has a protocol (UDP only with a WireGuard type; UDP rows turn red with an SSH
-  type), a remote bind address and port, a local destination (`loopback:caddy_http`, `loopback:caddy_https`, a
-  port your hosts use, or a custom IP and port) and, for WireGuard Agent, the agents that open it (none = all).
+- **CMDdy Agent (shared):** see [Shared agents](#shared-agents).
+- **Ports to Forward:** each port has a protocol (UDP only with a WireGuard type or an agent connected with WireGuard;
+  UDP rows turn red otherwise), a remote bind address and port, a local destination (`loopback:caddy_http`, `loopback:caddy_https`, a
+  port your hosts use, or a custom IP and port) and, for CMDdy Agent, the agents that open it (none = all).
+  **Manage** in the Agents table shows each of an agent's ports as `REMOTE 0.0.0.0:80 > CADDY:http`, whether it is
+  open, and the error if it is not.
 - **Compress Agents with UPX** shrinks agent builds when `upx` is installed on the CMDdy machine.
+
+#### Agent connections
+
+CMDdy connects out to the agent either way, so nothing has to be opened at home. The type is chosen in **+ Add Agent**
+and can't be changed later: add another agent instead.
+
+| | WireGuard | WebSocket |
+| --- | --- | --- |
+| Carries | TCP and UDP | TCP only (no HTTP/3 or UDP hosts) |
+| Agent port | UDP | TCP |
+| Networks | Needs UDP to be let through | Looks like HTTPS: works through most firewalls, and HTTP proxies |
+| Packet loss | Each visitor's connection recovers by itself | One lost packet briefly holds up every visitor |
+
+- A WebSocket agent is logged in to over SSH inside the WebSocket, with the agent's own keys. The TLS certificate (made
+  by the agent at start) is not checked, since the SSH keys already prove who the agent is.
+- **Port 443** gets through most firewalls and can be a forwarded port at the same time, if what arrives there is TLS or
+  HTTP: CMDdy's own connection uses the TLS server name `cmddy-agent.<hostname>`.
+- **Behind a proxy:** the agent accepts WebSockets on any URL path, over HTTPS or plain HTTP. Enter the proxy's hostname
+  and port, and the path it passes on in **URL Path**. Start the agent on its own port with `--port` (or `port` in a
+  shared agent's config). The proxy has to pass on WebSocket upgrades and keep idle connections open for more
+  than 30 seconds.
+- CMDdy uses the proxy in the `HTTPS_PROXY` environment variable, if there is one, for WebSocket agents.
 
 #### Shared agents
 
-One agent can serve several separate CMDdy instances on one UDP port and the same public ports 80 and 443. In
+One agent can serve several separate CMDdy instances on one port, over WireGuard and WebSocket, and the same public ports 80 and 443. In
 **+ Add Agent**, set **Agent Type** to **Shared**, then use **Download Agent** (once per server; the program has no keys
 inside) and **Download Config** (`tunnel.json`). On the server:
 
@@ -197,8 +221,8 @@ The service's config is `/etc/cmddy-port-agent/config.json` (Linux), `/usr/local
 picks up changes within a few seconds, except the port, which needs a restart. `tunnel.json` holds private keys: delete
 it after importing.
 
-- **Separate tunnels:** every CMDdy has its own keys, WireGuard interface and network stack on the agent, so several can
-  use the same subnet and none can reach another. Set the same **UDP Port** in each CMDdy as in the config file.
+- **Separate tunnels:** every CMDdy has its own keys, and its own WireGuard interface and network stack or WebSocket, on
+  the agent, so several can use the same subnet and none can reach another. Set the same **Agent Port** in each CMDdy as in the config file.
 - **Web traffic goes by hostname:** for ports that lead to Caddy's HTTP and HTTPS ports, the agent reads the TLS server
   name, the QUIC server name (HTTP/3) or the HTTP `Host` header, without decrypting anything, and picks the CMDdy with
   that hostname (an exact name before a wildcard). CMDdy sends the hostnames of its enabled hosts when it connects and
