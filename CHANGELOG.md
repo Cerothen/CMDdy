@@ -6,6 +6,15 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- **Shared port agents:** one `cmddy-port-agent` can serve several separate CMDdy instances on a single UDP port. Choose **Shared** in **+ Add Agent**, download the generic agent and `tunnel.json`, and import it on the server with `--import` (new options `--config`, `--import`, `--list` and `--remove`; a running agent picks up changes without a restart). Each instance has its own keys, WireGuard interface and network stack (schema v25).
+- Shared agents send web traffic to the CMDdy that serves the hostname, read from TLS, HTTP/3 or the HTTP `Host` header without decrypting it. CMDdy sends its hostnames on connect and after every Apply. **Receive Unmatched Traffic** picks the instance for unknown names, and `allow_hosts` in the agent's config limits what an instance may serve.
+
+### Fixed
+
+- UDP forwards: a client whose connection through the tunnel ended gets a new one with its next packet instead of waiting two minutes.
+
 ## [2026.12.21.1400] - 2026-12-21
 
 ### Added

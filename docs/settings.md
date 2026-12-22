@@ -152,7 +152,7 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
   otherwise the **WireGuard UDP Port** setting (51820). Open that UDP port in the server's firewall. The agent stops
   when the SSH session ends. Each OS/architecture is built once per CMDdy version (Go toolchain downloaded
   automatically) and reused; builds are kept in `build/agents/cache` in the data folder.
-- **WireGuard Agent:** **+ Add Agent** takes the OS and architecture, the server's hostname and the WireGuard
+- **WireGuard Agent (dedicated):** **+ Add Agent** takes the OS and architecture, the server's hostname and the WireGuard
   UDP port (default: the port CMDdy's own UI listens on) and builds an agent with its keys, CMDdy's interface and
   that port compiled in. The build is stored in `build/agents/agent-<id>` until the agent is deleted; backups
   leave it out, and **Rebuild** in the agent's popup makes it again from the database. Copy it to the server and
@@ -169,10 +169,50 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
     listens on its tunnel address). When checks fail it looks the hostname up again and reconnects. Two enabled
     agents that resolve to the same address and port: the later one is skipped, marked with an error, written to
     the audit history and notified. **Disable** closes its ports and connections at once.
+- **WireGuard Agent (shared):** see [Shared agents](#shared-agents).
 - **Ports to Forward:** each port has a protocol (UDP only with a WireGuard type; UDP rows turn red with an SSH
   type), a remote bind address and port, a local destination (`loopback:caddy_http`, `loopback:caddy_https`, a
   port your hosts use, or a custom IP and port) and, for WireGuard Agent, the agents that open it (none = all).
 - **Compress Agents with UPX** shrinks agent builds when `upx` is installed on the CMDdy machine.
+
+#### Shared agents
+
+One agent can serve several separate CMDdy instances on one UDP port and the same public ports 80 and 443. In
+**+ Add Agent**, set **Agent Type** to **Shared**, then use **Download Agent** (once per server; the program has no keys
+inside) and **Download Config** (`tunnel.json`). On the server:
+
+```sh
+sudo ./cmddy-port-agent --install --import tunnel.json   # first CMDdy
+sudo cmddy-port-agent --import tunnel.json               # each further CMDdy; no restart needed
+```
+
+| Option | What it does |
+| --- | --- |
+| `--import FILE` | Adds the tunnel to the config file, or updates it if it is already there. Creates the file if needed, with the port from `tunnel.json` or `--port`. |
+| `--config PATH` | The config file to use. Alone, the agent runs with it; with `--install`, its tunnels are copied to the service's config. Without it, the other options use the service's config. |
+| `--list`, `--remove NAME` | Show the tunnels, or remove one. |
+
+The service's config is `/etc/cmddy-port-agent/config.json` (Linux), `/usr/local/etc/cmddy-port-agent/config.json`
+(FreeBSD, macOS) or `%ProgramData%\cmddy-port-agent\config.json` (Windows). `--uninstall` deletes it. A running agent
+picks up changes within a few seconds, except the port, which needs a restart. `tunnel.json` holds private keys: delete
+it after importing.
+
+- **Separate tunnels:** every CMDdy has its own keys, WireGuard interface and network stack on the agent, so several can
+  use the same subnet and none can reach another. Set the same **UDP Port** in each CMDdy as in the config file.
+- **Web traffic goes by hostname:** for ports that lead to Caddy's HTTP and HTTPS ports, the agent reads the TLS server
+  name, the QUIC server name (HTTP/3) or the HTTP `Host` header, without decrypting anything, and picks the CMDdy with
+  that hostname (an exact name before a wildcard). CMDdy sends the hostnames of its enabled hosts when it connects and
+  after every Apply; ports and connections stay open. Unknown hostnames are refused, or go to the instance with
+  **Receive Unmatched Traffic**.
+- **Other ports** belong to one CMDdy at a time.
+- **Conflicts:** when two instances ask for the same hostname or port, the one listed first in the config file gets it
+  while it is connected. The other shows **Hostname conflict** or an error in its Agents table.
+- **Limit an instance:** add `"allow_hosts": ["*.example.com"]` to its entry in the config file. Without it, a CMDdy
+  can take any hostname no other instance has, so only share an agent with instances you trust.
+- While a shared agent is in use, Caddy runs with `strict_sni_host on`: a browser that reuses a connection for another
+  instance's hostname gets a 421 answer and opens a new one. Opening a site by IP address over HTTPS no longer works.
+- **Moving CMDdy:** a full backup restored on another machine reconnects without a new import. Don't run both copies at
+  once: they have the same keys and would take the tunnel from each other.
 
 ### Remote server setup
 
