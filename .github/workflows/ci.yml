@@ -235,17 +235,21 @@ jobs:
 
   tunnel-e2e:
     # Builds real port agents through CMDdy, runs them on the runner and sends HTTP, HTTPS,
-    # HTTP/3 and UDP through them: a dedicated agent, two CMDdys on one shared agent, and
-    # the agent CMDdy uploads over SSH.
+    # HTTP/3 and UDP through them: a dedicated agent (and a restored backup), two CMDdys on
+    # one shared agent, the agent CMDdy uploads over SSH, and an upgrade from a release.
     name: End-to-end (Port Tunnel, ${{ matrix.type }})
     needs: caddy
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        type: [DedicatedAgent, SharedAgent, SSHControlled]
+        type: [DedicatedAgent, SharedAgent, SSHControlled, Upgrade]
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Upgrade builds an earlier release from its tag.
+          fetch-depth: ${{ matrix.type != 'Upgrade' && 1 || 0 }}
+          fetch-tags: ${{ matrix.type == 'Upgrade' }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod

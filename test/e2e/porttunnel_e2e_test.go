@@ -3,6 +3,8 @@
 package e2e
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -15,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -177,6 +180,30 @@ func runAgent(t *testing.T, bin string, args ...string) (stop func()) {
 	return stop
 }
 
+// restoreBackup downloads a full backup of e and unpacks it as a new install, the way its
+// README says.
+func (e *env) restoreBackup() install {
+	e.t.Helper()
+	c, b := e.do(http.MethodGet, "/api/backup", nil)
+	if c != http.StatusOK {
+		e.t.Fatalf("backup: %d %s", c, b)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	dir := e.t.TempDir()
+	if err := os.CopyFS(dir, zr); err != nil {
+		e.t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "data", "build")); err == nil {
+		e.t.Error("the backup holds the build folder, with the agents' compiled-in keys")
+	}
+	in := e.install
+	in.config, in.dataDir = filepath.Join(dir, "config.yaml"), filepath.Join(dir, "data")
+	return in
+}
+
 func buildH3Client(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "h3get")
@@ -256,6 +283,82 @@ func TestPortTunnelDedicatedAgent(t *testing.T) {
 	time.Sleep(5 * time.Second) // CMDdy sends packets nobody receives
 	runAgent(t, bin)
 	eventually(t, "HTTP after an agent restart", visitorOK, 3*time.Minute, func() string { return fetch("http", "one.e2e.test", web) })
+
+	// A backup restored elsewhere reaches the same agent without building it again.
+	in := e.restoreBackup()
+	e.stop()
+	eventually(t, "HTTP with CMDdy stopped", "error", 30*time.Second, func() string { return fetch("http", "one.e2e.test", web) })
+	in.run(t)
+	eventually(t, "HTTP after a restore", visitorOK, 3*time.Minute, func() string { return fetch("http", "one.e2e.test", web) })
+	eventually(t, "HTTP/3 after a restore", h3OK, 30*time.Second, func() string { return h3(h3get, "one.e2e.test", secure) })
+}
+
+// upgradeFrom is the first release with port agents.
+const upgradeFrom = "v2026.12.21.1400"
+
+// An agent built and connected by an earlier release keeps working after CMDdy is upgraded.
+func TestPortTunnelUpgrade(t *testing.T) {
+	old := t.TempDir()
+	tar := exec.Command("git", "archive", upgradeFrom)
+	tar.Dir = filepath.Join("..", "..")
+	src, err := tar.Output()
+	if err != nil {
+		if os.Getenv("CMDDY_TEST_CADDY_REQUIRED") != "" {
+			t.Fatalf("git archive %s: %v (fetch the tags)", upgradeFrom, err)
+		}
+		t.Skipf("no %s tag in this checkout", upgradeFrom)
+	}
+	untar := exec.Command("tar", "-x", "-C", old)
+	untar.Stdin = bytes.NewReader(src)
+	if out, err := untar.CombinedOutput(); err != nil {
+		t.Fatalf("tar: %v\n%s", err, out)
+	}
+	in := newInstall(t, buildCMDdy(t, old))
+	e := in.run(t)
+	e.secureHost("one.e2e.test")
+	wg, web, secure := freeUDPPort(t), freePort(t), freePort(t)
+	id := e.createAgent(map[string]any{"name": "Before", "os_arch": platform, "udp_port": wg})
+	base := fmt.Sprintf("/api/settings/tunnel/agents/%d", id)
+	e.waitJob(base + "/build")
+	runAgent(t, e.download(base+"/download", "agent"))
+	e.tunnel(map[string]any{"enabled": true, "client": "wg_agent", "pass_client_ip": true, "forwards": []any{
+		forward("tcp", web, e.httpPort), map[string]any{"protocol": "tcp", "remote_bind": "0.0.0.0", "remote_port": secure,
+			"local_port": e.httpsPort, "note": "only here", "agents": []int64{id}}}})
+	eventually(t, "HTTP before the upgrade", visitorOK, 90*time.Second, func() string { return fetch("http", "one.e2e.test", web) })
+	type state struct {
+		Settings struct {
+			Client   string
+			Forwards []map[string]any
+		}
+	}
+	var before, after state
+	e.getJSON("/api/settings/tunnel", &before)
+	e.stop()
+
+	in.bin = buildCMDdy(t, filepath.Join("..", ".."))
+	e = in.run(t)
+	e.getJSON("/api/settings/tunnel", &after)
+	if len(before.Settings.Forwards) != 2 || !reflect.DeepEqual(before, after) {
+		t.Errorf("tunnel settings changed:\nbefore %+v\nafter  %+v", before, after)
+	}
+	var list struct {
+		Agents []struct {
+			Name, Kind string
+			OutOfSync  bool `json:"out_of_sync"`
+			HasBuild   bool `json:"has_build"`
+		}
+	}
+	e.getJSON("/api/settings/tunnel/wg", &list)
+	if len(list.Agents) != 1 || list.Agents[0].Name != "Before" || list.Agents[0].Kind != "dedicated" || list.Agents[0].OutOfSync || !list.Agents[0].HasBuild {
+		t.Errorf("agents after the upgrade: %+v", list.Agents)
+	}
+	if b, _ := filepath.Glob(filepath.Join(in.dataDir, "*.pre-v*.bak")); len(b) == 0 {
+		t.Error("no database backup was made before the upgrade")
+	}
+	eventually(t, "HTTP after the upgrade", visitorOK, 3*time.Minute, func() string { return fetch("http", "one.e2e.test", web) })
+	eventually(t, "HTTPS after the upgrade", visitorOK, 30*time.Second, func() string { return fetch("https", "one.e2e.test", secure) })
+	e.apply()
+	eventually(t, "HTTP after an apply", visitorOK, 60*time.Second, func() string { return fetch("http", "one.e2e.test", web) })
 }
 
 // Two separate CMDdy instances use one shared agent: one UDP port, one public port per
