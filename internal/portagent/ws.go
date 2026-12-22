@@ -86,6 +86,7 @@ func DialWebSocket(ctx context.Context, u, id, serverName string) (net.Conn, err
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: serverName, MinVersion: tls.VersionTLS12},
 	}
 	defer tr.CloseIdleConnections()
+	//nolint:bodyclose // websocket.Dial closes or takes over the response body itself
 	c, _, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPClient: &http.Client{Transport: tr}})
 	if err != nil {
 		return nil, err
