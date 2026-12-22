@@ -8109,13 +8109,26 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // WireGuard interface and agents (WireGuard tunnel types).
   function tunnelAgentBadge(a) {
     const st = a.status || {};
+    const shared = a.kind === 'shared';
     if (a.building) return '<span class="badge badge-warning">Building</span>';
-    if (!a.has_build) return '<span class="badge badge-warning">Not built</span>';
-    if (a.out_of_sync) return `<span class="badge badge-danger" title="${esc('Built for an older WireGuard interface: rebuild and reinstall it.')}">Out of sync</span>`;
+    if (shared && !a.server_key) return '<span class="badge badge-warning">Config not downloaded</span>';
+    if (!shared && !a.has_build) return '<span class="badge badge-warning">Not built</span>';
+    if (a.out_of_sync) return `<span class="badge badge-danger" title="${esc(shared ? 'Exported for an older WireGuard interface: download the config again and import it.' : 'Built for an older WireGuard interface: rebuild and reinstall it.')}">Out of sync</span>`;
     if (!a.enabled) return '<span class="badge badge-muted">Disabled</span>';
     if (st.error) return `<span class="badge badge-danger" title="${esc(st.error)}">Error</span>`;
-    if (st.state === 'connected') return '<span class="badge badge-accent">Connected</span>';
+    if (st.state === 'connected') {
+      const lost = tunnelRefusedHosts(st);
+      return `<span class="badge badge-accent">Connected</span>${lost.length ? ` <span class="badge badge-warning" title="${esc(lost.join('; '))}">Hostname conflict</span>` : ''}`;
+    }
     return '<span class="badge badge-muted">Waiting</span>';
+  }
+
+  // Hostnames a shared agent doesn't send to this CMDdy.
+  function tunnelRefusedHosts(st) {
+    const names = (hs) => hs.map((h) => (h === '*' ? 'unmatched traffic' : h)).join(', ');
+    return (st.forwards || []).flatMap((x) => [
+      ...((x.conflicts || []).length ? [`Port ${x.id + 1}: another CMDdy already serves ${names(x.conflicts)}`] : []),
+      ...((x.denied || []).length ? [`Port ${x.id + 1}: allow_hosts on the agent does not include ${names(x.denied)}`] : [])]);
   }
 
   function bindWireGuard(wrap, wgd, status) {
@@ -8124,11 +8137,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const box = wrap.querySelector('#tn-agents');
     if (box) {
       box.innerHTML = agents.length ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>Agent</th><th>Platform</th><th>UDP Port</th><th>Tunnel IP</th><th>Status</th><th></th></tr></thead><tbody>
-        ${agents.map((a) => `<tr data-id="${a.id}"><td>${esc(a.name || a.host)}<div class="muted small mono">${esc(a.host)}</div></td><td class="mono">${esc(a.os_arch)}</td><td class="mono">${esc(a.udp_port)}</td><td class="mono">${esc(a.tunnel_ip)}</td>
+        ${agents.map((a) => `<tr data-id="${a.id}"><td>${esc(a.name || a.host)}<div class="muted small mono">${esc(a.host)}</div></td><td class="mono">${a.kind === 'shared' ? 'Shared' : esc(a.os_arch)}</td><td class="mono">${esc(a.udp_port)}</td><td class="mono">${esc(a.tunnel_ip)}</td>
           <td>${tunnelAgentBadge(a)}</td>
           <td class="col-actions"><div class="btn-row"><button type="button" class="btn btn-secondary btn-sm tn-ag-edit">Edit</button>${menuHtml(`tn-ag-menu-${a.id}`, [
-            { label: 'Download', cls: 'tn-ag-dl', disabled: !a.has_build },
-            { label: 'Rebuild', cls: 'tn-ag-build' },
+            ...(a.kind === 'shared' ? [{ label: 'Download Config', cls: 'tn-ag-config' }, { label: 'Download Agent', cls: 'tn-ag-shared' }]
+              : [{ label: 'Download', cls: 'tn-ag-dl', disabled: !a.has_build }, { label: 'Rebuild', cls: 'tn-ag-build' }]),
             { label: a.enabled ? 'Disable' : 'Enable', cls: 'tn-ag-toggle' },
             { label: 'Delete', cls: 'tn-ag-del', danger: true }])}</div></td></tr>`).join('')}</tbody></table></div>`
         : emptyHtml('No agents yet.', 'Add an agent, then install it on the remote host.');
@@ -8136,8 +8149,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       box.querySelectorAll('tr[data-id]').forEach((tr) => {
         const a = agents.find((x) => String(x.id) === tr.dataset.id);
         tr.querySelector('.tn-ag-edit').onclick = () => tunnelAgentDialog(a, wgd);
-        tr.querySelector('.tn-ag-dl').onclick = () => tunnelAgentDownload(a);
-        tr.querySelector('.tn-ag-build').onclick = () => tunnelAgentBuild(a);
+        if (a.kind === 'shared') {
+          tr.querySelector('.tn-ag-config').onclick = () => tunnelAgentConfig(a);
+          tr.querySelector('.tn-ag-shared').onclick = () => tunnelSharedAgentDialog(wgd);
+        } else {
+          tr.querySelector('.tn-ag-dl').onclick = () => tunnelAgentDownload(a);
+          tr.querySelector('.tn-ag-build').onclick = () => tunnelAgentBuild(a);
+        }
         tr.querySelector('.tn-ag-toggle').onclick = async () => {
           try { await API.put(`/api/settings/tunnel/agents/${a.id}`, { enabled: !a.enabled }); Toast.show(a.enabled ? 'Agent disabled: its ports and connections are closed' : 'Agent enabled', 'success'); loadTunnelPane(); } catch (e) { Toast.show(e.message, 'error'); }
         };
@@ -8162,7 +8180,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       regen.onclick = () => {
         const n = agents.length;
         const dlg = openOverlay('Regenerate WireGuard Interface', `<form id="wg-regen-form" novalidate>
-          <div class="info-banner warn-banner">A new key ${n ? `invalidates all ${n} agent${n === 1 ? '' : 's'}: each must be rebuilt, downloaded and installed again` : 'is created; no agents use the current one'}. The tunnel reconnects.</div>
+          <div class="info-banner warn-banner">A new key ${n ? `invalidates all ${n} agent${n === 1 ? '' : 's'}: each must be rebuilt and installed again, or its config exported and imported again if it is shared` : 'is created; no agents use the current one'}. The tunnel reconnects.</div>
           <div class="form-group"><label>Subnet${infoHtml('IPv4 range for tunnel addresses. CMDdy takes the first address; agents get the next ones.')}</label><input type="text" id="wg-regen-subnet" class="mono" data-v="isIPRange" data-v-msg="Enter an IPv4 range such as 172.27.232.0/24" value="${esc(iface.subnet || '172.27.232.0/24')}" required></div>
           <div class="form-group"><label>Type REGENERATE to Confirm</label><input type="text" id="wg-regen-confirm" class="mono" required pattern="REGENERATE" autocomplete="off"></div>
           <div class="modal-footer"><button type="button" class="btn btn-secondary" id="wg-regen-cancel">Cancel</button><button type="submit" class="btn btn-danger">Regenerate</button></div></form>`);
@@ -8188,8 +8206,49 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try { await API.download(`/api/settings/tunnel/agents/${a.id}/download`, a.os_arch.startsWith('windows-') ? 'cmddy-port-agent.exe' : 'cmddy-port-agent'); } catch (e) { Toast.show(e.message, 'error'); }
   }
 
+  // A shared agent's tunnel.json, for --import on the server.
+  async function tunnelAgentConfig(a) {
+    try { await API.download(`/api/settings/tunnel/agents/${a.id}/config`, 'tunnel.json'); Toast.show('Config downloaded. It holds private keys: delete it after importing it.', 'success'); loadTunnelPane(); } catch (e) { Toast.show(e.message, 'error'); }
+  }
+
+  // Download the generic agent a shared server runs: built once per platform, then kept.
+  function tunnelSharedAgentDialog(wgd) {
+    const dlg = openOverlay('Download Shared Agent', `<form id="sa-form" novalidate>
+      <p class="muted small">Needed once per server. The same program works for every CMDdy that uses it.</p>
+      <div class="form-group"><label>OS and Architecture</label><select id="sa-os" data-search required>${(wgd.os_arch || []).map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>
+      <p id="sa-label" class="muted"></p><pre class="log-viewer tn-build-log hidden" id="sa-log"></pre>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="sa-close">Close</button><button type="submit" class="btn btn-primary" id="sa-go">Download</button></div></form>`);
+    dlg.$('#sa-close').onclick = dlg.close;
+    dlg.$('#sa-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const os = dlg.$('#sa-os').value;
+      const base = `/api/settings/tunnel/shared-agent/${encodeURIComponent(os)}`;
+      const go = dlg.$('#sa-go');
+      go.disabled = true;
+      try {
+        let st = await API.post(`${base}/build`, {});
+        while (st.running && dlg.el.isConnected) {
+          dlg.$('#sa-label').textContent = `Step ${st.step} of 4: ${st.label}`;
+          const log = dlg.$('#sa-log');
+          log.classList.toggle('hidden', !st.log);
+          log.textContent = st.log || '';
+          log.scrollTop = log.scrollHeight;
+          await new Promise((res) => { setTimeout(res, st.log ? 2000 : 300); });
+          st = await API.get(`${base}/build`);
+        }
+        if (!dlg.el.isConnected) return;
+        if (st.error) throw new Error(`Agent build failed: ${st.error}`);
+        await API.download(`${base}/download`, os.startsWith('windows-') ? 'cmddy-port-agent.exe' : 'cmddy-port-agent');
+        dlg.close();
+      } catch (err) {
+        Toast.show(err.message, 'error');
+        if (dlg.el.isConnected) { dlg.$('#sa-label').textContent = err.message; go.disabled = false; }
+      }
+    };
+  }
+
   async function tunnelAgentDelete(a) {
-    if (!await confirmAction('Delete this agent? Its stored build is deleted and it can no longer connect. Uninstall it on the remote host with --uninstall.', { target: a.name || a.host, danger: true, ok: 'Delete agent' })) return;
+    if (!await confirmAction(a.kind === 'shared' ? 'Delete this agent? This CMDdy can no longer use it. Remove the tunnel on the server with --remove; other CMDdy instances keep working.' : 'Delete this agent? Its stored build is deleted and it can no longer connect. Uninstall it on the remote host with --uninstall.', { target: a.name || a.host, danger: true, ok: 'Delete agent' })) return;
     try { await API.del(`/api/settings/tunnel/agents/${a.id}`); Toast.show('Agent deleted', 'success'); loadTunnelPane(); } catch (e) { Toast.show(e.message, 'error'); }
   }
 
@@ -8218,39 +8277,65 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // Add an agent, or edit one and see its status.
   function tunnelAgentDialog(a, wgd) {
     const st = (a && a.status) || {};
+    const shared = !!a && a.kind === 'shared';
+    const cmd = (c) => `<p class="mono small">${esc(c)} ${copyHtml(c, 'Copy command')}</p>`;
+    const refused = tunnelRefusedHosts(st);
     const fwdStatus = (st.forwards || []).map((x) => `<li>${x.ok ? '<span class="badge badge-accent">Open</span>' : '<span class="badge badge-danger">Failed</span>'} Port ${esc(x.id + 1)}${x.error ? `: <span class="form-error">${esc(x.error)}</span>` : ''}</li>`).join('');
     const dlg = openOverlay(a ? `Agent: ${esc(a.name || a.host)}` : 'Add Agent', `<form id="ag-form" novalidate>
       ${a ? `<table class="data-table compact"><tbody>
-        <tr><th>Platform</th><td class="mono">${esc(a.os_arch)}</td></tr>
+        <tr><th>${shared ? 'Agent Type' : 'Platform'}</th><td class="mono">${shared ? 'Shared' : esc(a.os_arch)}</td></tr>
         <tr><th>Tunnel IP</th><td class="mono">${esc(a.tunnel_ip)}</td></tr>
         <tr><th>Public Key</th><td class="mono">${esc(a.public_key)} ${copyHtml(a.public_key, 'Copy public key')}</td></tr>
-        <tr><th>Interface</th><td>${a.out_of_sync ? '<span class="badge badge-danger">Out of sync: rebuild and reinstall</span>' : (a.server_key ? '<span class="badge badge-accent">Matches</span>' : '<span class="badge badge-muted">Not built</span>')}</td></tr>
-        <tr><th>Built</th><td>${a.built_at && !String(a.built_at).startsWith('0001') ? timeHtml(a.built_at) : '–'}</td></tr>
+        <tr><th>Interface</th><td>${a.out_of_sync ? `<span class="badge badge-danger">Out of sync: ${shared ? 'download and import the config again' : 'rebuild and reinstall'}</span>` : (a.server_key ? '<span class="badge badge-accent">Matches</span>' : `<span class="badge badge-muted">${shared ? 'Config not downloaded' : 'Not built'}</span>`)}</td></tr>
+        <tr><th>${shared ? 'Config Downloaded' : 'Built'}</th><td>${a.built_at && !String(a.built_at).startsWith('0001') ? timeHtml(a.built_at) : '–'}</td></tr>
         <tr><th>Agent Version</th><td class="mono">${esc(st.version || a.agent_version || '–')}</td></tr>
         <tr><th>Status</th><td>${tunnelAgentBadge(a)}${st.error ? ` <span class="form-error small">${esc(st.error)}</span>` : ''}</td></tr>
       </tbody></table>
-      ${sectionHtml({ title: 'Forwarded Ports Status', body: fwdStatus ? `<ul class="plain-list">${fwdStatus}</ul>` : '<p class="muted small">No status yet: the agent reports it once it connects.</p>' })}` : `
-      <div class="form-group"><label>OS and Architecture</label><select id="ag-os" data-search required>${(wgd.os_arch || []).map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>`}
+      ${sectionHtml({ title: 'Forwarded Ports Status', body: fwdStatus ? `<ul class="plain-list">${fwdStatus}</ul>${refused.map((x) => `<p class="form-error small">${esc(x)}</p>`).join('')}` : '<p class="muted small">No status yet: the agent reports it once it connects.</p>' })}` : `
+      <div class="form-group"><label>Agent Type${infoHtml('Dedicated: a program built for this CMDdy with its keys inside. Shared: one program on the server that several separate CMDdy instances use on the same UDP port; each imports its own config, and web traffic goes to the instance that serves the hostname.')}</label><select id="ag-kind"><option value="dedicated">Dedicated (This CMDdy Only)</option><option value="shared">Shared (Several CMDdy Instances)</option></select></div>
+      <div class="form-group ag-dedicated"><label>OS and Architecture</label><select id="ag-os" data-search required>${(wgd.os_arch || []).map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>`}
       <div class="form-row">
         <div class="form-group"><label>Name</label><input type="text" id="ag-name" maxlength="64" value="${esc((a && a.name) || '')}" placeholder="VPS Frankfurt"></div>
         <div class="form-group"><label>Hostname or IP</label><input type="text" id="ag-host" class="mono" required data-v="isFQDN|isIP" data-v-opts='{"isFQDN":{"require_tld":false}}' data-v-msg="Enter one host name or IP address" value="${esc((a && a.host) || '')}"></div>
-        <div class="form-group"><label>UDP Port${infoHtml('WireGuard port of the agent. Built into the agent as its default; after a change rebuild it, or start it with --port.')}</label><input type="number" id="ag-port" min="1" max="65535" step="1" required value="${esc((a && a.udp_port) || wgd.default_udp_port || 51820)}"></div>
+        <div class="form-group"><label>UDP Port${infoHtml('WireGuard port of the agent. A dedicated agent has it built in: after a change rebuild it, or start it with --port. A shared agent uses one port for every CMDdy: enter the port in its config file.')}</label><input type="number" id="ag-port" min="1" max="65535" step="1" required value="${esc((a && a.udp_port) || wgd.default_udp_port || 51820)}"></div>
       </div>
-      ${a ? `<p class="muted small">Install: copy the download to the host, then run <span class="mono">sudo ./${a.os_arch.startsWith('windows-') ? 'cmddy-port-agent.exe' : 'cmddy-port-agent'} --install</span> (as Administrator on Windows). Remove it with <span class="mono">--uninstall</span>.</p>` : ''}
-      <div class="modal-footer">${a ? `<button type="button" class="btn btn-secondary" id="ag-toggle">${a.enabled ? 'Disable' : 'Enable'}</button><button type="button" class="btn btn-secondary" id="ag-dl" ${a.has_build ? '' : 'disabled'}>Download</button><button type="button" class="btn btn-secondary" id="ag-build">Rebuild</button><button type="button" class="btn btn-danger" id="ag-del">Delete</button>` : ''}
-        <button type="submit" class="btn btn-primary">${a ? 'Save Agent' : 'Add and Build'}</button></div>
+      <div class="form-group ag-shared ${shared ? '' : 'hidden'}"><label class="toggle-label"><input type="checkbox" id="ag-catchall" ${a && a.catch_all ? 'checked' : ''}> Receive Unmatched Traffic ${infoHtml('Also send this CMDdy web traffic for hostnames no instance on the agent serves, for example for a catch-all host. Only one instance can have it.')}</label></div>
+      ${shared ? sectionHtml({ title: 'Set Up on the Server', body: `<p class="muted small">Copy the agent and tunnel.json to the server. First CMDdy on it:</p>${cmd('sudo ./cmddy-port-agent --install --import tunnel.json')}
+        <p class="muted small">Agent already installed there:</p>${cmd('sudo cmddy-port-agent --import tunnel.json')}
+        <p class="muted small">Without a service, use your own file: <span class="mono">--config config.json --import tunnel.json</span>, then run it with <span class="mono">--config config.json</span>. On Windows run cmddy-port-agent.exe as Administrator.</p>` }) : ''}
+      ${a && !shared ? `<p class="muted small">Install: copy the download to the host, then run <span class="mono">sudo ./${a.os_arch.startsWith('windows-') ? 'cmddy-port-agent.exe' : 'cmddy-port-agent'} --install</span> (as Administrator on Windows). Remove it with <span class="mono">--uninstall</span>.</p>` : ''}
+      <div class="modal-footer">${a ? `<button type="button" class="btn btn-secondary" id="ag-toggle">${a.enabled ? 'Disable' : 'Enable'}</button>${shared ? '<button type="button" class="btn btn-secondary" id="ag-shared-dl">Download Agent</button><button type="button" class="btn btn-secondary" id="ag-config">Download Config</button>' : `<button type="button" class="btn btn-secondary" id="ag-dl" ${a.has_build ? '' : 'disabled'}>Download</button><button type="button" class="btn btn-secondary" id="ag-build">Rebuild</button>`}<button type="button" class="btn btn-danger" id="ag-del">Delete</button>` : ''}
+        <button type="submit" class="btn btn-primary" id="ag-save">${a ? 'Save Agent' : 'Add and Build'}</button></div>
     </form>`, { large: true });
+    const kind = dlg.$('#ag-kind');
+    if (kind) {
+      kind.onchange = () => {
+        const sh = kind.value === 'shared';
+        dlg.$('.ag-dedicated').classList.toggle('hidden', sh);
+        dlg.$('.ag-shared').classList.toggle('hidden', !sh);
+        dlg.$('#ag-os').required = !sh;
+        dlg.$('#ag-save').textContent = sh ? 'Add Agent' : 'Add and Build';
+      };
+    }
     dlg.$('#ag-form').onsubmit = async (e) => {
       e.preventDefault();
       if (!dlg.$('#ag-form').reportValidity()) return;
-      const body = { name: dlg.$('#ag-name').value.trim(), host: dlg.$('#ag-host').value.trim(), udp_port: Number(dlg.$('#ag-port').value) || 0 };
+      const body = { name: dlg.$('#ag-name').value.trim(), host: dlg.$('#ag-host').value.trim(), udp_port: Number(dlg.$('#ag-port').value) || 0, catch_all: dlg.$('#ag-catchall').checked };
       try {
         if (a) {
           await API.put(`/api/settings/tunnel/agents/${a.id}`, body);
           Toast.show('Agent saved', 'success');
         } else {
-          await API.post('/api/settings/tunnel/agents', { ...body, os_arch: dlg.$('#ag-os').value, enabled: true });
-          Toast.show('Agent added: building it now (see the Agents table)', 'success');
+          const sh = kind.value === 'shared';
+          const res = await API.post('/api/settings/tunnel/agents', { ...body, kind: kind.value, os_arch: sh ? '' : dlg.$('#ag-os').value, enabled: true });
+          Toast.show(sh ? 'Agent added: download its config next' : 'Agent added: building it now (see the Agents table)', 'success');
+          if (sh) {
+            dlg.close();
+            loadTunnelPane();
+            const added = (res.agents || []).reduce((m, x) => (!m || x.id > m.id ? x : m), null);
+            if (added) tunnelAgentDialog(added, res);
+            return;
+          }
         }
         dlg.close();
         loadTunnelPane();
@@ -8260,8 +8345,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     dlg.$('#ag-toggle').onclick = async () => {
       try { await API.put(`/api/settings/tunnel/agents/${a.id}`, { enabled: !a.enabled }); Toast.show(a.enabled ? 'Agent disabled: its ports and connections are closed' : 'Agent enabled', 'success'); dlg.close(); loadTunnelPane(); } catch (err) { Toast.show(err.message, 'error'); }
     };
-    dlg.$('#ag-dl').onclick = () => tunnelAgentDownload(a);
-    dlg.$('#ag-build').onclick = () => { dlg.close(); tunnelAgentBuild(a); };
+    if (shared) {
+      dlg.$('#ag-config').onclick = () => tunnelAgentConfig(a);
+      dlg.$('#ag-shared-dl').onclick = () => tunnelSharedAgentDialog(wgd);
+    } else {
+      dlg.$('#ag-dl').onclick = () => tunnelAgentDownload(a);
+      dlg.$('#ag-build').onclick = () => { dlg.close(); tunnelAgentBuild(a); };
+    }
     dlg.$('#ag-del').onclick = () => { dlg.close(); tunnelAgentDelete(a); };
   }
 

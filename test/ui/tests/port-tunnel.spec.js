@@ -99,3 +99,42 @@ test('Port Tunnel: regenerating the interface needs the word REGENERATE and warn
   await expect.poll(() => posted && posted.confirm).toBe('REGENERATE');
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('Port Tunnel: a shared agent offers its config and the generic program', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await mock(page, {});
+  const shared = { id: 8, name: 'Shared VPS', kind: 'shared', catch_all: true, host: 'vps.example.com', os_arch: '', udp_port: 51820, tunnel_ip: '172.27.232.3', enabled: true, public_key: 'k', server_key: '', has_build: false, out_of_sync: false };
+  let posted = null;
+  let built = null;
+  await page.route('**/api/settings/tunnel/agents', (r) => { posted = r.request().postDataJSON(); return r.fulfill({ json: { ...wg, agents: [...wg.agents, shared] } }); });
+  await page.route('**/api/settings/tunnel/agents/8/config', (r) => r.fulfill({ json: { version: 1 }, headers: { 'Content-Disposition': 'attachment; filename="tunnel.json"' } }));
+  await page.route('**/api/settings/tunnel/shared-agent/*/build', (r) => { built = r.request().url(); return r.fulfill({ json: { running: false, log: '', error: '', step: 1, label: '' } }); });
+  await page.route('**/api/settings/tunnel/shared-agent/*/download', (r) => r.fulfill({ body: 'agent', headers: { 'Content-Disposition': 'attachment; filename="cmddy-port-agent"' } }));
+  await page.goto('/#/settings/tunnel');
+  await page.locator('#tn-client').selectOption('wg_agent');
+  await page.click('#tn-agent-add');
+  const add = page.locator('.modal-card', { hasText: 'Add Agent' });
+  await expect(add.locator('.ag-shared')).toBeHidden();
+  await add.locator('#ag-kind').selectOption('shared');
+  await expect(add.locator('.ag-dedicated')).toBeHidden();
+  await add.locator('#ag-host').fill('vps.example.com');
+  await add.locator('#ag-port').fill('51820');
+  await add.locator('#ag-catchall').check();
+  await add.locator('#ag-save').click();
+  await expect.poll(() => posted && posted.kind).toBe('shared');
+  expect(posted).toMatchObject({ kind: 'shared', os_arch: '', host: 'vps.example.com', udp_port: 51820, catch_all: true });
+  // The new agent opens with its downloads and the commands to run.
+  const dlg = page.locator('.modal-card', { hasText: 'Agent: Shared VPS' });
+  await expect(dlg).toContainText('--install --import tunnel.json');
+  let dl = page.waitForEvent('download');
+  await dlg.locator('#ag-config').click();
+  expect((await dl).suggestedFilename()).toBe('tunnel.json');
+  await dlg.locator('#ag-shared-dl').click();
+  const prog = page.locator('.modal-card', { hasText: 'Download Shared Agent' });
+  dl = page.waitForEvent('download');
+  await prog.locator('#sa-go').click();
+  expect((await dl).suggestedFilename()).toBe('cmddy-port-agent');
+  expect(built).toContain('/shared-agent/linux-amd64/');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
