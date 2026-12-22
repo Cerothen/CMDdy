@@ -1165,8 +1165,11 @@
     if (live.retry) { window.clearTimeout(live.retry); live.retry = null; }
     if (live.ws) { const w = live.ws; live.ws = null; w.onclose = null; w.close(); }
   }
+  // Samples cost a read of Caddy's metrics each second: only while a live widget is on screen.
+  const liveWanted = () => !document.hidden && dashShown('live', 'live-rps', 'live-bw');
   function openLiveSocket() {
     closeLiveSocket();
+    if (!liveWanted()) return;
     live.samples = [];
     const status = (t) => { const el = document.getElementById('live-status'); if (el) el.textContent = t; };
     let w;
@@ -1190,7 +1193,7 @@
   }
   function renderLive() {
     const tiles = document.getElementById('live-tiles');
-    if (!tiles) { closeLiveSocket(); return; }
+    if (!tiles || !liveWanted()) { closeLiveSocket(); return; }
     const last = live.samples[live.samples.length - 1];
     const rate = (n) => (n >= 100 ? Math.round(n).toLocaleString() : (Math.round(n * 10) / 10).toLocaleString());
     const bps = (n) => `${fmtBytes(Math.round(n))}/s`;
@@ -3010,7 +3013,7 @@
       if (state.logStreaming) startLogStream(); else closeLogStream();
     };
     await loadInitialLogs();
-    if (state.logStreaming) startLogStream();
+    if (state.logStreaming && dashShown('logs')) startLogStream();
   }
 
   // Caddy stats dialog (Settings > Caddy): metrics, per-server telemetry, performance and the binary.
@@ -3321,6 +3324,8 @@
       grid.makeWidget(el, { w: x.w, sizeToContent: x.auto, autoPosition: true });
       fit.observe(el.querySelector('.dw-body'));
       apply(x);
+      if (x.id === 'logs' && state.logStreaming) startLogStream();
+      if (!live.ws) openLiveSocket();
       if (DASH_INT_WIDGETS.includes(x.id)) loadDashIntegrations();
       if (x.id === 'g-country-map') loadDashCountryMap(true);
     };
@@ -3330,6 +3335,7 @@
       grid.removeWidget(el, false);
       parked.appendChild(el);
       apply(x);
+      if (x.id === 'logs') closeLogStream();
     };
     document.getElementById('dash-add').onchange = (e) => {
       const x = item(e.target.value);
@@ -3337,7 +3343,8 @@
       layout = layout.filter((o) => o !== x).concat(x); // added widgets go to the end
       show(x);
       reflow(ordered().filter((el) => el !== elOf(x.id)).concat(elOf(x.id)));
-      if (x.id.startsWith('sys-')) loadDashSystem(); else renderGlanceWidgets();
+      renderGlanceWidgets();
+      updateDashboardData();
     };
     document.getElementById('dash-edit').onclick = () => {
       const on = !gridEl.classList.contains('dash-editing');
@@ -3361,6 +3368,7 @@
       });
       grid.batchUpdate(false);
       reflow(layout.filter((x) => !x.hidden).map((x) => elOf(x.id)));
+      updateDashboardData();
     };
     const bindItem = (el) => {
       const x = item(el.dataset.w);
@@ -3425,17 +3433,16 @@
         try { await API.post('/api/stats/sites/reset'); updateDashboardData(); } catch (e) { Toast.show(e.message, 'error'); }
       };
     }
-    bindRefreshSelector('dash-refresh', 'dashboard', updateDashboardData);
+    bindRefreshSelector('dash-refresh', 'dashboard', () => updateDashboardData(true));
 
-    const logsReady = bindLogsCard();
-    await updateDashboardData();
-    await logsReady;
+    updateDashboardData();
+    await bindLogsCard();
     if (state.currentRoute !== 'dashboard') return;
     loadMissingBanner();
     openLiveSocket();
     let missingAt = Date.now();
     startPageTimer('dashboard', () => {
-      updateDashboardData();
+      updateDashboardData(true);
       if (Date.now() - missingAt > 60000) { missingAt = Date.now(); loadMissingBanner(); }
     });
   }
@@ -3580,6 +3587,8 @@
   }
 
   // ---------- Glance widgets: host system stats and other compact views ----------
+  // Whether any of these widgets is on the dashboard (removed ones stay in the page, parked).
+  const dashShown = (...ids) => ids.some((id) => document.querySelector(`.dw[data-w="${id}"]:not(.dw-hidden)`));
   const glVisible = (id) => Boolean(document.querySelector(`.dw[data-w="${id}"]:not(.dw-hidden) [data-g="${id}"]`));
   const glLevel = (pct) => (pct >= 90 ? 'crit' : (pct >= 75 ? 'warn' : 'good'));
   const glColor = (pct) => CH[glLevel(pct)];
@@ -3750,13 +3759,33 @@
       : '<div class="gl-big gl-bad">Stopped</div><div class="muted small">Caddy is not running</div>'));
   }
 
-  async function updateDashboardData() {
+  // One refresh runs at a time: a timer tick is skipped while the last one is still loading,
+  // any other caller gets a new refresh right after it.
+  function updateDashboardData(tick) {
+    if (state.dashLoad) {
+      if (tick !== true) state.dashAgain = true;
+      return state.dashLoad;
+    }
+    state.dashLoad = (async () => {
+      try {
+        do {
+          state.dashAgain = false;
+          await loadDashData();
+        } while (state.dashAgain);
+      } finally { state.dashLoad = null; }
+    })();
+    return state.dashLoad;
+  }
+
+  // Reads only what the widgets on the dashboard show.
+  async function loadDashData() {
     if (state.currentRoute !== 'dashboard') return;
+    const perf = dashShown('perf', 'g-rps', 'g-latency');
     const [st, m, prof, stats] = await Promise.all([
       API.get('/api/status').catch(() => null),
-      API.get('/api/metrics').catch(() => null),
-      API.get('/api/profiling').catch(() => null),
-      API.get('/api/stats/sites').catch(() => []),
+      perf || dashShown('m-requests', 'm-conns', 'm-inflight', 'm-bandwidth', 'servers') ? API.get('/api/metrics').catch(() => null) : null,
+      perf ? API.get('/api/profiling').catch(() => null) : null,
+      dashShown('top-sites', 'g-top-bars') ? API.get('/api/stats/sites').catch(() => []) : [],
     ]);
     if (state.currentRoute !== 'dashboard') return;
 
@@ -3764,24 +3793,23 @@
 
     fillCaddyMetrics(m);
 
-    renderPerf(prof, m);
+    if (perf) renderPerf(prof, m);
     if (st && (st.pid !== state.binInfoPid || state.binInfoPending)) loadBinaryInfo(st.pid);
 
     const topEl = document.getElementById('dash-top-sites');
     if (topEl) topEl.morphHTML = topSitesHtml(stats || [], 5);
     state.dashStatus = st;
     state.dashSites = stats || [];
-    loadDashThreats();
-    loadDashHealth();
+    renderGlanceWidgets();
     loadDashIntegrations();
     loadDashCountryMap();
-    loadDashExtra();
-    loadDashSystem();
+    await Promise.allSettled([loadDashThreats(), loadDashHealth(), loadDashExtra(), loadDashSystem()]);
   }
 
   // Statistics that are not read live from Caddy: host counts, request history,
   // certificates and the SSH tunnel (the same numbers the statistics API serves).
   async function loadDashExtra() {
+    if (!dashShown('x-hosts', 'x-req', 'x-lat', 'x-cert', 'tunnel', 'tunnel-log', 'g-req-donut', 'g-certs')) return;
     let d;
     try { d = await API.get('/api/dashboard/stats'); } catch { return; }
     state.dashStats = d;
@@ -3895,6 +3923,7 @@
     if (!el) return;
     const gear = document.querySelector('#dash-health-card .dh-gear');
     if (gear && !gear.dhBound) { gear.dhBound = true; gear.onclick = openDashHealthSettings; }
+    if (!dashShown('health', 'g-health-donut')) return;
     let d;
     try { d = await API.get('/api/health/summary?hours=24'); } catch (e) { el.morphHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
     state.dashHealth = d;
@@ -11983,7 +12012,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   async function loadDashThreats() {
     const el = document.getElementById('dash-threats');
-    if (!el) return;
+    if (!el || !dashShown('threats')) return;
     const sum = await API.get('/api/threat/summary').catch(() => null);
     if (!sum || state.currentRoute !== 'dashboard') return;
     const f = sum.fail2ban || {};
@@ -14638,7 +14667,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       navigate(window.location.hash);
       state.lastHash = window.location.hash;
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && state.user) refreshTopbarStatus(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.user) refreshTopbarStatus();
+      if (document.hidden) closeLiveSocket();
+      else if (state.currentRoute === 'dashboard' && !live.ws) openLiveSocket();
+    });
 
     const pend = document.getElementById('topbar-pending');
     if (pend) pend.onclick = (e) => applyConfig(e.target);
