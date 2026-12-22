@@ -8163,7 +8163,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const lost = (st.forwards || []).flatMap(tunnelRefusedHosts);
       return `<span class="badge badge-accent">Connected</span>${lost.length ? ` <span class="badge badge-warning" title="${esc(lost.join('; '))}">Hostname conflict</span>` : ''}`;
     }
-    return '<span class="badge badge-muted">Waiting</span>';
+    return `<span class="badge badge-muted">${st.state === 'connecting' ? 'Connecting' : 'Waiting'}</span>`;
+  }
+
+  // Connect to one agent again now instead of at the next retry. The table then follows it.
+  async function tunnelAgentReconnect(a) {
+    try { await API.post(`/api/settings/tunnel/agents/${a.id}/reconnect`, {}); Toast.show('Reconnecting to the agent', 'success'); refreshTunnelAgents(); } catch (e) { Toast.show(e.message, 'error'); }
+  }
+
+  function tunnelAgentStatusHtml(a) {
+    const { error } = a.status || {};
+    return `${tunnelAgentBadge(a)}${error ? ` <span class="form-error small">${esc(error)}</span>` : ''}`;
   }
 
   // Hostnames of one port that a shared agent doesn't send to this CMDdy.
@@ -8208,7 +8218,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const html = agents.length ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>Agent</th><th>Platform</th><th>Connection</th><th>Tunnel IP</th><th>Status</th><th></th></tr></thead><tbody>
         ${agents.map((a) => `<tr data-id="${a.id}"><td>${esc(a.name || a.host)}<div class="muted small mono">${esc(a.host)}</div></td><td class="mono">${a.kind === 'shared' ? 'Shared' : esc(a.os_arch)}</td><td>${a.transport === 'websocket' ? 'WebSocket' : 'WireGuard'}<div class="muted small mono">${a.transport === 'websocket' ? 'TCP' : 'UDP'} ${esc(a.udp_port)}</div></td><td class="mono">${a.transport === 'websocket' ? '–' : esc(a.tunnel_ip)}</td>
           <td>${tunnelAgentBadge(a)}</td>
-          <td class="col-actions"><div class="btn-row"><button type="button" class="btn btn-secondary btn-sm tn-ag-edit">Manage</button>${menuHtml(`tn-ag-menu-${a.id}`, [
+          <td class="col-actions"><div class="btn-row"><button type="button" class="btn btn-secondary btn-sm tn-ag-edit">Manage</button><button type="button" class="btn btn-secondary btn-sm tn-ag-reconnect" ${a.enabled ? '' : 'disabled'}>Reconnect</button>${menuHtml(`tn-ag-menu-${a.id}`, [
             ...(a.kind === 'shared' ? [{ label: 'Download Config', cls: 'tn-ag-config' }, { label: 'Download Agent', cls: 'tn-ag-shared' }]
               : [{ label: 'Download', cls: 'tn-ag-dl', disabled: !a.has_build }, { label: 'Rebuild', cls: 'tn-ag-build' }]),
             { label: a.enabled ? 'Disable' : 'Enable', cls: 'tn-ag-toggle' },
@@ -8221,6 +8231,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       bindMenus(box);
       box.querySelectorAll('tr[data-id]').forEach((tr) => {
         const agent = () => agents.find((x) => String(x.id) === tr.dataset.id);
+        tr.querySelector('.tn-ag-reconnect').onclick = () => tunnelAgentReconnect(agent());
         tr.querySelector('.tn-ag-edit').onclick = () => tunnelAgentDialog(agent(), wgd);
         if (agent().kind === 'shared') {
           tr.querySelector('.tn-ag-config').onclick = () => tunnelAgentConfig(agent());
@@ -8236,9 +8247,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         tr.querySelector('.tn-ag-del').onclick = () => tunnelAgentDelete(agent());
       });
     }
-    // Keep a running build's badge fresh.
+    if (state.tunnelAgentLive) state.tunnelAgentLive(agents);
+    // Follow connections and builds while the table is on screen.
     clearTimeout(state.tunnelAgentTimer);
-    if (agents.some((a) => a.building)) state.tunnelAgentTimer = setTimeout(() => { if (box.isConnected) refreshTunnelAgents(); }, 5000);
+    const follow = () => {
+      if (!box.closest('.tab-pane.active')) return;
+      if (document.hidden || !box.offsetParent) state.tunnelAgentTimer = setTimeout(follow, 2000);
+      else refreshTunnelAgents();
+    };
+    if (agents.length) state.tunnelAgentTimer = setTimeout(follow, 2000);
   }
 
   function bindWireGuard(wrap, wgd) {
@@ -8372,9 +8389,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <tr><th>Interface</th><td>${a.out_of_sync ? `<span class="badge badge-danger">Out of sync: ${shared ? 'download and import the config again' : 'rebuild and reinstall'}</span>` : (a.server_key ? '<span class="badge badge-accent">Matches</span>' : `<span class="badge badge-muted">${shared ? 'Config not downloaded' : 'Not built'}</span>`)}</td></tr>`}
         <tr><th>${shared ? 'Config Downloaded' : 'Built'}</th><td>${tunnelAgentMade(a) ? timeHtml(a.built_at) : '–'}</td></tr>
         <tr><th>Agent Version</th><td class="mono">${esc(st.version || a.agent_version || '–')}</td></tr>
-        <tr><th>Status</th><td>${tunnelAgentBadge(a)}${st.error ? ` <span class="form-error small">${esc(st.error)}</span>` : ''}</td></tr>
+        <tr><th>Status</th><td id="ag-status">${tunnelAgentStatusHtml(a)}</td></tr>
       </tbody></table>
-      ${sectionHtml({ title: 'Forwarded Ports', body: tunnelAgentPorts(a, wgd.forwards || []) })}` : `
+      ${sectionHtml({ title: 'Forwarded Ports', body: `<div id="ag-ports">${tunnelAgentPorts(a, wgd.forwards || [])}</div>` })}` : `
       <div class="form-group"><label>Connection${infoHtml('CMDdy connects out to the agent with both, so nothing has to be opened at home. WebSocket looks like normal HTTPS: it gets through NAT, firewalls and proxies that block UDP, but carries TCP only, so no HTTP/3. WireGuard also carries UDP (HTTP/3, DNS, games) and copes better with a poor connection, but the network has to let UDP through.')}</label><select id="ag-transport"><option value="wireguard">WireGuard [TCP/UDP]</option><option value="websocket">WebSocket [TCP]</option></select></div>
       <div class="form-group"><label>Agent Type${infoHtml('Dedicated: a program built for this CMDdy with its keys inside. Shared: one program on the server that several separate CMDdy instances use on the same port; each imports its own config, and web traffic goes to the instance that serves the hostname.')}</label><select id="ag-kind"><option value="dedicated">Dedicated (This CMDdy Only)</option><option value="shared">Shared (Several CMDdy Instances)</option></select></div>
       <div class="form-group ag-dedicated"><label>OS and Architecture</label><select id="ag-os" data-search required>${(wgd.os_arch || []).map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>`}
@@ -8439,6 +8456,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       } catch (err) { Toast.show(err.message, 'error'); }
     };
     if (!a) return;
+    // The status and the ports follow the agent while the popup is open.
+    state.tunnelAgentLive = (agents) => {
+      const now = agents.find((x) => x.id === a.id);
+      if (!dlg.el.isConnected) state.tunnelAgentLive = null;
+      else if (now) {
+        dlg.$('#ag-status').morphHTML = tunnelAgentStatusHtml(now);
+        dlg.$('#ag-ports').morphHTML = tunnelAgentPorts(now, wgd.forwards || []);
+      }
+    };
     dlg.$('#ag-toggle').onclick = async () => {
       try { await API.put(`/api/settings/tunnel/agents/${a.id}`, { enabled: !a.enabled }); Toast.show(a.enabled ? 'Agent disabled: its ports and connections are closed' : 'Agent enabled', 'success'); dlg.close(); refreshTunnelAgents(); } catch (err) { Toast.show(err.message, 'error'); }
     };
@@ -8768,12 +8794,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         try { fresh = await API.get('/api/settings/tunnel/wg'); } catch { /* keep the last list */ }
         if (!headEl.isConnected) return;
         if (fresh) {
+          const used = (list) => JSON.stringify(list.map((a) => [a.id, a.name, a.host, a.transport]));
+          const changed = used(agents) !== used(fresh.agents || []);
           agents.splice(0, agents.length, ...(fresh.agents || []));
           Object.assign(wgd, fresh, { agents });
           wrap.querySelector('#tn-wg-iface').morphHTML = tunnelIfaceHtml(wgd.interface || {});
-          // A deleted agent leaves the ports that named it.
-          fwds.forEach((f) => { f.agents = (f.agents || []).filter((id) => agents.some((x) => x.id === id)); });
-          renderFwds();
+          if (changed) {
+            // A deleted agent leaves the ports that named it.
+            fwds.forEach((f) => { f.agents = (f.agents || []).filter((id) => agents.some((x) => x.id === id)); });
+            renderFwds();
+          }
         }
         renderTunnelAgents(wrap, wgd);
       };

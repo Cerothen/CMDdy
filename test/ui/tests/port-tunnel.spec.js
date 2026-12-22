@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { signIn, watchErrors } = require('./helpers');
 
-// Proxy Settings > Port Tunnel: tunnel types, the WireGuard interface, agents and the Ports to Forward table.
+// Proxy Settings > Tunnels: tunnel types, the WireGuard interface, agents and the Ports to Forward table.
 
 const settings = {
   enabled: false, host: 'vps.example.com', port: 22, user: 'tun', auth: 'key', key_file: '/data/tunnel/id_tunnel', client: 'builtin', wg_port: 51820,
@@ -24,13 +24,13 @@ async function mock(page, saved) {
   await page.route('**/api/settings/tunnel/wg', (r) => r.fulfill({ json: wg }));
 }
 
-test('Port Tunnel: tab name, tunnel types and the fields each type shows', async ({ page }) => {
+test('Tunnels: tab name, tunnel types and the fields each type shows', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await mock(page, {});
   await page.goto('/#/settings/tunnel');
-  await expect(page.locator('#cat-tabs .tab-btn[data-tab="tunnel"]')).toContainText('Port Tunnel');
-  await expect(page.locator('#tn-card h3')).toHaveText('Port Tunnel');
+  await expect(page.locator('#cat-tabs .tab-btn[data-tab="tunnel"]')).toContainText('Tunnels');
+  await expect(page.locator('#tn-card h3')).toHaveText('Tunnels');
   const type = page.locator('#tn-client');
   await expect(type.locator('option')).toHaveCount(5);
   await expect(type.locator('option[value="plink"]')).toBeDisabled();
@@ -56,7 +56,7 @@ test('Port Tunnel: tab name, tunnel types and the fields each type shows', async
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Port Tunnel: ports are added in a dialog and saved with the settings', async ({ page }) => {
+test('Tunnels: ports are added in a dialog and saved with the settings', async ({ page }) => {
   const errors = watchErrors(page);
   const saved = {};
   await signIn(page);
@@ -81,7 +81,7 @@ test('Port Tunnel: ports are added in a dialog and saved with the settings', asy
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Port Tunnel: regenerating the interface needs the word REGENERATE and warns about agents', async ({ page }) => {
+test('Tunnels: regenerating the interface needs the word REGENERATE and warns about agents', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await mock(page, {});
@@ -101,7 +101,7 @@ test('Port Tunnel: regenerating the interface needs the word REGENERATE and warn
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Port Tunnel: a shared agent offers its config and the generic program', async ({ page }) => {
+test('Tunnels: a shared agent offers its config and the generic program', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await mock(page, {});
@@ -140,7 +140,7 @@ test('Port Tunnel: a shared agent offers its config and the generic program', as
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Port Tunnel: agent refreshes keep unsaved tunnel settings', async ({ page }) => {
+test('Tunnels: agent refreshes keep unsaved tunnel settings', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await mock(page, {});
@@ -169,7 +169,7 @@ test('Port Tunnel: agent refreshes keep unsaved tunnel settings', async ({ page 
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Port Tunnel: an agent can be connected with a WebSocket', async ({ page }) => {
+test('Tunnels: an agent can be connected with a WebSocket', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await mock(page, {});
@@ -204,7 +204,7 @@ test('Port Tunnel: an agent can be connected with a WebSocket', async ({ page })
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
-test('Port Tunnel: Manage shows where each port leads and what is wrong with it', async ({ page }) => {
+test('Tunnels: Manage shows where each port leads and what is wrong with it', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await mock(page, {});
@@ -234,5 +234,41 @@ test('Port Tunnel: Manage shows where each port leads and what is wrong with it'
   await expect(dlg.locator('[data-fwd="0"]')).toContainText('Open');
   await expect(dlg.locator('[data-fwd="0"] .form-error')).toHaveText('Another CMDdy already serves a.test');
   await expect(dlg.locator('[data-fwd="1"]')).toHaveCount(0);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('Tunnels: Reconnect asks for one agent and its status updates by itself', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await mock(page, {});
+  const base = { ...wg.agents[0], out_of_sync: false };
+  const off = { ...base, id: 8, name: 'Off', enabled: false };
+  let status = { state: 'error', error: 'no answer through the tunnel', forwards: [] };
+  const list = () => ({ ...wg, agents: [{ ...base, status }, off] });
+  let asked = 0;
+  await page.route('**/api/settings/tunnel/wg', (r) => r.fulfill({ json: list() }));
+  await page.route('**/api/settings/tunnel/agents/7/reconnect', (r) => {
+    asked++;
+    status = { state: 'connecting', forwards: [] };
+    return r.fulfill({ json: list() });
+  });
+  await page.goto('/#/settings/tunnel');
+  await page.locator('#tn-client').selectOption('wg_agent');
+  const row = page.locator('#tn-agents tr[data-id="7"]');
+  await expect(row).toContainText('Error');
+  await expect(page.locator('#tn-agents tr[data-id="8"] .tn-ag-reconnect')).toBeDisabled();
+  await row.locator('.tn-ag-reconnect').click();
+  await expect(row).toContainText('Connecting');
+  expect(asked).toBe(1);
+  // The open popup and the table follow the agent without a reload.
+  await row.locator('.tn-ag-edit').click();
+  const dlg = page.locator('.modal-card', { hasText: 'Agent: VPS' });
+  await expect(dlg.locator('#ag-status')).toContainText('Connecting');
+  await dlg.locator('#ag-name').fill('Unsaved');
+  status = { state: 'connected', forwards: [{ id: 0, ok: true }] };
+  await expect(dlg.locator('#ag-status')).toContainText('Connected', { timeout: 4000 });
+  await expect(dlg.locator('[data-fwd="0"]')).toContainText('Open');
+  await expect(dlg.locator('#ag-name')).toHaveValue('Unsaved');
+  await expect(row).toContainText('Connected');
   expect(errors, errors.join('\n')).toEqual([]);
 });

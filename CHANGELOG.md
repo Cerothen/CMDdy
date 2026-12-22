@@ -9,10 +9,16 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Added
 
 - **CMDdy Agent over a WebSocket:** **+ Add Agent** has a **Connection** choice: WireGuard [TCP/UDP] or WebSocket [TCP]. A WebSocket agent works where UDP is blocked, can use port 443 together with your sites, and accepts any URL path, so it can sit behind a proxy (schema v26). Servers with a shared agent need the new agent before a WebSocket config can be imported.
+- **Reconnect** button for each agent in the Agents table: connects to that agent again at once and leaves the others connected.
 
 ### Changed
 
+- The **Port Tunnel** tab is now called **Tunnels**.
 - The **WireGuard Agent** tunnel type is now called **CMDdy Agent**, and **Edit** in the Agents table is **Manage**. The popup lists each forwarded port and where it leads, such as `REMOTE 0.0.0.0:80 > CADDY:http`, with its error if it can't be opened.
+
+### Fixed
+
+- The status of each agent in the Agents table and its **Manage** popup updates every 2 seconds. Before, it stayed as it was when the page was opened.
 
 ## [2026.12.22.0537] - 2026-12-22
 
