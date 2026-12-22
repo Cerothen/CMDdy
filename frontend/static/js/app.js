@@ -8217,7 +8217,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <p class="muted small">Needed once per server. The same program works for every CMDdy that uses it.</p>
       <div class="form-group"><label>OS and Architecture</label><select id="sa-os" data-search required>${(wgd.os_arch || []).map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>
       <p id="sa-label" class="muted"></p><pre class="log-viewer tn-build-log hidden" id="sa-log"></pre>
-      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="sa-close">Close</button><button type="submit" class="btn btn-primary" id="sa-go">Download</button></div></form>`);
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="sa-close">Close</button><button type="submit" class="btn btn-primary" id="sa-go">Download</button></div></form>`, { alwaysSave: true });
     dlg.$('#sa-close').onclick = dlg.close;
     dlg.$('#sa-form').onsubmit = async (e) => {
       e.preventDefault();
