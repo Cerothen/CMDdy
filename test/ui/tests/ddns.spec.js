@@ -28,6 +28,9 @@ test('dynamic DNS: seeded lookups, custom lookup and updater dialogs', async ({ 
   expect(upd.status).toBe(200);
   expect(upd.data.config.password).not.toBe('pw');
 
+  const wild = await api(page, 'POST', '/api/wildcards', { domain: 'wild.example.net', enabled: false });
+  expect(wild.status).toBe(201);
+
   await page.goto('/#/dns/ddns');
   const lrow = page.locator('.dd-lookups tbody tr', { hasText: 'Router WAN' });
   await expect(lrow).toBeVisible();
@@ -58,6 +61,8 @@ test('dynamic DNS: seeded lookups, custom lookup and updater dialogs', async ({ 
   // Records come from the hosts' hostnames, plus any typed host name.
   await dlg.locator('#ddu-a-picker .cp-toggle').click();
   const search = dlg.locator('#ddu-a-picker .cp-search');
+  // Names of wildcard certificates are offered too.
+  await expect(dlg.locator('#ddu-a-picker')).toContainText('*.wild.example.net');
   await search.fill('not a host');
   await expect(dlg.locator('#ddu-a-picker .cp-add')).toBeHidden();
   await search.fill('extra.example.net');
@@ -68,6 +73,7 @@ test('dynamic DNS: seeded lookups, custom lookup and updater dialogs', async ({ 
   expect(await properCaseProblems(dlg)).toEqual([]);
   await dlg.locator('.modal-x').click();
 
+  await api(page, 'DELETE', `/api/wildcards/${wild.data.id}`);
   await api(page, 'DELETE', `/api/ddns/updaters/${upd.data.id}`);
   await api(page, 'DELETE', `/api/ddns/lookups/${look.data.id}`);
   expect(errors, errors.join('\n')).toEqual([]);

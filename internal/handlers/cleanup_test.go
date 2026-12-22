@@ -107,6 +107,10 @@ func TestDeleteCertificates(t *testing.T) {
 		ID int64 `json:"id"`
 	}
 	_ = json.Unmarshal(b, &wc)
+	// Its name can be picked for a dynamic DNS updater.
+	if code, b := call20(t, mux, c, "GET", "/api/ddns", ""); code != http.StatusOK || !strings.Contains(string(b), `{"host":"Wildcard certificate","name":"*.example.org"}`) {
+		t.Fatalf("dynamic DNS hostnames: %d %s", code, b)
+	}
 	if code, b := call20(t, mux, c, "DELETE", "/api/wildcards/"+itoa(wc.ID)+"?certificate=1", ""); code != http.StatusOK {
 		t.Fatalf("delete wildcard: %d %s", code, b)
 	}
