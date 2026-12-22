@@ -8,6 +8,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Fixed
 
+- Docker image: it builds again. v2026.12.21.1400 and v2026.12.22.0438 were released without one because the port agent's source was missing from the build.
 - Dashboard: much lower CPU use while it is open. Only the data of the widgets you have added is read, live traffic is sampled only while a live widget is on screen in a visible tab, and a slow refresh no longer overlaps the next one.
 - 24-hour request totals (dashboard and statistics API) are counted in two queries instead of twelve and reused for up to 30 seconds.
 - Caddy's metrics are read uncompressed over a reused connection, without the unused histogram buckets and profile summaries (`goroutine_profile` and `heap_profile` are gone from `GET /api/profiling`; the profile downloads stay).

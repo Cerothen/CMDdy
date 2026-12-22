@@ -361,6 +361,16 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: go build -trimpath -ldflags "-s -w" -o /dev/null .
 
+  docker:
+    name: Docker image
+    # The image copies only the folders it needs, so a new one can break it while every
+    # other build passes. Builds it for amd64 and starts it; release.yml publishes it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t cmddy-ci .
+      - run: docker run --rm --entrypoint cmddy cmddy-ci --version
+
   openwrt:
     name: OpenWrt packages
     # Builds the .ipk and .apk for every CPU family, then installs the x86_64 ones in real
