@@ -2,7 +2,9 @@ package tunnel
 
 import (
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/portagent"
@@ -94,5 +96,20 @@ func TestRefusedHosts(t *testing.T) {
 	got := refusedHosts([]portagent.ForwardStatus{{ID: 0, OK: true}, {ID: 1, OK: true, Conflicts: []string{"a.test", "*"}, Denied: []string{"b.test"}}})
 	if len(got) != 2 || got[0] != "forward 2: another CMDdy on this agent already serves a.test, unmatched traffic" {
 		t.Errorf("refusedHosts = %q", got)
+	}
+}
+
+func TestAgentRetryWait(t *testing.T) {
+	var got []time.Duration
+	wait := time.Duration(0)
+	for range 6 {
+		wait = agentRetryWait(wait, false)
+		got = append(got, wait/time.Second)
+	}
+	if want := []time.Duration{1, 2, 4, 8, 10, 10}; !slices.Equal(got, want) {
+		t.Errorf("waits = %v s, want %v", got, want)
+	}
+	if w := agentRetryWait(agentRetryMax, true); w != time.Second {
+		t.Errorf("after a connection: %v, want 1s", w)
 	}
 }

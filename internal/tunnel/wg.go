@@ -785,6 +785,19 @@ func agentName(a models.WGAgent) string {
 	return a.Host
 }
 
+// agentRetryMax caps the wait between tries to reach an agent. It is short because a try
+// is cheap and an agent is often started after CMDdy began looking for it.
+const agentRetryMax = 10 * time.Second
+
+// agentRetryWait is the wait before the next try: it starts at a second, doubles after
+// each failure and starts over once the agent was connected.
+func agentRetryWait(prev time.Duration, connected bool) time.Duration {
+	if connected || prev <= 0 {
+		return time.Second
+	}
+	return min(prev*2, agentRetryMax)
+}
+
 // controlAgent keeps one installed agent's forwards open over SSH inside the tunnel,
 // checks its health and reconnects (resolving its host name again) when it fails.
 func (m *Manager) controlAgent(ctx context.Context, tun *portagent.Tunnel, a models.WGAgent, ip netip.Addr, fwds []portagent.Forward, s models.TunnelSettings, markUp func()) {
@@ -799,9 +812,11 @@ func (m *Manager) controlAgent(ctx context.Context, tun *portagent.Tunnel, a mod
 	}
 	cfg := &ssh.ClientConfig{User: "cmddy", Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: ssh.FixedHostKey(host.PublicKey()),
 		Timeout: 15 * time.Second, ClientVersion: "SSH-2.0-cmddy"}
-	backoff := time.Second
+	var wait time.Duration
+	last := ""
 	for ctx.Err() == nil {
-		err := m.agentSession(ctx, tun, a, ip, fwds, s, cfg, markUp)
+		connected := false
+		err := m.agentSession(ctx, tun, a, ip, fwds, s, cfg, func() { connected = true; markUp() })
 		if ctx.Err() != nil {
 			return
 		}
@@ -809,17 +824,21 @@ func (m *Manager) controlAgent(ctx context.Context, tun *portagent.Tunnel, a mod
 			x.State, x.Error = StateError, err.Error()
 			x.Handshake = tun.LastHandshake(a.PublicKey)
 		})
-		m.logf("[tunnel] agent %s: %v", agentName(a), err)
+		// An agent that stays away is logged once, not on every try.
+		if msg := err.Error(); connected || msg != last {
+			last = msg
+			m.logf("[tunnel] agent %s: %s; retrying until it answers", agentName(a), msg)
+		}
 		if ep, rerr := portagent.ResolveEndpoint(a.Host, a.UDPPort); rerr == nil {
 			_ = tun.SetEndpoint(a.PublicKey, ep)
 			m.updateAgent(a.ID, func(x *AgentStatus) { x.Endpoint = ep })
 		}
+		wait = agentRetryWait(wait, connected)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(backoff):
+		case <-time.After(wait):
 		}
-		backoff = min(backoff*2, 2*time.Minute)
 	}
 }
 
