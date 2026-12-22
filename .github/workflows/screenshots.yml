@@ -32,7 +32,7 @@ jobs:
         run: go build -o "$RUNNER_TEMP/cmddy" .
       - name: Start demo backend and CMDdy
         run: |
-          mkdir -p "$RUNNER_TEMP/www" && echo ok > "$RUNNER_TEMP/www/index.html"
+          mkdir -p "$RUNNER_TEMP/www/api" && echo ok | tee "$RUNNER_TEMP/www/index.html" > "$RUNNER_TEMP/www/api/status"
           nohup python3 -m http.server 19001 --bind 127.0.0.1 --directory "$RUNNER_TEMP/www" > /dev/null 2>&1 &
           hash="$("$RUNNER_TEMP/cmddy" --hash-password demo-pw | tail -n 1)"
           cat > "$RUNNER_TEMP/config.yaml" <<CFG

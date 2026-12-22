@@ -27,7 +27,7 @@ const SHOTS = [
   { file: 'certificates-tls', route: 'certs', theme: 'frost' },
   { file: 'monitoring', route: 'monitoring', theme: 'canopy', wait: 2000 },
   { file: 'request-history', route: 'requests', theme: 'obsidian', wait: 1500 },
-  { file: 'build-center', route: 'build', theme: 'mocha' },
+  { file: 'build-center', route: 'build', theme: 'mocha', wait: 4000 },
   { file: 'api-tokens', route: 'account/tokens', theme: 'dusk' },
   { file: 'help', route: 'help', theme: 'glacier' },
   { file: 'local-dns', route: 'dns/localdns', theme: 'amoled' },
@@ -86,6 +86,11 @@ test('seed demo data', async ({ page }) => {
   // CMDdy starts Caddy itself; reload so it serves the demo hosts.
   let res = await api(page, 'POST', '/api/caddy/reload', { allow_missing: true });
   expect(res.status, JSON.stringify(res.data)).toBeLessThan(300);
+  // The dashboard lists backends once each has had its first health check.
+  await expect.poll(async () => {
+    const h = await api(page, 'GET', '/api/health/summary?hours=24');
+    return ((h.data || {}).rows || []).filter((r) => r.status && r.status.last_check).length;
+  }, { timeout: 90000 }).toBeGreaterThanOrEqual(DEMO_HOSTS.length);
 });
 
 test('login page', async ({ page }) => {
@@ -101,6 +106,17 @@ test('app pages', async ({ page }) => {
   const themes = [LOGIN_THEME, EDITOR_THEME, ...SHOTS.map((s) => s.theme)];
   expect(new Set(themes).size, 'each screenshot uses its own theme').toBe(themes.length);
   await signIn(page);
+  // A documentation address in place of this machine's public IP (or a failed lookup).
+  await page.route('**/api/ddns', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch();
+    const d = await res.json();
+    const at = new Date().toISOString();
+    d.ipv4 = '203.0.113.42';
+    d.lookup_results = Object.fromEntries((d.lookups || []).filter((l) => l.enabled && l.kind === 'http' && l.family === 4)
+      .map((l) => [l.id, { ip: '203.0.113.42', source: l.name, at, error: '' }]));
+    return route.fulfill({ response: res, json: d });
+  });
   for (const s of SHOTS) {
     await page.evaluate((t) => window.CMDdyTheme.set(t), s.theme);
     await page.goto(`/#/${s.route}`);
