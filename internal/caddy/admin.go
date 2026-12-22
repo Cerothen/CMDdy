@@ -32,20 +32,29 @@ func AdminBase(api string) string {
 	return strings.TrimRight(api, "/")
 }
 
+// adminHTTP is shared by every client of an HTTP admin API. Caddy's /metrics compresses its
+// answer when asked to, which only costs CPU on a local connection.
+var adminHTTP = func() *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DisableCompression = true
+	return tr
+}()
+
 // AdminClient returns an HTTP client for the admin API (it dials the Unix socket when
 // the API is one, so only processes that can open the socket reach Caddy's admin API).
 func AdminClient(api string, timeout time.Duration) *http.Client {
 	sock := AdminSocket(api)
 	if sock == "" {
-		return &http.Client{Timeout: timeout}
+		return &http.Client{Timeout: timeout, Transport: adminHTTP}
 	}
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", sock)
 		},
-		MaxIdleConns:    4,
-		IdleConnTimeout: 30 * time.Second,
+		MaxIdleConns:       4,
+		IdleConnTimeout:    30 * time.Second,
+		DisableCompression: true,
 	}
 	return &http.Client{Timeout: timeout, Transport: tr}
 }
