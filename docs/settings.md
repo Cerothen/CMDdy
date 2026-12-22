@@ -175,7 +175,8 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
   port your hosts use, or a custom IP and port) and, for CMDdy Agent, the agents that open it (none = all).
   **Manage** in the Agents table shows each of an agent's ports as `REMOTE 0.0.0.0:80 > CADDY:http`, whether it is
   open, and the error if it is not. **Reconnect** drops one agent's connection and connects again at once, instead of
-  at the next retry (at most 10 seconds later); other agents stay connected.
+  at the next retry (at most 10 seconds later); other agents stay connected. An agent that is connected but could not open all of its
+  ports shows **Partial**.
 - **Compress Agents with UPX** shrinks agent builds when `upx` is installed on the CMDdy machine.
 
 #### Agent connections

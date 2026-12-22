@@ -8158,6 +8158,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!shared && !a.has_build) return '<span class="badge badge-warning">Not built</span>';
     if (a.out_of_sync) return `<span class="badge badge-danger" title="${esc(shared ? 'Exported for an older WireGuard interface: download the config again and import it.' : 'Built for an older WireGuard interface: rebuild and reinstall it.')}">Out of sync</span>`;
     if (!a.enabled) return '<span class="badge badge-muted">Disabled</span>';
+    if (st.state === 'partial') return `<span class="badge badge-warning" title="${esc(st.error)}">Partial</span>`;
     if (st.error) return `<span class="badge badge-danger" title="${esc(st.error)}">Error</span>`;
     if (st.state === 'connected') {
       const lost = (st.forwards || []).flatMap(tunnelRefusedHosts);

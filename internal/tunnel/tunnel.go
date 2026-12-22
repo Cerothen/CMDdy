@@ -33,6 +33,7 @@ const (
 	StateConnecting = "connecting"
 	StateConnected  = "connected"
 	StateRetrying   = "retrying"
+	StatePartial    = "partial" // an agent that is connected but could not open every port
 	StateRefused    = "forwarding_refused"
 	StateError      = "error"
 	StateWaiting    = "waiting_for_caddy"

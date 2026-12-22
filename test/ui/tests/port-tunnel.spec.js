@@ -270,5 +270,10 @@ test('Tunnels: Reconnect asks for one agent and its status updates by itself', a
   await expect(dlg.locator('[data-fwd="0"]')).toContainText('Open');
   await expect(dlg.locator('#ag-name')).toHaveValue('Unsaved');
   await expect(row).toContainText('Connected');
+  // Some ports failed: yellow, with the reason.
+  status = { state: 'partial', error: 'port forward failed: tcp 0.0.0.0:443: in use', forwards: [{ id: 0, ok: false, error: 'in use' }, { id: 1, ok: true }] };
+  await expect(row.locator('.badge-warning')).toHaveText('Partial', { timeout: 4000 });
+  await expect(dlg.locator('#ag-status .badge-warning')).toHaveText('Partial');
+  await expect(dlg.locator('#ag-status')).toContainText('in use');
   expect(errors, errors.join('\n')).toEqual([]);
 });

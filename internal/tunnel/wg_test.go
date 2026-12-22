@@ -130,6 +130,17 @@ func TestRefusedHosts(t *testing.T) {
 	}
 }
 
+func TestPortsState(t *testing.T) {
+	for _, c := range []struct {
+		bad, ports int
+		want       string
+	}{{0, 0, StateConnected}, {0, 2, StateConnected}, {1, 2, StatePartial}, {2, 2, StateError}} {
+		if got := portsState(c.bad, c.ports); got != c.want {
+			t.Errorf("portsState(%d, %d) = %s, want %s", c.bad, c.ports, got, c.want)
+		}
+	}
+}
+
 func TestAgentRetryWait(t *testing.T) {
 	var got []time.Duration
 	wait := time.Duration(0)

@@ -479,6 +479,17 @@ func failedForwards(st []portagent.ForwardStatus, fs []models.TunnelForward) []s
 	return bad
 }
 
+// portsState is the state of a connected agent that could not open bad of its ports.
+func portsState(bad, ports int) string {
+	switch bad {
+	case 0:
+		return StateConnected
+	case ports:
+		return StateError
+	}
+	return StatePartial
+}
+
 // refusedHosts describes the hostnames a shared agent sends elsewhere.
 func refusedHosts(st []portagent.ForwardStatus) []string {
 	name := func(hs []string) string {
@@ -974,7 +985,7 @@ func (m *Manager) controlAgent(ctx context.Context, a models.WGAgent, fwds []por
 			return false
 		}
 		m.updateAgent(a.ID, func(x *AgentStatus) {
-			x.State, x.Error = StateError, err.Error()
+			x.State, x.Error, x.Forwards = StateError, err.Error(), []portagent.ForwardStatus{}
 			x.Handshake = link.handshake()
 		})
 		// An agent that stays away is logged once, not on every try.
@@ -1069,7 +1080,7 @@ func (m *Manager) agentSession(ctx context.Context, a models.WGAgent, fwds []por
 			x.State, x.Error, x.Forwards = StateConnected, "", slices.Concat(st, skipped)
 			x.Handshake = link.handshake()
 			if len(bad) > 0 {
-				x.State, x.Error = StateError, "port forward failed: "+strings.Join(bad, "; ")
+				x.State, x.Error = portsState(len(bad), len(st)), "port forward failed: "+strings.Join(bad, "; ")
 			}
 		})
 		lines := slices.Concat(bad, refusedHosts(st))
