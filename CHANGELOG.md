@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.22.0537] - 2026-12-22
+
 ### Fixed
 
 - Shared port agents: `--config tunnel.json` runs with the exported tunnel. Before, the agent started without any tunnel and never answered. It also warns when its config has no tunnels, and refuses a file name given without an option (such as `--install tunnel.json`) instead of ignoring it.
