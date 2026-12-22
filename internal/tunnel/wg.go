@@ -35,13 +35,14 @@ import (
 //   - SSH controlled: each connection logs in over SSH, uploads the cached agent build
 //     for the remote OS/arch, starts it with the settings on standard input and stops it
 //     when the SSH session ends.
-//   - WireGuard Agent: installed cmddy-port-agent services; CMDdy sets their forwards over
-//     SSH inside the tunnel and checks their health there. A dedicated agent has its keys
+//   - CMDdy Agent: installed cmddy-port-agent services, each reached over WireGuard or over
+//     a WebSocket (TCP forwards only); CMDdy sets their forwards over SSH inside the
+//     connection and checks their health there. A dedicated agent has its keys
 //     compiled in; a shared one serves several CMDdy instances from its config file and
 //     picks the instance for web traffic by hostname, so CMDdy also sends it the hostnames
 //     it serves.
 
-// AgentStatus is the state of one WireGuard agent.
+// AgentStatus is the state of one agent.
 type AgentStatus struct {
 	ID        int64                     `json:"id"`
 	Name      string                    `json:"name"`
@@ -239,17 +240,41 @@ func (l proxyListener) Accept() (net.Conn, error) {
 	}
 }
 
-// serveWG listens on CMDdy's tunnel address for every forward and returns the forwards
-// to send to the agents (ID = index into s.Forwards).
-func (m *Manager) serveWG(ctx context.Context, gen int, tun *portagent.Tunnel, addr netip.Addr, s models.TunnelSettings) ([]portagent.Forward, error) {
+// portForwards returns the forwards to send to the agents (ID = index into s.Forwards).
+func portForwards(s models.TunnelSettings) []portagent.Forward {
+	out := []portagent.Forward{}
+	for i, f := range s.Forwards {
+		out = append(out, portagent.Forward{ID: i, Proto: f.Protocol, Bind: f.RemoteBind, Port: f.RemotePort, VPort: wgVPortBase + i})
+	}
+	return out
+}
+
+// serveWS passes on the TCP connections that WebSocket agents push to the listeners it
+// returns (by VPort).
+func (m *Manager) serveWS(ctx context.Context, gen int, s models.TunnelSettings) map[int]*portagent.ConnListener {
 	cs := newCloseSet(ctx)
-	var out []portagent.Forward
+	out := map[int]*portagent.ConnListener{}
+	for i, f := range s.Forwards {
+		if f.Protocol == "udp" {
+			continue
+		}
+		ln := portagent.NewConnListener()
+		cs.add(ln)
+		out[wgVPortBase+i] = ln
+		go m.serveForward(ctx, gen, proxyListener{ln}, f, s.PassClientIP)
+	}
+	return out
+}
+
+// serveWG listens on CMDdy's tunnel address for every forward.
+func (m *Manager) serveWG(ctx context.Context, gen int, tun *portagent.Tunnel, addr netip.Addr, s models.TunnelSettings) error {
+	cs := newCloseSet(ctx)
 	for i, f := range s.Forwards {
 		vp := netip.AddrPortFrom(addr, uint16(wgVPortBase+i))
 		if f.Protocol == "udp" {
 			pc, err := tun.Net.ListenUDPAddrPort(vp)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			cs.add(pc)
 			dest := net.JoinHostPort(destHost(f), strconv.Itoa(f.LocalPort))
@@ -266,14 +291,13 @@ func (m *Manager) serveWG(ctx context.Context, gen int, tun *portagent.Tunnel, a
 		} else {
 			ln, err := tun.Net.ListenTCPAddrPort(vp)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			cs.add(ln)
 			go m.serveForward(ctx, gen, proxyListener{ln}, f, s.PassClientIP)
 		}
-		out = append(out, portagent.Forward{ID: i, Proto: f.Protocol, Bind: f.RemoteBind, Port: f.RemotePort, VPort: wgVPortBase + i})
 	}
-	return out, nil
+	return nil
 }
 
 // dialSSH logs in to the SSH server of the settings with the built-in client.
@@ -337,7 +361,7 @@ func RemoteOSArch(uname, elfOrder string) (string, error) {
 	}
 	osName := map[string]string{"linux": "linux", "freebsd": "freebsd", "darwin": "darwin"}[f[0]]
 	if osName == "" {
-		return "", fmt.Errorf("the SSH-controlled agent needs Linux, FreeBSD or macOS on the remote host (found %s); use WireGuard Agent mode instead", f[0])
+		return "", fmt.Errorf("the SSH-controlled agent needs Linux, FreeBSD or macOS on the remote host (found %s); use CMDdy Agent mode instead", f[0])
 	}
 	m := f[len(f)-1]
 	arch := ""
@@ -527,8 +551,7 @@ func (m *Manager) runWGSSH(s models.TunnelSettings, stop <-chan struct{}) (time.
 		return fail("WireGuard failed", err.Error(), "")
 	}
 	defer tun.Close()
-	fwds, err := m.serveWG(ctx, gen, tun, addr, s)
-	if err != nil {
+	if err := m.serveWG(ctx, gen, tun, addr, s); err != nil {
 		return fail("WireGuard failed", err.Error(), "")
 	}
 
@@ -545,7 +568,7 @@ func (m *Manager) runWGSSH(s models.TunnelSettings, stop <-chan struct{}) (time.
 		return fail("agent start failed", err.Error(), "")
 	}
 	spec := portagent.Spec{PrivateKey: agentPriv, Address: agentIP.String(), PeerKey: iface.PublicKey, PeerIP: addr.String(),
-		Ports: uniquePorts(s.Port, s.WGPort), Forwards: fwds}
+		Ports: uniquePorts(s.Port, s.WGPort), Forwards: portForwards(s)}
 	if err := json.NewEncoder(stdin).Encode(spec); err != nil {
 		return fail("agent start failed", err.Error(), "")
 	}
@@ -665,7 +688,7 @@ func (m *Manager) runWGAgents(s models.TunnelSettings, stop <-chan struct{}) (ti
 	defer cancel()
 	start := time.Now()
 	fwd := wgForwardDescs(s.Forwards)
-	gen := m.beginRun(cancel, start, "WireGuard Agent", fwd, s.PassClientIP)
+	gen := m.beginRun(cancel, start, "CMDdy Agent", fwd, s.PassClientIP)
 	fail := func(r, errText, hint string) (time.Duration, string, bool) {
 		m.setState(StateError, errText, hint)
 		m.logf("[tunnel] %s", errText)
@@ -688,23 +711,29 @@ func (m *Manager) runWGAgents(s models.TunnelSettings, stop <-chan struct{}) (ti
 	if len(agents) == 0 {
 		return fail("no agents", "no agent is enabled", "Add an agent under Agents, install it on the remote host and enable it.")
 	}
-	tun, err := portagent.Open(iface.PrivateKey, addr, 0, nil, m.logf)
-	if err != nil {
-		return fail("WireGuard failed", err.Error(), "")
+	var tun *portagent.Tunnel // stays nil when every agent uses a WebSocket
+	if slices.ContainsFunc(agents, func(a models.WGAgent) bool { return !a.WebSocket() }) {
+		if tun, err = portagent.Open(iface.PrivateKey, addr, 0, nil, m.logf); err != nil {
+			return fail("WireGuard failed", err.Error(), "")
+		}
+		defer tun.Close()
+		if err := m.serveWG(ctx, gen, tun, addr, s); err != nil {
+			return fail("WireGuard failed", err.Error(), "")
+		}
 	}
-	defer tun.Close()
-	fwds, err := m.serveWG(ctx, gen, tun, addr, s)
-	if err != nil {
-		return fail("WireGuard failed", err.Error(), "")
+	var wsPorts map[int]*portagent.ConnListener
+	if slices.ContainsFunc(agents, models.WGAgent.WebSocket) {
+		wsPorts = m.serveWS(ctx, gen, s)
 	}
-	// Dedupe: two agents on one ip:port can't both be reached; the later one is skipped.
+	fwds := portForwards(s)
+	// Dedupe: two agents on one address can't both be reached; the later one is skipped.
 	sts := make([]AgentStatus, 0, len(agents))
 	seen := map[string]string{}
 	var run []models.WGAgent
 	var eps []string
 	for _, a := range agents {
 		st := AgentStatus{ID: a.ID, Name: agentName(a), State: StateConnecting, Forwards: []portagent.ForwardStatus{}}
-		ep, err := portagent.ResolveEndpoint(a.Host, a.UDPPort)
+		ep, err := agentEndpoint(a)
 		switch {
 		case err != nil:
 			st.State, st.Error = StateError, "cannot resolve "+a.Host+": "+err.Error()
@@ -733,7 +762,7 @@ func (m *Manager) runWGAgents(s models.TunnelSettings, stop <-chan struct{}) (ti
 	if len(run) == 0 {
 		return fail("no reachable agents", "no agent can be reached", "Check the agents' host names and ports.")
 	}
-	m.logf("[tunnel] WireGuard Agent mode: %d agent(s), forwarding %s", len(run), strings.Join(fwd, ", "))
+	m.logf("[tunnel] CMDdy Agent mode: %d agent(s), forwarding %s", len(run), strings.Join(fwd, ", "))
 	var up sync.Once
 	markUp := func() {
 		up.Do(func() {
@@ -748,6 +777,16 @@ func (m *Manager) runWGAgents(s models.TunnelSettings, stop <-chan struct{}) (ti
 		})
 	}
 	for i, a := range run {
+		var mine []portagent.Forward
+		for _, f := range fwds {
+			if s.Forwards[f.ID].ForAgent(a.ID) {
+				mine = append(mine, f)
+			}
+		}
+		if a.WebSocket() {
+			go m.controlAgent(ctx, a, mine, s, m.webSocketLink(a, mine, wsPorts), markUp)
+			continue
+		}
 		ip, err := netip.ParseAddr(a.TunnelIP)
 		if err != nil {
 			m.updateAgent(a.ID, func(x *AgentStatus) { x.State, x.Error = StateError, "invalid tunnel address" })
@@ -757,13 +796,7 @@ func (m *Manager) runWGAgents(s models.TunnelSettings, stop <-chan struct{}) (ti
 			m.updateAgent(a.ID, func(x *AgentStatus) { x.State, x.Error = StateError, err.Error() })
 			continue
 		}
-		var mine []portagent.Forward
-		for _, f := range fwds {
-			if s.Forwards[f.ID].ForAgent(a.ID) {
-				mine = append(mine, f)
-			}
-		}
-		go m.controlAgent(ctx, tun, a, ip, mine, s, markUp)
+		go m.controlAgent(ctx, a, mine, s, m.wireGuardLink(tun, a, ip), markUp)
 	}
 	reason := ""
 	select {
@@ -798,41 +831,111 @@ func agentRetryWait(prev time.Duration, connected bool) time.Duration {
 	return min(prev*2, agentRetryMax)
 }
 
-// controlAgent keeps one installed agent's forwards open over SSH inside the tunnel,
-// checks its health and reconnects (resolving its host name again) when it fails.
-func (m *Manager) controlAgent(ctx context.Context, tun *portagent.Tunnel, a models.WGAgent, ip netip.Addr, fwds []portagent.Forward, s models.TunnelSettings, markUp func()) {
+// agentEndpoint is the address CMDdy connects to: ip:port, or the URL of a WebSocket.
+func agentEndpoint(a models.WGAgent) (string, error) {
+	if a.WebSocket() {
+		return portagent.WebSocketURL(a.Host, a.UDPPort, a.WSPath), nil
+	}
+	return portagent.ResolveEndpoint(a.Host, a.UDPPort)
+}
+
+// agentLink is how controlAgent reaches an agent's control SSH server.
+type agentLink struct {
+	dial      func(ctx context.Context) (net.Conn, error)
+	failed    func(connected bool) // called before the next try; connected = the last one worked
+	handshake func() time.Time     // last WireGuard handshake
+	ports     map[int]*portagent.ConnListener
+}
+
+// wireGuardLink dials the agent's tunnel address and looks its host name up again after a
+// failure.
+func (m *Manager) wireGuardLink(tun *portagent.Tunnel, a models.WGAgent, ip netip.Addr) agentLink {
+	return agentLink{
+		dial: func(ctx context.Context) (net.Conn, error) {
+			c, err := tun.Net.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(ip, portagent.SSHPort))
+			if err != nil {
+				return nil, fmt.Errorf("no answer through the tunnel (is the agent running and its UDP port %d open?): %v", a.UDPPort, err)
+			}
+			return c, nil
+		},
+		failed: func(bool) {
+			if ep, err := agentEndpoint(a); err == nil {
+				_ = tun.SetEndpoint(a.PublicKey, ep)
+				m.updateAgent(a.ID, func(x *AgentStatus) { x.Endpoint = ep })
+			}
+		},
+		handshake: func() time.Time { return tun.LastHandshake(a.PublicKey) },
+	}
+}
+
+// webSocketLink opens a WebSocket to the agent. ports get the visitors' connections.
+func (m *Manager) webSocketLink(a models.WGAgent, fwds []portagent.Forward, ports map[int]*portagent.ConnListener) agentLink {
+	names := webSocketNames(a, fwds)
+	try := 0
+	return agentLink{
+		dial: func(ctx context.Context) (net.Conn, error) {
+			id, err := portagent.AgentID(a.SSHHostKey)
+			if err != nil {
+				return nil, err
+			}
+			u := portagent.WebSocketURL(a.Host, a.UDPPort, a.WSPath)
+			c, err := portagent.DialWebSocket(ctx, u, id, names[try%len(names)])
+			if err != nil {
+				return nil, fmt.Errorf("cannot connect to %s (is the agent running and TCP port %d open?): %v", u, a.UDPPort, err)
+			}
+			return c, nil
+		},
+		failed: func(connected bool) {
+			if !connected {
+				try++
+			}
+		},
+		handshake: func() time.Time { return time.Time{} },
+		ports:     ports,
+	}
+}
+
+// webSocketNames are the TLS server names to try ("" = the agent's host name). When the
+// agent's port may also be a forwarded one, a name of its own tells CMDdy's connection from
+// a visitor's; a proxy in front of the agent may only know the host name.
+func webSocketNames(a models.WGAgent, fwds []portagent.Forward) []string {
+	forwarded := slices.ContainsFunc(fwds, func(f portagent.Forward) bool { return f.Proto != "udp" && f.Port == a.UDPPort })
+	if a.WSPath == "" && (a.Shared() || forwarded) {
+		return []string{portagent.DirectName(a.Host), ""}
+	}
+	return []string{""}
+}
+
+// controlAgent keeps one installed agent's forwards open over SSH inside the connection,
+// checks its health and reconnects when it fails.
+func (m *Manager) controlAgent(ctx context.Context, a models.WGAgent, fwds []portagent.Forward, s models.TunnelSettings, link agentLink, markUp func()) {
 	signer, err1 := ssh.ParsePrivateKey([]byte(a.SSHClientKey))
 	host, err2 := ssh.ParsePrivateKey([]byte(a.SSHHostKey))
 	if err := errors.Join(err1, err2); err != nil {
 		m.updateAgent(a.ID, func(x *AgentStatus) { x.State, x.Error = StateError, "stored keys: "+err.Error() })
 		return
 	}
-	if fwds == nil {
-		fwds = []portagent.Forward{}
-	}
+	fwds, skipped := agentPorts(a, fwds)
 	cfg := &ssh.ClientConfig{User: "cmddy", Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: ssh.FixedHostKey(host.PublicKey()),
 		Timeout: 15 * time.Second, ClientVersion: "SSH-2.0-cmddy"}
 	var wait time.Duration
 	last := ""
 	for ctx.Err() == nil {
 		connected := false
-		err := m.agentSession(ctx, tun, a, ip, fwds, s, cfg, func() { connected = true; markUp() })
+		err := m.agentSession(ctx, a, fwds, skipped, s, link, cfg, func() { connected = true; markUp() })
 		if ctx.Err() != nil {
 			return
 		}
 		m.updateAgent(a.ID, func(x *AgentStatus) {
 			x.State, x.Error = StateError, err.Error()
-			x.Handshake = tun.LastHandshake(a.PublicKey)
+			x.Handshake = link.handshake()
 		})
 		// An agent that stays away is logged once, not on every try.
 		if msg := err.Error(); connected || msg != last {
 			last = msg
 			m.logf("[tunnel] agent %s: %s; retrying until it answers", agentName(a), msg)
 		}
-		if ep, rerr := portagent.ResolveEndpoint(a.Host, a.UDPPort); rerr == nil {
-			_ = tun.SetEndpoint(a.PublicKey, ep)
-			m.updateAgent(a.ID, func(x *AgentStatus) { x.Endpoint = ep })
-		}
+		link.failed(connected)
 		wait = agentRetryWait(wait, connected)
 		select {
 		case <-ctx.Done():
@@ -842,20 +945,39 @@ func (m *Manager) controlAgent(ctx context.Context, tun *portagent.Tunnel, a mod
 	}
 }
 
-func (m *Manager) agentSession(ctx context.Context, tun *portagent.Tunnel, a models.WGAgent, ip netip.Addr, fwds []portagent.Forward, s models.TunnelSettings, cfg *ssh.ClientConfig, markUp func()) error {
+// agentPorts splits an agent's forwards into the ones to ask for and a status for those its
+// connection can't carry.
+func agentPorts(a models.WGAgent, fwds []portagent.Forward) (ask []portagent.Forward, skipped []portagent.ForwardStatus) {
+	ask = []portagent.Forward{}
+	for _, f := range fwds {
+		if a.WebSocket() && f.Proto == "udp" {
+			skipped = append(skipped, portagent.ForwardStatus{ID: f.ID, OK: true, Skipped: true})
+			continue
+		}
+		ask = append(ask, f)
+	}
+	return ask, skipped
+}
+
+func (m *Manager) agentSession(ctx context.Context, a models.WGAgent, fwds []portagent.Forward, skipped []portagent.ForwardStatus, s models.TunnelSettings, link agentLink, cfg *ssh.ClientConfig, markUp func()) error {
 	dctx, dcancel := context.WithTimeout(ctx, 20*time.Second)
-	raw, err := tun.Net.DialContextTCPAddrPort(dctx, netip.AddrPortFrom(ip, portagent.SSHPort))
+	raw, err := link.dial(dctx)
 	dcancel()
 	if err != nil {
-		return fmt.Errorf("no answer through the tunnel (is the agent running and its UDP port %d open?): %v", a.UDPPort, err)
+		return err
 	}
-	cc, chans, reqs, err := ssh.NewClientConn(raw, ip.String(), cfg)
+	_ = raw.SetDeadline(time.Now().Add(20 * time.Second))
+	cc, chans, reqs, err := ssh.NewClientConn(raw, a.Host, cfg)
 	if err != nil {
 		_ = raw.Close()
 		return fmt.Errorf("control login failed (rebuild and reinstall the agent if its keys changed): %v", err)
 	}
+	_ = raw.SetDeadline(time.Time{})
 	client := ssh.NewClient(cc, chans, reqs)
 	defer client.Close()
+	if link.ports != nil {
+		portagent.ServeForwards(client, link.ports)
+	}
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
 	defer stop()
 	sess, err := client.NewSession()
@@ -888,8 +1010,8 @@ func (m *Manager) agentSession(ctx context.Context, tun *portagent.Tunnel, a mod
 		defer rmu.Unlock()
 		bad := failedForwards(st, s.Forwards)
 		m.updateAgent(a.ID, func(x *AgentStatus) {
-			x.State, x.Error, x.Forwards = StateConnected, "", st
-			x.Handshake = tun.LastHandshake(a.PublicKey)
+			x.State, x.Error, x.Forwards = StateConnected, "", slices.Concat(st, skipped)
+			x.Handshake = link.handshake()
 			if len(bad) > 0 {
 				x.State, x.Error = StateError, "port forward failed: "+strings.Join(bad, "; ")
 			}
@@ -962,7 +1084,7 @@ func (m *Manager) agentSession(ctx context.Context, tun *portagent.Tunnel, a mod
 		}
 		fails = 0
 		m.updateAgent(a.ID, func(x *AgentStatus) {
-			x.Handshake = tun.LastHandshake(a.PublicKey)
+			x.Handshake = link.handshake()
 			x.OS = h.OS
 		})
 		if a.Shared() {

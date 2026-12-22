@@ -236,14 +236,15 @@ jobs:
   tunnel-e2e:
     # Builds real port agents through CMDdy, runs them on the runner and sends HTTP, HTTPS,
     # HTTP/3 and UDP through them: a dedicated agent (and a restored backup), two CMDdys on
-    # one shared agent, the agent CMDdy uploads over SSH, and an upgrade from a release.
+    # one shared agent, an agent reached over a WebSocket, the agent CMDdy uploads over SSH,
+    # and an upgrade from a release.
     name: End-to-end (Port Tunnel, ${{ matrix.type }})
     needs: caddy
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        type: [DedicatedAgent, SharedAgent, SSHControlled, Upgrade]
+        type: [DedicatedAgent, SharedAgent, WebSocketAgent, SSHControlled, Upgrade]
     steps:
       - uses: actions/checkout@v5
         with:

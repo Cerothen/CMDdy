@@ -15,7 +15,7 @@ import (
 // FileVersion is the format of config.json and tunnel.json.
 const FileVersion = 1
 
-// File is a shared agent's config file: one UDP port and the CMDdy instances using it.
+// File is a shared agent's config file: one port and the CMDdy instances using it.
 type File struct {
 	Version int           `json:"version"`
 	Port    int           `json:"port"`
@@ -46,6 +46,17 @@ func (t TunnelEntry) Label() string {
 }
 
 func (t TunnelEntry) check() error {
+	switch t.Transport {
+	case TransportWebSocket:
+		_, err := AgentID(t.HostKey)
+		if err == nil && t.ClientKey == "" {
+			err = errors.New("the SSH keys are missing")
+		}
+		return err
+	case "", TransportWireGuard:
+	default:
+		return fmt.Errorf("unknown connection type %q: update the agent", t.Transport)
+	}
 	_, err1 := WGPublicKey(t.PrivateKey)
 	_, err2 := decodeKey(t.PeerKey)
 	_, err3 := netip.ParseAddr(t.Address)
@@ -85,7 +96,7 @@ func LoadFile(path string) (File, error) {
 		if err := json.Unmarshal(b, &t); err != nil {
 			return f, fmt.Errorf("%s: %w", path, err)
 		}
-		if t.PrivateKey != "" {
+		if t.Key() != "" {
 			f.Tunnels = []TunnelEntry{t}
 		}
 	}
@@ -94,10 +105,10 @@ func LoadFile(path string) (File, error) {
 		if err := t.check(); err != nil {
 			return f, fmt.Errorf("%s: tunnel %s: %w", path, t.Label(), err)
 		}
-		if seen[t.PrivateKey] {
+		if seen[t.Key()] {
 			return f, fmt.Errorf("%s: tunnel %s is listed twice", path, t.Label())
 		}
-		seen[t.PrivateKey] = true
+		seen[t.Key()] = true
 	}
 	return f, nil
 }
@@ -124,7 +135,7 @@ func LoadTunnel(path string) (TunnelEntry, error) {
 // Import adds t, or updates the entry with the same agent key (its allow_hosts are kept).
 func (f *File) Import(t TunnelEntry) (updated bool) {
 	for i, x := range f.Tunnels {
-		if x.PrivateKey == t.PrivateKey {
+		if x.Key() == t.Key() {
 			if len(t.AllowHosts) == 0 {
 				t.AllowHosts = x.AllowHosts
 			}
@@ -140,8 +151,7 @@ func (f *File) Import(t TunnelEntry) (updated bool) {
 func (f *File) Remove(name string) error {
 	var hits []int
 	for i, t := range f.Tunnels {
-		pub, _ := WGPublicKey(t.PrivateKey)
-		if strings.EqualFold(t.Name, name) || (len(name) >= 8 && strings.HasPrefix(pub, name)) {
+		if strings.EqualFold(t.Name, name) || (len(name) >= 8 && strings.HasPrefix(t.PublicID(), name)) {
 			hits = append(hits, i)
 		}
 	}

@@ -35,16 +35,25 @@ const (
 	AgentShared    = "shared"    // a generic agent serving several CMDdy instances from a config file
 )
 
-// WGAgent is one installed cmddy-port-agent (WireGuard Agent mode).
+// Agent connection types (WGAgent.Transport).
+const (
+	AgentWireGuard = "wireguard" // UDP; carries TCP and UDP
+	AgentWebSocket = "websocket" // HTTPS over TCP; carries TCP
+)
+
+// WGAgent is one installed cmddy-port-agent (CMDdy Agent mode).
 type WGAgent struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 	Kind string `json:"kind"`
+	// Transport is how CMDdy connects to the agent; WSPath is the URL path of a WebSocket.
+	Transport string `json:"transport"`
+	WSPath    string `json:"ws_path"`
 	// CatchAll sends this CMDdy the shared agent's web traffic no instance has a hostname for.
 	CatchAll bool   `json:"catch_all"`
 	OSArch   string `json:"os_arch"` // "" for a shared agent
 	Host     string `json:"host"`
-	UDPPort  int    `json:"udp_port"`
+	UDPPort  int    `json:"udp_port"` // the port CMDdy connects to: UDP for WireGuard, TCP for WebSocket
 	TunnelIP string `json:"tunnel_ip"`
 	Enabled  bool   `json:"enabled"`
 	// PublicKey is the agent's WireGuard public key.
@@ -63,7 +72,11 @@ type WGAgent struct {
 // Shared reports whether several CMDdy instances use the agent.
 func (a WGAgent) Shared() bool { return a.Kind == AgentShared }
 
-// OutOfSync reports whether the agent was built for another CMDdy interface key.
+// WebSocket reports whether CMDdy connects to the agent over a WebSocket.
+func (a WGAgent) WebSocket() bool { return a.Transport == AgentWebSocket }
+
+// OutOfSync reports whether the agent was built for another CMDdy interface key. A
+// WebSocket agent doesn't use the interface.
 func (a WGAgent) OutOfSync(ifacePub string) bool {
-	return a.ServerKey != "" && a.ServerKey != ifacePub
+	return !a.WebSocket() && a.ServerKey != "" && a.ServerKey != ifacePub
 }

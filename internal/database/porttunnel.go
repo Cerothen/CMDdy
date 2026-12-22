@@ -99,6 +99,14 @@ func migrateSharedAgents(_ context.Context, tx *sql.Tx) error {
 	return addColumnIfMissing(tx, "wg_agents", "catch_all", "INTEGER NOT NULL DEFAULT 0")
 }
 
+// v26: agents reached over a WebSocket instead of WireGuard.
+func migrateAgentTransport(_ context.Context, tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "wg_agents", "transport", "TEXT NOT NULL DEFAULT 'wireguard'"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(tx, "wg_agents", "ws_path", "TEXT NOT NULL DEFAULT ''")
+}
+
 func insertForwards(ctx context.Context, tx *sql.Tx, fwd []models.TunnelForward) error {
 	for i, f := range fwd {
 		proto := f.Protocol
@@ -281,12 +289,12 @@ func (db *DB) SaveWGInterface(w models.WGInterface) error {
 
 // ---------- WireGuard agents ----------
 
-const agentCols = `id, name, os_arch, host, udp_port, tunnel_ip, enabled, private_key, public_key, ssh_host_key, ssh_client_key, server_key, built_at, agent_version, created_at, kind, catch_all`
+const agentCols = `id, name, os_arch, host, udp_port, tunnel_ip, enabled, private_key, public_key, ssh_host_key, ssh_client_key, server_key, built_at, agent_version, created_at, kind, catch_all, transport, ws_path`
 
 func (db *DB) scanAgent(sc interface{ Scan(...any) error }) (models.WGAgent, error) {
 	var a models.WGAgent
 	var built, created int64
-	if err := sc.Scan(&a.ID, &a.Name, &a.OSArch, &a.Host, &a.UDPPort, &a.TunnelIP, &a.Enabled, &a.PrivateKey, &a.PublicKey, &a.SSHHostKey, &a.SSHClientKey, &a.ServerKey, &built, &a.AgentVersion, &created, &a.Kind, &a.CatchAll); err != nil {
+	if err := sc.Scan(&a.ID, &a.Name, &a.OSArch, &a.Host, &a.UDPPort, &a.TunnelIP, &a.Enabled, &a.PrivateKey, &a.PublicKey, &a.SSHHostKey, &a.SSHClientKey, &a.ServerKey, &built, &a.AgentVersion, &created, &a.Kind, &a.CatchAll, &a.Transport, &a.WSPath); err != nil {
 		return a, err
 	}
 	var err error
@@ -365,9 +373,12 @@ func (db *DB) CreateWGAgent(a models.WGAgent) (models.WGAgent, error) {
 	if a.Kind != models.AgentShared {
 		a.Kind = models.AgentDedicated
 	}
+	if a.Transport != models.AgentWebSocket {
+		a.Transport, a.WSPath = models.AgentWireGuard, ""
+	}
 	now := time.Now()
-	res, err := db.conn.Exec(`INSERT INTO wg_agents (name, os_arch, host, udp_port, tunnel_ip, enabled, private_key, public_key, ssh_host_key, ssh_client_key, created_at, kind, catch_all) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.Name, a.OSArch, a.Host, a.UDPPort, a.TunnelIP, a.Enabled, sealed[0], a.PublicKey, sealed[1], sealed[2], now.Unix(), a.Kind, a.CatchAll)
+	res, err := db.conn.Exec(`INSERT INTO wg_agents (name, os_arch, host, udp_port, tunnel_ip, enabled, private_key, public_key, ssh_host_key, ssh_client_key, created_at, kind, catch_all, transport, ws_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.Name, a.OSArch, a.Host, a.UDPPort, a.TunnelIP, a.Enabled, sealed[0], a.PublicKey, sealed[1], sealed[2], now.Unix(), a.Kind, a.CatchAll, a.Transport, a.WSPath)
 	if err != nil {
 		return a, err
 	}
@@ -377,8 +388,8 @@ func (db *DB) CreateWGAgent(a models.WGAgent) (models.WGAgent, error) {
 }
 
 // UpdateWGAgent changes the editable fields of an agent.
-func (db *DB) UpdateWGAgent(id int64, name, host string, udpPort int, enabled, catchAll bool) error {
-	res, err := db.conn.Exec(`UPDATE wg_agents SET name = ?, host = ?, udp_port = ?, enabled = ?, catch_all = ? WHERE id = ?`, name, host, udpPort, enabled, catchAll, id)
+func (db *DB) UpdateWGAgent(id int64, name, host string, udpPort int, wsPath string, enabled, catchAll bool) error {
+	res, err := db.conn.Exec(`UPDATE wg_agents SET name = ?, host = ?, udp_port = ?, ws_path = ?, enabled = ?, catch_all = ? WHERE id = ?`, name, host, udpPort, wsPath, enabled, catchAll, id)
 	if err != nil {
 		return err
 	}

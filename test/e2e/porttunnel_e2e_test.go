@@ -293,6 +293,33 @@ func TestPortTunnelDedicatedAgent(t *testing.T) {
 	eventually(t, "HTTP/3 after a restore", h3OK, 30*time.Second, func() string { return h3(h3get, "one.e2e.test", secure) })
 }
 
+// A WebSocket agent carries HTTP and HTTPS over one TCP port, which is also the public HTTPS
+// port, and CMDdy comes back after the agent restarts.
+func TestPortTunnelWebSocketAgent(t *testing.T) {
+	e := start(t)
+	e.secureHost("one.e2e.test")
+	web, secure := freePort(t), freePort(t)
+	id := e.createAgent(map[string]any{"name": "WebSocket", "os_arch": platform, "udp_port": secure, "transport": "websocket"})
+	base := fmt.Sprintf("/api/settings/tunnel/agents/%d", id)
+	e.waitJob(base + "/build")
+	bin := e.download(base+"/download", "agent")
+	stop := runAgent(t, bin)
+	e.tunnel(map[string]any{"enabled": true, "client": "wg_agent", "pass_client_ip": true, "forwards": []any{
+		forward("tcp", web, e.httpPort), forward("tcp", secure, e.httpsPort), forward("udp", secure, e.httpsPort)}})
+	check := func(when string) {
+		t.Helper()
+		eventually(t, "HTTP "+when, visitorOK, 90*time.Second, func() string { return fetch("http", "one.e2e.test", web) })
+		eventually(t, "HTTPS "+when, visitorOK, 20*time.Second, func() string { return fetch("https", "one.e2e.test", secure) })
+	}
+	check("at first")
+	stop()
+	if got := fetch("http", "one.e2e.test", web); got != "error" {
+		t.Fatalf("the port still answers without the agent: %q", got)
+	}
+	runAgent(t, bin)
+	check("after an agent restart")
+}
+
 // upgradeFrom is the first release with port agents.
 const upgradeFrom = "v2026.12.21.1400"
 

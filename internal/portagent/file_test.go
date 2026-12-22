@@ -75,9 +75,25 @@ func TestConfigFile(t *testing.T) {
 	if f, err := LoadFile(exported); err != nil || f.Port != two.Port || len(f.Tunnels) != 1 || f.Tunnels[0].PrivateKey != two.PrivateKey {
 		t.Errorf("tunnel.json as config: %+v %v", f, err)
 	}
+	// A WebSocket tunnel needs only the SSH keys.
+	ws := TunnelEntry{Name: "ws", Config: Config{Transport: TransportWebSocket, Port: 8443, HostKey: one.HostKey, ClientKey: one.ClientKey}}
+	g := File{Port: 8443, Tunnels: []TunnelEntry{one}}
+	if g.Import(ws) || !g.Import(ws) || len(g.Tunnels) != 2 {
+		t.Errorf("import a WebSocket tunnel: %+v", g.Tunnels)
+	}
+	if err := g.Save(exported); err != nil {
+		t.Fatal(err)
+	}
+	if g, err = LoadFile(exported); err != nil || len(g.Tunnels) != 2 || !g.Tunnels[1].WebSocket() {
+		t.Errorf("a config with a WebSocket tunnel: %+v %v", g, err)
+	}
+	if err := g.Remove(ws.PublicID()[:12]); err != nil || len(g.Tunnels) != 1 {
+		t.Errorf("remove a WebSocket tunnel by key: %v", err)
+	}
 	for name, body := range map[string]string{
 		"version": `{"version": 2, "port": 1}`, "port": `{"version": 1, "port": 0}`, "json": `{`,
-		"keys": `{"version": 1, "port": 5, "tunnels": [{"name": "x"}]}`,
+		"keys":      `{"version": 1, "port": 5, "tunnels": [{"name": "x"}]}`,
+		"transport": `{"version": 1, "port": 5, "transport": "pigeon", "private_key": "x"}`,
 	} {
 		p := filepath.Join(t.TempDir(), "bad.json")
 		_ = os.WriteFile(p, []byte(body), 0o600)

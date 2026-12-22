@@ -35,6 +35,11 @@ func TestSharedAgentExport(t *testing.T) {
 	if code, _ := call20(t, mux, c, "POST", "/api/settings/tunnel/agents", `{"host":"vps.example.com","udp_port":51820,"kind":"other"}`); code != http.StatusBadRequest {
 		t.Errorf("unknown agent type: %d", code)
 	}
+	for _, bad := range []string{`"transport":"pigeon"`, `"transport":"websocket","ws_path":"no-slash"`, `"transport":"websocket","ws_path":"/a b"`, `"transport":"websocket","ws_path":"//other.host/"`} {
+		if code, _ := call20(t, mux, c, "POST", "/api/settings/tunnel/agents", `{"host":"vps.example.com","udp_port":443,"kind":"shared",`+bad+`}`); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
 	code, b := call20(t, mux, c, "POST", "/api/settings/tunnel/agents", `{"name":"VPS","host":"vps.example.com","udp_port":51820,"kind":"shared","catch_all":true}`)
 	var wg wgResponse
 	if code != http.StatusOK || json.Unmarshal(b, &wg) != nil || len(wg.Agents) != 1 {
@@ -73,5 +78,38 @@ func TestSharedAgentExport(t *testing.T) {
 	}
 	if code, _ = call20(t, mux, c, "GET", "/api/settings/tunnel/shared-agent/linux-amd64/download", ""); code != http.StatusNotFound {
 		t.Errorf("download before the build: %d", code)
+	}
+}
+
+// A WebSocket agent's config holds only the SSH keys, and a new WireGuard interface
+// doesn't make it out of sync.
+func TestWebSocketAgentAPI(t *testing.T) {
+	h, mux, c := handlerServer(t)
+	if _, ok := h.db.GetWGInterface(); !ok {
+		if err := h.createWGInterface(models.DefaultWGSubnet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, b := call20(t, mux, c, "POST", "/api/settings/tunnel/agents", `{"host":"vps.example.com","udp_port":443,"kind":"shared","transport":"websocket","ws_path":"/tunnel"}`)
+	var wg wgResponse
+	if code != http.StatusOK || json.Unmarshal(b, &wg) != nil || len(wg.Agents) != 1 || !wg.Agents[0].WebSocket() || wg.Agents[0].WSPath != "/tunnel" {
+		t.Fatalf("create: %d %s", code, b)
+	}
+	base := "/api/settings/tunnel/agents/" + strconv.FormatInt(wg.Agents[0].ID, 10)
+	code, b = call20(t, mux, c, "GET", base+"/config", "")
+	var f portagent.TunnelFile
+	if code != http.StatusOK || json.Unmarshal(b, &f) != nil || !f.WebSocket() || f.PrivateKey != "" || f.HostKey == "" || f.ClientKey == "" {
+		t.Fatalf("export: %d", code)
+	}
+	if err := h.createWGInterface(models.DefaultWGSubnet); err != nil {
+		t.Fatal(err)
+	}
+	// Saving other fields keeps the connection type and path.
+	code, b = call20(t, mux, c, "PUT", base, `{"name":"Edge"}`)
+	if code != http.StatusOK || json.Unmarshal(b, &wg) != nil {
+		t.Fatalf("update: %d %s", code, b)
+	}
+	if a := wg.Agents[0]; a.OutOfSync || !a.WebSocket() || a.WSPath != "/tunnel" || a.Name != "Edge" || a.BuiltAt.IsZero() {
+		t.Errorf("after the update: %+v", a)
 	}
 }

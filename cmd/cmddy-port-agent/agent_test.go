@@ -8,7 +8,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,7 +74,11 @@ func (c *testCMDdy) connect(t *testing.T, port, vport int) {
 	c.tun = must(portagent.Open(c.priv, netip.MustParseAddr(cmddyIP), 0, []portagent.Peer{{PublicKey: pub, Address: netip.MustParseAddr(agentIP),
 		Endpoint: fmt.Sprintf("127.0.0.1:%d", port), Keepalive: portagent.Keepalive}}, nil))
 	t.Cleanup(c.tun.Close)
-	ln := must(c.tun.Net.ListenTCPAddrPort(netip.AddrPortFrom(netip.MustParseAddr(cmddyIP), uint16(vport))))
+	c.answer(must(c.tun.Net.ListenTCPAddrPort(netip.AddrPortFrom(netip.MustParseAddr(cmddyIP), uint16(vport)))))
+}
+
+// answer answers HTTP requests with the CMDdy's name, the hostname and the visitor's address.
+func (c *testCMDdy) answer(ln net.Listener) {
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -100,11 +107,20 @@ func (c *testCMDdy) control(t *testing.T) (send func([]portagent.Forward) []port
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	raw := must(c.tun.Net.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(netip.MustParseAddr(agentIP), portagent.SSHPort)))
+	return c.session(t, must(c.tun.Net.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(netip.MustParseAddr(agentIP), portagent.SSHPort))), nil)
+}
+
+// session logs in over raw and opens the forward session. ports get the connections of a
+// WebSocket agent.
+func (c *testCMDdy) session(t *testing.T, raw net.Conn, ports map[int]*portagent.ConnListener) (send func([]portagent.Forward) []portagent.ForwardStatus, end func()) {
+	t.Helper()
 	conn, chans, reqs, err := ssh.NewClientConn(raw, agentIP, &ssh.ClientConfig{User: "cmddy", Auth: []ssh.AuthMethod{ssh.PublicKeys(c.login)},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey()})
 	check(t, err)
 	cl := ssh.NewClient(conn, chans, reqs)
+	if ports != nil {
+		portagent.ServeForwards(cl, ports)
+	}
 	sess := must(cl.NewSession())
 	in := must(sess.StdinPipe())
 	out := must(sess.StdoutPipe())
@@ -247,6 +263,72 @@ func TestEditConfig(t *testing.T) {
 	if f = must(portagent.LoadFile(path)); len(f.Tunnels) != 1 || f.Tunnels[0].Name != "work" {
 		t.Fatalf("after --remove: %+v", f)
 	}
+}
+
+// A WebSocket agent takes CMDdy on any path, directly or through a proxy, and its port can
+// be a forwarded port too.
+func TestWebSocketAgent(t *testing.T) {
+	port, raw := freePort(t, "tcp"), freePort(t, "tcp")
+	one, two := newTestCMDdy(t, "one", port), newTestCMDdy(t, "two", port)
+	f := portagent.File{Port: port}
+	for _, c := range []*testCMDdy{one, two} {
+		c.entry.Config = portagent.Config{Transport: portagent.TransportWebSocket, Port: port, HostKey: c.entry.HostKey, ClientKey: c.entry.ClientKey}
+		f.Import(c.entry)
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	check(t, f.Save(path))
+	src := must(loadSource(path))
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- runAgent(ctx, src, port) }()
+	defer func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Errorf("agent: %v", err)
+		}
+	}()
+	eventually(t, "the agent's own page", "404 404 page not found\n", func() string { return get(port, "x.test") })
+
+	proxy := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port), Path: "/moved"}))
+	defer proxy.Close()
+	dial := func(c *testCMDdy, u, name string) (func([]portagent.Forward) []portagent.ForwardStatus, func()) {
+		t.Helper()
+		dctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		ln := portagent.NewConnListener()
+		t.Cleanup(func() { _ = ln.Close() })
+		c.answer(ln)
+		conn := must(portagent.DialWebSocket(dctx, u, must(portagent.AgentID(c.entry.HostKey)), name))
+		return c.session(t, conn, map[int]*portagent.ConnListener{20000: ln})
+	}
+	send1, end1 := dial(one, fmt.Sprintf("wss://127.0.0.1:%d/any/path?x=1", port), portagent.DirectName("127.0.0.1"))
+	send2, _ := dial(two, strings.Replace(proxy.URL, "https:", "wss:", 1)+"/tunnel", "")
+	fwd := func(host string, extra ...portagent.Forward) []portagent.Forward {
+		return append([]portagent.Forward{{Proto: "tcp", Port: port, VPort: 20000, ByHost: true, Hosts: []string{host}}}, extra...)
+	}
+	for _, st := range append(send1(fwd("a.test", portagent.Forward{ID: 1, Proto: "tcp", Bind: "127.0.0.1", Port: raw, VPort: 20000})), send2(fwd("b.test"))...) {
+		if !st.OK {
+			t.Fatalf("forward %+v", st)
+		}
+	}
+	for host, want := range map[string]string{"a.test": "200 one a.test 127.0.0.1", "b.test": "200 two b.test 127.0.0.1"} {
+		if got := get(port, host); got != want {
+			t.Errorf("%s: got %q, want %q", host, got, want)
+		}
+	}
+	if got := get(raw, "any.test"); got != "200 one any.test 127.0.0.1" {
+		t.Errorf("a port of its own: %q", got)
+	}
+
+	// One CMDdy leaving closes its ports only, and it can come back on the shared port.
+	end1()
+	eventually(t, "its own port", "closed", func() string { return get(raw, "any.test") })
+	if got := get(port, "b.test"); got != "200 two b.test 127.0.0.1" {
+		t.Errorf("two after one left: %q", got)
+	}
+	send1, _ = dial(one, fmt.Sprintf("wss://127.0.0.1:%d", port), portagent.DirectName("127.0.0.1"))
+	send1(fwd("a.test"))
+	eventually(t, "one again", "200 one a.test 127.0.0.1", func() string { return get(port, "a.test") })
 }
 
 // Importing tunnel.json into itself turns it into a config file with that tunnel.

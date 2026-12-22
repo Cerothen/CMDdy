@@ -66,11 +66,11 @@ func editConfig(path, imp, remove string, list bool, port int) error {
 			return err
 		}
 		if created {
-			fmt.Printf("Created %s (UDP port %d).\n", path, f.Port)
+			fmt.Printf("Created %s (port %d).\n", path, f.Port)
 		}
 		fmt.Printf("%s tunnel %s in %s.\n", what, t.Label(), path)
 		if t.Port != f.Port {
-			fmt.Printf("Warning: this agent uses UDP port %d, but that CMDdy connects to port %d. Change the agent's UDP port there.\n", f.Port, t.Port)
+			fmt.Printf("Warning: this agent uses port %d, but that CMDdy connects to port %d. Change the port there, unless a proxy passes it on.\n", f.Port, t.Port)
 		}
 		fmt.Println("A running agent picks this up within a few seconds.")
 		if filepath.Clean(imp) != filepath.Clean(path) {
@@ -87,14 +87,17 @@ func editConfig(path, imp, remove string, list bool, port int) error {
 		fmt.Printf("Removed tunnel %s from %s.\n", remove, path)
 	}
 	if list {
-		fmt.Printf("%s: UDP port %d, %d tunnel(s)\n", path, f.Port, len(f.Tunnels))
+		fmt.Printf("%s: port %d, %d tunnel(s)\n", path, f.Port, len(f.Tunnels))
 		for _, t := range f.Tunnels {
-			pub, _ := portagent.WGPublicKey(t.PrivateKey)
+			via := "WireGuard " + t.Address
+			if t.WebSocket() {
+				via = "WebSocket"
+			}
 			hosts := "any hostname"
 			if len(t.AllowHosts) > 0 {
 				hosts = strings.Join(t.AllowHosts, ", ")
 			}
-			fmt.Printf("  %s  key %s  address %s  %s\n", t.Label(), portagent.Fingerprint(pub), t.Address, hosts)
+			fmt.Printf("  %s  key %s  %s  %s\n", t.Label(), portagent.Fingerprint(t.PublicID()), via, hosts)
 		}
 	}
 	return nil

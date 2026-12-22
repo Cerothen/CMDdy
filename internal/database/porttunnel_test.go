@@ -158,7 +158,7 @@ func TestSharedAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{`ALTER TABLE wg_agents DROP COLUMN kind`, `ALTER TABLE wg_agents DROP COLUMN catch_all`, `PRAGMA user_version = 24`} {
+	for _, q := range []string{`ALTER TABLE wg_agents DROP COLUMN kind`, `ALTER TABLE wg_agents DROP COLUMN catch_all`, `ALTER TABLE wg_agents DROP COLUMN transport`, `ALTER TABLE wg_agents DROP COLUMN ws_path`, `PRAGMA user_version = 24`} {
 		if _, err := db.conn.Exec(q); err != nil {
 			t.Fatal(err)
 		}
@@ -168,7 +168,7 @@ func TestSharedAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if a, err := db.GetWGAgent(old.ID); err != nil || a.Shared() || a.Kind != models.AgentDedicated || a.CatchAll {
+	if a, err := db.GetWGAgent(old.ID); err != nil || a.Shared() || a.Kind != models.AgentDedicated || a.CatchAll || a.Transport != models.AgentWireGuard {
 		t.Fatalf("agent after the upgrade: %+v %v", a, err)
 	}
 	a, err := db.CreateWGAgent(models.WGAgent{Host: "vps", Kind: models.AgentShared, CatchAll: true, UDPPort: 51820, Enabled: true})
@@ -189,7 +189,7 @@ func TestSharedAgents(t *testing.T) {
 	if !db.SharedAgentInUse() {
 		t.Error("an enabled shared agent is not reported")
 	}
-	if err := db.UpdateWGAgent(a.ID, "", "vps", 51820, false, false); err != nil {
+	if err := db.UpdateWGAgent(a.ID, "", "vps", 51820, "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := db.GetWGAgent(a.ID); got.CatchAll || db.SharedAgentInUse() {

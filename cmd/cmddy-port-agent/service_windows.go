@@ -89,7 +89,7 @@ func installService(port int, config string, yes bool) error {
 	if s == nil {
 		s, err = m.CreateService(serviceName, dst, mgr.Config{
 			DisplayName:      "CMDdy port tunnel agent",
-			Description:      "Opens ports for CMDdy and sends them through a WireGuard tunnel.",
+			Description:      "Opens ports for CMDdy and sends them through a tunnel.",
 			StartType:        mgr.StartAutomatic,
 			ServiceStartName: winAccount,
 		}, args...)

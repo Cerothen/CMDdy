@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -344,10 +345,14 @@ type agentInput struct {
 	// Kind is dedicated (default) or shared; it can't be changed later.
 	Kind     string `json:"kind"`
 	CatchAll *bool  `json:"catch_all"`
+	// Transport is wireguard (default) or websocket; it can't be changed later.
+	Transport string `json:"transport"`
+	// WSPath is the URL path of a WebSocket, for a proxy in front of the agent.
+	WSPath string `json:"ws_path"`
 }
 
 func (in *agentInput) validate(create bool) error {
-	in.Name, in.Host = strings.TrimSpace(in.Name), strings.TrimSpace(in.Host)
+	in.Name, in.Host, in.WSPath = strings.TrimSpace(in.Name), strings.TrimSpace(in.Host), strings.TrimSpace(in.WSPath)
 	if err := singleLine("Name", in.Name); err != nil {
 		return err
 	}
@@ -358,10 +363,28 @@ func (in *agentInput) validate(create bool) error {
 		return errors.New("enter the agent's hostname or IP address")
 	}
 	if in.UDPPort < 1 || in.UDPPort > 65535 {
-		return errors.New("the UDP port must be 1-65535")
+		return errors.New("the agent port must be 1-65535")
+	}
+	if in.Transport != models.AgentWebSocket {
+		in.WSPath = ""
+	}
+	if in.WSPath != "" {
+		if err := singleToken("URL Path", in.WSPath); err != nil {
+			return err
+		}
+		if u, err := url.Parse(in.WSPath); err != nil || !strings.HasPrefix(in.WSPath, "/") || strings.HasPrefix(in.WSPath, "//") || u.Fragment != "" {
+			return errors.New("the URL path must start with one / and have no #")
+		}
 	}
 	if !create {
 		return nil
+	}
+	switch in.Transport {
+	case "":
+		in.Transport = models.AgentWireGuard
+	case models.AgentWireGuard, models.AgentWebSocket:
+	default:
+		return errors.New("the connection must be wireguard or websocket")
 	}
 	switch in.Kind {
 	case models.AgentShared:
@@ -394,13 +417,13 @@ func (h *Handler) handleCreateWGAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	inUse := h.db.SharedAgentInUse()
-	a, err := h.db.CreateWGAgent(models.WGAgent{Name: in.Name, Kind: in.Kind, CatchAll: in.CatchAll != nil && *in.CatchAll, OSArch: in.OSArch, Host: in.Host, UDPPort: in.UDPPort, Enabled: in.Enabled == nil || *in.Enabled,
+	a, err := h.db.CreateWGAgent(models.WGAgent{Name: in.Name, Kind: in.Kind, Transport: in.Transport, WSPath: in.WSPath, CatchAll: in.CatchAll != nil && *in.CatchAll, OSArch: in.OSArch, Host: in.Host, UDPPort: in.UDPPort, Enabled: in.Enabled == nil || *in.Enabled,
 		PrivateKey: priv, PublicKey: pub, SSHHostKey: hostKey, SSHClientKey: clientKey})
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	h.auditLog(r, "tunnel_agent_create", fmt.Sprintf("Port tunnel agent %d added (%s, %s:%d)", a.ID, agentPlatform(a), a.Host, a.UDPPort))
+	h.auditLog(r, "tunnel_agent_create", fmt.Sprintf("Port tunnel agent %d added (%s, %s, %s:%d)", a.ID, agentPlatform(a), a.Transport, a.Host, a.UDPPort))
 	if !a.Shared() {
 		h.startAgentBuild(a.ID)
 	}
@@ -439,11 +462,12 @@ func (h *Handler) handleUpdateWGAgent(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusNotFound, "agent not found")
 		return
 	}
-	in := agentInput{Name: cur.Name, Host: cur.Host, UDPPort: cur.UDPPort}
+	in := agentInput{Name: cur.Name, Host: cur.Host, UDPPort: cur.UDPPort, WSPath: cur.WSPath}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	in.Transport = cur.Transport
 	if err := in.validate(false); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
@@ -457,7 +481,7 @@ func (h *Handler) handleUpdateWGAgent(w http.ResponseWriter, r *http.Request) {
 		catchAll = *in.CatchAll
 	}
 	inUse := h.db.SharedAgentInUse()
-	if err := h.db.UpdateWGAgent(id, in.Name, in.Host, in.UDPPort, enabled, catchAll); err != nil {
+	if err := h.db.UpdateWGAgent(id, in.Name, in.Host, in.UDPPort, in.WSPath, enabled, catchAll); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -563,6 +587,9 @@ func (h *Handler) agentConfig(a models.WGAgent) (portagent.Config, error) {
 		return portagent.Config{}, errors.New("the WireGuard interface does not exist")
 	}
 	clientPub, err := portagent.SSHPublicKey(a.SSHClientKey)
+	if a.WebSocket() {
+		return portagent.Config{Transport: portagent.TransportWebSocket, Port: a.UDPPort, HostKey: a.SSHHostKey, ClientKey: clientPub}, err
+	}
 	return portagent.Config{PrivateKey: a.PrivateKey, Address: a.TunnelIP, PeerKey: iface.PublicKey, PeerIP: iface.Address,
 		Port: a.UDPPort, HostKey: a.SSHHostKey, ClientKey: clientPub}, err
 }

@@ -93,7 +93,7 @@ WantedBy=multi-user.target
 	if err := run("systemctl", "restart", serviceName); err != nil {
 		return err
 	}
-	fmt.Printf("Installed %s as the %s service (user %s). Allow its UDP port in the firewall.\n", linuxBin, serviceName, agentUser)
+	fmt.Printf("Installed %s as the %s service (user %s). Allow its port in the firewall (UDP for WireGuard, TCP for WebSocket).\n", linuxBin, serviceName, agentUser)
 	return nil
 }
 

@@ -76,6 +76,34 @@ func TestAgentForwards(t *testing.T) {
 	}
 }
 
+func TestAgentPorts(t *testing.T) {
+	in := []portagent.Forward{{ID: 0, Proto: "tcp", Port: 443}, {ID: 1, Proto: "udp", Port: 443}}
+	if ask, skipped := agentPorts(models.WGAgent{Transport: models.AgentWireGuard}, in); len(ask) != 2 || skipped != nil {
+		t.Errorf("WireGuard: %+v %+v", ask, skipped)
+	}
+	ask, skipped := agentPorts(models.WGAgent{Transport: models.AgentWebSocket}, in)
+	if len(ask) != 1 || ask[0].ID != 0 || len(skipped) != 1 || skipped[0].ID != 1 || !skipped[0].Skipped || !skipped[0].OK {
+		t.Errorf("WebSocket: %+v %+v", ask, skipped)
+	}
+}
+
+func TestWebSocketNames(t *testing.T) {
+	web := []portagent.Forward{{Proto: "tcp", Port: 443}, {Proto: "udp", Port: 8443}}
+	for name, c := range map[string]struct {
+		a    models.WGAgent
+		want []string
+	}{
+		"own port":       {models.WGAgent{Host: "vps.test", UDPPort: 8443}, []string{""}},
+		"forwarded port": {models.WGAgent{Host: "vps.test", UDPPort: 443}, []string{"cmddy-agent.vps.test", ""}},
+		"shared":         {models.WGAgent{Host: "203.0.113.5", UDPPort: 8443, Kind: models.AgentShared}, []string{"cmddy-agent.internal", ""}},
+		"behind a proxy": {models.WGAgent{Host: "vps.test", UDPPort: 443, WSPath: "/tunnel"}, []string{""}},
+	} {
+		if got := webSocketNames(c.a, web); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestHostsChanged(t *testing.T) {
 	m := New(t.TempDir())
 	m.HostsChanged() // nobody waits

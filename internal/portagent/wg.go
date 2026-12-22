@@ -2,6 +2,7 @@ package portagent
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"net"
 	"net/netip"
@@ -120,6 +121,25 @@ func (t *Tunnel) SetEndpoint(pub, endpoint string) error {
 		return err
 	}
 	return t.dev.IpcSet(fmt.Sprintf("public_key=%s\nupdate_only=true\nendpoint=%s\n", k, endpoint))
+}
+
+// Dialer returns the Client.Dial of a CMDdy whose tunnel address is peer.
+func (t *Tunnel) Dialer(peer netip.Addr) func(context.Context, Forward) (net.Conn, error) {
+	return func(ctx context.Context, fw Forward) (net.Conn, error) {
+		to := netip.AddrPortFrom(peer, uint16(fw.VPort))
+		if fw.Proto == "udp" {
+			c, err := t.Net.DialUDPAddrPort(netip.AddrPort{}, to)
+			if err != nil {
+				return nil, err
+			}
+			return c, nil
+		}
+		c, err := t.Net.DialContextTCPAddrPort(ctx, to)
+		if err != nil {
+			return nil, err
+		}
+		return c, nil
+	}
 }
 
 // Close stops the interface and releases its UDP socket at once.

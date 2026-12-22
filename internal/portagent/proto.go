@@ -45,15 +45,38 @@ type Spec struct {
 // Config is one CMDdy's tunnel on an installed agent: compiled into a dedicated agent, or
 // an entry of a shared agent's config file.
 type Config struct {
-	PrivateKey string `json:"private_key"`
-	Address    string `json:"address"`
-	PeerKey    string `json:"peer_key"`
-	PeerIP     string `json:"peer_ip"`
-	Port       int    `json:"port"` // default WireGuard UDP port
+	// Transport is how CMDdy connects ("" = WireGuard). WebSocket needs only the SSH keys.
+	Transport  string `json:"transport,omitempty"`
+	PrivateKey string `json:"private_key,omitempty"`
+	Address    string `json:"address,omitempty"`
+	PeerKey    string `json:"peer_key,omitempty"`
+	PeerIP     string `json:"peer_ip,omitempty"`
+	Port       int    `json:"port"` // default port: UDP for WireGuard, TCP for WebSocket
 	// HostKey is the agent's SSH host key (PEM); ClientKey is the authorized_keys line
 	// CMDdy logs in with.
 	HostKey   string `json:"host_key"`
 	ClientKey string `json:"client_key"`
+}
+
+// WebSocket reports whether CMDdy connects over a WebSocket.
+func (c Config) WebSocket() bool { return c.Transport == TransportWebSocket }
+
+// Key identifies the tunnel among others on an agent: its private key.
+func (c Config) Key() string {
+	if c.WebSocket() {
+		return c.HostKey
+	}
+	return c.PrivateKey
+}
+
+// PublicID is a public name of the tunnel, for lists and --remove.
+func (c Config) PublicID() string {
+	if c.WebSocket() {
+		id, _ := AgentID(c.HostKey)
+		return id
+	}
+	pub, _ := WGPublicKey(c.PrivateKey)
+	return pub
 }
 
 // EncodeConfig turns c into the string placed in the agent binary at build time.
@@ -81,6 +104,8 @@ type ForwardStatus struct {
 	ID    int    `json:"id"`
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
+	// Skipped is set by CMDdy for a UDP port, which a WebSocket agent is not asked to open.
+	Skipped bool `json:"skipped,omitempty"`
 	// Conflicts are hostnames another CMDdy on the agent already serves; Denied are those
 	// the agent's allow_hosts leaves out. "*" stands for unmatched traffic.
 	Conflicts []string `json:"conflicts,omitempty"`

@@ -1,6 +1,6 @@
 // Package portagent is shared by CMDdy and cmddy-port-agent: the WireGuard keys and
 // userspace interface (wireguard-go on a gVisor netstack, so no TUN device or root is
-// needed), the control messages and the public port forwarders of the agent.
+// needed), the WebSocket connection, the control messages and the public port forwarders of the agent.
 package portagent
 
 import (
@@ -84,7 +84,7 @@ func SSHPublicKey(privPEM string) (string, error) {
 	return string(ssh.MarshalAuthorizedKey(s.PublicKey())), nil
 }
 
-// Fingerprint is a short fingerprint of a WireGuard public key for display.
+// Fingerprint is the short form of a public key or tunnel ID for display.
 func Fingerprint(pub string) string {
 	if len(pub) < 12 {
 		return pub

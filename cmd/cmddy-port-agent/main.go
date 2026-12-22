@@ -1,13 +1,14 @@
 // Command cmddy-port-agent is CMDdy's port tunnel agent. It runs on a host with a public
 // address, opens the ports CMDdy asks for and sends what arrives to CMDdy through a
-// userspace WireGuard tunnel (no TUN device or root needed for the tunnel itself).
+// userspace WireGuard tunnel (no TUN device or root needed for the tunnel itself) or over
+// the WebSocket CMDdy opened.
 //
 // With --stdin CMDdy starts it over SSH for one connection and passes the settings on
 // standard input; it exits when the SSH session ends. Without --stdin it is an installed
 // agent that CMDdy controls over SSH inside the tunnel. Its keys are compiled in (one
 // CMDdy) or come from a config file (--config), which can hold several CMDdy instances:
-// each gets its own WireGuard interface on the shared UDP port, and web traffic is sent to
-// the one serving the hostname.
+// each gets its own WireGuard interface or WebSocket on the shared port, and web traffic is
+// sent to the one serving the hostname.
 package main
 
 import (
@@ -47,7 +48,7 @@ func main() {
 	imp := flag.String("import", "", "add the tunnel.json exported by a CMDdy to the config file, or update it there; creates the config file if it does not exist")
 	remove := flag.String("remove", "", "remove a tunnel from the config file by name")
 	list := flag.Bool("list", false, "list the tunnels in the config file")
-	port := flag.Int("port", 0, "WireGuard UDP port (default: CMDDY_WG_PORT, else the port set in CMDdy)")
+	port := flag.Int("port", 0, "port CMDdy connects to: UDP for WireGuard, TCP for WebSocket (default: CMDDY_WG_PORT, else the port set in CMDdy)")
 	install := flag.Bool("install", false, "install or update the agent as a system service")
 	uninstall := flag.Bool("uninstall", false, "remove the service, the installed program and the cmddyagent user")
 	yes := flag.Bool("y", false, "with --install: replace an existing install without asking")
@@ -176,7 +177,7 @@ func runStdin() error {
 	emit(os.Stdout, portagent.Event{Event: "ready", Version: version, OS: runtime.GOOS + "/" + runtime.GOARCH, WGPort: tun.Port})
 	fw := &portagent.Forwarder{Logf: log.Printf}
 	defer fw.Stop()
-	emit(os.Stdout, portagent.Event{Event: "forwards", Forwards: fw.Set(&portagent.Client{Tun: tun, Peer: peer}, spec.Forwards)})
+	emit(os.Stdout, portagent.Event{Event: "forwards", Forwards: fw.Set(&portagent.Client{Dial: tun.Dialer(peer)}, spec.Forwards)})
 	// The session ending (stdin closing) stops the agent.
 	done := make(chan struct{})
 	go func() {

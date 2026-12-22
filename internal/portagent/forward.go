@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,8 +39,8 @@ func Pipe(a, b net.Conn) (aToB, bToA int64) {
 
 // Client is one CMDdy on an agent: its tunnel and the ports it asked for.
 type Client struct {
-	Tun  *Tunnel
-	Peer netip.Addr // CMDdy's tunnel address
+	// Dial opens a connection to CMDdy for a visitor of fw.
+	Dial func(ctx context.Context, fw Forward) (net.Conn, error)
 	// Order decides who gets a port or hostname two instances ask for (lowest first).
 	Order int
 	// AllowHosts limits the hostnames this CMDdy may serve (empty = any).
@@ -70,10 +69,6 @@ func (c *Client) untrack(x io.Closer) {
 	c.mu.Unlock()
 }
 
-func (c *Client) target(fw Forward) netip.AddrPort {
-	return netip.AddrPortFrom(c.Peer, uint16(fw.VPort))
-}
-
 // Forwarder opens the agent's public ports and sends what arrives through the tunnel of
 // the CMDdy it is for. TCP connections start with a PROXY header carrying the visitor's
 // address. A port has one owner, or is shared by hostname (Forward.ByHost).
@@ -83,6 +78,7 @@ type Forwarder struct {
 	mu      sync.Mutex
 	clients []*Client
 	ports   map[string]*publicPort
+	own     string // key in ports of the agent's own port ("" = none)
 }
 
 // publicPort is an open port and who its traffic goes to.
@@ -90,6 +86,8 @@ type publicPort struct {
 	closer io.Closer
 	cancel context.CancelFunc
 	routes atomic.Pointer[routes]
+	// own takes the connections for the agent itself (nil on other ports).
+	own func(c net.Conn, isTLS bool)
 }
 
 // claim is one CMDdy's request for a port.
@@ -185,10 +183,40 @@ func (f *Forwarder) statusLocked(c *Client) []ForwardStatus {
 	return append([]ForwardStatus{}, c.status...)
 }
 
+// Own opens TCP port port for the agent itself. The port can be forwarded as well, if what
+// arrives there is TLS or HTTP: handle gets the connections with CMDdy's own server name
+// and those no CMDdy has the hostname for.
+func (f *Forwarder) Own(port int, handle func(c net.Conn, isTLS bool)) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fw := Forward{Proto: "tcp", Port: port}
+	k := portKey(fw)
+	if cur := f.ports[k]; cur != nil { // already forwarded: open it again as the agent's own
+		cur.cancel()
+		_ = cur.closer.Close()
+		delete(f.ports, k)
+	}
+	p := &publicPort{own: handle}
+	p.routes.Store(&routes{})
+	err := f.listen(p, fw)
+	if err == nil {
+		if f.ports == nil {
+			f.ports = map[string]*publicPort{}
+		}
+		f.own, f.ports[k] = k, p
+	}
+	f.rebuild()
+	return err
+}
+
+// portKey identifies the port of a forward.
+func portKey(fw Forward) string { return fw.Proto + " " + ListenAddr(fw.Bind, fw.Port) }
+
 // Stop closes every port and connection at once, so the ports are free again.
 func (f *Forwarder) Stop() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.own = ""
 	for len(f.clients) > 0 {
 		f.dropLocked(f.clients[0])
 	}
@@ -208,7 +236,7 @@ func (f *Forwarder) rebuild() {
 				fw.Proto = "tcp"
 			}
 			c.status[i] = ForwardStatus{ID: fw.ID, OK: true}
-			k := fw.Proto + " " + ListenAddr(fw.Bind, fw.Port)
+			k := portKey(fw)
 			if claims[k] == nil {
 				keys = append(keys, k)
 			}
@@ -217,6 +245,10 @@ func (f *Forwarder) rebuild() {
 	}
 	for k, p := range f.ports {
 		if claims[k] == nil {
+			if k == f.own {
+				p.routes.Store(&routes{})
+				continue
+			}
 			p.cancel()
 			_ = p.closer.Close()
 			delete(f.ports, k)
@@ -343,7 +375,7 @@ func (f *Forwarder) listen(p *publicPort, fw Forward) error {
 				return nil, nil, nil
 			}
 		}
-		up, err := cl.c.Tun.Net.DialUDPAddrPort(netip.AddrPort{}, cl.c.target(cl.fw))
+		up, err := cl.c.Dial(ctx, cl.fw)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -358,7 +390,7 @@ func (f *Forwarder) listen(p *publicPort, fw Forward) error {
 func (p *publicPort) serveTCP(ctx context.Context, c net.Conn) {
 	cl := p.routes.Load().raw
 	var head []byte
-	if cl == nil {
+	if cl == nil || p.own != nil {
 		host, b, isTLS, err := peekHost(c)
 		if err != nil {
 			_ = c.Close()
@@ -367,6 +399,10 @@ func (p *publicPort) serveTCP(ctx context.Context, c net.Conn) {
 		r := p.routes.Load()
 		if cl = r.raw; cl == nil {
 			cl = r.lookup(host)
+		}
+		if p.own != nil && (cl == nil || strings.HasPrefix(host, directPrefix)) {
+			p.own(&headConn{Conn: c, head: b}, isTLS)
+			return
 		}
 		if cl == nil {
 			refuse(c, isTLS)
@@ -379,7 +415,7 @@ func (p *publicPort) serveTCP(ctx context.Context, c net.Conn) {
 	}
 	defer cl.c.untrack(c)
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	up, err := cl.c.Tun.Net.DialContextTCPAddrPort(dctx, cl.c.target(cl.fw))
+	up, err := cl.c.Dial(dctx, cl.fw)
 	cancel()
 	if err != nil {
 		_ = c.Close()
