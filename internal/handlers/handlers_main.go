@@ -85,6 +85,7 @@ type Handler struct {
 	buildJob buildJob
 	autoMu   sync.Mutex // one automatic apply at a time
 	reqlog   *reqlog.Store
+	reqStats reqStatsCache // recent request history totals
 	stopBg   chan struct{}
 	tunnel   *tunnel.Manager
 	tunStop  chan struct{}

@@ -2,6 +2,7 @@ package reqlog
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -85,6 +86,17 @@ func TestRecordClassifySearch(t *testing.T) {
 	sum, err := st.Summarize(Filter{})
 	if err != nil || sum.Total != 8 || len(sum.Buckets) == 0 {
 		t.Fatalf("summary %+v %v", sum, err)
+	}
+	// Totals gives the same numbers as the full summary.
+	tot, err := st.Totals(Filter{})
+	if err != nil || tot.Total != sum.Total || tot.P95Ms != sum.P95Ms || math.Abs(tot.AvgMs-sum.AvgMs) > 1e-6 {
+		t.Fatalf("totals %+v %v, summary %+v", tot, err, sum)
+	}
+	if tot.Categories["blocked_acl"] != 2 || tot.Statuses[403] != 2 || tot.Statuses[502] != 1 {
+		t.Errorf("totals by outcome: %+v", tot)
+	}
+	if none, err := st.Totals(Filter{HostIDs: []int64{8}}); err != nil || none.Total != 0 || none.P95Ms != 0 {
+		t.Errorf("totals of nothing: %+v %v", none, err)
 	}
 
 	// Host turned off / custom categories.
