@@ -1,6 +1,7 @@
 // Captures the README and docs screenshots (docs/screenshots/*.png) from a running CMDdy.
 // Run by .github/workflows/screenshots.yml; not part of the normal UI test run.
-// Every shot uses a different theme (frontend/static/js/theme.js) to show the range.
+// Shots use different themes (frontend/static/js/theme.js) to show the range: none is used
+// again before every theme has been shown.
 const path = require('path');
 const { test, expect } = require('@playwright/test');
 const { ADMIN, signIn, api } = require('../tests/helpers');
@@ -33,7 +34,39 @@ const SHOTS = [
   { file: 'local-dns', route: 'dns/localdns', theme: 'amoled' },
   { file: 'dynamic-dns', route: 'dns/ddns', theme: 'blossom', wait: 1500 },
   { file: 'error-pages', route: 'settings/errors', theme: 'harbour' },
+  // Every theme has been shown once: these use one again.
+  { file: 'client-certificates', route: 'certs/clientca', theme: 'mocha' },
 ];
+// There are no real servers behind these, so their pages get the answers below.
+const now = () => new Date().toISOString();
+const port = (remote_port, extra) => ({ protocol: 'tcp', remote_bind: '0.0.0.0', remote_port, local_port: remote_port === 80 ? 18080 : 18444, dest_host: '', agents: [], ...extra });
+const FORWARDS = [port(80, { note: 'HTTP' }), port(443, { note: 'HTTPS' }), port(443, { protocol: 'udp', note: 'HTTP/3', agents: [1, 2] }),
+  port(25565, { local_port: 25565, dest_host: '192.168.1.40', note: 'Game server', agents: [1] })];
+const AGENT = { enabled: true, os_arch: 'linux-amd64', udp_port: 51820, transport: 'wireguard', has_build: true, out_of_sync: false, built_at: now(), agent_version: 'v2026.12.22.0715', server_key: 'set',
+  public_key: 'mZ3r0Yq1cXk7Jt5vB8nL2wPsD4fGhA6eTuR9oiKxCjE=' };
+const AGENTS = [
+  { ...AGENT, id: 1, name: 'VPS Frankfurt', host: 'fra.home.example', tunnel_ip: '172.27.232.2',
+    status: { state: 'partial', error: 'port forward failed: tcp 0.0.0.0:25565: bind: address already in use', endpoint: '203.0.113.10:51820',
+      forwards: [{ id: 0, ok: true }, { id: 1, ok: true }, { id: 2, ok: true }, { id: 3, ok: false, error: 'bind: address already in use' }] } },
+  { ...AGENT, id: 2, name: 'VPS Toronto', host: 'tor.home.example', os_arch: 'linux-arm64', tunnel_ip: '172.27.232.3',
+    status: { state: 'connected', endpoint: '198.51.100.20:51820', forwards: [{ id: 0, ok: true }, { id: 1, ok: true }, { id: 2, ok: true }] } },
+  { ...AGENT, id: 3, name: 'Office', host: 'office.home.example', os_arch: '', kind: 'shared', transport: 'websocket', udp_port: 443, tunnel_ip: '172.27.232.4',
+    status: { state: 'connected', endpoint: 'wss://office.home.example:443/', forwards: [{ id: 0, ok: true }, { id: 1, ok: true }] } },
+];
+async function demoTunnel(page) {
+  const status = { state: 'connected', client: 'CMDdy Agent', since: now() };
+  await page.route('**/api/settings/tunnel', async (route) => {
+    const res = await route.fetch();
+    const d = await res.json();
+    return route.fulfill({ response: res, json: { ...d, status, settings: { ...d.settings, enabled: true, client: 'wg_agent', forwards: FORWARDS } } });
+  });
+  await page.route('**/api/settings/tunnel/status', (route) => route.fulfill({ json: status }));
+  await page.route('**/api/settings/tunnel/wg', async (route) => {
+    const res = await route.fetch();
+    return route.fulfill({ response: res, json: { ...(await res.json()), agents: AGENTS } });
+  });
+}
+
 const LOGIN_THEME = 'abyss';
 const EDITOR_THEME = 'ember';
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
@@ -83,6 +116,14 @@ test('seed demo data', async ({ page }) => {
     await api(page, 'POST', '/api/ddns/updaters', { name: 'Home IP', enabled: false, method: 'dyndns2',
       config: { username: 'demo', password: 'demo' }, records: [{ name: 'home.example.net', type: 'A' }] });
   }
+  const cc = await api(page, 'GET', '/api/client-certs/settings');
+  if (cc.data.plugin && !cc.data.ca) {
+    await api(page, 'PUT', '/api/client-certs/settings', { enabled: true, days: cc.data.settings.days });
+    await api(page, 'POST', '/api/client-certs/ca', { name: 'Home CA' });
+    for (const common_name of ['Laptop', 'Phone', 'Old tablet']) await api(page, 'POST', '/api/client-certs', { common_name, user_id: common_name === 'Laptop' ? 0 : null, days: 365 });
+    const old = (await api(page, 'GET', '/api/client-certs')).data.find((c) => c.common_name === 'Old tablet');
+    await api(page, 'POST', `/api/client-certs/${old.id}/revoke`, { reason: 'lost' });
+  }
   // CMDdy starts Caddy itself; reload so it serves the demo hosts.
   let res = await api(page, 'POST', '/api/caddy/reload', { allow_missing: true });
   expect(res.status, JSON.stringify(res.data)).toBeLessThan(300);
@@ -104,8 +145,9 @@ test('login page', async ({ page }) => {
 
 test('app pages', async ({ page }) => {
   const themes = [LOGIN_THEME, EDITOR_THEME, ...SHOTS.map((s) => s.theme)];
-  expect(new Set(themes).size, 'each screenshot uses its own theme').toBe(themes.length);
   await signIn(page);
+  const choices = await page.evaluate(() => window.CMDdyTheme.choices.length - 1); // without System
+  expect(new Set(themes).size, 'every theme is shown before one is used again').toBe(Math.min(themes.length, choices));
   // A documentation address in place of this machine's public IP (or a failed lookup).
   await page.route('**/api/ddns', async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
@@ -134,4 +176,21 @@ test('host editor', async ({ page }) => {
   await page.locator('.modal-overlay .tab-btn[data-tab="threats"]').click();
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${OUT}/host-editor.png` });
+});
+
+test('tunnels', async ({ page }) => {
+  await useTheme(page, 'granite');
+  await signIn(page);
+  await demoTunnel(page);
+  await page.goto('/#/settings/tunnel');
+  await expect(page.locator('#tn-agents tr[data-id="1"]')).toContainText('Partial');
+  await settle(page);
+  await page.locator('#tn-agents').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${OUT}/tunnels.png` });
+  await page.evaluate((t) => window.CMDdyTheme.set(t), 'dusk');
+  await page.locator('#tn-agents tr[data-id="1"] .tn-ag-edit').click();
+  await expect(page.locator('#ag-ports [data-fwd="3"]')).toContainText('Failed');
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${OUT}/tunnel-agent.png` });
 });
