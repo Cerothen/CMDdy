@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"path/filepath"
 )
 
 const (
 	linuxBin  = "/usr/local/bin/cmddy-port-agent"
 	linuxUnit = "/etc/systemd/system/cmddy-port-agent.service"
 )
+
+func systemConfig() string { return "/etc/cmddy-port-agent/config.json" }
 
 func ensureUser() error {
 	if _, err := user.Lookup(agentUser); err == nil {
@@ -29,7 +32,7 @@ func ensureUser() error {
 	return nil
 }
 
-func installService(port int, yes bool) error {
+func installService(port int, config string, yes bool) error {
 	if err := needRoot(); err != nil {
 		return err
 	}
@@ -44,6 +47,15 @@ func installService(port int, yes bool) error {
 	}
 	if err := ensureUser(); err != nil {
 		return err
+	}
+	useConfig, err := installConfig(config)
+	if err != nil {
+		return err
+	}
+	if useConfig {
+		if err := secureConfig(agentUser); err != nil {
+			return err
+		}
 	}
 	_ = run("systemctl", "stop", serviceName)
 	if err := copySelf(linuxBin, agentUser); err != nil {
@@ -68,7 +80,7 @@ PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
-`, agentUser, linuxBin, portArgs(port, keep))
+`, agentUser, linuxBin, argString(serviceArgs(port, keep, useConfig)))
 	if err := os.WriteFile(linuxUnit, []byte(unit), 0o644); err != nil {
 		return err
 	}
@@ -93,11 +105,12 @@ func uninstallService() error {
 	_ = os.Remove(linuxUnit)
 	_ = run("systemctl", "daemon-reload")
 	_ = os.Remove(linuxBin)
+	_ = os.RemoveAll(filepath.Dir(systemConfig()))
 	if _, err := user.Lookup(agentUser); err == nil {
 		if err := run("userdel", agentUser); err != nil {
 			_ = run("deluser", agentUser)
 		}
 	}
-	fmt.Println("Removed the cmddy-port-agent service, program and user.")
+	fmt.Println("Removed the cmddy-port-agent service, program, config and user.")
 	return nil
 }

@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,8 +35,11 @@ import (
 //   - SSH controlled: each connection logs in over SSH, uploads the cached agent build
 //     for the remote OS/arch, starts it with the settings on standard input and stops it
 //     when the SSH session ends.
-//   - WireGuard Agent: installed cmddy-port-agent services with compiled-in keys; CMDdy
-//     sets their forwards over SSH inside the tunnel and checks their health there.
+//   - WireGuard Agent: installed cmddy-port-agent services; CMDdy sets their forwards over
+//     SSH inside the tunnel and checks their health there. A dedicated agent has its keys
+//     compiled in; a shared one serves several CMDdy instances from its config file and
+//     picks the instance for web traffic by hostname, so CMDdy also sends it the hostnames
+//     it serves.
 
 // AgentStatus is the state of one WireGuard agent.
 type AgentStatus struct {
@@ -55,13 +60,59 @@ const wgVPortBase = 20000
 // handshakeTimeout drops a WireGuard run whose peer has not answered for this long.
 const handshakeTimeout = 3 * time.Minute
 
+// Sites are what Caddy serves: its main ports and the hostnames of the enabled hosts.
+type Sites struct {
+	HTTPPort, HTTPSPort int
+	Hosts               []string
+}
+
 // WGHooks connect the WireGuard modes to the database and the agent builder.
 type WGHooks struct {
 	Interface func() (models.WGInterface, bool)
 	Agents    func() []models.WGAgent
+	// Sites returns what shared agents route by hostname.
+	Sites func() Sites
 	// AgentBinary returns the cached agent build for an OS/arch such as "linux-amd64",
 	// building it first when needed.
 	AgentBinary func(ctx context.Context, osArch string, logf func(string, ...any)) (string, error)
+}
+
+// HostsChanged tells the control sessions of shared agents that the hostnames may have
+// changed. Their ports and connections stay open.
+func (m *Manager) HostsChanged() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.hosts != nil {
+		close(m.hosts)
+		m.hosts = nil
+	}
+}
+
+// hostsChanged returns a channel closed by the next HostsChanged call.
+func (m *Manager) hostsChanged() <-chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.hosts == nil {
+		m.hosts = make(chan struct{})
+	}
+	return m.hosts
+}
+
+// agentForwards returns the forwards to send to an agent. On a shared agent, ports that
+// lead to Caddy's HTTP and HTTPS ports are shared by hostname; others belong to one CMDdy.
+func (m *Manager) agentForwards(a models.WGAgent, fwds []portagent.Forward, s models.TunnelSettings) []portagent.Forward {
+	if !a.Shared() || m.WG.Sites == nil {
+		return fwds
+	}
+	sites := m.WG.Sites()
+	out := make([]portagent.Forward, len(fwds))
+	for i, f := range fwds {
+		if x := s.Forwards[f.ID]; x.Local() && (x.LocalPort == sites.HTTPSPort || (x.Protocol != "udp" && x.LocalPort == sites.HTTPPort)) {
+			f.ByHost, f.Hosts, f.Default = true, sites.Hosts, a.CatchAll
+		}
+		out[i] = f
+	}
+	return out
 }
 
 func (m *Manager) setAgents(a []AgentStatus) {
@@ -202,7 +253,16 @@ func (m *Manager) serveWG(ctx context.Context, gen int, tun *portagent.Tunnel, a
 			}
 			cs.add(pc)
 			dest := net.JoinHostPort(destHost(f), strconv.Itoa(f.LocalPort))
-			go portagent.RelayUDP(ctx, pc, func() (net.Conn, error) { return net.DialTimeout("udp", dest, 5*time.Second) }, cs.add, cs.remove)
+			go portagent.RelayUDP(ctx, pc, func(_ string, pkt []byte) (net.Conn, [][]byte, error) {
+				up, err := net.DialTimeout("udp", dest, 5*time.Second)
+				if err != nil {
+					return nil, nil, err
+				}
+				if !cs.add(up) {
+					return nil, nil, net.ErrClosed
+				}
+				return portagent.OnClose(up, func() { cs.remove(up) }), [][]byte{pkt}, nil
+			})
 		} else {
 			ln, err := tun.Net.ListenTCPAddrPort(vp)
 			if err != nil {
@@ -393,6 +453,29 @@ func failedForwards(st []portagent.ForwardStatus, fs []models.TunnelForward) []s
 		}
 	}
 	return bad
+}
+
+// refusedHosts describes the hostnames a shared agent sends elsewhere.
+func refusedHosts(st []portagent.ForwardStatus) []string {
+	name := func(hs []string) string {
+		out := append([]string(nil), hs...)
+		for i, h := range out {
+			if h == "*" {
+				out[i] = "unmatched traffic"
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	var out []string
+	for _, x := range st {
+		if len(x.Conflicts) > 0 {
+			out = append(out, fmt.Sprintf("forward %d: another CMDdy on this agent already serves %s", x.ID+1, name(x.Conflicts)))
+		}
+		if len(x.Denied) > 0 {
+			out = append(out, fmt.Sprintf("forward %d: the agent's allow_hosts does not include %s", x.ID+1, name(x.Denied)))
+		}
+	}
+	return out
 }
 
 // runWGSSH runs the SSH-controlled WireGuard agent until it stops.
@@ -627,6 +710,9 @@ func (m *Manager) runWGAgents(s models.TunnelSettings, stop <-chan struct{}) (ti
 			st.State, st.Error = StateError, "cannot resolve "+a.Host+": "+err.Error()
 		case a.OutOfSync(iface.PublicKey):
 			st.State, st.Error = StateError, "built for an older WireGuard interface: rebuild and reinstall this agent"
+			if a.Shared() {
+				st.Error = "exported for an older WireGuard interface: download the config again and import it on the agent"
+			}
 		case seen[ep] != "":
 			st.State, st.Error = StateError, fmt.Sprintf("same address %s as agent %s; skipped", ep, seen[ep])
 			msg := fmt.Sprintf("agent %s skipped: it resolves to %s like agent %s", st.Name, ep, seen[ep])
@@ -763,33 +849,59 @@ func (m *Manager) agentSession(ctx context.Context, tun *portagent.Tunnel, a mod
 	if err := sess.Start("forward"); err != nil {
 		return err
 	}
-	if err := json.NewEncoder(stdin).Encode(fwds); err != nil {
+	changed := m.hostsChanged()
+	sent := m.agentForwards(a, fwds, s)
+	enc, dec := json.NewEncoder(stdin), json.NewDecoder(stdout)
+	if err := enc.Encode(sent); err != nil {
 		return err
 	}
 	var ev portagent.Event
-	if err := json.NewDecoder(stdout).Decode(&ev); err != nil {
+	if err := dec.Decode(&ev); err != nil {
 		return fmt.Errorf("no answer to the forward request: %v", err)
 	}
 	if ev.Error != "" {
 		return errors.New(ev.Error)
 	}
-	bad := failedForwards(ev.Forwards, s.Forwards)
-	m.updateAgent(a.ID, func(x *AgentStatus) {
-		x.State, x.Error, x.Version = StateConnected, "", ev.Version
-		x.Forwards = ev.Forwards
-		x.Handshake = tun.LastHandshake(a.PublicKey)
-		if len(bad) > 0 {
-			x.State, x.Error = StateError, "port forward failed: "+strings.Join(bad, "; ")
+	var rmu sync.Mutex
+	last := ""
+	report := func(st []portagent.ForwardStatus) {
+		rmu.Lock()
+		defer rmu.Unlock()
+		bad := failedForwards(st, s.Forwards)
+		m.updateAgent(a.ID, func(x *AgentStatus) {
+			x.State, x.Error, x.Forwards = StateConnected, "", st
+			x.Handshake = tun.LastHandshake(a.PublicKey)
+			if len(bad) > 0 {
+				x.State, x.Error = StateError, "port forward failed: "+strings.Join(bad, "; ")
+			}
+		})
+		lines := slices.Concat(bad, refusedHosts(st))
+		if now := strings.Join(lines, "\n"); now != last {
+			last = now
+			for _, l := range lines {
+				m.logf("[tunnel] agent %s: %s", agentName(a), l)
+			}
 		}
-	})
-	for _, b := range bad {
-		m.logf("[tunnel] agent %s could not open %s", agentName(a), b)
 	}
+	m.updateAgent(a.ID, func(x *AgentStatus) { x.Version = ev.Version })
+	report(ev.Forwards)
 	m.logf("[tunnel] agent %s connected (%s)", agentName(a), ev.Version)
 	markUp()
 
 	done := make(chan error, 1)
 	go func() { done <- sess.Wait() }()
+	// Answers to later hostname lists.
+	go func() {
+		for {
+			var e portagent.Event
+			if dec.Decode(&e) != nil {
+				return
+			}
+			if e.Event == "forwards" {
+				report(e.Forwards)
+			}
+		}
+	}()
 	every := time.Duration(s.ProbeSec) * time.Second
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -803,6 +915,16 @@ func (m *Manager) agentSession(ctx context.Context, tun *portagent.Tunnel, a mod
 				err = io.EOF
 			}
 			return fmt.Errorf("control session ended: %v", err)
+		case <-changed:
+			changed = m.hostsChanged()
+			if now := m.agentForwards(a, fwds, s); !reflect.DeepEqual(now, sent) {
+				if err := enc.Encode(now); err != nil {
+					return fmt.Errorf("send the hostnames: %v", err)
+				}
+				sent = now
+				m.logf("[tunnel] agent %s: hostnames updated", agentName(a))
+			}
+			continue
 		case <-t.C:
 		}
 		hctx, hcancel := context.WithTimeout(ctx, 10*time.Second)
@@ -824,5 +946,8 @@ func (m *Manager) agentSession(ctx context.Context, tun *portagent.Tunnel, a mod
 			x.Handshake = tun.LastHandshake(a.PublicKey)
 			x.OS = h.OS
 		})
+		if a.Shared() {
+			report(h.Forwards) // another instance connecting or leaving can change it
+		}
 	}
 }

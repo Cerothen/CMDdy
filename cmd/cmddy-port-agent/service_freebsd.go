@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/user"
+	"path/filepath"
 )
 
 const (
@@ -11,7 +12,9 @@ const (
 	bsdScript = "/usr/local/etc/rc.d/cmddy_port_agent"
 )
 
-func installService(port int, yes bool) error {
+func systemConfig() string { return "/usr/local/etc/cmddy-port-agent/config.json" }
+
+func installService(port int, config string, yes bool) error {
 	if err := needRoot(); err != nil {
 		return err
 	}
@@ -23,6 +26,15 @@ func installService(port int, yes bool) error {
 	}
 	if _, err := user.Lookup(agentUser); err != nil {
 		if err := run("pw", "useradd", agentUser, "-d", "/nonexistent", "-s", "/usr/sbin/nologin", "-c", "CMDdy port agent"); err != nil {
+			return err
+		}
+	}
+	useConfig, err := installConfig(config)
+	if err != nil {
+		return err
+	}
+	if useConfig {
+		if err := secureConfig(agentUser); err != nil {
 			return err
 		}
 	}
@@ -47,7 +59,7 @@ command=/usr/sbin/daemon
 command_args="-f -r -P ${pidfile} -u %s %s%s"
 
 run_rc_command "$1"
-`, agentUser, bsdBin, portArgs(port, keep))
+`, agentUser, bsdBin, argString(serviceArgs(port, keep, useConfig)))
 	if err := os.WriteFile(bsdScript, []byte(script), 0o755); err != nil {
 		return err
 	}
@@ -70,9 +82,10 @@ func uninstallService() error {
 	_ = run("sysrc", "-x", "cmddy_port_agent_enable")
 	_ = os.Remove(bsdScript)
 	_ = os.Remove(bsdBin)
+	_ = os.RemoveAll(filepath.Dir(systemConfig()))
 	if _, err := user.Lookup(agentUser); err == nil {
 		_ = run("pw", "userdel", agentUser)
 	}
-	fmt.Println("Removed the cmddy-port-agent service, program and user.")
+	fmt.Println("Removed the cmddy-port-agent service, program, config and user.")
 	return nil
 }

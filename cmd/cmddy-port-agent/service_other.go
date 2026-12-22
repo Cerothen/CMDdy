@@ -4,7 +4,9 @@ package main
 
 import "errors"
 
-func installService(int, bool) error {
+func systemConfig() string { return "/etc/cmddy-port-agent/config.json" }
+
+func installService(int, string, bool) error {
 	return errors.New("--install is not supported on this system; start the agent with your init system instead")
 }
 

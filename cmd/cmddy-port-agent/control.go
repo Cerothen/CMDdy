@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -21,45 +22,160 @@ import (
 	"github.com/Cerothen/CMDdy/internal/portagent"
 )
 
-// agent is an installed agent: WireGuard on its port plus an SSH server that only
-// listens on the agent's tunnel address, where CMDdy sends its commands.
-type agent struct {
-	tun     *portagent.Tunnel
+// source is where an installed agent gets its tunnels: compiled in (one CMDdy) or a config
+// file (any number), which is read again when it changes.
+type source struct {
+	path string // config file ("" = compiled in)
+	file portagent.File
+}
+
+// server runs every tunnel of the agent on one UDP port, with one set of public ports.
+type server struct {
+	port    *portagent.SharedPort
 	fw      *portagent.Forwarder
 	started time.Time
+	agents  map[string]*agent // by the agent's private key
+}
+
+// agent is one CMDdy's tunnel: its own WireGuard interface plus an SSH server that only
+// listens on the agent's tunnel address, where that CMDdy sends its commands.
+type agent struct {
+	srv    *server
+	entry  portagent.TunnelEntry
+	tun    *portagent.Tunnel
+	client *portagent.Client
+	ln     net.Listener
 
 	mu     sync.Mutex
 	owner  int // control session that set the forwards
 	nextID int
-	status []portagent.ForwardStatus
 }
 
-func runAgent(ctx context.Context, cfg portagent.Config, port int) error {
-	addr, err1 := netip.ParseAddr(cfg.Address)
-	peer, err2 := netip.ParseAddr(cfg.PeerIP)
-	if err := errors.Join(err1, err2); err != nil {
-		return fmt.Errorf("compiled-in configuration: %w", err)
-	}
-	hostKey, err := ssh.ParsePrivateKey([]byte(cfg.HostKey))
-	if err != nil {
-		return fmt.Errorf("compiled-in host key: %w", err)
-	}
-	client, _, _, _, err := ssh.ParseAuthorizedKey([]byte(cfg.ClientKey))
-	if err != nil {
-		return fmt.Errorf("compiled-in client key: %w", err)
-	}
-	tun, err := portagent.Open(cfg.PrivateKey, addr, port, []portagent.Peer{{PublicKey: cfg.PeerKey, Address: peer}}, log.Printf)
-	if err != nil {
-		return err
-	}
-	defer tun.Close()
-	a := &agent{tun: tun, started: time.Now(), fw: &portagent.Forwarder{Tun: tun, Peer: peer, Logf: log.Printf}}
-	defer a.fw.Stop()
+// watchEvery is how often the config file is checked for changes.
+const watchEvery = 3 * time.Second
 
+func runAgent(ctx context.Context, src source, port int) error {
+	sp, err := portagent.OpenShared(port)
+	if err != nil {
+		return fmt.Errorf("open UDP port %d: %w", port, err)
+	}
+	defer sp.Close()
+	s := &server{port: sp, started: time.Now(), fw: &portagent.Forwarder{Logf: log.Printf}, agents: map[string]*agent{}}
+	defer func() {
+		s.fw.Stop()
+		for _, a := range s.agents {
+			a.stop()
+		}
+	}()
+	log.Printf("cmddy-port-agent %s listening for WireGuard on UDP port %d", version, sp.Port)
+	seen := modified(src.path)
+	if err := s.apply(src.file); err != nil {
+		if src.path == "" {
+			return err
+		}
+		log.Printf("error: %v", err)
+	}
+	if src.path == "" {
+		<-ctx.Done()
+		log.Printf("stopping")
+		return nil
+	}
+	t := time.NewTicker(watchEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			log.Printf("stopping")
+			return nil
+		case <-t.C:
+		}
+		now := modified(src.path)
+		if now == seen {
+			continue
+		}
+		seen = now
+		f, err := portagent.LoadFile(src.path)
+		if err != nil {
+			log.Printf("error: config not reloaded: %v", err)
+			continue
+		}
+		if f.Port != src.file.Port {
+			log.Printf("the port changed to %d: restart the agent to use it", f.Port)
+		}
+		src.file = f
+		if err := s.apply(f); err != nil {
+			log.Printf("error: %v", err)
+		}
+	}
+}
+
+// modified identifies the current contents of a file ("" = missing).
+func modified(path string) string {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d %d", fi.ModTime().UnixNano(), fi.Size())
+}
+
+// apply starts, updates and stops tunnels to match f. Unchanged tunnels stay connected.
+func (s *server) apply(f portagent.File) error {
+	keep := map[string]bool{}
+	for _, t := range f.Tunnels {
+		keep[t.PrivateKey] = true
+	}
+	for k, a := range s.agents {
+		if !keep[k] {
+			log.Printf("tunnel %s removed", a.entry.Label())
+			a.stop()
+			delete(s.agents, k)
+		}
+	}
+	var errs []error
+	for i, t := range f.Tunnels {
+		if a := s.agents[t.PrivateKey]; a != nil {
+			if a.entry.Config == t.Config {
+				a.entry = t
+				s.fw.Update(a.client, i, t.AllowHosts)
+				continue
+			}
+			a.stop()
+			delete(s.agents, t.PrivateKey)
+		}
+		a, err := s.start(t, i)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("tunnel %s: %w", t.Label(), err))
+			continue
+		}
+		s.agents[t.PrivateKey] = a
+		log.Printf("tunnel %s ready (tunnel address %s)", t.Label(), t.Address)
+	}
+	return errors.Join(errs...)
+}
+
+// start opens one CMDdy's interface and its control SSH server.
+func (s *server) start(t portagent.TunnelEntry, order int) (*agent, error) {
+	addr, err1 := netip.ParseAddr(t.Address)
+	peer, err2 := netip.ParseAddr(t.PeerIP)
+	if err := errors.Join(err1, err2); err != nil {
+		return nil, err
+	}
+	hostKey, err := ssh.ParsePrivateKey([]byte(t.HostKey))
+	if err != nil {
+		return nil, fmt.Errorf("host key: %w", err)
+	}
+	login, _, _, _, err := ssh.ParseAuthorizedKey([]byte(t.ClientKey))
+	if err != nil {
+		return nil, fmt.Errorf("client key: %w", err)
+	}
+	tun, err := s.port.OpenTunnel(t.PrivateKey, addr, []portagent.Peer{{PublicKey: t.PeerKey, Address: peer}}, log.Printf)
+	if err != nil {
+		return nil, err
+	}
 	sc := &ssh.ServerConfig{
 		ServerVersion: "SSH-2.0-cmddy-port-agent",
 		PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
-			if bytes.Equal(k.Marshal(), client.Marshal()) {
+			if bytes.Equal(k.Marshal(), login.Marshal()) {
 				return nil, nil
 			}
 			return nil, errors.New("unknown key")
@@ -68,24 +184,29 @@ func runAgent(ctx context.Context, cfg portagent.Config, port int) error {
 	sc.AddHostKey(hostKey)
 	ln, err := tun.Net.ListenTCPAddrPort(netip.AddrPortFrom(addr, portagent.SSHPort))
 	if err != nil {
-		return fmt.Errorf("control listener: %w", err)
+		tun.Close()
+		return nil, fmt.Errorf("control listener: %w", err)
 	}
+	a := &agent{srv: s, entry: t, tun: tun, ln: ln, client: &portagent.Client{Tun: tun, Peer: peer, Order: order, AllowHosts: t.AllowHosts}}
 	go func() {
-		<-ctx.Done()
-		_ = ln.Close()
-	}()
-	log.Printf("cmddy-port-agent %s listening for WireGuard on UDP port %d (tunnel address %s)", version, tun.Port, addr)
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				log.Printf("stopping")
-				return nil
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
 			}
-			return err
+			go a.serve(c, sc)
 		}
-		go a.serve(c, sc)
-	}
+	}()
+	return a, nil
+}
+
+func (a *agent) stop() {
+	a.mu.Lock()
+	a.owner = -1 // a session still ending must not set forwards again
+	a.srv.fw.Drop(a.client)
+	a.mu.Unlock()
+	_ = a.ln.Close()
+	a.tun.Close()
 }
 
 func (a *agent) serve(c net.Conn, sc *ssh.ServerConfig) {
@@ -135,7 +256,8 @@ func (a *agent) command(cmd string, ch ssh.Channel) uint32 {
 	switch cmd {
 	case "forward":
 		// The forwards stay open while this session does: CMDdy disconnecting (or
-		// disabling the agent) closes them and every connection through them.
+		// disabling the agent) closes them and every connection through them. Each
+		// further list on the session replaces the one before (changed hostnames).
 		dec := json.NewDecoder(ch)
 		var fwds []portagent.Forward
 		if err := dec.Decode(&fwds); err != nil {
@@ -143,27 +265,39 @@ func (a *agent) command(cmd string, ch ssh.Channel) uint32 {
 			return 1
 		}
 		a.mu.Lock()
+		if a.owner < 0 {
+			a.mu.Unlock()
+			return 1
+		}
 		a.nextID++
 		id := a.nextID
 		a.owner = id
-		a.status = a.fw.Start(fwds)
-		st := a.status
+		a.srv.fw.Drop(a.client)
+		st := a.srv.fw.Set(a.client, fwds)
 		a.mu.Unlock()
-		emit(ch, portagent.Event{Event: "forwards", Version: version, Forwards: st})
-		_, _ = io.Copy(io.Discard, io.MultiReader(dec.Buffered(), ch))
+		for {
+			emit(ch, portagent.Event{Event: "forwards", Version: version, Forwards: st})
+			fwds = nil
+			if dec.Decode(&fwds) != nil {
+				break
+			}
+			a.mu.Lock()
+			if a.owner != id {
+				a.mu.Unlock()
+				return 0
+			}
+			st = a.srv.fw.Set(a.client, fwds)
+			a.mu.Unlock()
+		}
 		a.mu.Lock()
 		if a.owner == id {
-			a.fw.Stop()
-			a.status = nil
+			a.srv.fw.Drop(a.client)
 		}
 		a.mu.Unlock()
 		return 0
 	case "health":
-		a.mu.Lock()
-		st := a.status
-		a.mu.Unlock()
-		emit(ch, portagent.Event{Event: "health", Version: version, OS: runtime.GOOS + "/" + runtime.GOARCH, WGPort: a.tun.Port,
-			Uptime: int64(time.Since(a.started).Seconds()), Forwards: st})
+		emit(ch, portagent.Event{Event: "health", Version: version, OS: runtime.GOOS + "/" + runtime.GOARCH, WGPort: a.srv.port.Port,
+			Uptime: int64(time.Since(a.srv.started).Seconds()), Forwards: a.srv.fw.Status(a.client)})
 		return 0
 	case "publicip":
 		ip, err := publicIP()

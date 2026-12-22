@@ -10,12 +10,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
-
-	"github.com/Cerothen/CMDdy/internal/portagent"
 )
 
 // The service runs as the built-in low-privilege LocalService account.
@@ -29,11 +28,29 @@ func winBin() string {
 	return filepath.Join(dir, "cmddy-port-agent", "cmddy-port-agent.exe")
 }
 
+func systemConfig() string {
+	dir := os.Getenv("ProgramData")
+	if dir == "" {
+		dir = `C:\ProgramData`
+	}
+	return filepath.Join(dir, "cmddy-port-agent", "config.json")
+}
+
+// secureConfig lets only administrators, SYSTEM and LocalService (read) open the config.
+func secureConfig() error {
+	out, err := exec.Command("icacls", filepath.Dir(systemConfig()), "/inheritance:r", "/grant:r",
+		"*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-19:(OI)(CI)R").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("protect the config folder: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 var rePortArg = regexp.MustCompile(`--port[ =](\d+)`)
 
 // installService installs or updates the Windows service. Updating stops the service,
 // waits for the old program file to be released, replaces it and starts it again.
-func installService(port int, yes bool) error {
+func installService(port int, config string, yes bool) error {
 	m, err := mgr.Connect()
 	if err != nil {
 		return fmt.Errorf("open the service manager (run as Administrator): %w", err)
@@ -56,16 +73,19 @@ func installService(port int, yes bool) error {
 			return err
 		}
 	}
+	useConfig, err := installConfig(config)
+	if err != nil {
+		return err
+	}
+	if useConfig {
+		if err := secureConfig(); err != nil {
+			return err
+		}
+	}
 	if err := replaceFile(dst); err != nil {
 		return err
 	}
-	if port == 0 {
-		port = keep
-	}
-	var args []string
-	if port > 0 {
-		args = []string{"--port", strconv.Itoa(port)}
-	}
+	args := serviceArgs(port, keep, useConfig)
 	if s == nil {
 		s, err = m.CreateService(serviceName, dst, mgr.Config{
 			DisplayName:      "CMDdy port tunnel agent",
@@ -101,6 +121,9 @@ func installService(port int, yes bool) error {
 func syscallQuote(exe string, args []string) string {
 	s := `"` + exe + `"`
 	for _, a := range args {
+		if strings.Contains(a, " ") {
+			a = `"` + a + `"`
+		}
 		s += " " + a
 	}
 	return s
@@ -183,12 +206,13 @@ func uninstallService() error {
 	}
 	_ = exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name=cmddy-port-agent").Run()
 	_ = os.RemoveAll(filepath.Dir(winBin()))
-	fmt.Println("Removed the cmddy-port-agent service and program.")
+	_ = os.RemoveAll(filepath.Dir(systemConfig()))
+	fmt.Println("Removed the cmddy-port-agent service, program and config.")
 	return nil
 }
 
 type winService struct {
-	cfg  portagent.Config
+	src  source
 	port int
 }
 
@@ -197,7 +221,7 @@ func (w *winService) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- s
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- runAgent(ctx, w.cfg, w.port) }()
+	go func() { done <- runAgent(ctx, w.src, w.port) }()
 	st <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for {
 		select {
@@ -221,14 +245,10 @@ func (w *winService) Execute(_ []string, r <-chan svc.ChangeRequest, st chan<- s
 }
 
 // runService runs the agent under the Windows service manager when it started it.
-func runService(port int) (bool, error) {
+func runService(src source, port int) (bool, error) {
 	is, err := svc.IsWindowsService()
 	if err != nil || !is {
 		return false, nil
 	}
-	cfg, err := portagent.DecodeConfig(embedded)
-	if err != nil {
-		return true, err
-	}
-	return true, svc.Run(serviceName, &winService{cfg: cfg, port: port})
+	return true, svc.Run(serviceName, &winService{src: src, port: port})
 }

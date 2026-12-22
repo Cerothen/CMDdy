@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/portagent"
 )
 
 func TestRemoteOSArch(t *testing.T) {
@@ -49,5 +50,49 @@ func TestForwardSpecDestination(t *testing.T) {
 	f.DestHost = ""
 	if got := forwardSpec(f); got != "0.0.0.0:8080:127.0.0.1:80" {
 		t.Errorf("forwardSpec = %q", got)
+	}
+}
+
+// Shared agents get the hostnames for Caddy's ports; other ports and dedicated agents don't.
+func TestAgentForwards(t *testing.T) {
+	m := New(t.TempDir())
+	m.WG.Sites = func() Sites { return Sites{HTTPPort: 80, HTTPSPort: 443, Hosts: []string{"a.test"}} }
+	s := models.TunnelSettings{Forwards: []models.TunnelForward{
+		{Protocol: "tcp", RemotePort: 443, LocalPort: 443}, {Protocol: "udp", RemotePort: 443, LocalPort: 443}, {Protocol: "tcp", RemotePort: 80, LocalPort: 80},
+		{Protocol: "tcp", RemotePort: 25, LocalPort: 25}, {Protocol: "udp", RemotePort: 80, LocalPort: 80}, {Protocol: "tcp", RemotePort: 8443, LocalPort: 443, DestHost: "192.168.1.5"}}}
+	var in []portagent.Forward
+	for i, f := range s.Forwards {
+		in = append(in, portagent.Forward{ID: i, Proto: f.Protocol, Port: f.RemotePort})
+	}
+	if out := m.agentForwards(models.WGAgent{Kind: models.AgentDedicated}, in, s); !reflect.DeepEqual(out, in) {
+		t.Errorf("a dedicated agent got hostnames: %+v", out)
+	}
+	for i, f := range m.agentForwards(models.WGAgent{Kind: models.AgentShared, CatchAll: true}, in, s) {
+		if want := i < 3; f.ByHost != want || f.Default != want || (len(f.Hosts) == 1) != want {
+			t.Errorf("forward %d: %+v", i, f)
+		}
+	}
+}
+
+func TestHostsChanged(t *testing.T) {
+	m := New(t.TempDir())
+	m.HostsChanged() // nobody waits
+	ch := m.hostsChanged()
+	select {
+	case <-ch:
+		t.Fatal("signalled before a change")
+	default:
+	}
+	m.HostsChanged()
+	<-ch
+	if m.hostsChanged() == ch {
+		t.Error("the used channel was returned again")
+	}
+}
+
+func TestRefusedHosts(t *testing.T) {
+	got := refusedHosts([]portagent.ForwardStatus{{ID: 0, OK: true}, {ID: 1, OK: true, Conflicts: []string{"a.test", "*"}, Denied: []string{"b.test"}}})
+	if len(got) != 2 || got[0] != "forward 2: another CMDdy on this agent already serves a.test, unmatched traffic" {
+		t.Errorf("refusedHosts = %q", got)
 	}
 }

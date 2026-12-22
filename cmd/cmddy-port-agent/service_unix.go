@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -44,7 +45,7 @@ func run(name string, args ...string) error {
 	return nil
 }
 
-// copySelf installs this program at dst: the agent's keys are compiled in, so only root
+// copySelf installs this program at dst: keys can be compiled in, so only root
 // and the agent's group may read it.
 func copySelf(dst, group string) error {
 	self, err := os.Executable()
@@ -92,12 +93,11 @@ func needRoot() error {
 	return nil
 }
 
-func portArgs(port, keep int) string {
-	if port == 0 {
-		port = keep
+// secureConfig lets only root and the agent's group read the installed config file.
+func secureConfig(group string) error {
+	dir := filepath.Dir(systemConfig())
+	if err := run("chown", "-R", "root:"+group, dir); err != nil {
+		return err
 	}
-	if port == 0 {
-		return ""
-	}
-	return " --port " + strconv.Itoa(port)
+	return errors.Join(os.Chmod(dir, 0o750), os.Chmod(systemConfig(), 0o640)) // #nosec G302 -- the service user reads it through its group
 }

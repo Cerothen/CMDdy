@@ -4,7 +4,10 @@
 //
 // With --stdin CMDdy starts it over SSH for one connection and passes the settings on
 // standard input; it exits when the SSH session ends. Without --stdin it is an installed
-// agent: its keys are compiled in, and CMDdy controls it over SSH inside the tunnel.
+// agent that CMDdy controls over SSH inside the tunnel. Its keys are compiled in (one
+// CMDdy) or come from a config file (--config), which can hold several CMDdy instances:
+// each gets its own WireGuard interface on the shared UDP port, and web traffic is sent to
+// the one serving the hostname.
 package main
 
 import (
@@ -39,6 +42,10 @@ const serviceName = "cmddy-port-agent"
 
 func main() {
 	stdin := flag.Bool("stdin", false, "read the settings from standard input and run until it closes (started by CMDdy over SSH)")
+	config := flag.String("config", "", "config file for one or more CMDdy instances (default for --import, --list and --remove: the installed service's)")
+	imp := flag.String("import", "", "add the tunnel.json exported by a CMDdy to the config file, or update it there; creates the config file if it does not exist")
+	remove := flag.String("remove", "", "remove a tunnel from the config file by name")
+	list := flag.Bool("list", false, "list the tunnels in the config file")
 	port := flag.Int("port", 0, "WireGuard UDP port (default: CMDDY_WG_PORT, else the port set in CMDdy)")
 	install := flag.Bool("install", false, "install or update the agent as a system service")
 	uninstall := flag.Bool("uninstall", false, "remove the service, the installed program and the cmddyagent user")
@@ -54,28 +61,29 @@ func main() {
 		return
 	case *uninstall:
 		err = uninstallService()
-	case *install:
-		p, set := explicitPort(*port)
-		if !set {
-			p = 0 // keep the port of an existing install
+	case *imp != "" || *remove != "" || *list:
+		p, _ := explicitPort(*port)
+		if err = editConfig(configPath(*config), *imp, *remove, *list, p); err == nil && *install {
+			err = installWith(configPath(*config), *port, *yes)
 		}
-		err = installService(p, *yes)
+	case *install:
+		err = installWith(*config, *port, *yes)
 	case *stdin:
 		err = runStdin()
 	default:
-		cfg, cerr := portagent.DecodeConfig(embedded)
+		src, cerr := loadSource(*config)
 		if cerr != nil {
-			err = fmt.Errorf("%v: download this agent from CMDdy (Port Tunnel, Agents)", cerr)
+			err = cerr
 			break
 		}
 		p, set := explicitPort(*port)
 		if !set {
-			p = cfg.Port
+			p = src.file.Port
 		}
 		var ran bool
-		if ran, err = runService(p); !ran {
+		if ran, err = runService(src, p); !ran {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-			err = runAgent(ctx, cfg, p)
+			err = runAgent(ctx, src, p)
 			stop()
 		}
 	}
@@ -155,9 +163,9 @@ func runStdin() error {
 	}
 	defer tun.Close()
 	emit(os.Stdout, portagent.Event{Event: "ready", Version: version, OS: runtime.GOOS + "/" + runtime.GOARCH, WGPort: tun.Port})
-	fw := &portagent.Forwarder{Tun: tun, Peer: peer, Logf: log.Printf}
+	fw := &portagent.Forwarder{Logf: log.Printf}
 	defer fw.Stop()
-	emit(os.Stdout, portagent.Event{Event: "forwards", Forwards: fw.Start(spec.Forwards)})
+	emit(os.Stdout, portagent.Event{Event: "forwards", Forwards: fw.Set(&portagent.Client{Tun: tun, Peer: peer}, spec.Forwards)})
 	// The session ending (stdin closing) stops the agent.
 	done := make(chan struct{})
 	go func() {

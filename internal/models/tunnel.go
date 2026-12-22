@@ -18,10 +18,13 @@ type TunnelForward struct {
 
 // Loopback reports whether the forward goes to a TCP port on this machine's loopback,
 // where Caddy can read the visitor's address from a PROXY header.
-func (f TunnelForward) Loopback() bool {
+func (f TunnelForward) Loopback() bool { return f.Local() && f.Protocol != "udp" }
+
+// Local reports whether the forward goes to this machine's loopback.
+func (f TunnelForward) Local() bool {
 	switch f.DestHost {
 	case "", "127.0.0.1", "::1", "localhost":
-		return f.Protocol != "udp"
+		return true
 	}
 	return false
 }

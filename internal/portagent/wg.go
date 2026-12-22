@@ -32,6 +32,23 @@ type Tunnel struct {
 // Open starts a WireGuard interface with tunnel address addr on UDP port listenPort
 // (0 = any). logf (may be nil) gets WireGuard's error messages.
 func Open(privKey string, addr netip.Addr, listenPort int, peers []Peer, logf func(string, ...any)) (*Tunnel, error) {
+	return open(conn.NewDefaultBind(), privKey, addr, listenPort, peers, logf)
+}
+
+// OpenTunnel starts a WireGuard interface on a UDP port it shares with others.
+func (p *SharedPort) OpenTunnel(privKey string, addr netip.Addr, peers []Peer, logf func(string, ...any)) (*Tunnel, error) {
+	pub, err := WGPublicKey(privKey)
+	if err != nil {
+		return nil, err
+	}
+	b, err := p.bind(pub)
+	if err != nil {
+		return nil, err
+	}
+	return open(b, privKey, addr, p.Port, peers, logf)
+}
+
+func open(bind conn.Bind, privKey string, addr netip.Addr, listenPort int, peers []Peer, logf func(string, ...any)) (*Tunnel, error) {
 	key, err := hexKey(privKey)
 	if err != nil {
 		return nil, err
@@ -44,7 +61,7 @@ func Open(privKey string, addr netip.Addr, listenPort int, peers []Peer, logf fu
 	if logf != nil {
 		errf = func(f string, a ...any) { logf("wireguard: "+f, a...) }
 	}
-	dev := device.NewDevice(tdev, conn.NewDefaultBind(), &device.Logger{Verbosef: device.DiscardLogf, Errorf: errf})
+	dev := device.NewDevice(tdev, bind, &device.Logger{Verbosef: device.DiscardLogf, Errorf: errf})
 	var b strings.Builder
 	fmt.Fprintf(&b, "private_key=%s\nlisten_port=%d\n", key, listenPort)
 	for _, p := range peers {

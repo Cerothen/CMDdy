@@ -23,6 +23,12 @@ type Forward struct {
 	Bind  string `json:"bind"`  // "" or 0.0.0.0 = every address
 	Port  int    `json:"port"`
 	VPort int    `json:"vport"`
+	// ByHost shares the port between the CMDdy instances of an agent: each connection
+	// goes to the one that serves its hostname (TLS or QUIC server name, HTTP Host).
+	// Hosts are the names this CMDdy serves; Default also sends it unmatched traffic.
+	ByHost  bool     `json:"by_host,omitempty"`
+	Hosts   []string `json:"hosts,omitempty"`
+	Default bool     `json:"default,omitempty"`
 }
 
 // Spec is what the SSH-controlled agent reads from its standard input.
@@ -36,7 +42,8 @@ type Spec struct {
 	Forwards []Forward `json:"forwards"`
 }
 
-// Config is compiled into an installed agent (WireGuard Agent mode).
+// Config is one CMDdy's tunnel on an installed agent: compiled into a dedicated agent, or
+// an entry of a shared agent's config file.
 type Config struct {
 	PrivateKey string `json:"private_key"`
 	Address    string `json:"address"`
@@ -74,6 +81,10 @@ type ForwardStatus struct {
 	ID    int    `json:"id"`
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
+	// Conflicts are hostnames another CMDdy on the agent already serves; Denied are those
+	// the agent's allow_hosts leaves out. "*" stands for unmatched traffic.
+	Conflicts []string `json:"conflicts,omitempty"`
+	Denied    []string `json:"denied,omitempty"`
 }
 
 // Event is one line of JSON the agent writes to CMDdy.

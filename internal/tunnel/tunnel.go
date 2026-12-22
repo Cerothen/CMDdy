@@ -150,6 +150,7 @@ type Manager struct {
 	remote    func(ctx context.Context, cmd string) (string, error) // runs a command on the server while connected
 	ports     map[int]*portCounter
 	lat       latencyWatch
+	hosts     chan struct{} // closed when the served hostnames change (see HostsChanged)
 }
 
 // New makes a manager.

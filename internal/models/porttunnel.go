@@ -29,18 +29,27 @@ func ValidWGAgentOSArch(s string) bool {
 	return false
 }
 
+// Agent kinds (WGAgent.Kind).
+const (
+	AgentDedicated = "dedicated" // built for this CMDdy, with its keys compiled in
+	AgentShared    = "shared"    // a generic agent serving several CMDdy instances from a config file
+)
+
 // WGAgent is one installed cmddy-port-agent (WireGuard Agent mode).
 type WGAgent struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	OSArch   string `json:"os_arch"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	// CatchAll sends this CMDdy the shared agent's web traffic no instance has a hostname for.
+	CatchAll bool   `json:"catch_all"`
+	OSArch   string `json:"os_arch"` // "" for a shared agent
 	Host     string `json:"host"`
 	UDPPort  int    `json:"udp_port"`
 	TunnelIP string `json:"tunnel_ip"`
 	Enabled  bool   `json:"enabled"`
 	// PublicKey is the agent's WireGuard public key.
 	PublicKey string `json:"public_key"`
-	// ServerKey is CMDdy's interface public key compiled into the agent's last build.
+	// ServerKey is CMDdy's interface public key in the agent's last build or exported config.
 	ServerKey    string    `json:"server_key"`
 	BuiltAt      time.Time `json:"built_at"`
 	AgentVersion string    `json:"agent_version"`
@@ -50,6 +59,9 @@ type WGAgent struct {
 	SSHHostKey   string `json:"-"` // the agent's SSH host key (PEM)
 	SSHClientKey string `json:"-"` // the key CMDdy logs in to the agent with (PEM)
 }
+
+// Shared reports whether several CMDdy instances use the agent.
+func (a WGAgent) Shared() bool { return a.Kind == AgentShared }
 
 // OutOfSync reports whether the agent was built for another CMDdy interface key.
 func (a WGAgent) OutOfSync(ifacePub string) bool {

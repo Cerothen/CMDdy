@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -13,7 +14,10 @@ const (
 	macBin   = "/usr/local/bin/cmddy-port-agent"
 	macLabel = "com.cmddy.port-agent"
 	macPlist = "/Library/LaunchDaemons/" + macLabel + ".plist"
+	macGroup = "nobody" // the user's primary group (-2)
 )
+
+func systemConfig() string { return "/usr/local/etc/cmddy-port-agent/config.json" }
 
 // ensureMacUser creates a hidden system user with a free id below 500.
 func ensureMacUser() error {
@@ -51,7 +55,7 @@ func ensureMacUser() error {
 	return nil
 }
 
-func installService(port int, yes bool) error {
+func installService(port int, config string, yes bool) error {
 	if err := needRoot(); err != nil {
 		return err
 	}
@@ -64,13 +68,22 @@ func installService(port int, yes bool) error {
 	if err := ensureMacUser(); err != nil {
 		return err
 	}
+	useConfig, err := installConfig(config)
+	if err != nil {
+		return err
+	}
+	if useConfig {
+		if err := secureConfig(macGroup); err != nil {
+			return err
+		}
+	}
 	_ = run("launchctl", "bootout", "system/"+macLabel)
-	if err := copySelf(macBin, "nobody"); err != nil { // the user's primary group (-2)
+	if err := copySelf(macBin, macGroup); err != nil {
 		return err
 	}
 	args := "<string>" + macBin + "</string>"
-	if pa := strings.Fields(portArgs(port, keep)); len(pa) == 2 {
-		args += "<string>" + pa[0] + "</string><string>" + pa[1] + "</string>"
+	for _, a := range serviceArgs(port, keep, useConfig) {
+		args += "<string>" + a + "</string>"
 	}
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -101,9 +114,10 @@ func uninstallService() error {
 	_ = run("launchctl", "bootout", "system/"+macLabel)
 	_ = os.Remove(macPlist)
 	_ = os.Remove(macBin)
+	_ = os.RemoveAll(filepath.Dir(systemConfig()))
 	if _, err := user.Lookup(agentUser); err == nil {
 		_ = run("dscl", ".", "-delete", "/Users/"+agentUser)
 	}
-	fmt.Println("Removed the cmddy-port-agent launch daemon, program and user.")
+	fmt.Println("Removed the cmddy-port-agent launch daemon, program, config and user.")
 	return nil
 }
