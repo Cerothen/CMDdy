@@ -12872,6 +12872,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const st = data.storage || {};
     // DNS-01 providers a wildcard can use (needs the TLS view permission; else only the default).
     const [dnsProvs, customs] = await Promise.all([API.get('/api/dns-providers').catch(() => []), API.get('/api/custom-certs').catch(() => [])]);
+    if (!main.isConnected) return; // the page changed meanwhile
     const dnsDefault = dnsProvs.find((p) => p.default);
     const dnsProvOptions = (cur) => `<option value="0">Default${dnsDefault ? ` (${esc(dnsDefault.name)})` : ''}</option>${dnsProvs.filter((p) => !p.default).map((p) => `<option value="${p.id}" ${Number(cur) === p.id ? 'selected' : ''}>${esc(p.name)}${hasDNSModule(p.provider) ? '' : ' - plugin missing'}</option>`).join('')}`;
     const counts = { valid: 0, expiring: 0, expired: 0 };
