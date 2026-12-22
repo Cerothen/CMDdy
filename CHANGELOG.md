@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.22.0438] - 2026-12-22
+
 ### Added
 
 - **Shared port agents:** one `cmddy-port-agent` can serve several separate CMDdy instances on a single UDP port. Choose **Shared** in **+ Add Agent**, download the generic agent and `tunnel.json`, and import it on the server with `--import` (new options `--config`, `--import`, `--list` and `--remove`; a running agent picks up changes without a restart). Each instance has its own keys, WireGuard interface and network stack (schema v25).
