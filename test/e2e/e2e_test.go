@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,12 +32,15 @@ import (
 )
 
 type env struct {
-	t        *testing.T
-	ui       string // http://127.0.0.1:<port>
-	httpPort int
-	client   *http.Client // signed-in admin
-	backend  *httptest.Server
-	dataDir  string
+	t         *testing.T
+	ui        string // http://127.0.0.1:<port>
+	httpPort  int
+	httpsPort int
+	client    *http.Client // signed-in admin
+	backend   *httptest.Server
+	dataDir   string
+	install   install
+	stop      func() // stops CMDdy and its Caddy
 }
 
 func freePort(t *testing.T) int {
@@ -48,19 +52,32 @@ func freePort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// start builds CMDdy, writes a config and runs it until the test ends.
-func start(t *testing.T) *env {
+// install is a CMDdy program with its config file and data folder.
+type install struct {
+	bin, config, dataDir               string
+	uiPort, httpPort, httpsPort, admin int
+}
+
+// buildCMDdy builds the CMDdy in dir.
+func buildCMDdy(t *testing.T, dir string) string {
 	t.Helper()
-	caddyBin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
-	tmp := t.TempDir()
-	bin := filepath.Join(tmp, "cmddy")
+	bin := filepath.Join(t.TempDir(), "cmddy")
 	build := exec.Command("go", "build", "-o", bin, ".")
-	build.Dir = filepath.Join("..", "..")
+	build.Dir = dir
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
+	return bin
+}
+
+// newInstall writes a config with free ports for the CMDdy at bin.
+func newInstall(t *testing.T, bin string) install {
+	t.Helper()
+	caddyBin := testcaddy.Require(t, testcaddy.Full, "CADDY_FULL_BIN")
+	tmp := t.TempDir()
 	hash, _ := bcrypt.GenerateFromPassword([]byte("e2e-admin-pw"), bcrypt.MinCost)
-	uiPort, httpPort, httpsPort, adminPort := freePort(t), freePort(t), freePort(t), freePort(t)
+	in := install{bin: bin, config: filepath.Join(tmp, "config.yaml"), dataDir: filepath.Join(tmp, "data"),
+		uiPort: freePort(t), httpPort: freePort(t), httpsPort: freePort(t), admin: freePort(t)}
 	cfg := fmt.Sprintf(`username: admin
 password_hash: %q
 caddy_bin: %q
@@ -69,38 +86,54 @@ listen_addr: "127.0.0.1:%d"
 ui_tls: "off"
 http_port: %d
 https_port: %d
-`, hash, caddyBin, adminPort, uiPort, httpPort, httpsPort)
-	cfgPath := filepath.Join(tmp, "config.yaml")
-	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
+`, hash, caddyBin, in.admin, in.uiPort, in.httpPort, in.httpsPort)
+	if err := os.WriteFile(in.config, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dataDir := filepath.Join(tmp, "data")
-	logf, _ := os.Create(filepath.Join(tmp, "cmddy.log"))
-	cmd := exec.Command(bin, "--config", cfgPath, "--datadir", dataDir)
+	return in
+}
+
+// start builds CMDdy, writes a config and runs it until the test ends.
+func start(t *testing.T) *env {
+	t.Helper()
+	return newInstall(t, buildCMDdy(t, filepath.Join("..", ".."))).run(t)
+}
+
+// run starts CMDdy and signs in. It runs until e.stop or the end of the test.
+func (in install) run(t *testing.T) *env {
+	t.Helper()
+	logPath := filepath.Join(t.TempDir(), "cmddy.log")
+	logf, _ := os.Create(logPath)
+	cmd := exec.Command(in.bin, "--config", in.config, "--datadir", in.dataDir)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	var e *env
+	stop := sync.OnceFunc(func() {
+		_ = cmd.Process.Signal(os.Interrupt)
+		kill := time.AfterFunc(20*time.Second, func() { _ = cmd.Process.Kill() })
+		_ = cmd.Wait()
+		kill.Stop()
+		logf.Close()
+	})
 	t.Cleanup(func() {
 		// The Caddyfile is not on disk: read it from CMDdy while it still runs.
 		cf := ""
 		if t.Failed() && e != nil {
 			cf = e.caddyfile()
 		}
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		logf.Close()
+		stop()
 		if t.Failed() {
-			b, _ := os.ReadFile(filepath.Join(tmp, "cmddy.log"))
+			b, _ := os.ReadFile(logPath)
 			t.Logf("cmddy log:\n%s", b)
 			t.Logf("Caddyfile:\n%s", cf)
 		}
 	})
 
 	jar, _ := cookiejar.New(nil)
-	e = &env{t: t, ui: fmt.Sprintf("http://127.0.0.1:%d", uiPort), httpPort: httpPort,
-		client: &http.Client{Jar: jar, Timeout: 30 * time.Second}, dataDir: dataDir}
+	e = &env{t: t, ui: fmt.Sprintf("http://127.0.0.1:%d", in.uiPort), httpPort: in.httpPort, httpsPort: in.httpsPort,
+		client: &http.Client{Jar: jar, Timeout: 30 * time.Second}, dataDir: in.dataDir, install: in, stop: stop}
 	e.backend = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "backend ok path=%s xff=%s", r.URL.Path, r.Header.Get("X-Forwarded-For"))
 	}))
@@ -132,7 +165,7 @@ https_port: %d
 	}
 	// "running" is reported once the process starts; wait for its admin API too.
 	for {
-		if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", adminPort), time.Second); err == nil {
+		if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", in.admin), time.Second); err == nil {
 			c.Close()
 			break
 		}

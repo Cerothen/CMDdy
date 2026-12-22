@@ -1,17 +1,9 @@
 name: CodeQL
 
+# Runs by hand only, to save Actions minutes: Actions > CodeQL > Run workflow, or
+# gh workflow run codeql.yml --ref dev
 on:
-  push:
-    branches: [main, dev]
-    paths-ignore:
-      - 'docs/releases/**'
-      - 'CHANGELOG.md'
-  pull_request:
-    paths-ignore:
-      - 'docs/releases/**'
-      - 'CHANGELOG.md'
-  schedule:
-    - cron: "17 4 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read

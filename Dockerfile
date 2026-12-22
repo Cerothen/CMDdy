@@ -14,6 +14,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
 COPY internal ./internal
+# The port agent's source is embedded too: CMDdy builds agents from it.
+COPY cmd ./cmd
 COPY frontend ./frontend
 # Embedded into the binary for the built-in Help viewer.
 COPY README.md README-linux.md CHANGELOG.md ./

@@ -21,6 +21,7 @@ func TestBuildProgress(t *testing.T) {
 		{hdr + "go: downloading a v1\ngo: downloading b v2\n", 4, "(2 so far)"},
 		{hdr + "go: downloading a\n[INFO] Build environment ready\n[INFO] Building Caddy\n", 5, "Compiling"},
 		{hdr + "[INFO] Building Caddy\n\nCleaning up build files ...\n", 6, "Cleaning up"},
+		{hdr + "[INFO] Building Caddy\n\nRetrying in low-memory mode: the build failed\n", 5, "low-memory retry"},
 	}
 	for _, c := range cases {
 		step, label := BuildProgress(c.log)
@@ -47,5 +48,26 @@ func TestBuildLock(t *testing.T) {
 	}
 	if !m.Building() {
 		t.Fatal("a refused call released the lock")
+	}
+}
+
+func TestAgentBuildProgress(t *testing.T) {
+	cases := []struct {
+		log  string
+		step int
+		want string
+	}{
+		{"", 1, "Preparing"},
+		{"Downloading Go 1.27 ...\n", 1, "Downloading the Go"},
+		{"Building cmddy-port-agent v1 for linux/arm64 with go\ngo: downloading a v1\n", 2, "(1 so far)"},
+		{"Building cmddy-port-agent v1 for linux/arm64 with go\n", 3, "Compiling"},
+		{"Building cmddy-port-agent v1\n\nRetrying in low-memory mode: x\n", 3, "low-memory"},
+		{"Building cmddy-port-agent v1\nBuilt /x/agent\n", 4, "Built"},
+	}
+	for _, c := range cases {
+		step, label := AgentBuildProgress(c.log)
+		if step != c.step || !strings.Contains(label, c.want) {
+			t.Errorf("AgentBuildProgress(%q) = %d %q, want %d containing %q", c.log, step, label, c.step, c.want)
+		}
 	}
 }

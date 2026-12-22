@@ -273,6 +273,7 @@ func (h *Handler) handleClearRequests(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.reqStats.clear()
 	what := "all hosts"
 	if hostID > 0 {
 		what = fmt.Sprintf("host %d", hostID)

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Cerothen/CMDdy/internal/certs"
@@ -234,7 +235,28 @@ func splitHostnames(s string) []string {
 	return out
 }
 
-// requestStats summarises request history for the last 24 hours.
+// reqStatsTTL is how long request history totals are reused: open dashboards ask every few
+// seconds, and 24 hours of history can be a lot of rows to count.
+const reqStatsTTL = 30 * time.Second
+
+// reqStatsCache keeps recent requestStats answers per set of hosts.
+type reqStatsCache struct {
+	mu sync.Mutex // held while counting, so viewers share one query
+	m  map[string]reqStatsEntry
+}
+
+type reqStatsEntry struct {
+	at    time.Time
+	stats map[string]any // read-only once stored
+}
+
+func (c *reqStatsCache) clear() {
+	c.mu.Lock()
+	c.m = nil
+	c.mu.Unlock()
+}
+
+// requestStats summarises request history for the last 24 hours (at most reqStatsTTL old).
 func (h *Handler) requestStats(hostIDs []int64, from int64) map[string]any {
 	if h.reqlog == nil {
 		return map[string]any{"available": false}
@@ -242,34 +264,43 @@ func (h *Handler) requestStats(hostIDs []int64, from int64) map[string]any {
 	if len(hostIDs) == 0 {
 		return map[string]any{"available": true, "window": "24h", "total": 0}
 	}
-	s, err := h.reqlog.Summarize(reqlog.Filter{From: from, HostIDs: hostIDs})
+	c := &h.reqStats
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key := fmt.Sprint(hostIDs)
+	if e, ok := c.m[key]; ok && time.Since(e.at) < reqStatsTTL {
+		return e.stats
+	}
+	s, err := h.reqlog.Totals(reqlog.Filter{From: from, HostIDs: hostIDs})
 	if err != nil {
 		return map[string]any{"available": false, "error": err.Error()}
 	}
-	cats := map[string]int64{}
-	var blocked, permitted int64
-	for _, c := range s.Categories {
-		cats[c.Key] = c.Count
-		switch {
-		case strings.HasPrefix(c.Key, "blocked"):
-			blocked += c.Count
+	var blocked, s4, s5 int64
+	for cat, n := range s.Categories {
+		if strings.HasPrefix(cat, "blocked") {
+			blocked += n
 		}
 	}
-	permitted = int64(s.Total) - blocked
-	if permitted < 0 {
-		permitted = 0
-	}
-	var s5, s4 int64
-	for _, c := range s.Statuses {
-		switch {
-		case strings.HasPrefix(c.Key, "5"):
-			s5 += c.Count
-		case strings.HasPrefix(c.Key, "4"):
-			s4 += c.Count
+	for status, n := range s.Statuses {
+		switch status / 100 {
+		case 5:
+			s5 += n
+		case 4:
+			s4 += n
 		}
 	}
-	return map[string]any{"available": true, "window": "24h", "total": s.Total, "permitted": permitted, "blocked": blocked,
-		"server_errors": s5, "client_errors": s4, "avg_ms": round1(s.AvgMs), "p95_ms": round1(s.P95Ms), "by_outcome": cats}
+	out := map[string]any{"available": true, "window": "24h", "total": s.Total, "permitted": s.Total - blocked, "blocked": blocked,
+		"server_errors": s5, "client_errors": s4, "avg_ms": round1(s.AvgMs), "p95_ms": round1(s.P95Ms), "by_outcome": s.Categories}
+	if c.m == nil {
+		c.m = map[string]reqStatsEntry{}
+	}
+	for k, e := range c.m {
+		if time.Since(e.at) >= reqStatsTTL {
+			delete(c.m, k)
+		}
+	}
+	c.m[key] = reqStatsEntry{at: time.Now(), stats: out}
+	return out
 }
 
 // certStats counts certificates (all of them, or the ones covering the given hosts).

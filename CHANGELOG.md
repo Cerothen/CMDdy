@@ -6,6 +6,67 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.22.0700] - 2026-12-22
+
+### Added
+
+- **CMDdy Agent over a WebSocket:** **+ Add Agent** has a **Connection** choice: WireGuard [TCP/UDP] or WebSocket [TCP]. A WebSocket agent works where UDP is blocked, can use port 443 together with your sites, and accepts any URL path, so it can sit behind a proxy (schema v26). Servers with a shared agent need the new agent before a WebSocket config can be imported.
+- **Reconnect** button for each agent in the Agents table: connects to that agent again at once and leaves the others connected.
+- An agent that is connected but could not open all of its ports shows a yellow **Partial** status instead of **Error**.
+
+### Changed
+
+- The **Port Tunnel** tab is now called **Tunnels**.
+- The **WireGuard Agent** tunnel type is now called **CMDdy Agent**, and **Edit** in the Agents table is **Manage**. The popup lists each forwarded port and where it leads, such as `REMOTE 0.0.0.0:80 > CADDY:http`, with its error if it can't be opened.
+
+### Fixed
+
+- The status of each agent in the Agents table and its **Manage** popup updates every 2 seconds. Before, it stayed as it was when the page was opened.
+
+## [2026.12.22.0537] - 2026-12-22
+
+### Fixed
+
+- Shared port agents: `--config tunnel.json` runs with the exported tunnel. Before, the agent started without any tunnel and never answered. It also warns when its config has no tunnels, and refuses a file name given without an option (such as `--install tunnel.json`) instead of ignoring it.
+- Port Tunnel agents: CMDdy connects within about 15 seconds of an agent starting. The wait between tries had grown to two minutes and stayed that long after a connection. An agent that doesn't answer is logged once instead of on every try.
+- Docker image: it builds again. v2026.12.21.1400 and v2026.12.22.0438 were released without one because the port agent's source was missing from the build.
+- Dashboard: much lower CPU use while it is open. Only the data of the widgets you have added is read, live traffic is sampled only while a live widget is on screen in a visible tab, and a slow refresh no longer overlaps the next one.
+- 24-hour request totals (dashboard and statistics API) are counted in two queries instead of twelve and reused for up to 30 seconds.
+- Caddy's metrics are read uncompressed over a reused connection, without the unused histogram buckets and profile summaries (`goroutine_profile` and `heap_profile` are gone from `GET /api/profiling`; the profile downloads stay).
+- Certificates: leaving or reloading the page while it loads no longer causes a script error.
+
+## [2026.12.22.0438] - 2026-12-22
+
+### Added
+
+- **Shared port agents:** one `cmddy-port-agent` can serve several separate CMDdy instances on a single UDP port. Choose **Shared** in **+ Add Agent**, download the generic agent and `tunnel.json`, and import it on the server with `--import` (new options `--config`, `--import`, `--list` and `--remove`; a running agent picks up changes without a restart). Each instance has its own keys, WireGuard interface and network stack (schema v25).
+- Shared agents send web traffic to the CMDdy that serves the hostname, read from TLS, HTTP/3 or the HTTP `Host` header without decrypting it. CMDdy sends its hostnames on connect and after every Apply. **Receive Unmatched Traffic** picks the instance for unknown names, and `allow_hosts` in the agent's config limits what an instance may serve.
+
+### Fixed
+
+- UDP forwards: a client whose connection through the tunnel ended gets a new one with its next packet instead of waiting two minutes.
+- Port Tunnel on Windows: a WireGuard tunnel recovers when the other end was not running yet or restarts, instead of staying down.
+- Port Tunnel: adding, building or changing an agent no longer resets the Tunnel Type and other settings that aren't saved yet; only the agents table refreshes.
+- Threat Blocking: leaving the page while it loads no longer causes a script error.
+
+### Security
+
+- Port agents: while CMDdy builds a dedicated agent, its private keys no longer appear on the Go command line, where other local users on the CMDdy machine could read them from the process list.
+
+## [2026.12.21.1400] - 2026-12-21
+
+### Added
+
+- **Port Tunnel** (was SSH Tunnel) has a **Tunnel Type** choice: Native SSH [TCP], WireGuard [TCP/UDP] (SSH Controlled), WireGuard Agent [TCP/UDP] (manual remote install), OpenSSH [TCP] and PLink [TCP] (offered only when the program is found). The WireGuard types run WireGuard in userspace on both ends (no TUN device or root) and forward UDP too, such as HTTP/3.
+- **WireGuard (SSH Controlled):** CMDdy logs in over SSH, uploads an agent built for the server's OS and architecture and starts it for the connection. Each platform is built once per CMDdy version and reused.
+- **WireGuard Agent:** an **Agents** table to add, edit, enable, disable, rebuild, download and delete `cmddy-port-agent` services. Each agent is built with its keys, CMDdy's interface and its default port compiled in, and stored until it is deleted (left out of backups). `--install` / `--uninstall` set it up as a service on Linux (systemd), FreeBSD (rc.d), macOS (launchd) and Windows, as an unprivileged `cmddyagent` user. CMDdy controls each agent over SSH inside the tunnel, checks its health, re-resolves its hostname when it fails and skips a second agent on the same address.
+- **WireGuard Interface** with **Show** and **Regenerate** (type `REGENERATE`, can change the subnet); agents built for an older key are marked out of sync. Keys are stored encrypted (schema v24).
+- **Ports to Forward** is a table with **+ Add Port** and an edit dialog: protocol (UDP with WireGuard types only), agents, remote bind address and port, and the local destination (Caddy's HTTP or HTTPS port, a port your hosts use, or a custom IP and port).
+
+### Improved
+
+- Go builds (custom Caddy and port agents) that fail on a host short of memory are retried once in low-memory mode with `GOMAXPROCS=1`, `GOGC=20`, a `GOMEMLIMIT` from the total (or cgroup-limited) RAM, `-p=1` and no inlining. The Build Center shows the switch with the RAM figures, and a failed retry suggests adding swap on hosts with 512 MB or less.
+
 ## [2026.12.16.0715] - 2026-12-16
 
 ### Added

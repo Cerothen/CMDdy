@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// ProfilingData holds Go runtime, GC, HTTP latency, and live pprof summaries from Caddy.
+// ProfilingData holds Go runtime, GC and HTTP latency metrics from Caddy.
 type ProfilingData struct {
 	Available           bool      `json:"available"`
 	Error               string    `json:"error,omitempty"`
@@ -25,8 +25,6 @@ type ProfilingData struct {
 	GCCount             float64   `json:"gc_count"`
 	GCTotalPauseMs      float64   `json:"gc_total_pause_ms"`
 	AvgRequestLatencyMs float64   `json:"avg_request_latency_ms"`
-	GoroutineProfile    string    `json:"goroutine_profile"`
-	HeapProfile         string    `json:"heap_profile"`
 	FetchedAt           time.Time `json:"fetched_at"`
 }
 
@@ -49,7 +47,7 @@ func NewProfilingCollector(adminAPI string) *ProfilingCollector {
 	}
 }
 
-// Fetch returns runtime performance metrics and pprof summaries from Caddy (cached 3s).
+// Fetch returns runtime performance metrics from Caddy (cached 3s).
 func (pc *ProfilingCollector) Fetch() *ProfilingData {
 	pc.mu.RLock()
 	if pc.cached != nil && time.Now().Before(pc.expires) {
@@ -76,36 +74,12 @@ func (pc *ProfilingCollector) Fetch() *ProfilingData {
 	data.Available = true
 	parseRuntimeMetrics(string(bodyBytes), data)
 
-	// Fetch human-readable pprof summaries (truncated to keep dashboard snappy)
-	if gText, err := pc.fetchText(pc.adminAPI+"/debug/pprof/goroutine?debug=1", 4096); err == nil {
-		data.GoroutineProfile = gText
-	}
-	if hText, err := pc.fetchText(pc.adminAPI+"/debug/pprof/heap?debug=1", 4096); err == nil {
-		data.HeapProfile = hText
-	}
-
 	pc.mu.Lock()
 	pc.cached = data
 	pc.expires = time.Now().Add(3 * time.Second)
 	pc.mu.Unlock()
 
 	return data
-}
-
-func (pc *ProfilingCollector) fetchText(url string, maxBytes int) (string, error) {
-	resp, err := pc.client.Get(url)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)))
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
 }
 
 // ValidProfileType reports whether FetchRawProfile accepts this profile type.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -52,6 +53,10 @@ type Manager struct {
 	busy atomic.Bool
 	// cancelBuild stops the running build (nil when none runs); guarded by mu.
 	cancelBuild context.CancelFunc
+	// agentMu runs one port agent build at a time; agentSrc is the agent's source.
+	agentMu   sync.Mutex
+	agentSrc  fs.FS
+	agentHash string
 }
 
 // New creates a new plugins Manager.

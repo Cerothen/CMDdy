@@ -47,6 +47,7 @@ type MetricsCache struct {
 // MetricsCollector fetches and caches Caddy metrics from the Prometheus endpoint.
 type MetricsCollector struct {
 	adminAPI string
+	client   *http.Client
 	cache    MetricsCache
 }
 
@@ -54,6 +55,7 @@ type MetricsCollector struct {
 func NewMetricsCollector(adminAPI string) *MetricsCollector {
 	return &MetricsCollector{
 		adminAPI: adminAPI,
+		client:   AdminClient(adminAPI, 10*time.Second),
 	}
 }
 
@@ -92,7 +94,7 @@ func (mc *MetricsCollector) fetch(fresh bool) (*Metrics, error) {
 	mc.cache.mu.RUnlock()
 
 	url := AdminBase(mc.adminAPI) + "/metrics"
-	resp, err := AdminClient(mc.adminAPI, 10*time.Second).Get(url)
+	resp, err := mc.client.Get(url)
 	if err != nil {
 		return nil, fmt.Errorf("fetch metrics: %w", err)
 	}
@@ -126,17 +128,17 @@ func parsePrometheusText(text string) *Metrics {
 		PerService: make(map[string]ServiceMetrics),
 	}
 
-	lines := strings.Split(text, "\n")
-	for _, line := range lines {
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 
-		// Skip empty lines and comments.
-		if line == "" || strings.HasPrefix(line, "#") {
+		// Skip comments and the Go runtime's metrics.
+		if !strings.HasPrefix(line, "caddy_") {
 			continue
 		}
 
+		// Histogram buckets are most of the text (per host, code and method) and aren't used.
 		name, labels, value := parsePrometheusLine(line)
-		if name == "" {
+		if name == "" || strings.HasSuffix(name, "_bucket") {
 			continue
 		}
 

@@ -86,6 +86,9 @@ func (h *Handler) setupTunnel() {
 		}
 		var missing []string
 		for _, f := range s.Forwards {
+			if !f.Loopback() {
+				continue // UDP and other machines: nothing to wait for
+			}
 			c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(f.LocalPort)), time.Second)
 			if err != nil {
 				missing = append(missing, strconv.Itoa(f.LocalPort))
@@ -99,6 +102,7 @@ func (h *Handler) setupTunnel() {
 		return nil
 	}
 	m.Sink = h.history
+	h.setupPortTunnel(m)
 	h.tunnel = m
 }
 
@@ -223,6 +227,8 @@ type tunnelResponse struct {
 	ClientHint string                `json:"client_hint"`
 	// KnownHost is the server key OpenSSH remembered (in <data>/tunnel/known_hosts).
 	KnownHost string `json:"known_host"`
+	// Clients says which separate SSH programs (openssh, plink) were found.
+	Clients map[string]bool `json:"clients"`
 }
 
 func (h *Handler) tunnelResponse() tunnelResponse {
@@ -231,7 +237,7 @@ func (h *Handler) tunnelResponse() tunnelResponse {
 		hint = "the system client is plink.exe (PuTTY) in the data directory, plink_bin in config.yaml, or OpenSSH from PATH"
 	}
 	return tunnelResponse{Settings: maskTunnel(h.db.GetTunnelSettings().Normalized()), Status: h.tunnel.Status(),
-		KeyDir: h.tunnel.Dir(), AdminPort: h.tunnel.AdminPort, ClientHint: hint, KnownHost: knownHostKey(h.tunnel.Dir())}
+		KeyDir: h.tunnel.Dir(), AdminPort: h.tunnel.AdminPort, ClientHint: hint, KnownHost: knownHostKey(h.tunnel.Dir()), Clients: h.tunnel.ClientsAvailable()}
 }
 
 func (h *Handler) handleGetTunnel(w http.ResponseWriter, r *http.Request) {
@@ -274,14 +280,16 @@ func validateTunnel(s models.TunnelSettings, adminPort int) error {
 		return err
 	}
 	if s.Enabled {
-		if strings.TrimSpace(s.Host) == "" || strings.TrimSpace(s.User) == "" {
-			return fmt.Errorf("enter the remote host and user name")
-		}
-		if s.Auth == "password" && s.Password == "" {
-			return fmt.Errorf("enter the password, or use a key")
-		}
-		if s.Auth == "key" && strings.TrimSpace(s.KeyFile) == "" {
-			return fmt.Errorf("choose a private key file, or paste a key")
+		if s.Client != models.TunnelWGAgent {
+			if strings.TrimSpace(s.Host) == "" || strings.TrimSpace(s.User) == "" {
+				return fmt.Errorf("enter the remote host and user name")
+			}
+			if s.Auth == "password" && s.Password == "" {
+				return fmt.Errorf("enter the password, or use a key")
+			}
+			if s.Auth == "key" && strings.TrimSpace(s.KeyFile) == "" {
+				return fmt.Errorf("choose a private key file, or paste a key")
+			}
 		}
 		if len(s.Forwards) == 0 {
 			return fmt.Errorf("add at least one port to forward")
@@ -293,7 +301,7 @@ func validateTunnel(s models.TunnelSettings, adminPort int) error {
 		if f.RemotePort < 1 || f.RemotePort > 65535 || f.LocalPort < 1 || f.LocalPort > 65535 {
 			return fmt.Errorf("%s: ports must be 1-65535", n)
 		}
-		if f.LocalPort == adminPort {
+		if f.Loopback() && f.LocalPort == adminPort {
 			return fmt.Errorf("%s: port %d is Caddy's admin API, which is never forwarded", n, adminPort)
 		}
 		b := strings.TrimSpace(f.RemoteBind)
@@ -303,7 +311,13 @@ func validateTunnel(s models.TunnelSettings, adminPort int) error {
 		if err := singleLine(n+" note", f.Note); err != nil {
 			return err
 		}
-		k := b + ":" + strconv.Itoa(f.RemotePort)
+		if d := strings.Trim(strings.TrimSpace(f.DestHost), "[]"); d != "" && d != "localhost" && net.ParseIP(d) == nil {
+			return fmt.Errorf("%s: the local destination must be an IP address", n)
+		}
+		if f.Protocol != "tcp" && f.Protocol != "udp" {
+			return fmt.Errorf("%s: the protocol must be TCP or UDP", n)
+		}
+		k := f.Protocol + "/" + b + ":" + strconv.Itoa(f.RemotePort)
 		if seen[k] {
 			return fmt.Errorf("%s: remote port %d is listed twice", n, f.RemotePort)
 		}
@@ -373,6 +387,10 @@ func (h *Handler) handleSaveTunnel(w http.ResponseWriter, r *http.Request) {
 	s = s.Normalized()
 	if err := validateTunnel(s, h.tunnel.AdminPort); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.Enabled && (s.Client == models.TunnelOpenSSH || s.Client == models.TunnelPlink) && !h.tunnel.ClientsAvailable()[s.Client] {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "the "+s.Client+" program was not found; install it or choose another tunnel type")
 		return
 	}
 	if s.Auth == "key" && s.KeyFile != "" {

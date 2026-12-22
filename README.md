@@ -55,7 +55,8 @@ Japanese, Korean and Hindi.
 - **Monitoring & Alerts:** health checks, down and maintenance pages, a public status page, live traffic,
   per-host statistics, request history and notifications to many channels.
 - **Build Center:** builds Caddy with the plugins you pick, and flags features the running Caddy can't do.
-- **SSH tunnel:** serve sites without a public IP, keeping each visitor's real address.
+- **Tunnels:** serve sites without a public IP through your own server, over SSH, WireGuard or a WebSocket, keeping
+  each visitor's real address.
 - **Users and sign-in:** roles and groups, two-factor sign-in, passkeys, OIDC and SAML single sign-on, and a
   REST API with personal tokens.
 
@@ -113,7 +114,7 @@ The same pages are built into the app (the **Help** page in the sidebar). Start 
 | [Monitoring and alerts](docs/monitoring.md) | Health checks, down pages, maintenance, notifications, statistics and the status page |
 | [Build Center and plugins](docs/build-center.md) | Building Caddy and handling missing plugins |
 | [Importing](docs/importing.md) | Converting a Caddyfile or Nginx Proxy Manager setup |
-| [Application settings](docs/settings.md) | Caddy process, ports, the SSH tunnel, the web interface, SSO and backups |
+| [Application settings](docs/settings.md) | Caddy process, ports, tunnels, the web interface, SSO and backups |
 | [Dynamic DNS](docs/ddns.md), [Local DNS](docs/local-dns.md) | Keeping public and local DNS records pointing at CMDdy |
 | [Users and permissions](docs/users-permissions.md) | Roles, groups, two-factor sign-in, passkeys, SSO and API tokens |
 | [Using the Caddyfile without CMDdy](docs/standalone-caddyfile.md) | Running the generated Caddyfile on any Caddy |

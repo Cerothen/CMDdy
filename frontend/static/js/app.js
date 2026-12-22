@@ -1165,8 +1165,11 @@
     if (live.retry) { window.clearTimeout(live.retry); live.retry = null; }
     if (live.ws) { const w = live.ws; live.ws = null; w.onclose = null; w.close(); }
   }
+  // Samples cost a read of Caddy's metrics each second: only while a live widget is on screen.
+  const liveWanted = () => !document.hidden && dashShown('live', 'live-rps', 'live-bw');
   function openLiveSocket() {
     closeLiveSocket();
+    if (!liveWanted()) return;
     live.samples = [];
     const status = (t) => { const el = document.getElementById('live-status'); if (el) el.textContent = t; };
     let w;
@@ -1190,7 +1193,7 @@
   }
   function renderLive() {
     const tiles = document.getElementById('live-tiles');
-    if (!tiles) { closeLiveSocket(); return; }
+    if (!tiles || !liveWanted()) { closeLiveSocket(); return; }
     const last = live.samples[live.samples.length - 1];
     const rate = (n) => (n >= 100 ? Math.round(n).toLocaleString() : (Math.round(n * 10) / 10).toLocaleString());
     const bps = (n) => `${fmtBytes(Math.round(n))}/s`;
@@ -2704,7 +2707,7 @@
     // Proxy Settings: Caddy, how it is reached, and what unmatched or refused requests get.
     settings: [
       { k: 'caddy', l: 'Caddy', help: 'docs/settings.md#caddy', feat: 'settings', src: [{ settings: 'caddy' }] },
-      { k: 'tunnel', l: 'SSH Tunnel', help: 'docs/settings.md#ssh-tunnel', feat: 'settings', src: [{ settings: 'tunnel' }] },
+      { k: 'tunnel', l: 'Tunnels', help: 'docs/settings.md#tunnels', feat: 'settings', src: [{ settings: 'tunnel' }] },
       { k: 'errors', l: 'Error Pages', help: 'docs/settings.md#error-pages', feat: 'settings', src: [{ settings: 'errors' }] },
     ],
     // CMDdy Settings: CMDdy's own updates, web interface, sign-in and backups.
@@ -3010,7 +3013,7 @@
       if (state.logStreaming) startLogStream(); else closeLogStream();
     };
     await loadInitialLogs();
-    if (state.logStreaming) startLogStream();
+    if (state.logStreaming && dashShown('logs')) startLogStream();
   }
 
   // Caddy stats dialog (Settings > Caddy): metrics, per-server telemetry, performance and the binary.
@@ -3321,6 +3324,8 @@
       grid.makeWidget(el, { w: x.w, sizeToContent: x.auto, autoPosition: true });
       fit.observe(el.querySelector('.dw-body'));
       apply(x);
+      if (x.id === 'logs' && state.logStreaming) startLogStream();
+      if (!live.ws) openLiveSocket();
       if (DASH_INT_WIDGETS.includes(x.id)) loadDashIntegrations();
       if (x.id === 'g-country-map') loadDashCountryMap(true);
     };
@@ -3330,6 +3335,7 @@
       grid.removeWidget(el, false);
       parked.appendChild(el);
       apply(x);
+      if (x.id === 'logs') closeLogStream();
     };
     document.getElementById('dash-add').onchange = (e) => {
       const x = item(e.target.value);
@@ -3337,7 +3343,8 @@
       layout = layout.filter((o) => o !== x).concat(x); // added widgets go to the end
       show(x);
       reflow(ordered().filter((el) => el !== elOf(x.id)).concat(elOf(x.id)));
-      if (x.id.startsWith('sys-')) loadDashSystem(); else renderGlanceWidgets();
+      renderGlanceWidgets();
+      updateDashboardData();
     };
     document.getElementById('dash-edit').onclick = () => {
       const on = !gridEl.classList.contains('dash-editing');
@@ -3361,6 +3368,7 @@
       });
       grid.batchUpdate(false);
       reflow(layout.filter((x) => !x.hidden).map((x) => elOf(x.id)));
+      updateDashboardData();
     };
     const bindItem = (el) => {
       const x = item(el.dataset.w);
@@ -3425,17 +3433,16 @@
         try { await API.post('/api/stats/sites/reset'); updateDashboardData(); } catch (e) { Toast.show(e.message, 'error'); }
       };
     }
-    bindRefreshSelector('dash-refresh', 'dashboard', updateDashboardData);
+    bindRefreshSelector('dash-refresh', 'dashboard', () => updateDashboardData(true));
 
-    const logsReady = bindLogsCard();
-    await updateDashboardData();
-    await logsReady;
+    updateDashboardData();
+    await bindLogsCard();
     if (state.currentRoute !== 'dashboard') return;
     loadMissingBanner();
     openLiveSocket();
     let missingAt = Date.now();
     startPageTimer('dashboard', () => {
-      updateDashboardData();
+      updateDashboardData(true);
       if (Date.now() - missingAt > 60000) { missingAt = Date.now(); loadMissingBanner(); }
     });
   }
@@ -3580,6 +3587,8 @@
   }
 
   // ---------- Glance widgets: host system stats and other compact views ----------
+  // Whether any of these widgets is on the dashboard (removed ones stay in the page, parked).
+  const dashShown = (...ids) => ids.some((id) => document.querySelector(`.dw[data-w="${id}"]:not(.dw-hidden)`));
   const glVisible = (id) => Boolean(document.querySelector(`.dw[data-w="${id}"]:not(.dw-hidden) [data-g="${id}"]`));
   const glLevel = (pct) => (pct >= 90 ? 'crit' : (pct >= 75 ? 'warn' : 'good'));
   const glColor = (pct) => CH[glLevel(pct)];
@@ -3750,13 +3759,33 @@
       : '<div class="gl-big gl-bad">Stopped</div><div class="muted small">Caddy is not running</div>'));
   }
 
-  async function updateDashboardData() {
+  // One refresh runs at a time: a timer tick is skipped while the last one is still loading,
+  // any other caller gets a new refresh right after it.
+  function updateDashboardData(tick) {
+    if (state.dashLoad) {
+      if (tick !== true) state.dashAgain = true;
+      return state.dashLoad;
+    }
+    state.dashLoad = (async () => {
+      try {
+        do {
+          state.dashAgain = false;
+          await loadDashData();
+        } while (state.dashAgain);
+      } finally { state.dashLoad = null; }
+    })();
+    return state.dashLoad;
+  }
+
+  // Reads only what the widgets on the dashboard show.
+  async function loadDashData() {
     if (state.currentRoute !== 'dashboard') return;
+    const perf = dashShown('perf', 'g-rps', 'g-latency');
     const [st, m, prof, stats] = await Promise.all([
       API.get('/api/status').catch(() => null),
-      API.get('/api/metrics').catch(() => null),
-      API.get('/api/profiling').catch(() => null),
-      API.get('/api/stats/sites').catch(() => []),
+      perf || dashShown('m-requests', 'm-conns', 'm-inflight', 'm-bandwidth', 'servers') ? API.get('/api/metrics').catch(() => null) : null,
+      perf ? API.get('/api/profiling').catch(() => null) : null,
+      dashShown('top-sites', 'g-top-bars') ? API.get('/api/stats/sites').catch(() => []) : [],
     ]);
     if (state.currentRoute !== 'dashboard') return;
 
@@ -3764,24 +3793,23 @@
 
     fillCaddyMetrics(m);
 
-    renderPerf(prof, m);
+    if (perf) renderPerf(prof, m);
     if (st && (st.pid !== state.binInfoPid || state.binInfoPending)) loadBinaryInfo(st.pid);
 
     const topEl = document.getElementById('dash-top-sites');
     if (topEl) topEl.morphHTML = topSitesHtml(stats || [], 5);
     state.dashStatus = st;
     state.dashSites = stats || [];
-    loadDashThreats();
-    loadDashHealth();
+    renderGlanceWidgets();
     loadDashIntegrations();
     loadDashCountryMap();
-    loadDashExtra();
-    loadDashSystem();
+    await Promise.allSettled([loadDashThreats(), loadDashHealth(), loadDashExtra(), loadDashSystem()]);
   }
 
   // Statistics that are not read live from Caddy: host counts, request history,
   // certificates and the SSH tunnel (the same numbers the statistics API serves).
   async function loadDashExtra() {
+    if (!dashShown('x-hosts', 'x-req', 'x-lat', 'x-cert', 'tunnel', 'tunnel-log', 'g-req-donut', 'g-certs')) return;
     let d;
     try { d = await API.get('/api/dashboard/stats'); } catch { return; }
     state.dashStats = d;
@@ -3895,6 +3923,7 @@
     if (!el) return;
     const gear = document.querySelector('#dash-health-card .dh-gear');
     if (gear && !gear.dhBound) { gear.dhBound = true; gear.onclick = openDashHealthSettings; }
+    if (!dashShown('health', 'g-health-donut')) return;
     let d;
     try { d = await API.get('/api/health/summary?hours=24'); } catch (e) { el.morphHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
     state.dashHealth = d;
@@ -7994,13 +8023,460 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     waiting_for_caddy: ['Waiting for Caddy', 'badge-warning'],
   };
 
-  function tunnelFwdRow(f) {
-    return `<tr class="tn-fwd">
-      <td><input type="text" class="tn-bind" value="${esc(f.remote_bind ?? '0.0.0.0')}" placeholder="0.0.0.0"></td>
-      <td><input type="number" class="tn-rport" min="1" max="65535" value="${esc(f.remote_port || '')}"></td>
-      <td><input type="number" class="tn-lport" min="1" max="65535" value="${esc(f.local_port || '')}"></td>
-      <td><input type="text" class="tn-note" value="${esc(f.note || '')}" placeholder="e.g. HTTPS"></td>
-      <td><button type="button" class="btn btn-ghost btn-sm tn-del" title="Remove">&times;</button></td></tr>`;
+  // Tunnel types: the SSH ones carry TCP only. A CMDdy Agent carries UDP when it is connected with WireGuard.
+  const TUNNEL_TYPES = [
+    ['builtin', 'Native SSH [TCP]', 'Recommended for TCP-only Caddy. CMDdy\'s own SSH client; Caddy sees each visitor\'s real IP address.'],
+    ['wg_ssh', 'WireGuard [TCP/UDP] (SSH Controlled)', 'Recommended for TCP and UDP (HTTP/3). CMDdy logs in with SSH, uploads a small agent built for the server and starts it for each connection. No root or TUN device needed.'],
+    ['wg_agent', 'CMDdy Agent [TCP/UDP] (Manual Remote Install)', 'Install cmddy-port-agent as a service on one or more servers. CMDdy connects to each over WireGuard or a WebSocket and controls it from here.'],
+    ['openssh', 'OpenSSH [TCP] (Separate Binary)', 'The ssh program from PATH or ssh_bin in config.yaml. Visitors appear as 127.0.0.1.'],
+    ['plink', 'PLink [TCP] (Separate Binary)', 'PuTTY\'s plink from the data directory, PATH or plink_bin in config.yaml. Visitors appear as 127.0.0.1.'],
+  ];
+  const tunnelIsWG = (c) => c === 'wg_ssh' || c === 'wg_agent';
+  // Local destination of a forward as shown in the table.
+  function tunnelDestText(f) {
+    const mp = mainPorts();
+    if (f.dest_host) return `${f.dest_host}:${f.local_port}`;
+    if (f.protocol !== 'udp' && f.local_port === mp.http) return `loopback:caddy_http (${f.local_port})`;
+    if (f.protocol !== 'udp' && f.local_port === mp.https) return `loopback:caddy_https (${f.local_port})`;
+    return `loopback:${f.local_port}`;
+  }
+  // A forward as shown for one agent, such as "REMOTE 0.0.0.0:80 > CADDY:http".
+  function tunnelFwdText(f) {
+    const mp = mainPorts();
+    const host = (h) => (h.includes(':') ? `[${h}]` : h);
+    let dest = `LOCAL:${f.local_port}`;
+    if (f.dest_host) dest = `${host(f.dest_host)}:${f.local_port}`;
+    else if (f.protocol !== 'udp' && f.local_port === mp.http) dest = 'CADDY:http';
+    else if (f.local_port === mp.https) dest = 'CADDY:https';
+    return `REMOTE ${host(f.remote_bind || '0.0.0.0')}:${f.remote_port} > ${dest}`;
+  }
+  function tunnelFwdRow(f, i, client, agents) {
+    const used = (f.agents || []).length ? agents.filter((a) => f.agents.includes(a.id)) : agents;
+    const wsOnly = client === 'wg_agent' && used.length > 0 && used.every((a) => a.transport === 'websocket');
+    const udpOff = f.protocol === 'udp' && (!tunnelIsWG(client) || wsOnly);
+    const names = (f.agents || []).map((id) => { const a = agents.find((x) => x.id === id); return a ? (a.name || a.host) : `#${id}`; });
+    return `<tr class="tn-fwd ${udpOff ? 'row-error' : ''}" data-i="${i}">
+      <td>${esc((f.protocol || 'tcp').toUpperCase())}${udpOff ? ` ${infoHtml(wsOnly ? 'The agents for this port are connected with a WebSocket, which carries TCP only. Use an agent connected with WireGuard, or remove this port.' : 'UDP is not supported by this tunnel type. Choose a WireGuard type or CMDdy Agent, or remove this port.')}` : ''}</td>
+      <td class="mono">${esc(f.remote_bind || '0.0.0.0')}:${esc(f.remote_port)}</td>
+      <td class="mono">${esc(tunnelDestText(f))}</td>
+      ${client === 'wg_agent' ? `<td>${names.length ? badgeList(names) : '<span class="muted">All agents</span>'}</td>` : ''}
+      <td>${esc(f.note || '')}</td>
+      <td class="col-actions"><div class="btn-row"><button type="button" class="btn btn-secondary btn-sm tn-fwd-edit">Edit</button><button type="button" class="btn btn-ghost btn-sm tn-fwd-del">Delete</button></div></td></tr>`;
+  }
+
+  // Add or edit one port to forward. done(f) gets the new values.
+  async function tunnelFwdDialog(f, client, agents, done) {
+    let hosts = [];
+    try { hosts = await API.get('/api/hosts'); } catch { /* the port list falls back to Caddy's ports */ }
+    const mp = mainPorts();
+    const wg = tunnelIsWG(client);
+    const hostPorts = (proto) => {
+      const ports = new Set();
+      (hosts || []).filter((h) => h.enabled).forEach((h) => {
+        if (h.type === 'l4') {
+          if ((h.l4_protocol === 'udp') !== (proto === 'udp')) return;
+        } else if (proto === 'udp') return;
+        String(h.custom_ports || '').split(/[\s,]+/).map((p) => Number(p.replace(/^[a-z+]+:/i, ''))).filter((n) => n > 0 && n < 65536).forEach((n) => ports.add(n));
+      });
+      return [...ports].filter((p) => p !== mp.http && p !== mp.https).sort((a, b) => a - b);
+    };
+    const destOf = (x) => {
+      if (x.dest_host) return 'custom';
+      if (x.protocol !== 'udp' && x.local_port === mp.http) return 'caddy_http';
+      if (x.protocol !== 'udp' && x.local_port === mp.https) return 'caddy_https';
+      return x.local_port ? `port:${x.local_port}` : 'caddy_https';
+    };
+    const destOptions = (proto, cur) => {
+      const opts = proto === 'udp' ? [] : [['caddy_http', `loopback:caddy_http (${mp.http})`], ['caddy_https', `loopback:caddy_https (${mp.https})`]];
+      const ports = hostPorts(proto);
+      if (cur.startsWith('port:') && !ports.includes(Number(cur.slice(5)))) ports.push(Number(cur.slice(5)));
+      ports.forEach((p) => opts.push([`port:${p}`, `loopback:${p}`]));
+      opts.push(['custom', 'Custom (IP and Port)']);
+      return opts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    };
+    const proto0 = wg ? (f.protocol || 'tcp') : 'tcp';
+    const dest0 = destOf({ ...f, protocol: proto0 });
+    const dlg = openOverlay(f.remote_port ? 'Edit Port to Forward' : 'Add Port to Forward', `<form id="tf-form" novalidate>
+      <div class="form-row">
+        <div class="form-group"><label>Protocol${infoHtml('UDP needs a WireGuard tunnel type, or a CMDdy Agent connected with WireGuard.')}</label><select id="tf-proto" ${wg ? '' : 'disabled'}>
+          <option value="tcp" ${proto0 === 'tcp' ? 'selected' : ''}>TCP</option><option value="udp" ${proto0 === 'udp' ? 'selected' : ''}>UDP</option></select></div>
+        <div class="form-group"><label>Note</label><input type="text" id="tf-note" maxlength="80" value="${esc(f.note || '')}" placeholder="HTTPS"></div>
+      </div>
+      ${client === 'wg_agent' ? `<div class="form-group"><label>Agents${infoHtml('None selected = every agent opens this port.')}</label>
+        ${pickerHtml('tf-agents', agents.map((a) => ({ value: a.id, label: a.name || a.host, sub: a.host })), f.agents || [], { noun: 'agents', placeholder: 'All agents' })}</div>` : ''}
+      <fieldset class="fieldset"><legend>Remote</legend><div class="form-row">
+        <div class="form-group"><label>Bind Address${infoHtml('0.0.0.0 = every address of the remote host; 127.0.0.1 = only the remote host itself.')}</label><input type="text" id="tf-bind" class="mono" data-v="isIP" data-v-msg="Enter an IP address (0.0.0.0 for every address)" value="${esc(f.remote_bind || '0.0.0.0')}"></div>
+        <div class="form-group"><label>Listen Port</label><input type="number" id="tf-rport" min="1" max="65535" step="1" required value="${esc(f.remote_port || '')}"></div>
+      </div></fieldset>
+      <fieldset class="fieldset"><legend>Local Destination</legend>
+        <div class="form-group"><label>Destination</label><select id="tf-dest" data-search>${destOptions(proto0, dest0)}</select></div>
+        <div class="form-row tf-custom">
+          <div class="form-group"><label>IP Address</label><input type="text" id="tf-dhost" class="mono" data-v="isIP" data-v-msg="Enter an IP address" value="${esc(f.dest_host || '')}"></div>
+          <div class="form-group"><label>Port</label><input type="number" id="tf-dport" min="1" max="65535" step="1" value="${esc(dest0 === 'custom' ? f.local_port : '')}"></div>
+        </div>
+      </fieldset>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="tf-cancel">Cancel</button><button type="submit" class="btn btn-primary">${f.remote_port ? 'Update Port' : 'Add Port'}</button></div>
+    </form>`);
+    bindPicker(dlg.el, 'tf-agents');
+    const sync = () => {
+      const custom = dlg.$('#tf-dest').value === 'custom';
+      dlg.$('.tf-custom').classList.toggle('hidden', !custom);
+      dlg.$('#tf-dhost').required = custom;
+      dlg.$('#tf-dport').required = custom;
+    };
+    dlg.$('#tf-proto').onchange = () => { dlg.$('#tf-dest').innerHTML = destOptions(dlg.$('#tf-proto').value, dlg.$('#tf-dest').value); sync(); };
+    dlg.$('#tf-dest').onchange = sync;
+    sync();
+    dlg.$('#tf-cancel').onclick = dlg.close;
+    dlg.$('#tf-form').onsubmit = (e) => {
+      e.preventDefault();
+      const proto = dlg.$('#tf-proto').value;
+      const dest = dlg.$('#tf-dest').value;
+      let destHost = '';
+      let local = 0;
+      if (dest === 'caddy_http') local = mp.http;
+      else if (dest === 'caddy_https') local = mp.https;
+      else if (dest.startsWith('port:')) local = Number(dest.slice(5));
+      else { destHost = dlg.$('#tf-dhost').value.trim(); local = Number(dlg.$('#tf-dport').value) || 0; }
+      done({
+        protocol: proto, remote_bind: dlg.$('#tf-bind').value.trim() || '0.0.0.0', remote_port: Number(dlg.$('#tf-rport').value) || 0,
+        local_port: local, dest_host: destHost, note: dlg.$('#tf-note').value.trim(),
+        agents: client === 'wg_agent' ? pickerValues(dlg.el, 'tf-agents').map(Number) : (f.agents || []),
+      });
+      dlg.close();
+    };
+  }
+
+  // WireGuard interface and agents (WireGuard and CMDdy Agent tunnel types).
+  // Whether the agent was built, or its config downloaded.
+  const tunnelAgentMade = (a) => !!a.built_at && !String(a.built_at).startsWith('0001');
+  function tunnelAgentBadge(a) {
+    const st = a.status || {};
+    const shared = a.kind === 'shared';
+    if (a.building) return '<span class="badge badge-warning">Building</span>';
+    if (shared && !tunnelAgentMade(a)) return '<span class="badge badge-warning">Config not downloaded</span>';
+    if (!shared && !a.has_build) return '<span class="badge badge-warning">Not built</span>';
+    if (a.out_of_sync) return `<span class="badge badge-danger" title="${esc(shared ? 'Exported for an older WireGuard interface: download the config again and import it.' : 'Built for an older WireGuard interface: rebuild and reinstall it.')}">Out of sync</span>`;
+    if (!a.enabled) return '<span class="badge badge-muted">Disabled</span>';
+    if (st.state === 'partial') return `<span class="badge badge-warning" title="${esc(st.error)}">Partial</span>`;
+    if (st.error) return `<span class="badge badge-danger" title="${esc(st.error)}">Error</span>`;
+    if (st.state === 'connected') {
+      const lost = (st.forwards || []).flatMap(tunnelRefusedHosts);
+      return `<span class="badge badge-accent">Connected</span>${lost.length ? ` <span class="badge badge-warning" title="${esc(lost.join('; '))}">Hostname conflict</span>` : ''}`;
+    }
+    return `<span class="badge badge-muted">${st.state === 'connecting' ? 'Connecting' : 'Waiting'}</span>`;
+  }
+
+  // Connect to one agent again now instead of at the next retry. The table then follows it.
+  async function tunnelAgentReconnect(a) {
+    try { await API.post(`/api/settings/tunnel/agents/${a.id}/reconnect`, {}); Toast.show('Reconnecting to the agent', 'success'); refreshTunnelAgents(); } catch (e) { Toast.show(e.message, 'error'); }
+  }
+
+  function tunnelAgentStatusHtml(a) {
+    const { error } = a.status || {};
+    return `${tunnelAgentBadge(a)}${error ? ` <span class="form-error small">${esc(error)}</span>` : ''}`;
+  }
+
+  // Hostnames of one port that a shared agent doesn't send to this CMDdy.
+  function tunnelRefusedHosts(x) {
+    const names = (hs) => hs.map((h) => (h === '*' ? 'unmatched traffic' : h)).join(', ');
+    return [
+      ...((x.conflicts || []).length ? [`Another CMDdy already serves ${names(x.conflicts)}`] : []),
+      ...((x.denied || []).length ? [`allow_hosts on the agent does not include ${names(x.denied)}`] : [])];
+  }
+
+  // The ports an agent opens, where each leads and what is wrong with it.
+  function tunnelAgentPorts(a, forwards) {
+    const st = a.status || {};
+    const rows = forwards.map((f, i) => {
+      if ((f.agents || []).length && !f.agents.includes(a.id)) return '';
+      const x = (st.forwards || []).find((y) => y.id === i);
+      const skipped = f.protocol === 'udp' && a.transport === 'websocket';
+      let badge = '<span class="badge badge-muted">Waiting</span>';
+      if (skipped) badge = '<span class="badge badge-muted">Not opened</span>';
+      else if (x) badge = x.ok ? '<span class="badge badge-accent">Open</span>' : '<span class="badge badge-danger">Failed</span>';
+      const problems = skipped ? ['UDP needs an agent connected with WireGuard'] : (x ? [...(x.error ? [x.error] : []), ...tunnelRefusedHosts(x)] : []);
+      return `<li data-fwd="${i}">${badge} <span class="mono small">${esc((f.protocol || 'tcp').toUpperCase())} ${esc(tunnelFwdText(f))}</span>${problems.map((p) => `<div class="${skipped ? 'muted' : 'form-error'} small">${esc(p)}</div>`).join('')}</li>`;
+    }).join('');
+    return rows ? `<ul class="plain-list">${rows}</ul>` : '<p class="muted small">No saved port uses this agent. Add one under Ports to Forward.</p>';
+  }
+
+  function tunnelIfaceHtml(iface) {
+    return `<div class="form-group"><label>Public Key</label><div class="mono small copy-row"><span>${esc(iface.public_key || '–')}</span>${iface.public_key ? copyHtml(iface.public_key, 'Copy public key') : ''}</div></div>
+          <div class="form-group"><label>Subnet${infoHtml('Locked after creation; change it with Regenerate.')}</label><div class="mono small">${esc(iface.subnet || '–')} · CMDdy ${esc(iface.address || '–')}</div></div>`;
+  }
+
+  // Reload the interface and the agents table in place: the tunnel form around them may
+  // hold changes that aren't saved yet, such as the tunnel type.
+  async function refreshTunnelAgents() {
+    const wrap = document.getElementById('tunnel-pane');
+    if (wrap && wrap.refreshAgents) await wrap.refreshAgents();
+  }
+
+  function renderTunnelAgents(wrap, wgd) {
+    const { agents } = wgd;
+    const box = wrap.querySelector('#tn-agents');
+    const html = agents.length ? `<div class="table-wrap"><table class="data-table compact"><thead><tr><th>Agent</th><th>Platform</th><th>Connection</th><th>Tunnel IP</th><th>Status</th><th></th></tr></thead><tbody>
+        ${agents.map((a) => `<tr data-id="${a.id}"><td>${esc(a.name || a.host)}<div class="muted small mono">${esc(a.host)}</div></td><td class="mono">${a.kind === 'shared' ? 'Shared' : esc(a.os_arch)}</td><td>${a.transport === 'websocket' ? 'WebSocket' : 'WireGuard'}<div class="muted small mono">${a.transport === 'websocket' ? 'TCP' : 'UDP'} ${esc(a.udp_port)}</div></td><td class="mono">${a.transport === 'websocket' ? '–' : esc(a.tunnel_ip)}</td>
+          <td>${tunnelAgentBadge(a)}</td>
+          <td class="col-actions"><div class="btn-row"><button type="button" class="btn btn-secondary btn-sm tn-ag-edit">Manage</button><button type="button" class="btn btn-secondary btn-sm tn-ag-reconnect" ${a.enabled ? '' : 'disabled'}>Reconnect</button>${menuHtml(`tn-ag-menu-${a.id}`, [
+            ...(a.kind === 'shared' ? [{ label: 'Download Config', cls: 'tn-ag-config' }, { label: 'Download Agent', cls: 'tn-ag-shared' }]
+              : [{ label: 'Download', cls: 'tn-ag-dl', disabled: !a.has_build }, { label: 'Rebuild', cls: 'tn-ag-build' }]),
+            { label: a.enabled ? 'Disable' : 'Enable', cls: 'tn-ag-toggle' },
+            { label: 'Delete', cls: 'tn-ag-del', danger: true }])}</div></td></tr>`).join('')}</tbody></table></div>`
+        : emptyHtml('No agents yet.', 'Add an agent, then install it on the remote host.');
+    // An unchanged table is left alone, so an open row menu stays open.
+    if (box.agentsHtml !== html) {
+      box.agentsHtml = html;
+      box.morphHTML = html;
+      bindMenus(box);
+      box.querySelectorAll('tr[data-id]').forEach((tr) => {
+        const agent = () => agents.find((x) => String(x.id) === tr.dataset.id);
+        tr.querySelector('.tn-ag-reconnect').onclick = () => tunnelAgentReconnect(agent());
+        tr.querySelector('.tn-ag-edit').onclick = () => tunnelAgentDialog(agent(), wgd);
+        if (agent().kind === 'shared') {
+          tr.querySelector('.tn-ag-config').onclick = () => tunnelAgentConfig(agent());
+          tr.querySelector('.tn-ag-shared').onclick = () => tunnelSharedAgentDialog(wgd);
+        } else {
+          tr.querySelector('.tn-ag-dl').onclick = () => tunnelAgentDownload(agent());
+          tr.querySelector('.tn-ag-build').onclick = () => tunnelAgentBuild(agent());
+        }
+        tr.querySelector('.tn-ag-toggle').onclick = async () => {
+          const a = agent();
+          try { await API.put(`/api/settings/tunnel/agents/${a.id}`, { enabled: !a.enabled }); Toast.show(a.enabled ? 'Agent disabled: its ports and connections are closed' : 'Agent enabled', 'success'); refreshTunnelAgents(); } catch (e) { Toast.show(e.message, 'error'); }
+        };
+        tr.querySelector('.tn-ag-del').onclick = () => tunnelAgentDelete(agent());
+      });
+    }
+    if (state.tunnelAgentLive) state.tunnelAgentLive(agents);
+    // Follow connections and builds while the table is on screen.
+    clearTimeout(state.tunnelAgentTimer);
+    const follow = () => {
+      if (!box.closest('.tab-pane.active')) return;
+      if (document.hidden || !box.offsetParent) state.tunnelAgentTimer = setTimeout(follow, 2000);
+      else refreshTunnelAgents();
+    };
+    if (agents.length) state.tunnelAgentTimer = setTimeout(follow, 2000);
+  }
+
+  function bindWireGuard(wrap, wgd) {
+    const { agents } = wgd;
+    renderTunnelAgents(wrap, wgd);
+    const add = wrap.querySelector('#tn-agent-add');
+    if (add) add.onclick = () => tunnelAgentDialog(null, wgd);
+    const show = wrap.querySelector('#tn-wg-show');
+    if (show) {
+      show.onclick = () => {
+        const iface = wgd.interface || {};
+        openOverlay('WireGuard Interface', `<table class="data-table compact"><tbody>
+        <tr><th>Public Key</th><td class="mono">${esc(iface.public_key || '')} ${copyHtml(iface.public_key || '', 'Copy public key')}</td></tr>
+        <tr><th>Subnet</th><td class="mono">${esc(iface.subnet || '')}</td></tr>
+        <tr><th>CMDdy Address</th><td class="mono">${esc(iface.address || '')}</td></tr>
+        <tr><th>Created</th><td>${timeHtml(iface.created_at)}</td></tr>
+        <tr><th>Agents</th><td>${agents.length} (${agents.filter((a) => a.out_of_sync).length} out of sync)</td></tr>
+        <tr><th>MTU</th><td class="mono">1280</td></tr></tbody></table>
+        <p class="muted small">The private key is stored encrypted and never shown.</p>`);
+      };
+    }
+    const regen = wrap.querySelector('#tn-wg-regen');
+    if (regen) {
+      regen.onclick = () => {
+        const n = agents.length;
+        const iface = wgd.interface || {};
+        const dlg = openOverlay('Regenerate WireGuard Interface', `<form id="wg-regen-form" novalidate>
+          <div class="info-banner warn-banner">A new key ${n ? `invalidates all ${n} agent${n === 1 ? '' : 's'}: each must be rebuilt and installed again, or its config exported and imported again if it is shared` : 'is created; no agents use the current one'}. The tunnel reconnects.</div>
+          <div class="form-group"><label>Subnet${infoHtml('IPv4 range for tunnel addresses. CMDdy takes the first address; agents get the next ones.')}</label><input type="text" id="wg-regen-subnet" class="mono" data-v="isIPRange" data-v-msg="Enter an IPv4 range such as 172.27.232.0/24" value="${esc(iface.subnet || '172.27.232.0/24')}" required></div>
+          <div class="form-group"><label>Type REGENERATE to Confirm</label><input type="text" id="wg-regen-confirm" class="mono" required pattern="REGENERATE" autocomplete="off"></div>
+          <div class="modal-footer"><button type="button" class="btn btn-secondary" id="wg-regen-cancel">Cancel</button><button type="submit" class="btn btn-danger">Regenerate</button></div></form>`);
+        dlg.$('#wg-regen-cancel').onclick = dlg.close;
+        dlg.$('#wg-regen-form').onsubmit = async (e) => {
+          e.preventDefault();
+          if (!dlg.$('#wg-regen-form').reportValidity()) return;
+          try {
+            await API.post('/api/settings/tunnel/wg/regenerate', { confirm: dlg.$('#wg-regen-confirm').value, subnet: dlg.$('#wg-regen-subnet').value.trim() });
+            Toast.show('WireGuard interface regenerated', 'success');
+            dlg.close();
+            refreshTunnelAgents();
+          } catch (err) { Toast.show(err.message, 'error'); }
+        };
+      };
+    }
+  }
+
+  async function tunnelAgentDownload(a) {
+    try { await API.download(`/api/settings/tunnel/agents/${a.id}/download`, a.os_arch.startsWith('windows-') ? 'cmddy-port-agent.exe' : 'cmddy-port-agent'); } catch (e) { Toast.show(e.message, 'error'); }
+  }
+
+  // A shared agent's tunnel.json, for --import on the server.
+  async function tunnelAgentConfig(a) {
+    try { await API.download(`/api/settings/tunnel/agents/${a.id}/config`, 'tunnel.json'); Toast.show('Config downloaded. It holds private keys: delete it after importing it.', 'success'); refreshTunnelAgents(); } catch (e) { Toast.show(e.message, 'error'); }
+  }
+
+  // Download the generic agent a shared server runs: built once per platform, then kept.
+  function tunnelSharedAgentDialog(wgd) {
+    const dlg = openOverlay('Download Shared Agent', `<form id="sa-form" novalidate>
+      <p class="muted small">Needed once per server. The same program works for every CMDdy that uses it.</p>
+      <div class="form-group"><label>OS and Architecture</label><select id="sa-os" data-search required>${(wgd.os_arch || []).map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>
+      <p id="sa-label" class="muted"></p><pre class="log-viewer tn-build-log hidden" id="sa-log"></pre>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="sa-close">Close</button><button type="submit" class="btn btn-primary" id="sa-go">Download</button></div></form>`, { alwaysSave: true });
+    dlg.$('#sa-close').onclick = dlg.close;
+    dlg.$('#sa-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const os = dlg.$('#sa-os').value;
+      const base = `/api/settings/tunnel/shared-agent/${encodeURIComponent(os)}`;
+      const go = dlg.$('#sa-go');
+      go.disabled = true;
+      try {
+        let st = await API.post(`${base}/build`, {});
+        while (st.running && dlg.el.isConnected) {
+          dlg.$('#sa-label').textContent = `Step ${st.step} of 4: ${st.label}`;
+          const log = dlg.$('#sa-log');
+          log.classList.toggle('hidden', !st.log);
+          log.textContent = st.log || '';
+          log.scrollTop = log.scrollHeight;
+          await new Promise((res) => { setTimeout(res, st.log ? 2000 : 300); });
+          st = await API.get(`${base}/build`);
+        }
+        if (!dlg.el.isConnected) return;
+        if (st.error) throw new Error(`Agent build failed: ${st.error}`);
+        await API.download(`${base}/download`, os.startsWith('windows-') ? 'cmddy-port-agent.exe' : 'cmddy-port-agent');
+        dlg.close();
+      } catch (err) {
+        Toast.show(err.message, 'error');
+        if (dlg.el.isConnected) { dlg.$('#sa-label').textContent = err.message; go.disabled = false; }
+      }
+    };
+  }
+
+  async function tunnelAgentDelete(a) {
+    if (!await confirmAction(a.kind === 'shared' ? 'Delete this agent? This CMDdy can no longer use it. Remove the tunnel on the server with --remove; other CMDdy instances keep working.' : 'Delete this agent? Its stored build is deleted and it can no longer connect. Uninstall it on the remote host with --uninstall.', { target: a.name || a.host, danger: true, ok: 'Delete agent' })) return;
+    try { await API.del(`/api/settings/tunnel/agents/${a.id}`); Toast.show('Agent deleted', 'success'); refreshTunnelAgents(); } catch (e) { Toast.show(e.message, 'error'); }
+  }
+
+  // Build an agent and show its progress until it finishes.
+  async function tunnelAgentBuild(a) {
+    let st;
+    try { st = await API.post(`/api/settings/tunnel/agents/${a.id}/build`, {}); } catch (e) { Toast.show(e.message, 'error'); return; }
+    const dlg = openOverlay(`Build Agent: ${esc(a.name || a.host)}`, `<p id="ab-label" class="muted"></p><pre class="log-viewer tn-build-log" id="ab-log"></pre>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="ab-close">Close</button></div>`, { large: true });
+    dlg.$('#ab-close').onclick = dlg.close;
+    const show = (x) => {
+      dlg.$('#ab-label').textContent = x.running ? `Step ${x.step} of 4: ${x.label}` : (x.error ? `Failed: ${x.error}` : 'Built. Download it from the agent menu.');
+      const log = dlg.$('#ab-log');
+      log.textContent = x.log || '';
+      log.scrollTop = log.scrollHeight;
+    };
+    show(st);
+    while (dlg.el.isConnected && st.running) {
+      await new Promise((r) => { setTimeout(r, 2000); });
+      try { st = await API.get(`/api/settings/tunnel/agents/${a.id}/build`); } catch { break; }
+      if (dlg.el.isConnected) show(st);
+    }
+    if (!st.running) { Toast.show(st.error ? `Agent build failed: ${st.error}` : 'Agent built', st.error ? 'error' : 'success'); refreshTunnelAgents(); }
+  }
+
+  // Add an agent, or manage one and see its status and ports.
+  function tunnelAgentDialog(a, wgd) {
+    const st = (a && a.status) || {};
+    const shared = !!a && a.kind === 'shared';
+    const cmd = (c) => `<p class="mono small">${esc(c)} ${copyHtml(c, 'Copy command')}</p>`;
+    const isWS = !!a && a.transport === 'websocket';
+    const dlg = openOverlay(a ? `Agent: ${esc(a.name || a.host)}` : 'Add Agent', `<form id="ag-form" novalidate>
+      ${a ? `<table class="data-table compact"><tbody>
+        <tr><th>${shared ? 'Agent Type' : 'Platform'}</th><td class="mono">${shared ? 'Shared' : esc(a.os_arch)}</td></tr>
+        <tr><th>Connection</th><td>${isWS ? 'WebSocket [TCP]' : 'WireGuard [TCP/UDP]'}${st.endpoint ? ` <span class="muted small mono">${esc(st.endpoint)}</span>` : ''}</td></tr>
+        ${isWS ? '' : `<tr><th>Tunnel IP</th><td class="mono">${esc(a.tunnel_ip)}</td></tr>
+        <tr><th>Public Key</th><td class="mono">${esc(a.public_key)} ${copyHtml(a.public_key, 'Copy public key')}</td></tr>
+        <tr><th>Interface</th><td>${a.out_of_sync ? `<span class="badge badge-danger">Out of sync: ${shared ? 'download and import the config again' : 'rebuild and reinstall'}</span>` : (a.server_key ? '<span class="badge badge-accent">Matches</span>' : `<span class="badge badge-muted">${shared ? 'Config not downloaded' : 'Not built'}</span>`)}</td></tr>`}
+        <tr><th>${shared ? 'Config Downloaded' : 'Built'}</th><td>${tunnelAgentMade(a) ? timeHtml(a.built_at) : '–'}</td></tr>
+        <tr><th>Agent Version</th><td class="mono">${esc(st.version || a.agent_version || '–')}</td></tr>
+        <tr><th>Status</th><td id="ag-status">${tunnelAgentStatusHtml(a)}</td></tr>
+      </tbody></table>
+      ${sectionHtml({ title: 'Forwarded Ports', body: `<div id="ag-ports">${tunnelAgentPorts(a, wgd.forwards || [])}</div>` })}` : `
+      <div class="form-group"><label>Connection${infoHtml('CMDdy connects out to the agent with both, so nothing has to be opened at home. WebSocket looks like normal HTTPS: it gets through NAT, firewalls and proxies that block UDP, but carries TCP only, so no HTTP/3. WireGuard also carries UDP (HTTP/3, DNS, games) and copes better with a poor connection, but the network has to let UDP through.')}</label><select id="ag-transport"><option value="wireguard">WireGuard [TCP/UDP]</option><option value="websocket">WebSocket [TCP]</option></select></div>
+      <div class="form-group"><label>Agent Type${infoHtml('Dedicated: a program built for this CMDdy with its keys inside. Shared: one program on the server that several separate CMDdy instances use on the same port; each imports its own config, and web traffic goes to the instance that serves the hostname.')}</label><select id="ag-kind"><option value="dedicated">Dedicated (This CMDdy Only)</option><option value="shared">Shared (Several CMDdy Instances)</option></select></div>
+      <div class="form-group ag-dedicated"><label>OS and Architecture</label><select id="ag-os" data-search required>${(wgd.os_arch || []).map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></div>`}
+      <div class="form-row">
+        <div class="form-group"><label>Name</label><input type="text" id="ag-name" maxlength="64" value="${esc((a && a.name) || '')}" placeholder="VPS Frankfurt"></div>
+        <div class="form-group"><label>Hostname or IP</label><input type="text" id="ag-host" class="mono" required data-v="isFQDN|isIP" data-v-opts='{"isFQDN":{"require_tld":false}}' data-v-msg="Enter one host name or IP address" value="${esc((a && a.host) || '')}"></div>
+        <div class="form-group"><label>Agent Port${infoHtml('The port CMDdy connects to: UDP for WireGuard, TCP for WebSocket. A dedicated agent has it built in: after a change rebuild it, or start it with --port. A shared agent uses one port for every CMDdy: enter the port in its config file. For a WebSocket, 443 gets through most firewalls and can be a forwarded port as well; behind a proxy, enter the port of the proxy.')}</label><input type="number" id="ag-port" min="1" max="65535" step="1" required value="${esc((a && a.udp_port) || wgd.default_udp_port || 51820)}"></div>
+      </div>
+      <div class="form-group ag-ws ${isWS ? '' : 'hidden'}"><label>URL Path${infoHtml('Only needed when a proxy in front of the agent passes on one path. The agent itself accepts any path.')}</label><input type="text" id="ag-path" class="mono" maxlength="200" pattern="/(?!/)[^\\s#&quot;]*" title="Start with one / and leave out spaces and #" value="${esc((a && a.ws_path) || '')}" placeholder="/"></div>
+      <div class="form-group ag-shared ${shared ? '' : 'hidden'}"><label class="toggle-label"><input type="checkbox" id="ag-catchall" ${a && a.catch_all ? 'checked' : ''}> Receive Unmatched Traffic ${infoHtml('Also send this CMDdy web traffic for hostnames no instance on the agent serves, for example for a catch-all host. Only one instance can have it.')}</label></div>
+      ${shared ? sectionHtml({ title: 'Set Up on the Server', body: `<p class="muted small">Copy the agent and tunnel.json to the server. First CMDdy on it:</p>${cmd('sudo ./cmddy-port-agent --install --import tunnel.json')}
+        <p class="muted small">Agent already installed there:</p>${cmd('sudo cmddy-port-agent --import tunnel.json')}
+        <p class="muted small">Without a service, use your own file: <span class="mono">--config config.json --import tunnel.json</span>, then run it with <span class="mono">--config config.json</span>. On Windows run cmddy-port-agent.exe as Administrator.</p>` }) : ''}
+      ${a && !shared ? `<p class="muted small">Install: copy the download to the host, then run <span class="mono">sudo ./${a.os_arch.startsWith('windows-') ? 'cmddy-port-agent.exe' : 'cmddy-port-agent'} --install</span> (as Administrator on Windows). Remove it with <span class="mono">--uninstall</span>.</p>` : ''}
+      <div class="modal-footer">${a ? `<button type="button" class="btn btn-secondary" id="ag-toggle">${a.enabled ? 'Disable' : 'Enable'}</button>${shared ? '<button type="button" class="btn btn-secondary" id="ag-shared-dl">Download Agent</button><button type="button" class="btn btn-secondary" id="ag-config">Download Config</button>' : `<button type="button" class="btn btn-secondary" id="ag-dl" ${a.has_build ? '' : 'disabled'}>Download</button><button type="button" class="btn btn-secondary" id="ag-build">Rebuild</button>`}<button type="button" class="btn btn-danger" id="ag-del">Delete</button>` : ''}
+        <button type="submit" class="btn btn-primary" id="ag-save">${a ? 'Save Agent' : 'Add and Build'}</button></div>
+    </form>`, { large: true });
+    const kind = dlg.$('#ag-kind');
+    const transport = dlg.$('#ag-transport');
+    if (transport) {
+      const port = dlg.$('#ag-port');
+      const usual = { wireguard: port.value, websocket: '443' };
+      transport.onchange = () => {
+        const ws = transport.value === 'websocket';
+        dlg.$('.ag-ws').classList.toggle('hidden', !ws);
+        dlg.$('#ag-path').disabled = !ws;
+        // Offer the usual port of the type unless another one was entered.
+        if (port.value === usual[ws ? 'wireguard' : 'websocket']) port.value = usual[transport.value];
+      };
+    }
+    if (kind) {
+      kind.onchange = () => {
+        const sh = kind.value === 'shared';
+        dlg.$('.ag-dedicated').classList.toggle('hidden', sh);
+        dlg.$('.ag-shared').classList.toggle('hidden', !sh);
+        dlg.$('#ag-os').required = !sh;
+        dlg.$('#ag-save').textContent = sh ? 'Add Agent' : 'Add and Build';
+      };
+    }
+    dlg.$('#ag-form').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!dlg.$('#ag-form').reportValidity()) return;
+      const body = { name: dlg.$('#ag-name').value.trim(), host: dlg.$('#ag-host').value.trim(), udp_port: Number(dlg.$('#ag-port').value) || 0, ws_path: dlg.$('#ag-path').value.trim(), catch_all: dlg.$('#ag-catchall').checked };
+      try {
+        if (a) {
+          await API.put(`/api/settings/tunnel/agents/${a.id}`, body);
+          Toast.show('Agent saved', 'success');
+        } else {
+          const sh = kind.value === 'shared';
+          const res = await API.post('/api/settings/tunnel/agents', { ...body, transport: transport.value, kind: kind.value, os_arch: sh ? '' : dlg.$('#ag-os').value, enabled: true });
+          Toast.show(sh ? 'Agent added: download its config next' : 'Agent added: building it now (see the Agents table)', 'success');
+          if (sh) {
+            dlg.close();
+            refreshTunnelAgents();
+            const added = (res.agents || []).reduce((m, x) => (!m || x.id > m.id ? x : m), null);
+            if (added) tunnelAgentDialog(added, { ...wgd, ...res });
+            return;
+          }
+        }
+        dlg.close();
+        refreshTunnelAgents();
+      } catch (err) { Toast.show(err.message, 'error'); }
+    };
+    if (!a) return;
+    // The status and the ports follow the agent while the popup is open.
+    state.tunnelAgentLive = (agents) => {
+      const now = agents.find((x) => x.id === a.id);
+      if (!dlg.el.isConnected) state.tunnelAgentLive = null;
+      else if (now) {
+        dlg.$('#ag-status').morphHTML = tunnelAgentStatusHtml(now);
+        dlg.$('#ag-ports').morphHTML = tunnelAgentPorts(now, wgd.forwards || []);
+      }
+    };
+    dlg.$('#ag-toggle').onclick = async () => {
+      try { await API.put(`/api/settings/tunnel/agents/${a.id}`, { enabled: !a.enabled }); Toast.show(a.enabled ? 'Agent disabled: its ports and connections are closed' : 'Agent enabled', 'success'); dlg.close(); refreshTunnelAgents(); } catch (err) { Toast.show(err.message, 'error'); }
+    };
+    if (shared) {
+      dlg.$('#ag-config').onclick = () => tunnelAgentConfig(a);
+      dlg.$('#ag-shared-dl').onclick = () => tunnelSharedAgentDialog(wgd);
+    } else {
+      dlg.$('#ag-dl').onclick = () => tunnelAgentDownload(a);
+      dlg.$('#ag-build').onclick = () => { dlg.close(); tunnelAgentBuild(a); };
+    }
+    dlg.$('#ag-del').onclick = () => { dlg.close(); tunnelAgentDelete(a); };
   }
 
   // Long-term tunnel history: tiles and charts like a host's statistics.
@@ -8113,9 +8589,18 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const wrap = document.getElementById('tunnel-pane');
     if (!wrap) return;
     let d;
-    try { d = await API.get('/api/settings/tunnel'); } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    let wgd = { interface: {}, agents: [], os_arch: [] };
+    try {
+      [d, wgd] = await Promise.all([API.get('/api/settings/tunnel'), isAdmin() ? API.get('/api/settings/tunnel/wg').catch(() => wgd) : Promise.resolve(wgd)]);
+    } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
     const s = d.settings || {};
     const admin = isAdmin();
+    const clients = d.clients || {};
+    if (s.client === 'system') s.client = clients.openssh || !clients.plink ? 'openssh' : 'plink';
+    const fwds = (s.forwards || []).map((f) => ({ ...f }));
+    const agents = wgd.agents || [];
+    wgd.agents = agents;
+    wgd.forwards = s.forwards || []; // as saved: the agents report on these
     // Status light, process ID and the stats dialog sit at the top right of the SSH Tunnel card.
     const DOT = { connected: 'running', connecting: 'restarting', retrying: 'restarting', waiting_for_caddy: 'restarting', error: 'stopped', forwarding_refused: 'stopped' };
     const headState = (st) => {
@@ -8124,31 +8609,44 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       return `<span class="status-dot ${DOT[st.state] || 'off'}" aria-hidden="true"></span><span>${esc(label)}</span>${proc ? `<span class="muted small mono">${esc(proc)}</span>` : ''}`;
     };
     wrap.innerHTML = `<div class="card" id="tn-card">
-      <div class="card-header"><div><h3>SSH Tunnel</h3>
-        <p class="muted">For a proxy without a public IP address: CMDdy logs in to a remote server with SSH and asks it to listen on the ports below. Connections the remote server receives come down the tunnel to Caddy here. The remote server only needs SSH with port forwarding allowed. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded. The tunnel's log is on the <a href="#/logs">Logs</a> page.</p></div>
+      <div class="card-header"><div><h3>Tunnels</h3>
+        <p class="muted">For a proxy without a public IP address: a remote server with a public address listens on the ports below and sends each connection through a tunnel to Caddy here, over SSH, WireGuard or a WebSocket. The tunnel is kept alive and reconnected when it drops or stops answering. Caddy's admin API is never forwarded. The tunnel's log is on the <a href="#/logs">Logs</a> page.</p></div>
         <div class="btn-row"><span class="tn-head-state" id="tn-head-state" title="Tunnel state and SSH client process">${headState(d.status || {})}</span>
           <button type="button" class="btn btn-secondary btn-sm" id="tn-stats-btn">Tunnel stats</button></div></div>
       <fieldset class="plain-fieldset" ${admin ? '' : 'disabled'} id="tn-form">
         <div class="tn-switch-row">
           <label class="switch"><input type="checkbox" id="tn-enabled" ${checked(s.enabled)} ${admin ? '' : 'disabled'}><span class="slider"></span></label>
-          <div><strong id="tn-switch-label">${s.enabled ? 'SSH tunnel on' : 'SSH tunnel off'}</strong>
+          <div><strong id="tn-switch-label">${s.enabled ? 'Tunnel on' : 'Tunnel off'}</strong>
             <div class="muted small">${s.enabled ? 'Connects once Caddy is listening on the forwarded ports, and reconnects when it drops.' : 'Nothing is connected. Switching on uses the settings below.'}</div></div>
         </div>
         <fieldset class="fieldset"><legend>Connection</legend>
-        <div class="form-row">
+        <div class="form-group"><label>Tunnel Type${infoHtml('SSH types carry TCP only. WireGuard carries TCP and UDP (HTTP/3, UDP hosts). A CMDdy Agent is connected with WireGuard, or with a WebSocket for TCP only.')}</label><select id="tn-client">
+          ${TUNNEL_TYPES.map(([k, l]) => { const off = (k === 'openssh' || k === 'plink') && !clients[k]; return `<option value="${k}" ${s.client === k ? 'selected' : ''} ${off && s.client !== k ? 'disabled' : ''}>${esc(l)}${off ? ' (not found)' : ''}</option>`; }).join('')}
+        </select><p class="muted small" id="tn-client-desc"></p></div>
+        <div class="form-row tn-ssh-only">
           <div class="form-group"><label>Remote Host</label><input type="text" id="tn-host" value="${esc(s.host || '')}" placeholder="vps.example.com" autocomplete="off"></div>
           <div class="form-group"><label>SSH Port</label><input type="number" id="tn-port" min="1" max="65535" value="${esc(s.port || 22)}"></div>
           <div class="form-group"><label>User Name</label><input type="text" id="tn-user" value="${esc(s.user || '')}" autocomplete="off"></div>
         </div>
-        <div class="form-group"><label>SSH Client</label>
-          <label class="toggle-label block"><input type="radio" name="tn-client" value="builtin" ${s.client !== 'system' ? 'checked' : ''}> Built-In (Recommended) <button type="button" class="info-btn" data-info="Caddy sees each visitor's real IP address." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-          <label class="toggle-label block"><input type="radio" name="tn-client" value="system" ${s.client === 'system' ? 'checked' : ''}> System SSH <button type="button" class="info-btn" data-info="OpenSSH, or plink.exe on Windows. Visitors appear as 127.0.0.1." aria-label="More information" aria-expanded="false">&#9432;</button></label></div>
+        <div class="form-row tn-wgssh-only">
+          <div class="form-group"><label>WireGuard UDP Port${infoHtml('Used when the SSH port number cannot be opened for UDP on the remote host.')}</label><input type="number" id="tn-wg-port" min="1" max="65535" step="1" value="${esc(s.wg_port || 51820)}"></div>
+        </div>
         <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass Visitor IPs to Caddy</label>
         <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>
         <label class="toggle-label block"><input type="checkbox" id="tn-logfile" ${checked(s.log_to_file)}> Write the Tunnel Log to a File</label>
         <p class="muted small indent">Also keeps the tunnel's log in tunnel/tunnel.log in the data folder (rotated at 5 MB), so it survives a restart.</p>
         </fieldset>
-        <fieldset class="fieldset"><legend>Authentication</legend>
+        <fieldset class="fieldset tn-wg-only"><legend>WireGuard Interface</legend>
+        <div class="form-row" id="tn-wg-iface">${tunnelIfaceHtml(wgd.interface || {})}</div>
+        ${admin ? `<div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="tn-wg-show">Show</button><button type="button" class="btn btn-secondary btn-sm" id="tn-wg-regen">Regenerate</button></div>` : ''}
+        <label class="toggle-label block"><input type="checkbox" id="tn-upx" ${checked(s.agent_upx)}> Compress Agents with UPX${infoHtml('Smaller agent files when upx is installed on this machine. Builds work without it.')}</label>
+        </fieldset>
+        <fieldset class="fieldset tn-agent-only"><legend>Agents</legend>
+        <div class="tn-section-head"><p class="muted small">Each agent is a cmddy-port-agent service on a remote host, built with its own keys. Download it, copy it to the host and run <span class="mono">sudo ./cmddy-port-agent --install</span>.</p>
+          ${admin ? '<button type="button" class="btn btn-primary btn-sm" id="tn-agent-add">+ Add Agent</button>' : ''}</div>
+        <div id="tn-agents"></div>
+        </fieldset>
+        <fieldset class="fieldset tn-ssh-only"><legend>Authentication</legend>
         <div class="form-group"><label>Authentication Method</label>
           <label class="toggle-label"><input type="radio" name="tn-auth" value="key" ${s.auth !== 'password' ? 'checked' : ''}> SSH Key (Recommended)</label>
           <label class="toggle-label"><input type="radio" name="tn-auth" value="password" ${s.auth === 'password' ? 'checked' : ''}> Password</label></div>
@@ -8165,11 +8663,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         </fieldset>
         <fieldset class="fieldset"><legend>Ports to Forward</legend>
-        <p class="muted small">The remote server listens on <b>bind address : remote port</b> and sends each connection to <b>local port</b> on this machine. Use 0.0.0.0 to listen on every interface of the remote server (needs <span class="mono">GatewayPorts clientspecified</span> in its sshd_config); 127.0.0.1 only accepts connections made on the remote server itself. Remote ports below 1024 need a root login.</p>
-        <div class="table-wrap"><table class="data-table compact tn-fwds"><thead><tr><th>Remote bind address</th><th>Remote port</th><th>Local port (Caddy)</th><th>Note</th><th></th></tr></thead>
-          <tbody id="tn-fwd-body">${(s.forwards || []).map(tunnelFwdRow).join('')}</tbody></table></div>
-        <div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="tn-add">Add port</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="tn-suggest" title="Add the ports your enabled hosts listen on">Add the ports my hosts use</button></div>
+        <div class="tn-section-head"><p class="muted small">The remote server listens on <b>bind address : port</b> and sends each connection to the local destination. With SSH, 0.0.0.0 needs <span class="mono">GatewayPorts clientspecified</span> in the server's sshd_config and ports below 1024 need a root login. Changes apply when you save the tunnel settings.</p>
+          ${admin ? '<div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="tn-suggest" title="Add the ports your enabled hosts listen on">Add the ports my hosts use</button><button type="button" class="btn btn-primary btn-sm" id="tn-add">+ Add Port</button></div>' : ''}</div>
+        <div id="tn-fwd-wrap"></div>
         </fieldset>
         <fieldset class="fieldset"><legend>Keeping It Alive</legend>
         <div class="form-row">
@@ -8178,7 +8674,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <p class="muted small">The built-in client also sets TCP keep-alives on its connection, and on Linux a timeout for unacknowledged data, so a dead link is noticed at the network level within about 3 keep-alive intervals.</p>
         </fieldset>
-        <fieldset class="fieldset"><legend>Speed &amp; Alerts</legend>
+        <fieldset class="fieldset tn-ssh-only"><legend>Speed &amp; Alerts</legend>
         <div class="form-row">
           <div class="form-group"><label>Encryption Cipher</label><select id="tn-cipher">
             ${[['auto', 'Automatic (AES-GCM with AES hardware, otherwise ChaCha20)'], ['aes128-gcm@openssh.com', 'AES-128-GCM'], ['aes256-gcm@openssh.com', 'AES-256-GCM'], ['chacha20-poly1305@openssh.com', 'ChaCha20-Poly1305'], ['aes128-ctr', 'AES-128-CTR (older servers)']].map(([k, l]) => `<option value="${k}" ${(s.cipher || 'auto') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
@@ -8193,11 +8689,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <p class="muted small">Checks never leave the tunnel. Each connection also opens a forward on the tunnel check port (37583 unless changed) on the server's own loopback (127.0.0.1, not reachable from the internet) that leads to a small echo service here. A check sends random bytes into the tunnel to that port; the server hands them back down the tunnel, they are echoed, and they return the same way. That measures the full round trip in both directions, and too many failures in a row reconnect the tunnel. A second check asks Caddy, also through the tunnel, whether it answers on the forwarded HTTPS (or HTTP) port. The server needs AllowTcpForwarding yes (the default); with "remote" only the SSH keep-alives watch the connection. When the tunnel connects, CMDdy first runs a short check on the server (ss, or netstat, /proc or lsof when ss is missing) to see that each forwarded port listens where it should; the health checks start once that passes, and a warning with fixes shows if it doesn't.</p>
         </fieldset>
-        <fieldset class="fieldset"><legend>Server Host Key</legend>
+        <fieldset class="fieldset tn-ssh-only"><legend>Server Host Key</legend>
         <div class="form-group"><div class="mono small copy-row">${s.host_key || d.known_host ? `<span>${esc(s.host_key || d.known_host)}</span>${copyHtml(s.host_key || d.known_host, 'Copy host key')}` : '<span class="muted">Not known yet: the key is remembered on the first connection, and a changed key stops the tunnel.</span>'}</div></div>
         </fieldset>
         <div class="info-banner tn-ip-warn">Without passing the visitor's address, visitors that come through the tunnel reach Caddy from 127.0.0.1, so IP rules, country blocking, fail2ban and CrowdSec can't see their real address.</div>
-        <p class="muted small">While the tunnel is on, "LAN only" rules don't treat 127.0.0.1 as the LAN. Only TCP is forwarded: HTTP/3 (UDP) and UDP hosts don't work through the tunnel.</p>
+        <p class="muted small">While the tunnel is on, "LAN only" rules don't treat 127.0.0.1 as the LAN. <span class="tn-tcp-note">This tunnel type forwards TCP only: HTTP/3 (UDP) and UDP hosts need a WireGuard type.</span></p>
         <p class="muted small">SSH client: ${esc(d.client_hint || '')}.</p>
         ${admin ? `<div class="form-actions"><button type="button" class="btn btn-primary" id="tn-save">Save tunnel settings</button>
           <button type="button" class="btn btn-secondary" id="tn-restart">Reconnect now</button>
@@ -8209,22 +8705,44 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       wrap.querySelector('.tn-key-fields').classList.toggle('hidden', pw);
       wrap.querySelector('.tn-pw-fields').classList.toggle('hidden', !pw);
       wrap.querySelector('.tn-probe-fields').classList.toggle('hidden', !wrap.querySelector('#tn-probe').checked);
-      const sys = (wrap.querySelector('input[name="tn-client"]:checked') || {}).value === 'system';
+      const client = wrap.querySelector('#tn-client').value;
+      const sys = client === 'openssh' || client === 'plink';
+      const wg = tunnelIsWG(client);
       wrap.querySelectorAll('.tn-builtin-only').forEach((el) => el.classList.toggle('hidden', sys));
+      wrap.querySelectorAll('.tn-ssh-only').forEach((el) => el.classList.toggle('hidden', client === 'wg_agent'));
+      wrap.querySelectorAll('.tn-wg-only').forEach((el) => el.classList.toggle('hidden', !wg));
+      wrap.querySelectorAll('.tn-wgssh-only').forEach((el) => el.classList.toggle('hidden', client !== 'wg_ssh'));
+      wrap.querySelectorAll('.tn-agent-only').forEach((el) => el.classList.toggle('hidden', client !== 'wg_agent'));
+      wrap.querySelector('.tn-tcp-note').classList.toggle('hidden', wg);
       wrap.querySelector('.tn-ip-warn').classList.toggle('hidden', !sys && wrap.querySelector('#tn-passip').checked);
+      wrap.querySelector('#tn-client-desc').textContent = (TUNNEL_TYPES.find((x) => x[0] === client) || [])[2] || '';
+      renderFwds();
     };
-    wrap.querySelectorAll('input[name="tn-client"]').forEach((r) => { r.onchange = syncAuth; });
+    wrap.querySelector('#tn-client').onchange = syncAuth;
     wrap.querySelector('#tn-passip').onchange = syncAuth;
     wrap.querySelectorAll('input[name="tn-auth"]').forEach((r) => { r.onchange = syncAuth; });
     wrap.querySelector('#tn-probe').onchange = syncAuth;
+    function renderFwds() {
+      const box = wrap.querySelector('#tn-fwd-wrap');
+      const client = wrap.querySelector('#tn-client').value;
+      if (!fwds.length) { box.innerHTML = emptyHtml('No ports are forwarded yet.', admin ? 'Add a port, or the ports your hosts use.' : ''); return; }
+      box.innerHTML = `<div class="table-wrap"><table class="data-table compact tn-fwds"><thead><tr><th>Protocol</th><th>Remote</th><th>Local Destination</th>${client === 'wg_agent' ? '<th>Agents</th>' : ''}<th>Note</th><th></th></tr></thead>
+        <tbody>${fwds.map((f, i) => tunnelFwdRow(f, i, client, agents)).join('')}</tbody></table></div>`;
+      box.querySelectorAll('.tn-fwd').forEach((tr) => {
+        const i = Number(tr.dataset.i);
+        tr.querySelector('.tn-fwd-edit').onclick = () => tunnelFwdDialog(fwds[i], client, agents, (nf) => { fwds[i] = nf; renderFwds(); });
+        tr.querySelector('.tn-fwd-del').onclick = async () => {
+          if (!await confirmAction('Remove this port from the list? It stops being forwarded once you save the tunnel settings.', { target: `${(fwds[i].protocol || 'tcp').toUpperCase()} ${fwds[i].remote_bind || '0.0.0.0'}:${fwds[i].remote_port}`, danger: true, ok: 'Remove' })) return;
+          fwds.splice(i, 1);
+          renderFwds();
+        };
+      });
+    }
     syncAuth();
-    const body = wrap.querySelector('#tn-fwd-body');
-    const bindDel = () => body.querySelectorAll('.tn-del').forEach((b) => { b.onclick = () => b.closest('tr').remove(); });
-    bindDel();
-    const addFwd = (f) => { body.insertAdjacentHTML('beforeend', tunnelFwdRow(f)); bindDel(); };
-    const listed = () => [...body.querySelectorAll('.tn-fwd')].map((tr) => Number(tr.querySelector('.tn-lport').value));
+    const addFwd = (f) => { fwds.push({ protocol: 'tcp', dest_host: '', agents: [], ...f }); renderFwds(); };
+    const listed = () => fwds.filter((f) => !f.dest_host && f.protocol !== 'udp').map((f) => f.local_port);
     if (admin) {
-      wrap.querySelector('#tn-add').onclick = () => addFwd({ remote_bind: '0.0.0.0' });
+      wrap.querySelector('#tn-add').onclick = () => tunnelFwdDialog({ remote_bind: '0.0.0.0', protocol: 'tcp' }, wrap.querySelector('#tn-client').value, agents, addFwd);
       wrap.querySelector('#tn-suggest').onclick = async () => {
         let hosts = [];
         try { hosts = await API.get('/api/hosts'); } catch (e) { Toast.show(e.message, 'error'); return; }
@@ -8244,15 +8762,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         Toast.show(add.length ? `Added ${add.length} port${add.length === 1 ? '' : 's'}` : 'Every port your hosts use is already listed', 'success');
       };
       wrap.querySelector('#tn-save').onclick = async () => {
-        const forwards = [...body.querySelectorAll('.tn-fwd')].map((tr) => ({
-          remote_bind: tr.querySelector('.tn-bind').value.trim(), remote_port: Number(tr.querySelector('.tn-rport').value) || 0,
-          local_port: Number(tr.querySelector('.tn-lport').value) || 0, note: tr.querySelector('.tn-note').value.trim(),
-        })).filter((f) => f.remote_port || f.local_port);
+        const forwards = fwds.filter((f) => f.remote_port || f.local_port);
         const v = (id) => wrap.querySelector(id).value;
         try {
           await API.put('/api/settings/tunnel', {
             enabled: wrap.querySelector('#tn-enabled').checked, host: v('#tn-host').trim(), port: Number(v('#tn-port')) || 22, user: v('#tn-user').trim(),
-            client: (wrap.querySelector('input[name="tn-client"]:checked') || {}).value || 'builtin', pass_client_ip: wrap.querySelector('#tn-passip').checked, log_to_file: wrap.querySelector('#tn-logfile').checked,
+            client: v('#tn-client') || 'builtin', wg_port: Number(v('#tn-wg-port')) || 51820, agent_upx: wrap.querySelector('#tn-upx').checked, pass_client_ip: wrap.querySelector('#tn-passip').checked, log_to_file: wrap.querySelector('#tn-logfile').checked,
             auth: (wrap.querySelector('input[name="tn-auth"]:checked') || {}).value || 'key', key_file: v('#tn-keyfile').trim(), key_text: v('#tn-keytext'),
             password: v('#tn-password'), host_key: s.host_key || '', forwards, keepalive_sec: Number(v('#tn-ka')) || 15, cipher: v('#tn-cipher') || 'auto', latency_alert_ms: Math.max(0, Number(v('#tn-lat-alert')) || 0), retry_sec: Number(v('#tn-retry')) || 5,
             probe: wrap.querySelector('#tn-probe').checked, probe_sec: Number(v('#tn-probe-sec')) || 30, check_port: Number(v('#tn-check-port')) || 37583, probe_failures: Number(v('#tn-probe-fail')) || 3,
@@ -8266,13 +8781,32 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const on = e.target.checked;
         try {
           await API.post('/api/settings/tunnel/enabled', { enabled: on });
-          Toast.show(on ? 'SSH tunnel on: it connects once Caddy is ready' : 'SSH tunnel off', 'success');
+          Toast.show(on ? 'Tunnel on: it connects once Caddy is ready' : 'Tunnel off', 'success');
           refreshTopbarStatus();
           loadTunnelPane();
         } catch (err) { e.target.checked = !on; Toast.show(err.message, 'error'); }
       };
       wrap.querySelector('#tn-restart').onclick = async () => {
         try { await API.post('/api/settings/tunnel/restart', {}); Toast.show('Reconnecting the tunnel', 'success'); } catch (err) { Toast.show(err.message, 'error'); }
+      };
+      bindWireGuard(wrap, wgd);
+      wrap.refreshAgents = async () => {
+        let fresh = null;
+        try { fresh = await API.get('/api/settings/tunnel/wg'); } catch { /* keep the last list */ }
+        if (!headEl.isConnected) return;
+        if (fresh) {
+          const used = (list) => JSON.stringify(list.map((a) => [a.id, a.name, a.host, a.transport]));
+          const changed = used(agents) !== used(fresh.agents || []);
+          agents.splice(0, agents.length, ...(fresh.agents || []));
+          Object.assign(wgd, fresh, { agents });
+          wrap.querySelector('#tn-wg-iface').morphHTML = tunnelIfaceHtml(wgd.interface || {});
+          if (changed) {
+            // A deleted agent leaves the ports that named it.
+            fwds.forEach((f) => { f.agents = (f.agents || []).filter((id) => agents.some((x) => x.id === id)); });
+            renderFwds();
+          }
+        }
+        renderTunnelAgents(wrap, wgd);
       };
       const ks = wrap.querySelector('#tn-keysetup');
       if (ks) {
@@ -11347,7 +11881,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     const loadSummary = async () => {
       const sum = await API.get('/api/threat/summary').catch(() => null);
-      if (!sum || state.currentRoute !== 'threats') return;
+      if (!sum || !$('thr-tiles')) return; // the page was left or is being redrawn
       $('thr-tiles').morphHTML = threatTilesHtml(sum);
       const watch = ((sum.fail2ban || {}).watching || []);
       $('thr-watch').morphHTML = watch.length ? `<div class="table-wrap"><table><thead><tr><th>IP address</th><th>Host</th><th>Failures</th></tr></thead><tbody>
@@ -11360,7 +11894,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         API.get(`/api/threat/bans${banMode()}`).catch((e) => { Toast.show(e.message, 'error'); return null; }),
         hosts.length ? Promise.resolve(hosts) : API.get('/api/hosts').catch(() => []),
       ]);
-      if (state.currentRoute !== 'threats') return;
+      if (!$('thr-tiles')) return;
       hosts = hl || [];
       const hostSel = $('thr-ban-host');
       if (hostSel && hostSel.options.length <= 1) {
@@ -11374,7 +11908,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       loadSummary();
       const mode = banMode();
       const bans = await API.get(`/api/threat/bans${mode}`).catch(() => null);
-      if (bans && shown && mode === banMode() && state.currentRoute === 'threats' && banKey(bans) !== banKey(shown)) setRefresh(true);
+      if (bans && shown && $('thr-tiles') && mode === banMode() && banKey(bans) !== banKey(shown)) setRefresh(true);
     };
     const csStatusLine = (cs) => {
       const s = $('thr-cs-status');
@@ -11554,7 +12088,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   async function loadDashThreats() {
     const el = document.getElementById('dash-threats');
-    if (!el) return;
+    if (!el || !dashShown('threats')) return;
     const sum = await API.get('/api/threat/summary').catch(() => null);
     if (!sum || state.currentRoute !== 'dashboard') return;
     const f = sum.fail2ban || {};
@@ -12414,6 +12948,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const st = data.storage || {};
     // DNS-01 providers a wildcard can use (needs the TLS view permission; else only the default).
     const [dnsProvs, customs] = await Promise.all([API.get('/api/dns-providers').catch(() => []), API.get('/api/custom-certs').catch(() => [])]);
+    if (!main.isConnected) return; // the page changed meanwhile
     const dnsDefault = dnsProvs.find((p) => p.default);
     const dnsProvOptions = (cur) => `<option value="0">Default${dnsDefault ? ` (${esc(dnsDefault.name)})` : ''}</option>${dnsProvs.filter((p) => !p.default).map((p) => `<option value="${p.id}" ${Number(cur) === p.id ? 'selected' : ''}>${esc(p.name)}${hasDNSModule(p.provider) ? '' : ' - plugin missing'}</option>`).join('')}`;
     const counts = { valid: 0, expiring: 0, expired: 0 };
@@ -14209,7 +14744,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       navigate(window.location.hash);
       state.lastHash = window.location.hash;
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && state.user) refreshTopbarStatus(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.user) refreshTopbarStatus();
+      if (document.hidden) closeLiveSocket();
+      else if (state.currentRoute === 'dashboard' && !live.ws) openLiveSocket();
+    });
 
     const pend = document.getElementById('topbar-pending');
     if (pend) pend.onclick = (e) => applyConfig(e.target);

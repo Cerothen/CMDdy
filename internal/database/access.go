@@ -149,6 +149,7 @@ func (db *DB) SaveSecurityConfig(s models.SecurityConfig) error {
 func (db *DB) GetTunnelSettings() models.TunnelSettings {
 	s := models.DefaultTunnelSettings()
 	db.getJSONSetting("tunnel_settings", &s)
+	s.Forwards = db.tunnelForwards()
 	return s.Normalized()
 }
 
@@ -158,31 +159,21 @@ func (db *DB) SaveTunnelSettings(s models.TunnelSettings) error {
 	if tunnelCaddyKey(db.GetTunnelSettings()) == tunnelCaddyKey(s) {
 		return db.SaveTunnelSettingsQuiet(s)
 	}
-	sealed, err := db.sealJSON(s)
-	if err != nil {
-		return err
-	}
-	_, err = db.conn.Exec(`UPDATE global_settings SET tunnel_settings = ?, pending_reload = 1 WHERE id = 1`, sealed)
-	return err
+	return db.saveTunnel(s, true)
 }
 
 // tunnelCaddyKey is the part of the tunnel settings the Caddyfile depends on.
 func tunnelCaddyKey(s models.TunnelSettings) string {
 	k := fmt.Sprintf("%v|%v|", s.Enabled, s.PassesClientIP())
 	for _, f := range s.Forwards {
-		k += fmt.Sprintf("%d,", f.LocalPort)
+		k += fmt.Sprintf("%d/%v,", f.LocalPort, f.Loopback())
 	}
 	return k
 }
 
 // SaveTunnelSettingsQuiet stores the settings without marking the configuration pending.
 func (db *DB) SaveTunnelSettingsQuiet(s models.TunnelSettings) error {
-	sealed, err := db.sealJSON(s)
-	if err != nil {
-		return err
-	}
-	_, err = db.conn.Exec(`UPDATE global_settings SET tunnel_settings = ? WHERE id = 1`, sealed)
-	return err
+	return db.saveTunnel(s, false)
 }
 
 // GetStatsAPISettings returns the statistics API settings.

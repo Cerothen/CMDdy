@@ -32,7 +32,7 @@ that need an admin account or write access to the data folder.
 
 ## How CMDdy is checked
 
-- Every push and pull request runs `go vet`, the test suite (with the race detector), `golangci-lint`,
+- The CI and CodeQL workflows, started by hand before a release, run `go vet`, the test suite (with the race detector), `golangci-lint`,
   `govulncheck`, `gosec` and CodeQL. See [`.github/workflows`](.github/workflows).
 - Tests walk every registered API route to check that it needs a session and that read-only users cannot change
   anything.

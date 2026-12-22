@@ -33,6 +33,7 @@ const (
 	StateConnecting = "connecting"
 	StateConnected  = "connected"
 	StateRetrying   = "retrying"
+	StatePartial    = "partial" // an agent that is connected but could not open every port
 	StateRefused    = "forwarding_refused"
 	StateError      = "error"
 	StateWaiting    = "waiting_for_caddy"
@@ -101,11 +102,13 @@ type Status struct {
 	CipherWhy string `json:"cipher_why"`
 	Socket    string `json:"socket"`
 	// LatencyAlert is true while the round trip is above the alert threshold.
-	LatencyAlert bool      `json:"latency_alert"`
-	ProbeVia     string    `json:"probe_via"` // how checks run ("" = off)
-	CaddyOK      bool      `json:"caddy_ok"`  // Caddy answered through the tunnel at the last check
-	CaddyError   string    `json:"caddy_error"`
-	CaddyChecked time.Time `json:"caddy_checked,omitempty"`
+	LatencyAlert bool `json:"latency_alert"`
+	// Agents are the WireGuard agents of this run (one for the SSH-controlled agent).
+	Agents       []AgentStatus `json:"agents"`
+	ProbeVia     string        `json:"probe_via"` // how checks run ("" = off)
+	CaddyOK      bool          `json:"caddy_ok"`  // Caddy answered through the tunnel at the last check
+	CaddyError   string        `json:"caddy_error"`
+	CaddyChecked time.Time     `json:"caddy_checked,omitempty"`
 }
 
 // Manager supervises the tunnel.
@@ -133,6 +136,8 @@ type Manager struct {
 	// ProxyPorts returns the local ports where the running Caddy accepts a PROXY protocol
 	// header from the tunnel (read from the applied Caddyfile).
 	ProxyPorts func() map[int]bool
+	// WG connects the WireGuard modes to the database and the agent builder.
+	WG WGHooks
 
 	mu        sync.Mutex
 	st        Status
@@ -146,6 +151,8 @@ type Manager struct {
 	remote    func(ctx context.Context, cmd string) (string, error) // runs a command on the server while connected
 	ports     map[int]*portCounter
 	lat       latencyWatch
+	hosts     chan struct{} // closed when the served hostnames change (see HostsChanged)
+	tries     map[int64]*agentTry
 }
 
 // New makes a manager.
@@ -183,12 +190,13 @@ func (m *Manager) Status() Status {
 	s.Logs = append([]LogLine{}, m.st.Logs...)
 	s.Probes = append([]Probe{}, m.st.Probes...)
 	s.Failures = append([]Failure{}, m.st.Failures...)
+	s.Agents = append([]AgentStatus{}, m.st.Agents...)
 	s.Ports = m.portStatusLocked(fwd)
 	for _, p := range s.Ports {
 		s.BytesIn += p.BytesIn
 		s.BytesOut += p.BytesOut
 	}
-	if m.ProxyPorts != nil && s.Client == "built-in" && s.PassingIPs {
+	if m.ProxyPorts != nil && (s.Client == "built-in" || strings.HasPrefix(s.Client, "WireGuard")) && s.PassingIPs {
 		s.IPPorts = ipPortsList(m.ProxyPorts())
 	}
 	// Probe summary over the kept history.
@@ -282,7 +290,11 @@ func (m *Manager) Run(stop <-chan struct{}) {
 		default:
 		}
 		s := m.Settings()
-		if !s.Enabled || strings.TrimSpace(s.Host) == "" || len(s.Forwards) == 0 {
+		if !s.WireGuard() {
+			s.Forwards = tcpForwards(s.Forwards) // SSH carries TCP only
+		}
+		needHost := s.Client != models.TunnelWGAgent
+		if !s.Enabled || (needHost && strings.TrimSpace(s.Host) == "") || len(s.Forwards) == 0 {
 			m.setState(StateOff, "", "")
 			select {
 			case <-stop:
@@ -298,9 +310,14 @@ func (m *Manager) Run(stop <-chan struct{}) {
 		var ran time.Duration
 		var reason string
 		var quick bool
-		if s.Client == "system" {
+		switch {
+		case s.External():
 			ran, reason, quick = m.runOnce(s, stop)
-		} else {
+		case s.Client == models.TunnelWGSSH:
+			ran, reason, quick = m.runWGSSH(s, stop)
+		case s.Client == models.TunnelWGAgent:
+			ran, reason, quick = m.runWGAgents(s, stop)
+		default:
 			ran, reason, quick = m.runBuiltin(s, stop)
 		}
 		select {
@@ -362,9 +379,43 @@ func (m *Manager) setState(state, errText, hint string) {
 	}
 }
 
-// clientFor picks the SSH client: plink.exe on Windows when present, otherwise OpenSSH.
-func (m *Manager) clientFor() (kind, path string, err error) {
-	if runtime.GOOS == "windows" {
+// tcpForwards drops UDP forwards.
+func tcpForwards(fs []models.TunnelForward) []models.TunnelForward {
+	out := make([]models.TunnelForward, 0, len(fs))
+	for _, f := range fs {
+		if f.Protocol != "udp" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// ClientsAvailable reports which separate SSH programs can be found.
+func (m *Manager) ClientsAvailable() map[string]bool {
+	_, _, e1 := m.clientFor(models.TunnelOpenSSH)
+	_, _, e2 := m.clientFor(models.TunnelPlink)
+	return map[string]bool{models.TunnelOpenSSH: e1 == nil, models.TunnelPlink: e2 == nil}
+}
+
+// clientFor finds the SSH program for a client choice: plink or OpenSSH by name, or for
+// the old "system" choice plink.exe on Windows when present, otherwise OpenSSH.
+func (m *Manager) clientFor(choice string) (kind, path string, err error) {
+	if choice == models.TunnelPlink {
+		for _, p := range []string{m.PlinkPath, filepath.Join(m.DataDir, "plink.exe"), filepath.Join(m.DataDir, "plink")} {
+			if p != "" {
+				if _, e := os.Stat(p); e == nil {
+					return "plink", p, nil
+				}
+			}
+		}
+		for _, n := range []string{"plink.exe", "plink"} {
+			if p, e := exec.LookPath(n); e == nil {
+				return "plink", p, nil
+			}
+		}
+		return "", "", fmt.Errorf("plink was not found: put PuTTY's plink in the data directory or set plink_bin in config.yaml")
+	}
+	if runtime.GOOS == "windows" && choice != models.TunnelOpenSSH {
 		for _, p := range []string{m.PlinkPath, filepath.Join(m.DataDir, "plink.exe")} {
 			if p != "" {
 				if _, e := os.Stat(p); e == nil {
@@ -408,7 +459,13 @@ func withExtraForwards(kind string, args, extra []string) []string {
 
 func forwardSpec(f models.TunnelForward) string {
 	bind := strings.TrimSpace(f.RemoteBind)
-	spec := fmt.Sprintf("%d:127.0.0.1:%d", f.RemotePort, f.LocalPort)
+	dest := f.DestHost
+	if dest == "" {
+		dest = "127.0.0.1"
+	} else if strings.Contains(dest, ":") {
+		dest = "[" + dest + "]"
+	}
+	spec := fmt.Sprintf("%d:%s:%d", f.RemotePort, dest, f.LocalPort)
 	if bind != "" {
 		if strings.Contains(bind, ":") && !strings.HasPrefix(bind, "[") {
 			bind = "[" + bind + "]"
@@ -485,7 +542,7 @@ const refusedHint = "The SSH server refused the port forward. On the remote host
 
 // runOnce starts the client and waits until it exits (or is stopped/restarted).
 func (m *Manager) runOnce(s models.TunnelSettings, stop <-chan struct{}) (time.Duration, string, bool) {
-	kind, path, err := m.clientFor()
+	kind, path, err := m.clientFor(s.Client)
 	if err != nil {
 		m.setState(StateError, err.Error(), "")
 		m.logf("[tunnel] %v", err)
