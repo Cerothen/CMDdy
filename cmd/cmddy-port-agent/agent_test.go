@@ -169,6 +169,9 @@ func TestSharedAgent(t *testing.T) {
 	f.Import(one.entry)
 	check(t, f.Save(path))
 	src := must(loadSource(path))
+	// CMDdy is up before the agent: its first packets are refused, and it must recover.
+	one.connect(t, udp, 20000)
+	time.Sleep(time.Second)
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runAgent(ctx, src, udp) }()
@@ -182,7 +185,6 @@ func TestSharedAgent(t *testing.T) {
 	fwd := func(vport int, hosts ...string) []portagent.Forward {
 		return []portagent.Forward{{Proto: "tcp", Bind: "127.0.0.1", Port: web, VPort: vport, ByHost: true, Hosts: hosts}}
 	}
-	one.connect(t, udp, 20000)
 	send1, _ := one.control(t)
 	if st := send1(fwd(20000, "a.test", "both.test")); len(st) != 1 || !st[0].OK {
 		t.Fatalf("forwards of one: %+v", st)

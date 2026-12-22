@@ -34,7 +34,7 @@ const indexIdle = 10 * time.Minute
 
 // OpenShared opens UDP port port (0 = any) for several interfaces.
 func OpenShared(port int) (*SharedPort, error) {
-	p := &SharedPort{real: conn.NewDefaultBind(), subs: map[*subBind]struct{}{}, index: map[uint32]*indexEntry{}}
+	p := &SharedPort{real: newBind(), subs: map[*subBind]struct{}{}, index: map[uint32]*indexEntry{}}
 	fns, actual, err := p.real.Open(uint16(port))
 	if err != nil {
 		return nil, err

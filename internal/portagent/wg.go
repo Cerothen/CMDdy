@@ -29,10 +29,15 @@ type Tunnel struct {
 	dev  *device.Device
 }
 
+// newBind returns the UDP socket WireGuard uses: plain Go sockets on every platform. The
+// library's default on Windows stops receiving for good once a packet it sent is refused,
+// which happens whenever the other end is not running yet or restarts.
+func newBind() conn.Bind { return conn.NewStdNetBind() }
+
 // Open starts a WireGuard interface with tunnel address addr on UDP port listenPort
 // (0 = any). logf (may be nil) gets WireGuard's error messages.
 func Open(privKey string, addr netip.Addr, listenPort int, peers []Peer, logf func(string, ...any)) (*Tunnel, error) {
-	return open(conn.NewDefaultBind(), privKey, addr, listenPort, peers, logf)
+	return open(newBind(), privKey, addr, listenPort, peers, logf)
 }
 
 // OpenTunnel starts a WireGuard interface on a UDP port it shares with others.

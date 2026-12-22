@@ -14,6 +14,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Fixed
 
 - UDP forwards: a client whose connection through the tunnel ended gets a new one with its next packet instead of waiting two minutes.
+- Port Tunnel on Windows: a WireGuard tunnel recovers when the other end was not running yet or restarts, instead of staying down.
 
 ## [2026.12.21.1400] - 2026-12-21
 
