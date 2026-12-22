@@ -32,7 +32,8 @@ import (
 	"github.com/Cerothen/CMDdy/internal/portagent"
 )
 
-// Set at build time with -ldflags "-X main.version=... -X main.embedded=...".
+// Set at build time: version with -ldflags "-X main.version=...", embedded (this agent's
+// settings) by a source file CMDdy adds to the build.
 var (
 	version  = "dev"
 	embedded = ""

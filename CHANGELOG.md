@@ -18,6 +18,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 - Port Tunnel: adding, building or changing an agent no longer resets the Tunnel Type and other settings that aren't saved yet; only the agents table refreshes.
 - Threat Blocking: leaving the page while it loads no longer causes a script error.
 
+### Security
+
+- Port agents: while CMDdy builds a dedicated agent, its private keys no longer appear on the Go command line, where other local users on the CMDdy machine could read them from the process list.
+
 ## [2026.12.21.1400] - 2026-12-21
 
 ### Added

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Cerothen/CMDdy/internal/buildmem"
@@ -99,6 +101,27 @@ func (m *Manager) extractAgentSource() (string, error) {
 	return dir, nil
 }
 
+// configOverlay adds a source file with the agent's settings to a build through go's
+// -overlay. They hold private keys: as -ldflags they would show in the process list.
+func configOverlay(tmp, src, config string) (file string, cleanup func(), err error) {
+	dir, err := os.MkdirTemp(tmp, "agent-config-") // readable by CMDdy's user only
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup = func() { _ = os.RemoveAll(dir) }
+	code := filepath.Join(dir, "config.go")
+	list, err := json.Marshal(map[string]map[string]string{"Replace": {
+		filepath.Join(src, "cmd", "cmddy-port-agent", "embedded_config.go"): code}})
+	file = filepath.Join(dir, "overlay.json")
+	if err = errors.Join(err,
+		os.WriteFile(code, []byte("package main\n\nfunc init() { embedded = "+strconv.Quote(config)+" }\n"), 0o600),
+		os.WriteFile(file, list, 0o600)); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return file, cleanup, nil
+}
+
 // BuildAgent cross-compiles cmddy-port-agent. It uses the same Go toolchain as Caddy
 // builds and retries once in low-memory mode when the first attempt fails on a small host.
 func (m *Manager) BuildAgent(ctx context.Context, b AgentBuild, out io.Writer) error {
@@ -127,15 +150,21 @@ func (m *Manager) BuildAgent(ctx context.Context, b AgentBuild, out io.Writer) e
 		env = setEnv(env, "GOMIPS", "softfloat") // most routers have no FPU
 	}
 	ld := "-s -w -X main.version=" + b.Version
+	var overlay []string
 	if b.Config != "" {
-		ld += " -X main.embedded=" + b.Config
+		o, cleanup, err := configOverlay(filepath.Join(m.BuildDir(), "tmp"), dir, b.Config)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		overlay = []string{"-overlay", o}
 	}
 	tmpOut := b.Output + ".tmp"
 	fmt.Fprintf(out, "Building cmddy-port-agent %s for %s/%s with %s\n", b.Version, b.GOOS, b.GOARCH, goBin)
 	log := &strings.Builder{}
 	w := io.MultiWriter(out, log)
 	err = buildmem.Run(ctx, out, env, log.String, func(ctx context.Context, env []string, low bool) error {
-		args := []string{"build", "-trimpath", "-ldflags", ld, "-o", tmpOut}
+		args := append([]string{"build", "-trimpath", "-ldflags", ld, "-o", tmpOut}, overlay...)
 		if low {
 			args = append(args, buildmem.LowMemBuildArgs()...)
 		}
