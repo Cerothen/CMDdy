@@ -92,6 +92,7 @@ test('Tunnels: regenerating the interface needs the word REGENERATE and warns ab
   await page.click('#tn-wg-regen');
   const dlg = page.locator('.modal-card', { hasText: 'Regenerate WireGuard Interface' });
   await expect(dlg).toContainText('invalidates all 1 agent');
+  await expect(dlg.locator('button[type="submit"]')).toBeDisabled(); // nothing changed yet
   await dlg.locator('#wg-regen-confirm').fill('regen');
   await dlg.locator('button[type="submit"]').click();
   expect(posted).toBeNull();
