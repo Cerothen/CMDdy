@@ -11776,7 +11776,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     const loadSummary = async () => {
       const sum = await API.get('/api/threat/summary').catch(() => null);
-      if (!sum || state.currentRoute !== 'threats') return;
+      if (!sum || !$('thr-tiles')) return; // the page was left or is being redrawn
       $('thr-tiles').morphHTML = threatTilesHtml(sum);
       const watch = ((sum.fail2ban || {}).watching || []);
       $('thr-watch').morphHTML = watch.length ? `<div class="table-wrap"><table><thead><tr><th>IP address</th><th>Host</th><th>Failures</th></tr></thead><tbody>
@@ -11789,7 +11789,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         API.get(`/api/threat/bans${banMode()}`).catch((e) => { Toast.show(e.message, 'error'); return null; }),
         hosts.length ? Promise.resolve(hosts) : API.get('/api/hosts').catch(() => []),
       ]);
-      if (state.currentRoute !== 'threats') return;
+      if (!$('thr-tiles')) return;
       hosts = hl || [];
       const hostSel = $('thr-ban-host');
       if (hostSel && hostSel.options.length <= 1) {
@@ -11803,7 +11803,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       loadSummary();
       const mode = banMode();
       const bans = await API.get(`/api/threat/bans${mode}`).catch(() => null);
-      if (bans && shown && mode === banMode() && state.currentRoute === 'threats' && banKey(bans) !== banKey(shown)) setRefresh(true);
+      if (bans && shown && $('thr-tiles') && mode === banMode() && banKey(bans) !== banKey(shown)) setRefresh(true);
     };
     const csStatusLine = (cs) => {
       const s = $('thr-cs-status');
