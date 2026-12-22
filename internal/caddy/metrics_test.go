@@ -9,6 +9,7 @@ func TestParsePrometheusText(t *testing.T) {
 caddy_http_requests_total{server="srv0",handler="reverse_proxy",code="200"} 120
 caddy_http_requests_total{server="srv1",handler="file_server",code="200"} 30
 caddy_http_requests_in_flight{server="srv0"} 4
+caddy_http_response_size_bytes_bucket{server="srv0",le="256"} 7
 caddy_http_response_size_bytes_sum{server="srv0"} 4096
 caddy_http_request_size_bytes_sum{server="srv0"} 1024
 caddy_reverse_proxy_upstreams_healthy{upstream="127.0.0.1:3000"} 1

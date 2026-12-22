@@ -70,6 +70,27 @@ test('dashboard SSH tunnel log widget shows the tunnel log while a tunnel is set
   expect(errors).toEqual([]);
 });
 
+test('the dashboard only reads the data of the widgets it shows', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await resetDashboard(page);
+  const seen = new Set();
+  let sockets = 0;
+  page.on('request', (r) => seen.add(new URL(r.url()).pathname));
+  page.on('websocket', () => { sockets += 1; });
+  await page.goto('/#/dashboard');
+  await expect(page.locator('[data-g="sys-glance"] .gl-tile')).toHaveCount(4);
+  for (const p of ['/api/metrics', '/api/profiling', '/api/stats/sites', '/api/dashboard/stats', '/api/threat/summary', '/api/caddy/logs/stream']) expect([...seen]).not.toContain(p);
+  expect(sockets).toBe(0);
+
+  // Adding a widget loads its data right away.
+  await showWidgets(page, ['x-hosts', 'live']);
+  await expect(page.locator('#dx-hosts')).toContainText('/');
+  await expect.poll(() => sockets).toBeGreaterThan(0);
+  expect([...seen]).toContain('/api/dashboard/stats');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('dashboard auto-refresh updates values in place without rebuilding widgets', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);

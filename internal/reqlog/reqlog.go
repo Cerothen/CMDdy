@@ -868,6 +868,61 @@ func (s *Store) CountryCounts(f Filter) []CountryCount {
 	return s.countryMap(where, args)
 }
 
+// Totals are the headline numbers of the rows a filter matches.
+type Totals struct {
+	Total      int64
+	AvgMs      float64
+	P95Ms      float64
+	Categories map[string]int64
+	Statuses   map[int]int64
+}
+
+// Totals counts the matching rows in one pass, without the top lists and time buckets of
+// Summarize (the dashboard and the statistics API ask for these often).
+func (s *Store) Totals(f Filter) (*Totals, error) {
+	_ = s.Flush()
+	where, args := f.where()
+	t := &Totals{Categories: map[string]int64{}, Statuses: map[int]int64{}}
+	rows, err := s.db.Query(`SELECT category, status, COUNT(*), COALESCE(SUM(duration_ms),0) FROM requests`+where+` GROUP BY 1, 2`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ms float64
+	for rows.Next() {
+		var cat string
+		var status int
+		var n int64
+		var d float64
+		if err := rows.Scan(&cat, &status, &n, &d); err != nil {
+			return nil, err
+		}
+		t.Total += n
+		t.Categories[cat] += n
+		t.Statuses[status] += n
+		ms += d
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close() // the store has one connection: free it for the next query
+	if t.Total > 0 {
+		t.AvgMs = ms / float64(t.Total)
+	}
+	t.P95Ms = s.p95(where, args, t.Total)
+	return t, nil
+}
+
+// p95 is the 95th percentile duration of the total rows that where matches.
+func (s *Store) p95(where string, args []interface{}, total int64) (ms float64) {
+	if total <= 0 {
+		return 0
+	}
+	off := min(int64(float64(total)*0.95), total-1)
+	_ = s.db.QueryRow(`SELECT duration_ms FROM requests`+where+` ORDER BY duration_ms LIMIT 1 OFFSET ?`, append(append([]interface{}{}, args...), off)...).Scan(&ms)
+	return ms
+}
+
 // SummaryTop is how many entries each top list of a summary holds.
 const SummaryTop = 100
 
@@ -880,13 +935,7 @@ func (s *Store) Summarize(f Filter) (*Summary, error) {
 		return nil, err
 	}
 	_ = s.db.QueryRow(`SELECT COALESCE(MIN(ts),0) FROM requests`).Scan(&sum.Oldest)
-	if sum.Total > 0 {
-		off := int64(float64(sum.Total) * 0.95)
-		if off >= sum.Total {
-			off = sum.Total - 1
-		}
-		_ = s.db.QueryRow(`SELECT duration_ms FROM requests`+where+` ORDER BY duration_ms LIMIT 1 OFFSET ?`, append(append([]interface{}{}, args...), off)...).Scan(&sum.P95Ms)
-	}
+	sum.P95Ms = s.p95(where, args, sum.Total)
 	// The page shows the first few of each list and lets you pick from all of them.
 	sum.Categories = s.top(where, args, "category", SummaryTop)
 	sum.Hosts = s.top(where, args, "host", SummaryTop)
