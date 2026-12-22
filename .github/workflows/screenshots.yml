@@ -1,15 +1,9 @@
 name: Screenshots
 
 # Retakes docs/screenshots/*.png with demo data and commits them to dev.
-# Runs by hand, or when the capture script changes on dev.
+# Runs by hand only, to save Actions minutes.
 on:
   workflow_dispatch:
-  push:
-    branches: [dev]
-    paths:
-      - test/ui/screenshots/**
-      - test/ui/screenshots.config.js
-      - .github/workflows/screenshots.yml
 
 permissions:
   contents: write

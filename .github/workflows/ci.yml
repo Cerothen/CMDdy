@@ -1,15 +1,8 @@
 name: CI
 
+# Runs by hand only, to save Actions minutes: Actions > CI > Run workflow, or
+# gh workflow run ci.yml --ref dev
 on:
-  push:
-    branches: [main, dev]
-    paths-ignore:
-      - 'docs/releases/**'
-      - 'CHANGELOG.md'
-  pull_request:
-    paths-ignore:
-      - 'docs/releases/**'
-      - 'CHANGELOG.md'
   workflow_dispatch:
 
 permissions:
@@ -166,8 +159,8 @@ jobs:
       - name: Styleguide, changelog & commit hygiene
         run: |
           # Fail if literal hex colours are added in JS-generated markup or HTML templates (STYLEGUIDE.md §3).
-          # Only lines added since the base commit are checked; HTML entities (&#9432;) and id selectors (#acc-x) are ignored.
-          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          # Only lines added since main are checked; HTML entities (&#9432;) and id selectors (#acc-x) are ignored.
+          base="$(git merge-base origin/main HEAD || true)"
           if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
             if git diff -U0 "$base" HEAD -- frontend/static/js/ frontend/templates/ | grep -E '^\+[^+]' \
               | grep -P '(?<![&\w])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b(?!-)'; then
@@ -220,7 +213,6 @@ jobs:
         # Findings go to the Security tab for triage; they don't fail the build.
         run: gosec -no-fail -fmt sarif -out gosec.sarif ./...
       - uses: github/codeql-action/upload-sarif@v4
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         with:
           sarif_file: gosec.sarif
           category: gosec
