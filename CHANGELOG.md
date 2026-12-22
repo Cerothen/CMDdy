@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.22.0700] - 2026-12-22
+
 ### Added
 
 - **CMDdy Agent over a WebSocket:** **+ Add Agent** has a **Connection** choice: WireGuard [TCP/UDP] or WebSocket [TCP]. A WebSocket agent works where UDP is blocked, can use port 443 together with your sites, and accepts any URL path, so it can sit behind a proxy (schema v26). Servers with a shared agent need the new agent before a WebSocket config can be imported.
