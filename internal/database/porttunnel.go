@@ -91,6 +91,14 @@ func migratePortTunnel(ctx context.Context, tx *sql.Tx) error {
 	return insertForwards(ctx, tx, s.Forwards)
 }
 
+// v25: agents shared by several CMDdy instances.
+func migrateSharedAgents(_ context.Context, tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "wg_agents", "kind", "TEXT NOT NULL DEFAULT 'dedicated'"); err != nil {
+		return err
+	}
+	return addColumnIfMissing(tx, "wg_agents", "catch_all", "INTEGER NOT NULL DEFAULT 0")
+}
+
 func insertForwards(ctx context.Context, tx *sql.Tx, fwd []models.TunnelForward) error {
 	for i, f := range fwd {
 		proto := f.Protocol
@@ -273,12 +281,12 @@ func (db *DB) SaveWGInterface(w models.WGInterface) error {
 
 // ---------- WireGuard agents ----------
 
-const agentCols = `id, name, os_arch, host, udp_port, tunnel_ip, enabled, private_key, public_key, ssh_host_key, ssh_client_key, server_key, built_at, agent_version, created_at`
+const agentCols = `id, name, os_arch, host, udp_port, tunnel_ip, enabled, private_key, public_key, ssh_host_key, ssh_client_key, server_key, built_at, agent_version, created_at, kind, catch_all`
 
 func (db *DB) scanAgent(sc interface{ Scan(...any) error }) (models.WGAgent, error) {
 	var a models.WGAgent
 	var built, created int64
-	if err := sc.Scan(&a.ID, &a.Name, &a.OSArch, &a.Host, &a.UDPPort, &a.TunnelIP, &a.Enabled, &a.PrivateKey, &a.PublicKey, &a.SSHHostKey, &a.SSHClientKey, &a.ServerKey, &built, &a.AgentVersion, &created); err != nil {
+	if err := sc.Scan(&a.ID, &a.Name, &a.OSArch, &a.Host, &a.UDPPort, &a.TunnelIP, &a.Enabled, &a.PrivateKey, &a.PublicKey, &a.SSHHostKey, &a.SSHClientKey, &a.ServerKey, &built, &a.AgentVersion, &created, &a.Kind, &a.CatchAll); err != nil {
 		return a, err
 	}
 	var err error
@@ -354,9 +362,12 @@ func (db *DB) CreateWGAgent(a models.WGAgent) (models.WGAgent, error) {
 			return a, err
 		}
 	}
+	if a.Kind != models.AgentShared {
+		a.Kind = models.AgentDedicated
+	}
 	now := time.Now()
-	res, err := db.conn.Exec(`INSERT INTO wg_agents (name, os_arch, host, udp_port, tunnel_ip, enabled, private_key, public_key, ssh_host_key, ssh_client_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.Name, a.OSArch, a.Host, a.UDPPort, a.TunnelIP, a.Enabled, sealed[0], a.PublicKey, sealed[1], sealed[2], now.Unix())
+	res, err := db.conn.Exec(`INSERT INTO wg_agents (name, os_arch, host, udp_port, tunnel_ip, enabled, private_key, public_key, ssh_host_key, ssh_client_key, created_at, kind, catch_all) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.Name, a.OSArch, a.Host, a.UDPPort, a.TunnelIP, a.Enabled, sealed[0], a.PublicKey, sealed[1], sealed[2], now.Unix(), a.Kind, a.CatchAll)
 	if err != nil {
 		return a, err
 	}
@@ -366,8 +377,8 @@ func (db *DB) CreateWGAgent(a models.WGAgent) (models.WGAgent, error) {
 }
 
 // UpdateWGAgent changes the editable fields of an agent.
-func (db *DB) UpdateWGAgent(id int64, name, host string, udpPort int, enabled bool) error {
-	res, err := db.conn.Exec(`UPDATE wg_agents SET name = ?, host = ?, udp_port = ?, enabled = ? WHERE id = ?`, name, host, udpPort, enabled, id)
+func (db *DB) UpdateWGAgent(id int64, name, host string, udpPort int, enabled, catchAll bool) error {
+	res, err := db.conn.Exec(`UPDATE wg_agents SET name = ?, host = ?, udp_port = ?, enabled = ?, catch_all = ? WHERE id = ?`, name, host, udpPort, enabled, catchAll, id)
 	if err != nil {
 		return err
 	}
@@ -377,7 +388,17 @@ func (db *DB) UpdateWGAgent(id int64, name, host string, udpPort int, enabled bo
 	return nil
 }
 
-// SetWGAgentBuilt records a finished agent build.
+// SharedAgentInUse reports whether the port tunnel runs through an enabled shared agent.
+func (db *DB) SharedAgentInUse() bool {
+	if s := db.GetTunnelSettings(); !s.Enabled || s.Client != models.TunnelWGAgent {
+		return false
+	}
+	n := 0
+	_ = db.conn.QueryRow(`SELECT COUNT(*) FROM wg_agents WHERE enabled = 1 AND kind = ?`, models.AgentShared).Scan(&n)
+	return n > 0
+}
+
+// SetWGAgentBuilt records a finished agent build, or an exported config of a shared agent.
 func (db *DB) SetWGAgentBuilt(id int64, serverKey, version string, at time.Time) error {
 	_, err := db.conn.Exec(`UPDATE wg_agents SET server_key = ?, agent_version = ?, built_at = ? WHERE id = ?`, serverKey, version, at.Unix(), id)
 	return err

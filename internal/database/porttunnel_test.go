@@ -142,3 +142,57 @@ func TestWGAgents(t *testing.T) {
 		t.Errorf("deleting a missing agent: %v", err)
 	}
 }
+
+// Shared agents (v25): existing agents stay dedicated, and Caddy's option for shared ones
+// follows the enabled agents and the tunnel type.
+func TestSharedAgents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shared.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveWGInterface(models.WGInterface{PrivateKey: "p", PublicKey: "pub", Subnet: "10.9.0.0/24"}); err != nil {
+		t.Fatal(err)
+	}
+	old, err := db.CreateWGAgent(models.WGAgent{Host: "old", OSArch: "linux-amd64", UDPPort: 51820, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`ALTER TABLE wg_agents DROP COLUMN kind`, `ALTER TABLE wg_agents DROP COLUMN catch_all`, `PRAGMA user_version = 24`} {
+		if _, err := db.conn.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if a, err := db.GetWGAgent(old.ID); err != nil || a.Shared() || a.Kind != models.AgentDedicated || a.CatchAll {
+		t.Fatalf("agent after the upgrade: %+v %v", a, err)
+	}
+	a, err := db.CreateWGAgent(models.WGAgent{Host: "vps", Kind: models.AgentShared, CatchAll: true, UDPPort: 51820, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.GetWGAgent(a.ID); err != nil || !got.Shared() || !got.CatchAll {
+		t.Fatalf("shared agent: %+v %v", got, err)
+	}
+	if db.SharedAgentInUse() {
+		t.Error("in use while the tunnel is off")
+	}
+	s := db.GetTunnelSettings()
+	s.Enabled, s.Client = true, models.TunnelWGAgent
+	if err := db.SaveTunnelSettingsQuiet(s); err != nil {
+		t.Fatal(err)
+	}
+	if !db.SharedAgentInUse() {
+		t.Error("an enabled shared agent is not reported")
+	}
+	if err := db.UpdateWGAgent(a.ID, "", "vps", 51820, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.GetWGAgent(a.ID); got.CatchAll || db.SharedAgentInUse() {
+		t.Errorf("after disabling: %+v", got)
+	}
+}

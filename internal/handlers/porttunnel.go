@@ -12,10 +12,13 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/idna"
 
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/middleware"
@@ -33,6 +36,9 @@ import (
 //     on every connection until CMDdy or the agent source changes.
 //   - agent-<id>/cmddy-port-agent[.exe]: an installed agent with its keys, interface and
 //     default port compiled in; deleted with the agent and rebuilt from the agent popup.
+//
+// A shared agent (several CMDdy instances) is the cached build plus the tunnel.json CMDdy
+// exports for it, so it has no build of its own.
 
 // agentJob is a running or finished agent build shown in the build popup.
 type agentJob struct {
@@ -54,7 +60,7 @@ func (j *agentJob) Write(p []byte) (int, error) {
 
 type agentBuilds struct {
 	mu   sync.Mutex
-	jobs map[int64]*agentJob
+	jobs map[string]*agentJob // by agentJobKey or "shared-<platform>"
 	// cacheMu serializes SSH-controlled agent builds per platform.
 	cacheMu sync.Mutex
 }
@@ -87,8 +93,51 @@ func (h *Handler) setupPortTunnel(m *tunnel.Manager) {
 			a, _ := h.db.ListWGAgents()
 			return a
 		},
+		Sites:       h.tunnelSites,
 		AgentBinary: h.cachedAgent,
 	}
+}
+
+// tunnelSites is what shared agents route to this CMDdy: the hostnames of every enabled
+// host, with international names in the form browsers send.
+func (h *Handler) tunnelSites() tunnel.Sites {
+	hp, sp := h.generator.MainPorts()
+	hosts, err := h.db.ListHosts()
+	if err != nil {
+		log.Printf("port tunnel: list the hostnames: %v", err)
+	}
+	return tunnel.Sites{HTTPPort: hp, HTTPSPort: sp, Hosts: siteHostnames(hosts)}
+}
+
+func siteHostnames(hosts []models.Host) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, ho := range hosts {
+		if !ho.Enabled {
+			continue
+		}
+		for _, n := range splitHostnames(ho.Hostnames) {
+			n = strings.ToLower(strings.TrimSpace(n))
+			if i := strings.Index(n, "://"); i >= 0 {
+				n = n[i+3:]
+			}
+			n, _, _ = strings.Cut(n, "/")
+			if hn, _, err := net.SplitHostPort(n); err == nil {
+				n = hn
+			}
+			if a, err := idna.Punycode.ToASCII(n); err == nil {
+				n = a
+			}
+			// "*" alone (every hostname) is the agent's Receive Unmatched Traffic setting.
+			if n == "" || n == "*" || strings.ContainsAny(n, "{}") || seen[n] {
+				continue
+			}
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (h *Handler) createWGInterface(subnet string) error {
@@ -103,8 +152,13 @@ func (h *Handler) createWGInterface(subnet string) error {
 	return h.db.SaveWGInterface(models.WGInterface{PrivateKey: priv, PublicKey: pub, Subnet: p.Masked().String()})
 }
 
-// cachedAgent returns the SSH-controlled agent for a platform, building it once per
-// CMDdy version and agent source.
+// cachedAgentPath is where the generic agent (no keys inside) for a platform is kept.
+func (h *Handler) cachedAgentPath(osArch string) string {
+	return filepath.Join(h.agentDir(), "cache", h.plugins.AgentSourceHash()+"-"+safeName(AppVersion), "cmddy-port-agent-"+osArch)
+}
+
+// cachedAgent returns the generic agent for a platform, used by the SSH-controlled type and
+// shared agents, building it once per CMDdy version and agent source.
 func (h *Handler) cachedAgent(ctx context.Context, osArch string, logf func(string, ...any)) (string, error) {
 	goos, goarch, ok := strings.Cut(osArch, "-")
 	if !ok || !models.ValidWGAgentOSArch(osArch) {
@@ -112,9 +166,8 @@ func (h *Handler) cachedAgent(ctx context.Context, osArch string, logf func(stri
 	}
 	h.builds.cacheMu.Lock()
 	defer h.builds.cacheMu.Unlock()
-	key := h.plugins.AgentSourceHash() + "-" + safeName(AppVersion)
-	dir := filepath.Join(h.agentDir(), "cache", key)
-	out := filepath.Join(dir, "cmddy-port-agent-"+osArch)
+	out := h.cachedAgentPath(osArch)
+	dir := filepath.Dir(out)
 	if _, err := os.Stat(out); err == nil {
 		return out, nil
 	}
@@ -218,7 +271,7 @@ func (h *Handler) wgResponse() wgResponse {
 		if fi, err := os.Stat(h.agentPath(a)); err == nil {
 			v.HasBuild, v.BuildSize = true, fi.Size()
 		}
-		if j := h.job(a.ID, false); j != nil {
+		if j := h.job(agentJobKey(a.ID), false); j != nil {
 			j.mu.Lock()
 			v.Building = j.running
 			j.mu.Unlock()
@@ -288,6 +341,9 @@ type agentInput struct {
 	Host    string `json:"host"`
 	UDPPort int    `json:"udp_port"`
 	Enabled *bool  `json:"enabled"`
+	// Kind is dedicated (default) or shared; it can't be changed later.
+	Kind     string `json:"kind"`
+	CatchAll *bool  `json:"catch_all"`
 }
 
 func (in *agentInput) validate(create bool) error {
@@ -304,8 +360,18 @@ func (in *agentInput) validate(create bool) error {
 	if in.UDPPort < 1 || in.UDPPort > 65535 {
 		return errors.New("the UDP port must be 1-65535")
 	}
-	if create && !models.ValidWGAgentOSArch(in.OSArch) {
-		return errors.New("choose the agent's OS and architecture")
+	if !create {
+		return nil
+	}
+	switch in.Kind {
+	case models.AgentShared:
+		in.OSArch = "" // the same config works on every platform
+	case "", models.AgentDedicated:
+		if !models.ValidWGAgentOSArch(in.OSArch) {
+			return errors.New("choose the agent's OS and architecture")
+		}
+	default:
+		return errors.New("the agent type must be dedicated or shared")
 	}
 	return nil
 }
@@ -327,16 +393,35 @@ func (h *Handler) handleCreateWGAgent(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	a, err := h.db.CreateWGAgent(models.WGAgent{Name: in.Name, OSArch: in.OSArch, Host: in.Host, UDPPort: in.UDPPort, Enabled: in.Enabled == nil || *in.Enabled,
+	inUse := h.db.SharedAgentInUse()
+	a, err := h.db.CreateWGAgent(models.WGAgent{Name: in.Name, Kind: in.Kind, CatchAll: in.CatchAll != nil && *in.CatchAll, OSArch: in.OSArch, Host: in.Host, UDPPort: in.UDPPort, Enabled: in.Enabled == nil || *in.Enabled,
 		PrivateKey: priv, PublicKey: pub, SSHHostKey: hostKey, SSHClientKey: clientKey})
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	h.auditLog(r, "tunnel_agent_create", fmt.Sprintf("Port tunnel agent %d added (%s, %s:%d)", a.ID, a.OSArch, a.Host, a.UDPPort))
-	h.startAgentBuild(a.ID)
+	h.auditLog(r, "tunnel_agent_create", fmt.Sprintf("Port tunnel agent %d added (%s, %s:%d)", a.ID, agentPlatform(a), a.Host, a.UDPPort))
+	if !a.Shared() {
+		h.startAgentBuild(a.ID)
+	}
+	h.sharedAgentChanged(inUse)
 	h.restartIfWG()
 	middleware.JSONResponse(w, http.StatusOK, h.wgResponse())
+}
+
+func agentPlatform(a models.WGAgent) string {
+	if a.Shared() {
+		return "shared"
+	}
+	return a.OSArch
+}
+
+// sharedAgentChanged marks the Caddy configuration as changed when the first shared agent
+// is enabled or the last one goes: the Caddyfile has an option for them.
+func (h *Handler) sharedAgentChanged(before bool) {
+	if h.db.SharedAgentInUse() != before {
+		_ = h.db.SetPendingReload(true)
+	}
 }
 
 func agentID(r *http.Request) (int64, error) {
@@ -367,10 +452,16 @@ func (h *Handler) handleUpdateWGAgent(w http.ResponseWriter, r *http.Request) {
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
-	if err := h.db.UpdateWGAgent(id, in.Name, in.Host, in.UDPPort, enabled); err != nil {
+	catchAll := cur.CatchAll
+	if in.CatchAll != nil {
+		catchAll = *in.CatchAll
+	}
+	inUse := h.db.SharedAgentInUse()
+	if err := h.db.UpdateWGAgent(id, in.Name, in.Host, in.UDPPort, enabled, catchAll); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.sharedAgentChanged(inUse)
 	h.auditLog(r, "tunnel_agent_update", fmt.Sprintf("Port tunnel agent %d saved (%s:%d, enabled %v)", id, in.Host, in.UDPPort, enabled))
 	h.restartIfWG() // disabling closes the agent's ports and connections at once
 	middleware.JSONResponse(w, http.StatusOK, h.wgResponse())
@@ -387,36 +478,41 @@ func (h *Handler) handleDeleteWGAgent(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusNotFound, "agent not found")
 		return
 	}
+	inUse := h.db.SharedAgentInUse()
 	if err := h.db.DeleteWGAgent(id); err != nil {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.sharedAgentChanged(inUse)
 	_ = os.RemoveAll(filepath.Dir(h.agentPath(a)))
 	h.builds.mu.Lock()
-	delete(h.builds.jobs, id)
+	delete(h.builds.jobs, agentJobKey(id))
 	h.builds.mu.Unlock()
 	h.auditLog(r, "tunnel_agent_delete", fmt.Sprintf("Port tunnel agent %d deleted (%s)", id, a.Host))
 	h.restartIfWG()
 	middleware.JSONResponse(w, http.StatusOK, h.wgResponse())
 }
 
-func (h *Handler) job(id int64, create bool) *agentJob {
+func agentJobKey(id int64) string { return strconv.FormatInt(id, 10) }
+
+func (h *Handler) job(key string, create bool) *agentJob {
 	h.builds.mu.Lock()
 	defer h.builds.mu.Unlock()
 	if h.builds.jobs == nil {
-		h.builds.jobs = map[int64]*agentJob{}
+		h.builds.jobs = map[string]*agentJob{}
 	}
-	j := h.builds.jobs[id]
+	j := h.builds.jobs[key]
 	if j == nil && create {
 		j = &agentJob{}
-		h.builds.jobs[id] = j
+		h.builds.jobs[key] = j
 	}
 	return j
 }
 
-// startAgentBuild builds an installed agent in the background (unless one is running).
-func (h *Handler) startAgentBuild(id int64) bool {
-	j := h.job(id, true)
+// startJob runs build in the background unless the job is already running. finished gets
+// its result.
+func (h *Handler) startJob(key string, build func(j *agentJob) error, finished func(error)) bool {
+	j := h.job(key, true)
 	j.mu.Lock()
 	if j.running {
 		j.mu.Unlock()
@@ -426,21 +522,30 @@ func (h *Handler) startAgentBuild(id int64) bool {
 	j.log.Reset()
 	j.mu.Unlock()
 	go func() {
-		err := h.buildInstalledAgent(id, j)
+		err := build(j)
 		j.mu.Lock()
 		j.running, j.done = false, time.Now()
 		if err != nil {
 			j.err = err.Error()
 		}
 		j.mu.Unlock()
+		if finished != nil {
+			finished(err)
+		}
+	}()
+	return true
+}
+
+// startAgentBuild builds a dedicated agent in the background (unless one is running).
+func (h *Handler) startAgentBuild(id int64) bool {
+	return h.startJob(agentJobKey(id), func(j *agentJob) error { return h.buildInstalledAgent(id, j) }, func(err error) {
 		a, _ := h.db.GetWGAgent(id)
 		if err != nil {
 			h.notifyAgentBuild("Port tunnel: agent build failed", fmt.Sprintf("Agent %s: %v", agentLabel(a), err))
 		} else {
 			h.notifyAgentBuild("Port tunnel: agent built", fmt.Sprintf("Agent %s (%s) is ready to download and install.", agentLabel(a), a.OSArch))
 		}
-	}()
-	return true
+	})
 }
 
 func agentLabel(a models.WGAgent) string {
@@ -450,21 +555,27 @@ func agentLabel(a models.WGAgent) string {
 	return a.Host
 }
 
+// agentConfig is an agent's side of the tunnel: compiled into a dedicated agent, exported
+// as tunnel.json for a shared one.
+func (h *Handler) agentConfig(a models.WGAgent) (portagent.Config, error) {
+	iface, ok := h.db.GetWGInterface()
+	if !ok {
+		return portagent.Config{}, errors.New("the WireGuard interface does not exist")
+	}
+	clientPub, err := portagent.SSHPublicKey(a.SSHClientKey)
+	return portagent.Config{PrivateKey: a.PrivateKey, Address: a.TunnelIP, PeerKey: iface.PublicKey, PeerIP: iface.Address,
+		Port: a.UDPPort, HostKey: a.SSHHostKey, ClientKey: clientPub}, err
+}
+
 func (h *Handler) buildInstalledAgent(id int64, out io.Writer) error {
 	a, err := h.db.GetWGAgent(id)
 	if err != nil {
 		return err
 	}
-	iface, ok := h.db.GetWGInterface()
-	if !ok {
-		return errors.New("the WireGuard interface does not exist")
-	}
-	clientPub, err := portagent.SSHPublicKey(a.SSHClientKey)
+	cfg, err := h.agentConfig(a)
 	if err != nil {
 		return err
 	}
-	cfg := portagent.Config{PrivateKey: a.PrivateKey, Address: a.TunnelIP, PeerKey: iface.PublicKey, PeerIP: iface.Address,
-		Port: a.UDPPort, HostKey: a.SSHHostKey, ClientKey: clientPub}
 	goos, goarch, _ := strings.Cut(a.OSArch, "-")
 	path := h.agentPath(a)
 	if err := h.plugins.BuildAgent(context.Background(), plugins.AgentBuild{GOOS: goos, GOARCH: goarch, Version: AppVersion,
@@ -472,7 +583,7 @@ func (h *Handler) buildInstalledAgent(id int64, out io.Writer) error {
 		return err
 	}
 	_ = os.Chmod(path, 0o600) // it holds the agent's keys
-	return h.db.SetWGAgentBuilt(id, iface.PublicKey, AppVersion, time.Now())
+	return h.db.SetWGAgentBuilt(id, cfg.PeerKey, AppVersion, time.Now())
 }
 
 func (h *Handler) handleBuildWGAgent(w http.ResponseWriter, r *http.Request) {
@@ -481,8 +592,13 @@ func (h *Handler) handleBuildWGAgent(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
 		return
 	}
-	if _, err := h.db.GetWGAgent(id); err != nil {
+	a, err := h.db.GetWGAgent(id)
+	if err != nil {
 		middleware.ErrorResponse(w, http.StatusNotFound, "agent not found")
+		return
+	}
+	if a.Shared() {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "a shared agent has no build of its own: download its config instead")
 		return
 	}
 	if h.startAgentBuild(id) {
@@ -497,8 +613,12 @@ func (h *Handler) handleWGAgentBuildStatus(w http.ResponseWriter, r *http.Reques
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
 		return
 	}
+	h.writeJob(w, agentJobKey(id))
+}
+
+func (h *Handler) writeJob(w http.ResponseWriter, key string) {
 	out := map[string]any{"running": false, "log": "", "error": "", "step": 0, "label": ""}
-	if j := h.job(id, false); j != nil {
+	if j := h.job(key, false); j != nil {
 		j.mu.Lock()
 		text := j.log.String()
 		out["running"], out["log"], out["error"] = j.running, text, j.err
@@ -522,16 +642,112 @@ func (h *Handler) handleDownloadWGAgent(w http.ResponseWriter, r *http.Request) 
 		middleware.ErrorResponse(w, http.StatusNotFound, "agent not found")
 		return
 	}
-	p := h.agentPath(a)
-	f, err := os.Open(p)
+	if h.sendAgentFile(w, h.agentPath(a), agentFileName(a.OSArch), "this agent has not been built yet: build it first") {
+		h.auditLog(r, "tunnel_agent_download", fmt.Sprintf("Port tunnel agent %d downloaded", id))
+	}
+}
+
+// sendAgentFile sends a built agent as a download and reports whether it exists.
+func (h *Handler) sendAgentFile(w http.ResponseWriter, path, name, missing string) bool {
+	f, err := os.Open(path) // #nosec G304 -- a path inside the agents folder
 	if err != nil {
-		middleware.ErrorResponse(w, http.StatusNotFound, "this agent has not been built yet: build it first")
-		return
+		middleware.ErrorResponse(w, http.StatusNotFound, missing)
+		return false
 	}
 	defer f.Close()
-	h.auditLog(r, "tunnel_agent_download", fmt.Sprintf("Port tunnel agent %d downloaded", id))
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, agentFileName(a.OSArch)))
-	w.Header().Set("Cache-Control", "no-store")
+	attachment(w, "application/octet-stream", name)
 	_, _ = io.Copy(w, f)
+	return true
+}
+
+func attachment(w http.ResponseWriter, contentType, name string) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, name))
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+// ---------- Shared agents ----------
+
+// handleExportWGAgent downloads a shared agent's tunnel.json, imported on the server with
+// cmddy-port-agent --import. It holds the agent's private keys.
+func (h *Handler) handleExportWGAgent(w http.ResponseWriter, r *http.Request) {
+	id, err := agentID(r)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	a, err := h.db.GetWGAgent(id)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusNotFound, "agent not found")
+		return
+	}
+	if !a.Shared() {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "a dedicated agent has its config compiled in: download the agent instead")
+		return
+	}
+	cfg, err := h.agentConfig(a)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	name, _ := os.Hostname()
+	if name == "" {
+		name = "cmddy"
+	}
+	b, err := json.MarshalIndent(portagent.TunnelFile{Version: portagent.FileVersion,
+		TunnelEntry: portagent.TunnelEntry{Name: name, Config: cfg}}, "", "  ")
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := h.db.SetWGAgentBuilt(id, cfg.PeerKey, "", time.Now()); err != nil {
+		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	h.auditLog(r, "tunnel_agent_export", fmt.Sprintf("Port tunnel agent %d config downloaded", id))
+	if a.OutOfSync(cfg.PeerKey) {
+		h.restartIfWG() // it can connect again once the config is imported
+	}
+	attachment(w, "application/json", "tunnel.json")
+	_, _ = w.Write(append(b, '\n'))
+}
+
+// sharedPlatform reads the platform of a shared agent request ("" = answered with an error).
+func sharedPlatform(w http.ResponseWriter, r *http.Request) string {
+	p := r.PathValue("platform")
+	if !models.ValidWGAgentOSArch(p) {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "choose the agent's OS and architecture")
+		return ""
+	}
+	return p
+}
+
+// handleBuildSharedAgent prepares the generic agent for a platform. It is the same cached
+// build the SSH-controlled type uses, so it is often there already.
+func (h *Handler) handleBuildSharedAgent(w http.ResponseWriter, r *http.Request) {
+	p := sharedPlatform(w, r)
+	if p == "" {
+		return
+	}
+	h.startJob("shared-"+p, func(j *agentJob) error {
+		_, err := h.cachedAgent(context.Background(), p, func(format string, a ...any) { fmt.Fprintf(j, format+"\n", a...) })
+		return err
+	}, nil)
+	h.writeJob(w, "shared-"+p)
+}
+
+func (h *Handler) handleSharedAgentBuildStatus(w http.ResponseWriter, r *http.Request) {
+	if p := sharedPlatform(w, r); p != "" {
+		h.writeJob(w, "shared-"+p)
+	}
+}
+
+func (h *Handler) handleDownloadSharedAgent(w http.ResponseWriter, r *http.Request) {
+	p := sharedPlatform(w, r)
+	if p == "" {
+		return
+	}
+	if h.sendAgentFile(w, h.cachedAgentPath(p), agentFileName(p), "this agent has not been built yet: build it first") {
+		h.auditLog(r, "tunnel_agent_download", fmt.Sprintf("Shared port agent for %s downloaded", p))
+	}
 }

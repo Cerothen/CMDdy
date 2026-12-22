@@ -131,6 +131,34 @@ func TestTrustedProxies(t *testing.T) {
 	}
 }
 
+// A shared port agent needs strict_sni_host, so a browser that reuses a connection for
+// another CMDdy's hostname is told to open a new one.
+func TestSharedAgentStrictSNI(t *testing.T) {
+	gen, _ := accessMatrixDB(t, models.GlobalSettings{})
+	if out, err := gen.Render(); err != nil || strings.Contains(out, "strict_sni_host") {
+		t.Fatalf("written without a shared agent (%v)", err)
+	}
+	if err := gen.db.SaveWGInterface(models.WGInterface{PrivateKey: "p", PublicKey: "pub", Subnet: "10.9.0.0/24"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gen.db.CreateWGAgent(models.WGAgent{Host: "vps", Kind: models.AgentShared, UDPPort: 51820, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := gen.db.GetTunnelSettings()
+	s.Enabled, s.Client = true, models.TunnelWGAgent
+	if err := gen.db.SaveTunnelSettingsQuiet(s); err != nil {
+		t.Fatal(err)
+	}
+	out, err := gen.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := strings.Count(out, "\tservers {\n") + strings.Count(out, "\tservers :")
+	if n := strings.Count(out, "\t\tstrict_sni_host on\n"); n == 0 || n != blocks {
+		t.Errorf("strict_sni_host in %d of %d servers blocks:\n%s", n, blocks, out)
+	}
+}
+
 // TestRouteRequestLogTag checks an inherit route with its own request history choice
 // tags its requests for the request history.
 func TestRouteRequestLogTag(t *testing.T) {

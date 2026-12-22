@@ -453,6 +453,10 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/settings/tunnel/agents/{id}/build", adminMw(h.handleBuildWGAgent))
 	mux.Handle("GET /api/settings/tunnel/agents/{id}/build", adminMw(h.handleWGAgentBuildStatus))
 	mux.Handle("GET /api/settings/tunnel/agents/{id}/download", adminMw(h.handleDownloadWGAgent))
+	mux.Handle("GET /api/settings/tunnel/agents/{id}/config", adminMw(h.handleExportWGAgent))
+	mux.Handle("POST /api/settings/tunnel/shared-agent/{platform}/build", adminMw(h.handleBuildSharedAgent))
+	mux.Handle("GET /api/settings/tunnel/shared-agent/{platform}/build", adminMw(h.handleSharedAgentBuildStatus))
+	mux.Handle("GET /api/settings/tunnel/shared-agent/{platform}/download", adminMw(h.handleDownloadSharedAgent))
 	mux.Handle("POST /api/settings/tunnel/enabled", adminMw(h.handleTunnelEnabled))
 	mux.Handle("POST /api/settings/tunnel/forget-hostkey", adminMw(h.handleForgetTunnelHostKey))
 	mux.Handle("POST /api/settings/tunnel/setup-key", adminMw(h.handleTunnelSetupKey))
@@ -914,6 +918,9 @@ func (h *Handler) applyConfigLocked(start bool) (string, error) {
 		log.Printf("recording applied hosts: %v", err)
 	}
 	h.localdns.AfterApply()
+	if h.tunnel != nil {
+		h.tunnel.HostsChanged()
+	}
 	return content, nil
 }
 
