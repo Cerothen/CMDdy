@@ -201,6 +201,12 @@ func (db *DB) DeleteLocalDNSServer(id string) error {
 	return nil
 }
 
+// DeleteLocalDNSServerWildcard unpicks a wildcard name of a server.
+func (db *DB) DeleteLocalDNSServerWildcard(serverID, hostname string) error {
+	_, err := db.conn.Exec(`DELETE FROM localdns_server_wildcards WHERE server_id = ? AND hostname = ?`, serverID, hostname)
+	return err
+}
+
 // SetLocalDNSServerStatus records the outcome of a server's last sync.
 func (db *DB) SetLocalDNSServerStatus(id string, at time.Time, errText string) error {
 	_, err := db.conn.Exec(`UPDATE localdns_servers SET last_sync_at = ?, last_error = ? WHERE id = ?`, at.Unix(), errText, id)

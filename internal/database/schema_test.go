@@ -825,6 +825,12 @@ func TestLocalDNSMigration(t *testing.T) {
 	if list, _ := db.ListLocalDNSServers(); len(list) != 1 || strings.Join(list[0].Wildcards, " ") != "*.a.lan *.b.lan" {
 		t.Errorf("wildcards %+v", list)
 	}
+	if err := db.DeleteLocalDNSServerWildcard(s.ID, "*.a.lan"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.GetLocalDNSServer(s.ID); strings.Join(got.Wildcards, " ") != "*.b.lan" {
+		t.Errorf("unpicked %v", got.Wildcards)
+	}
 	if err := db.PutLocalDNSRecord(models.LocalDNSRecord{ServerID: s.ID, Hostname: "app.lan", Type: "A", Value: "10.0.0.1"}); err != nil {
 		t.Fatal(err)
 	}

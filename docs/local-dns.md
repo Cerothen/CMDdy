@@ -77,7 +77,7 @@ no wildcard certificate or enabled host has that name any more.
 | --- | --- |
 | AdGuard Home | Yes |
 | Technitium DNS | Yes, in a zone that already holds the domain. CMDdy doesn't create one for a wildcard, because it would also answer for the domain's own records |
-| OPNsense Unbound | Yes, the domain itself (`example.com`) included. Unbound can't have records under a wildcard, so CMDdy leaves its own names there to the wildcard. If you made an override or alias under it, the wildcard is not added and is listed under **Not Managed by CMDdy**. It has no effect on the domain set as OPNsense's own system domain. Don't add overrides or static DHCP names under the domain later: Unbound may not start |
+| OPNsense Unbound | Yes, the domain itself (`example.com`) included. Unbound can't have records under a wildcard, so CMDdy leaves its own names there to the wildcard. If you made an override or alias under it, the wildcard is not added and is listed under **Not Managed by CMDdy**. It can't be used for OPNsense's own system domain or one with static DHCP names: Unbound then doesn't start, so CMDdy checks after adding a wildcard, takes it out again within seconds and unpicks it. Don't add overrides or static DHCP names under the domain later |
 | OPNsense Dnsmasq | Yes, the domain itself included. Needs a version whose Hosts accept `*` |
 | OpenWrt | Yes, the domain itself included. Kept in dnsmasq's *Addresses* list |
 | Pi-hole | No: its API can't change the setting that wildcards need |

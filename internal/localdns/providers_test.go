@@ -3,13 +3,16 @@ package localdns
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Cerothen/CMDdy/internal/models"
 )
@@ -144,6 +147,8 @@ func TestOPNsenseUnbound(t *testing.T) {
 		case "/api/unbound/settings/searchHostOverride":
 			_, _ = io.WriteString(w, `{"rows":[{"uuid":"u1","hostname":"a","domain":"home.lan","rr":"A (IPv4 address)","server":"10.0.0.1"},
 				{"uuid":"u2","hostname":"m","domain":"home.lan","rr":"MX (Mail server)","server":""}]}`)
+		case "/api/unbound/service/status":
+			_, _ = io.WriteString(w, `{"status":"running"}`)
 		case "/api/unbound/settings/searchHostAlias":
 			_, _ = io.WriteString(w, `{"rows":[{"uuid":"al1","hostname":"www","domain":"Home.lan","host":"a.home.lan"}]}`)
 		case "/api/unbound/settings/addHostOverride":
@@ -275,5 +280,57 @@ func TestTechnitiumCreatesAndRemovesOwnZone(t *testing.T) {
 	defer mu.Unlock()
 	if _, left := zones["a.lan"]; left {
 		t.Fatal("zone CMDdy created was not deleted")
+	}
+}
+
+// OPNsense has names its API doesn't list: when Unbound stops with a wildcard, the
+// wildcard goes and the names it covered come back.
+func TestOPNsenseWildcardRollback(t *testing.T) {
+	defer func(d time.Duration) { unboundPoll = d }(unboundPoll)
+	unboundPoll = time.Millisecond
+	var mu sync.Mutex
+	rows, next, live := map[string]map[string]string{}, 0, true
+	srv, _ := fake(t, func(w http.ResponseWriter, r *http.Request, body string) {
+		mu.Lock()
+		defer mu.Unlock()
+		out := map[string]any{"status": "ok", "result": "deleted"}
+		switch action := path.Base(r.URL.Path); {
+		case action == "status":
+			out["status"] = map[bool]string{true: "running", false: "stopped"}[live]
+		case action == "searchHostOverride":
+			list := []map[string]string{}
+			for _, x := range rows {
+				list = append(list, x)
+			}
+			out["rows"] = list
+		case action == "addHostOverride":
+			var req struct{ Host map[string]string }
+			_ = json.Unmarshal([]byte(body), &req)
+			next++
+			req.Host["uuid"] = fmt.Sprint("u", next)
+			rows[req.Host["uuid"]] = req.Host
+			out["result"], out["uuid"] = "saved", req.Host["uuid"]
+		case action == "reconfigure":
+			live = true
+			for _, x := range rows {
+				live = live && x["hostname"] != "*"
+			}
+		case strings.Contains(r.URL.Path, "/delHostOverride/"):
+			delete(rows, action)
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	})
+	e, m := newTestEngine(nil, models.Host{ID: 1, Enabled: true, Hostnames: "app.example.com"})
+	m.certs = []models.WildcardCert{{Domain: "example.com"}}
+	m.servers[0].Provider, m.servers[0].URL = "opnsense_unbound", srv.URL
+	e.newClient = NewClient
+	e.SyncAll(context.Background())
+	m.servers[0].Wildcards = []string{"*.example.com"}
+	res := e.SyncAll(context.Background())[0]
+	if !strings.Contains(res.Error, "did not start with *.example.com") || !live || len(rows) != 1 || len(m.servers[0].Wildcards) != 0 || len(m.ledger) != 1 {
+		t.Fatalf("%+v live %v rows %v ledger %v", res, live, rows, m.ledger)
+	}
+	if res = e.SyncAll(context.Background())[0]; res.Error != "" || res.Added+res.Removed+res.Restored != 0 {
+		t.Fatalf("next sync %+v", res)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -42,6 +43,14 @@ func (m *memStore) DeleteLocalDNSRecord(id, h, t string) error {
 	return nil
 }
 func (m *memStore) SetLocalDNSServerStatus(string, time.Time, string) error { return nil }
+func (m *memStore) DeleteLocalDNSServerWildcard(id, h string) error {
+	for i := range m.servers {
+		if m.servers[i].ID == id {
+			m.servers[i].Wildcards = slices.DeleteFunc(m.servers[i].Wildcards, func(w string) bool { return w == h })
+		}
+	}
+	return nil
+}
 
 // fakeServer is an in-memory DNS server.
 type fakeServer struct {

@@ -26,6 +26,7 @@ type Store interface {
 	PutLocalDNSRecord(models.LocalDNSRecord) error
 	DeleteLocalDNSRecord(serverID, hostname, rtype string) error
 	SetLocalDNSServerStatus(id string, at time.Time, errText string) error
+	DeleteLocalDNSServerWildcard(serverID, hostname string) error
 }
 
 // Conflict is a record for a synced hostname that CMDdy did not create: it is left alone.
@@ -274,6 +275,18 @@ func (e *Engine) syncServer(ctx context.Context, st models.LocalDNSSettings, nam
 	if err == nil {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		err = e.syncOne(ctx, st, names, s, &res)
+		var we *wildcardError
+		if errors.As(err, &we) {
+			// Unpicked, or every sync would stop the server again; its names go back.
+			for _, h := range we.hosts {
+				_ = e.store.DeleteLocalDNSServerWildcard(s.ID, h)
+			}
+			names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { return slices.Contains(we.hosts, n) })
+			res.Conflicts, res.Skipped = []Conflict{}, []string{}
+			if again := e.syncOne(ctx, st, names, s, &res); again != nil {
+				err = fmt.Errorf("%w; %w", err, again)
+			}
+		}
 		cancel()
 	}
 	if err != nil {
@@ -287,6 +300,22 @@ func (e *Engine) syncServer(ctx context.Context, st models.LocalDNSSettings, nam
 		e.OnResult(res)
 	}
 	return res
+}
+
+// wildcardError says a server stopped working with these wildcards, which were removed.
+type wildcardError struct {
+	hosts []string
+	err   error // what went wrong while removing them
+}
+
+func (e *wildcardError) Error() string {
+	slices.Sort(e.hosts)
+	msg := "Unbound did not start with " + strings.Join(slices.Compact(e.hosts), ", ") +
+		", so it was removed and unpicked: OPNsense has its own names under that domain (its system domain or static DHCP names)"
+	if e.err != nil {
+		msg += "; removing it failed: " + e.err.Error()
+	}
+	return msg
 }
 
 type rkey struct{ host, typ string }
@@ -475,7 +504,17 @@ func (e *Engine) syncOne(ctx context.Context, st models.LocalDNSSettings, names 
 		res.Added++
 	}
 	if changed {
-		if err := cl.Apply(ctx); err != nil {
+		err := cl.Apply(ctx)
+		var we *wildcardError
+		if errors.As(err, &we) {
+			for _, k := range keys {
+				if slices.Contains(we.hosts, k.host) {
+					_ = e.store.DeleteLocalDNSRecord(s.ID, k.host, k.typ)
+				}
+			}
+			return err
+		}
+		if err != nil {
 			errs = append(errs, err.Error())
 		}
 	}
