@@ -10489,7 +10489,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try { d = await API.get('/api/localdns'); } catch (e) { main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
     const st = d.settings || {};
     const det = d.detected || {};
-    const ctx = { providers: d.providers || [], hosts: d.hosts || [], previews: d.previews || {} };
+    const ctx = { providers: d.providers || [], hosts: d.hosts || [], wildcards: d.wildcards || [], previews: d.previews || {} };
     const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
     const servers = d.servers || [];
     const byId = Object.fromEntries(servers.map((x) => [x.id, x]));
