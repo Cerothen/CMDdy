@@ -59,12 +59,29 @@ Each server's dialog has these tabs:
   that serves another VLAN).
 - **Hosts:** *All Hosts Except Those Picked* (default) or *Only the Hosts Picked*. Pick hosts from a searchable
   list (type part of a host's name or hostname; Enter picks the first match). Only enabled web hosts count.
-  Wildcards (`*.example.com`), IP addresses and `localhost` are skipped. The tab lists the hostnames the server
-  syncs now.
+  IP addresses and `localhost` are skipped, and so are wildcards (`*.example.com`) unless picked under
+  **Wildcards** (see below). The tab lists the hostnames the server syncs now.
 - **Schedule:** **Sync interval** is how often this server is checked and corrected (default 15 minutes; 0 =
   only by hand and after applying). A sync puts back records deleted on the server and moves them when the
   address changes. **Sync after apply** syncs it a few seconds after the Caddy configuration is applied.
 - **Notes.**
+
+### Wildcards
+
+Under **Hosts > Wildcards**, pick which wildcard names (from your wildcard certificates and from enabled hosts) this
+server gets a record for. None are picked by default: a wildcard sends **every** name under the domain that has no
+record of its own on the server to CMDdy, also names hosted elsewhere. A record goes away when you unpick it, or when
+no wildcard certificate or enabled host has that name any more.
+
+| Server | Wildcards |
+| --- | --- |
+| AdGuard Home | Yes |
+| Technitium DNS | Yes, in a zone that already holds the domain. CMDdy doesn't create one for a wildcard, because it would also answer for the domain's own records |
+| OPNsense Unbound | Yes, the domain itself (`example.com`) included. Unbound can't have records under a wildcard, so CMDdy leaves its own names there to the wildcard. If you made an override or alias under it, the wildcard is not added and is listed under **Not Managed by CMDdy**. It has no effect on the domain set as OPNsense's own system domain. Don't add overrides or static DHCP names under the domain later: Unbound may not start |
+| OPNsense Dnsmasq | Yes, the domain itself included. Needs a version whose Hosts accept `*` |
+| OpenWrt | Yes, the domain itself included. Kept in dnsmasq's *Addresses* list |
+| Pi-hole | No: its API can't change the setting that wildcards need |
+| UniFi Network | No |
 
 The server list shows each server's host selection (*All*, *All but N*, *Only N*), and *Manual* when it has no
 interval. Before v14 of the database, host selection and the schedule were shared; upgrading copies them onto
@@ -79,6 +96,6 @@ receive it by default.
 ## API
 
 `GET /api/localdns`, `PUT /api/localdns/settings` (LAN address), `POST /api/localdns/servers` (with `host_mode`,
-`host_ids`, `interval_seconds` and `sync_on_apply`), `PUT|DELETE /api/localdns/servers/{id}`
+`host_ids`, `wildcards`, `interval_seconds` and `sync_on_apply`), `PUT|DELETE /api/localdns/servers/{id}`
 (`?purge=1` removes CMDdy's records first), `POST /api/localdns/test` and `POST /api/localdns/sync` (`{id}` for one
 server). See `/api/openapi.json`.

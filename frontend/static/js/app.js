@@ -10371,7 +10371,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // Add or edit a server: Connection, Hosts, Schedule and Notes tabs.
   function openLocalDNSServer(ctx, srv, done) {
     const isNew = !srv;
-    const s = srv ? JSON.parse(JSON.stringify(srv)) : { id: '', name: '', provider: '', enabled: true, url: '', config: {}, ipv4: '', ipv6: '', notes: '', host_mode: 'exclude', host_ids: [], interval_seconds: 900, sync_on_apply: true };
+    const s = srv ? JSON.parse(JSON.stringify(srv)) : { id: '', name: '', provider: '', enabled: true, url: '', config: {}, ipv4: '', ipv6: '', notes: '', host_mode: 'exclude', host_ids: [], wildcards: [], interval_seconds: 900, sync_on_apply: true };
     const pv = (ctx.previews || {})[s.id];
     const hostItems = ctx.hosts.map((h) => ({ value: h.id, label: h.name, sub: (h.hostnames || '').split(/[\s,]+/).filter(Boolean).slice(0, 2).join(', ') }));
     const tabs = [['conn', 'Connection'], ['hosts', 'Hosts'], ['sched', 'Schedule'], ['notes', 'Notes']];
@@ -10390,12 +10390,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label for="lds-ipv6">IPv6 Address</label><input type="text" id="lds-ipv6" class="mono" value="${esc(s.ipv6)}" placeholder="LAN Address"></div></div>` })}
       </div>
       <div class="tab-pane" data-pane="hosts">
-        ${sectionHtml({ title: 'Hosts', info: 'Enabled web hosts only. Wildcards and IP addresses are skipped.', body: `<div class="form-row">
+        ${sectionHtml({ title: 'Hosts', info: 'Enabled web hosts only. IP addresses are skipped, and wildcards unless picked below.', body: `<div class="form-row">
             <div class="form-group"><label for="lds-hostmode">Host Selection</label>
               <select id="lds-hostmode">${opt('exclude', 'All Hosts Except Those Picked', s.host_mode)}${opt('include', 'Only the Hosts Picked', s.host_mode)}</select></div>
             <div class="form-group"><label>Hosts</label>${pickerHtml('lds-hosts', hostItems, s.host_ids, { placeholder: 'No hosts picked', search: 'Search by host name or hostname', noun: 'hosts' })}</div>
           </div>
           ${pv ? `<p class="muted small">Synced now (saved settings): ${badgeList(pv.hostnames, { max: 6, empty: '<span class="muted">none</span>' })}${(pv.skipped || []).length ? ` · Skipped: ${badgeList(pv.skipped, { max: 3, cls: 'badge-muted' })}` : ''}</p>` : ''}` })}
+        ${sectionHtml({ title: 'Wildcards', info: 'Names from your wildcard certificates and hosts. A picked wildcard sends every name under its domain to CMDdy unless the server has a record for that name, also names that are hosted elsewhere. OPNsense and OpenWrt include the domain itself (example.com for *.example.com).', body: `<div id="lds-wild">
+          <div class="form-group"><label>Wildcards</label>${pickerHtml('lds-wildcards', (ctx.wildcards || []).map((w) => ({ value: w, label: w })), s.wildcards, { placeholder: 'No wildcards picked', search: 'Search wildcards', noun: 'wildcards' })}</div></div>
+          <p class="muted small" id="lds-nowild"></p>` })}
       </div>
       <div class="tab-pane" data-pane="sched">
         ${sectionHtml({ title: 'Schedule', body: `<div class="form-row">
@@ -10416,6 +10419,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     ov.$$('#lds-tabs .tab-btn').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
     ov.$('#lds-form').addEventListener('invalid', (e) => { const p = e.target.closest('.tab-pane'); if (p && !p.classList.contains('active')) showTab(p.dataset.pane); }, true);
     bindPicker(ov.el, 'lds-hosts');
+    bindPicker(ov.el, 'lds-wildcards');
     bindDurInputs(ov.el);
     const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
     const drafts = { [s.provider]: { ...s.config } };
@@ -10426,6 +10430,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const url = ov.$('#lds-url') ? ov.$('#lds-url').value : s.url;
       shown = p ? p.key : '';
       const box = ov.$('#lds-fields');
+      const noWild = Boolean(p) && !p.wildcards;
+      ov.$('#lds-wild').classList.toggle('hidden', noWild);
+      ov.$('#lds-nowild').classList.toggle('hidden', !noWild);
+      ov.$('#lds-nowild').textContent = noWild ? `${p.label} can't hold wildcard records through its API.` : '';
       if (!p) { box.innerHTML = '<p class="muted">Pick a provider to see its settings.</p>'; return; }
       const cfg = drafts[p.key] || {};
       box.innerHTML = sectionHtml({ title: 'Connection', info: p.info, body: `<div class="nc-fields-grid">
@@ -10451,7 +10459,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       ov.$$('#lds-fields [data-key]').forEach((el) => { config[el.dataset.key] = el.value; });
       return { id: s.id, name: ov.$('#lds-name').value.trim(), provider: ov.$('#lds-provider').value, enabled: ov.$('#lds-enabled').checked,
         url: ov.$('#lds-url') ? ov.$('#lds-url').value.trim() : '', config, ipv4: ov.$('#lds-ipv4').value.trim(), ipv6: ov.$('#lds-ipv6').value.trim(), notes: ov.$('#lds-notes').value,
-        host_mode: ov.$('#lds-hostmode').value, host_ids: pickerValues(ov.el, 'lds-hosts').map(Number),
+        host_mode: ov.$('#lds-hostmode').value, host_ids: pickerValues(ov.el, 'lds-hosts').map(Number), wildcards: pickerValues(ov.el, 'lds-wildcards'),
         interval_seconds: readDur(ov.el, 'lds-interval'), sync_on_apply: ov.$('#lds-onapply').checked };
     };
     ov.$('#lds-test').onclick = async () => {

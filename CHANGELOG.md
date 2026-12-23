@@ -6,6 +6,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- Local DNS: each server's **Hosts** tab has a **Wildcards** list to also sync names such as `*.example.com` from your wildcard certificates and hosts (none by default). Works with AdGuard Home, Technitium, OPNsense Unbound and Dnsmasq, and OpenWrt (schema v27).
+
 ## [2026.12.22.2207] - 2026-12-22
 
 ### Changed

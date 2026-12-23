@@ -31,6 +31,11 @@ test('local DNS: settings, server table and provider dialog', async ({ page }) =
   expect(again.status).toBe(200);
   expect(again.data.config.password).toBe(made.data.config.password);
 
+  // Wildcards: only names like *.example.com, offered from the wildcard certificates.
+  expect((await api(page, 'PUT', `/api/localdns/servers/${made.data.id}`, { ...made.data, wildcards: ['example.net'] })).status).toBe(400);
+  const wild = await api(page, 'POST', '/api/wildcards', { domain: 'ld.example.net', enabled: false });
+  expect(wild.status).toBe(201);
+
   await page.goto('/#/dns/localdns');
   await expect(page.locator('#ld-ipv4')).toHaveValue('192.168.1.10');
   const row = page.locator('.ld-table tbody tr', { hasText: 'UI Pi-hole' });
@@ -68,6 +73,17 @@ test('local DNS: settings, server table and provider dialog', async ({ page }) =
   await expect(dlg.locator('#lds-hosts-picker .cp-item:not(.hidden)')).toHaveCount(0);
   await dlg.locator('#lds-hosts-picker .cp-toggle').click(); // close the list before switching tabs
   await expect(dlg.locator('#lds-hosts-picker .cp-panel')).toBeHidden();
+  await dlg.locator('#lds-wildcards-picker .cp-toggle').click();
+  await dlg.locator('#lds-wildcards-picker .cp-item', { hasText: '*.ld.example.net' }).click();
+  await expect(dlg.locator('#lds-wildcards')).toHaveValue('*.ld.example.net');
+  await dlg.locator('#lds-wildcards-picker .cp-toggle').click();
+  await expect(dlg.locator('#lds-nowild')).toBeHidden();
+  // Pi-hole can't hold them.
+  await dlg.locator('#lds-tabs .tab-btn[data-tab="conn"]').click();
+  await dlg.locator('#lds-provider').selectOption('pihole');
+  await dlg.locator('#lds-tabs .tab-btn[data-tab="hosts"]').click();
+  await expect(dlg.locator('#lds-wild')).toBeHidden();
+  await expect(dlg.locator('#lds-nowild')).toContainText('Pi-hole');
   await dlg.locator('#lds-tabs .tab-btn[data-tab="sched"]').click();
   await expect(dlg.locator('#lds-interval')).toBeVisible();
   await expect(dlg.locator('#lds-onapply')).toBeChecked();
@@ -77,6 +93,7 @@ test('local DNS: settings, server table and provider dialog', async ({ page }) =
   expect(bad).toEqual([]);
   await dlg.locator('.modal-x').click();
 
+  await api(page, 'DELETE', `/api/wildcards/${wild.data.id}`);
   await api(page, 'DELETE', `/api/localdns/servers/${made.data.id}`);
   await api(page, 'PUT', '/api/localdns/settings', got.data.settings);
   expect(errors, errors.join('\n')).toEqual([]);
