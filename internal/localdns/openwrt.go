@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -16,7 +17,7 @@ import (
 // changed through the ubus JSON-RPC endpoint LuCI uses (/ubus, served by rpcd).
 // Committing the dhcp config makes procd reload dnsmasq.
 func init() {
-	register(&Provider{Key: "openwrt", Label: "OpenWrt", URLExample: "https://192.168.1.1",
+	register(&Provider{Key: "openwrt", Label: "OpenWrt", URLExample: "https://192.168.1.1", Wildcards: true,
 		Info: "Uses Dnsmasq hostnames (Network > DHCP and DNS > Hostnames) through the API LuCI uses. Works on GL.iNet routers too once LuCI is installed (Advanced Settings): use the LuCI address.",
 		Fields: []Field{
 			{Key: "username", Label: "Username", Type: "text", Default: "root", Info: "root, or a user whose rpcd ACL allows uci read and write on the dhcp config."},
@@ -125,6 +126,63 @@ func (o *openwrt) session(ctx context.Context) (string, error) {
 	return o.sid, nil
 }
 
+// addressID marks a record kept in dnsmasq's "address" list: hostnames can't be
+// wildcards, but /example.com/IP there answers for the domain and every name under it.
+const addressID = "address"
+
+func addressEntry(rec Record) string { return "/" + rec.Host[2:] + "/" + rec.Value }
+
+// addresses returns the first dnsmasq section and its address list.
+func (o *openwrt) addresses(ctx context.Context, sid string) (string, []string, error) {
+	var r struct {
+		Values map[string]map[string]any `json:"values"`
+	}
+	err := o.rpc(ctx, sid, "uci", "get", map[string]any{"config": "dhcp", "type": "dnsmasq"}, &r)
+	if err != nil && !isUbus(err, 4) && !isUbus(err, 5) {
+		return "", nil, err
+	}
+	section, first := "", 0.0
+	for n, sec := range r.Values {
+		if i, _ := sec[".index"].(float64); section == "" || i < first {
+			section, first = n, i
+		}
+	}
+	list := []string{}
+	switch v := r.Values[section]["address"].(type) {
+	case string:
+		list = strings.Fields(v)
+	case []any:
+		for _, x := range v {
+			if s, ok := x.(string); ok {
+				list = append(list, s)
+			}
+		}
+	}
+	return section, list, nil
+}
+
+// setAddress adds or removes one entry of the address list and keeps the others.
+func (o *openwrt) setAddress(ctx context.Context, sid, entry string, present bool) error {
+	section, list, err := o.addresses(ctx, sid)
+	if err != nil {
+		return err
+	}
+	if section == "" {
+		return errors.New("OpenWrt has no dnsmasq section in its dhcp config")
+	}
+	keep := slices.DeleteFunc(slices.Clone(list), func(s string) bool { return s == entry })
+	if present {
+		keep = append(keep, entry)
+	}
+	switch {
+	case slices.Equal(keep, list):
+		return nil
+	case len(keep) == 0:
+		return o.rpc(ctx, sid, "uci", "delete", map[string]any{"config": "dhcp", "section": section, "option": "address"}, nil)
+	}
+	return o.rpc(ctx, sid, "uci", "set", map[string]any{"config": "dhcp", "section": section, "values": map[string]any{"address": keep}}, nil)
+}
+
 func (o *openwrt) List(ctx context.Context, _ []string) ([]Record, error) {
 	sid, err := o.session(ctx)
 	if err != nil {
@@ -153,6 +211,20 @@ func (o *openwrt) List(ctx context.Context, _ []string) ([]Record, error) {
 		}
 		out = append(out, Record{Host: host, Type: RecordType(ip), Value: ip, ID: n})
 	}
+	_, addrs, err := o.addresses(ctx, sid)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range addrs { // /example.com/example.org/IP
+		f := strings.Split(a, "/")
+		ip := f[len(f)-1]
+		if len(f) < 3 || RecordType(ip) == "" {
+			continue
+		}
+		for _, d := range f[1 : len(f)-1] {
+			out = append(out, Record{Host: "*." + strings.ToLower(d), Type: RecordType(ip), Value: ip, ID: addressID})
+		}
+	}
 	return out, nil
 }
 
@@ -160,6 +232,9 @@ func (o *openwrt) Add(ctx context.Context, rec Record) (string, error) {
 	sid, err := o.session(ctx)
 	if err != nil {
 		return "", err
+	}
+	if isWildcard(rec.Host) {
+		return addressID, o.setAddress(ctx, sid, addressEntry(rec), true)
 	}
 	var r struct {
 		Section string `json:"section"`
@@ -181,6 +256,9 @@ func (o *openwrt) Delete(ctx context.Context, rec Record) error {
 	sid, err := o.session(ctx)
 	if err != nil {
 		return err
+	}
+	if rec.ID == addressID {
+		return o.setAddress(ctx, sid, addressEntry(rec), false)
 	}
 	err = o.rpc(ctx, sid, "uci", "delete", map[string]any{"config": "dhcp", "section": rec.ID}, nil)
 	if isUbus(err, 4) {

@@ -7,7 +7,7 @@ import (
 
 // AdGuard Home: DNS rewrites (/control/rewrite/*), HTTP basic auth.
 func init() {
-	register(&Provider{Key: "adguard", Label: "AdGuard Home", URLExample: "http://192.168.1.2:3000",
+	register(&Provider{Key: "adguard", Label: "AdGuard Home", URLExample: "http://192.168.1.2:3000", Wildcards: true,
 		Info: "Uses DNS rewrites (Filters > DNS rewrites). Sign in with an AdGuard Home admin user.",
 		Fields: []Field{
 			{Key: "username", Label: "Username", Type: "text", Required: true},

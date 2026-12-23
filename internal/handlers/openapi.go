@@ -80,7 +80,7 @@ var apiSummaries = map[string]string{
 	"PUT /api/notify/retention":          "How long sent notifications are kept: {days}.",
 	"GET /api/localdns":                  "Local DNS sync: LAN address settings, servers (secrets masked, with their host selection and schedule), providers, managed records, last results, each server's hostnames to sync, the hosts and the detected LAN IP.",
 	"PUT /api/localdns/settings":         "Save the Local DNS LAN address: {ip_mode: auto|manual, ipv4, ipv6}.",
-	"POST /api/localdns/servers":         "Add a Local DNS server: {name, provider, enabled, url, config: {field: value}, ipv4, ipv6, notes, host_mode: include|exclude, host_ids, interval_seconds, sync_on_apply}.",
+	"POST /api/localdns/servers":         "Add a Local DNS server: {name, provider, enabled, url, config: {field: value}, ipv4, ipv6, notes, host_mode: include|exclude, host_ids, wildcards: [*.example.com], interval_seconds, sync_on_apply}.",
 	"PUT /api/localdns/servers/{id}":     "Replace a Local DNS server. Masked secrets are kept.",
 	"DELETE /api/localdns/servers/{id}":  "Delete a Local DNS server; ?purge=1 first removes the records CMDdy created on it.",
 	"POST /api/localdns/test":            "Sign in to a Local DNS server as given (unsaved edits included) and count its records.",

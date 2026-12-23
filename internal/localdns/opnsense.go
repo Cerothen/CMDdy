@@ -16,12 +16,12 @@ func init() {
 		{Key: "secret", Label: "API Secret", Type: "password", Required: true},
 		skipTLSField,
 	}
-	register(&Provider{Key: "opnsense_unbound", Label: "OPNsense Unbound", URLExample: "https://192.168.1.1", needsDomain: true,
+	register(&Provider{Key: "opnsense_unbound", Label: "OPNsense Unbound", URLExample: "https://192.168.1.1", needsDomain: true, Wildcards: true, wildcardAlone: true,
 		Info: "Uses Unbound DNS host overrides (Services > Unbound DNS > Overrides).", Fields: fields,
 		newClient: func(base string, cfg map[string]string, hc *http.Client) Client {
 			return &opnsense{base: base + "/api/unbound", hc: hc, hdr: basicAuth(cfg["key"], cfg["secret"]), unbound: true}
 		}})
-	register(&Provider{Key: "opnsense_dnsmasq", Label: "OPNsense Dnsmasq", URLExample: "https://192.168.1.1", needsDomain: true,
+	register(&Provider{Key: "opnsense_dnsmasq", Label: "OPNsense Dnsmasq", URLExample: "https://192.168.1.1", needsDomain: true, Wildcards: true,
 		Info: "Uses Dnsmasq DNS hosts (Services > Dnsmasq DNS & DHCP > Hosts). OPNsense 25.1 or newer.", Fields: fields,
 		newClient: func(base string, cfg map[string]string, hc *http.Client) Client {
 			return &opnsense{base: base + "/api/dnsmasq", hc: hc, hdr: basicAuth(cfg["key"], cfg["secret"])}
@@ -42,6 +42,27 @@ func (o *opnsense) path(action string) string {
 	return o.base + "/settings/" + action + "Host"
 }
 
+func str(m map[string]any, k string) string { s, _ := m[k].(string); return strings.TrimSpace(s) }
+
+// Names returns the name and id of every override and alias, whatever its type.
+func (o *opnsense) Names(ctx context.Context) ([]Record, error) {
+	out := []Record{}
+	for _, p := range []string{o.path("search"), o.base + "/settings/searchHostAlias"} {
+		var r struct {
+			Rows []map[string]any `json:"rows"`
+		}
+		if err := call(ctx, o.hc, http.MethodPost, p, o.hdr, map[string]any{"current": 1, "rowCount": -1, "searchPhrase": ""}, &r); err != nil {
+			return nil, err
+		}
+		for _, row := range r.Rows {
+			if name := strings.ToLower(strings.Trim(str(row, "hostname")+"."+str(row, "domain"), ".")); name != "" {
+				out = append(out, Record{Host: name, ID: str(row, "uuid")})
+			}
+		}
+	}
+	return out, nil
+}
+
 func (o *opnsense) List(ctx context.Context, _ []string) ([]Record, error) {
 	var r struct {
 		Rows []map[string]any `json:"rows"`
@@ -49,7 +70,6 @@ func (o *opnsense) List(ctx context.Context, _ []string) ([]Record, error) {
 	if err := call(ctx, o.hc, http.MethodPost, o.path("search"), o.hdr, map[string]any{"current": 1, "rowCount": -1, "searchPhrase": ""}, &r); err != nil {
 		return nil, err
 	}
-	str := func(m map[string]any, k string) string { s, _ := m[k].(string); return strings.TrimSpace(s) }
 	out := []Record{}
 	for _, row := range r.Rows {
 		hostKey, valKey := "host", "ip"

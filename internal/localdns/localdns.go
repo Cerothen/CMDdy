@@ -72,13 +72,18 @@ func (f Field) shown(cfg map[string]string) bool {
 
 // Provider is a kind of DNS server.
 type Provider struct {
-	Key         string  `json:"key"`
-	Label       string  `json:"label"`
-	Info        string  `json:"info,omitempty"`
-	URLExample  string  `json:"url_example"`
-	Fields      []Field `json:"fields"`
-	newClient   func(base string, cfg map[string]string, hc *http.Client) Client
-	needsDomain bool // the server stores host and domain apart, so a bare name can't be used
+	Key        string  `json:"key"`
+	Label      string  `json:"label"`
+	Info       string  `json:"info,omitempty"`
+	URLExample string  `json:"url_example"`
+	Fields     []Field `json:"fields"`
+	newClient  func(base string, cfg map[string]string, hc *http.Client) Client
+	// Wildcards: the server can hold *.example.com records.
+	Wildcards bool `json:"wildcards"`
+	// wildcardAlone: the server refuses its whole configuration when a name under a
+	// wildcard has a record of its own, so CMDdy never leaves both on it.
+	wildcardAlone bool
+	needsDomain   bool // the server stores host and domain apart, so a bare name can't be used
 }
 
 var providers = map[string]*Provider{}

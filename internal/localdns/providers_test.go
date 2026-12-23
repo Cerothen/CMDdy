@@ -144,6 +144,8 @@ func TestOPNsenseUnbound(t *testing.T) {
 		case "/api/unbound/settings/searchHostOverride":
 			_, _ = io.WriteString(w, `{"rows":[{"uuid":"u1","hostname":"a","domain":"home.lan","rr":"A (IPv4 address)","server":"10.0.0.1"},
 				{"uuid":"u2","hostname":"m","domain":"home.lan","rr":"MX (Mail server)","server":""}]}`)
+		case "/api/unbound/settings/searchHostAlias":
+			_, _ = io.WriteString(w, `{"rows":[{"uuid":"al1","hostname":"www","domain":"Home.lan","host":"a.home.lan"}]}`)
 		case "/api/unbound/settings/addHostOverride":
 			_, _ = io.WriteString(w, `{"result":"saved","uuid":"u3"}`)
 		case "/api/unbound/settings/delHostOverride/u1":
@@ -162,6 +164,13 @@ func TestOPNsenseUnbound(t *testing.T) {
 	}
 	if id, err := c.Add(ctx, Record{Host: "b.home.lan", Type: "A", Value: "10.0.0.2"}); err != nil || id != "u3" {
 		t.Fatalf("%q %v", id, err)
+	}
+	names, err := c.(namesLister).Names(ctx)
+	if err != nil || len(names) != 3 || names[1].Host != "m.home.lan" || names[2] != (Record{Host: "www.home.lan", ID: "al1"}) {
+		t.Fatalf("%v %v", names, err)
+	}
+	if _, err := c.Add(ctx, Record{Host: "*.w.lan", Type: "A", Value: "10.0.0.2"}); err != nil || !l.has(`"hostname":"*"`) || !l.has(`"domain":"w.lan"`) {
+		t.Fatalf("wildcard: %v %v", err, l.reqs)
 	}
 	if _, err := c.Add(ctx, Record{Host: "bare", Type: "A", Value: "10.0.0.2"}); err == nil {
 		t.Fatal("a name without a domain must be refused")
