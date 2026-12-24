@@ -144,3 +144,51 @@ func TestOPNsenseWebGUIStays(t *testing.T) {
 		t.Error("index.volt: the port field must hide when the web GUI does not need to move")
 	}
 }
+
+// A script that starts CMDdy must get its output and its lock back, or the port switch
+// never ends.
+func TestOPNsenseSwitchEnds(t *testing.T) {
+	if s := readOPN(t, "rc.d-cmddy"); !strings.Contains(s, "/usr/sbin/daemon -f ") {
+		t.Error("rc.d-cmddy: daemon needs -f to let go of the caller's output")
+	}
+	s := readOPN(t, "gui/usr/local/opnsense/scripts/cmddy/webports.php")
+	if strings.Count(s, "fopen(LOCK_FILE, 'ce')") != strings.Count(s, "fopen(LOCK_FILE") {
+		t.Error("webports.php: open the lock with \"e\", so started services don't keep it")
+	}
+}
+
+// VPN networks get the web GUI, but never one the internet side is in.
+func TestOPNsenseVPNNetworks(t *testing.T) {
+	const gui = "gui/usr/local/opnsense/"
+	for file, wants := range map[string][]string{
+		gui + "scripts/cmddy/webports.php":                            {"WebPorts::isPrivateNetwork($network) && !$inside", "count(vpn_networks($state)) !== count($state['vpn_networks'])"},
+		gui + "mvc/app/models/OPNsense/CMDdy/WebPorts.php":            {"'100.64.0.0/10'", "!self::isPrivateNetwork($network)"},
+		gui + "mvc/app/models/OPNsense/CMDdy/WebPorts.xml":            {`<vpn_networks type="NetworkField">`, "<WildcardEnabled>N</WildcardEnabled>"},
+		gui + "mvc/app/controllers/OPNsense/CMDdy/forms/webports.xml": {"<id>webports.vpn_networks</id>"},
+	} {
+		s := readOPN(t, file)
+		for _, want := range wants {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s: missing %q", file, want)
+			}
+		}
+	}
+}
+
+// Showing the web GUI on 80 and 443 is a choice, and its scheme comes from OPNsense.
+func TestOPNsenseForwardGUI(t *testing.T) {
+	const gui = "gui/usr/local/opnsense/"
+	for file, wants := range map[string][]string{
+		gui + "scripts/cmddy/webports.php":                            {"foreach (shows_gui($state) ? $state['lan_interfaces'] : [] as", "'gui_scheme' => gui_scheme()", "$state['show_gui'] ?? true"},
+		gui + "mvc/app/models/OPNsense/CMDdy/WebPorts.xml":            {`<show_gui type="BooleanField">`},
+		gui + "mvc/app/controllers/OPNsense/CMDdy/forms/webports.xml": {"<id>webports.show_gui</id>"},
+		gui + "mvc/app/views/OPNsense/CMDdy/index.volt":               {"webports.gui_scheme"},
+	} {
+		s := readOPN(t, file)
+		for _, want := range wants {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s: missing %q", file, want)
+			}
+		}
+	}
+}

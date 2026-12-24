@@ -77,8 +77,10 @@
         // Web ports: Caddy on 80 and 443, the web GUI on a port of its own.
         let webports = {}, switching = null;
         function guiUrl(port) {
-            const normal = (location.protocol === 'https:' ? '443' : '80') === String(port);
-            return location.protocol + '//' + location.hostname + (normal ? '' : ':' + port) + '/ui/cmddy/';
+            // This page may be open through Caddy, which is HTTPS whatever the web GUI itself uses.
+            const scheme = webports.gui_scheme || location.protocol.slice(0, -1);
+            const normal = (scheme === 'https' ? '443' : '80') === String(port);
+            return scheme + '://' + location.hostname + (normal ? '' : ':' + port) + '/ui/cmddy/';
         }
         function showWebports(data) {
             webports = data;
@@ -122,13 +124,18 @@
         mapDataToFormUI({'frm_webports': '/api/cmddy/webports/get'}).done(function () {
             formatTokenizersUI();
             $('.selectpicker').selectpicker('refresh');
+            showVpn();
         });
+        // Who may see the web GUI on 443 only matters while it is shown there.
+        function showVpn() { $('[id="row_webports.vpn_networks"]').toggle($('#webports\\.show_gui').is(':checked')); }
+        $('#webports\\.show_gui').change(showVpn);
         $('#cmddy-ports-on').click(function () {
             const move = !!webports.move_gui, port = move ? $('#webports\\.gui_port').val() : webports.gui_port;
             BootstrapDialog.confirm({
                 title: move ? '{{ lang._("Move the web GUI?") }}' : '{{ lang._("Use Ports 80 and 443?") }}',
                 message: $('<div>').append(!move ? '' : $('<p>').text('{{ lang._("The OPNsense web GUI moves to this address. Note it down, it also works when CMDdy is stopped:") }}'),
                     !move ? '' : $('<p>').append($('<code>').text(guiUrl(port).replace('/ui/cmddy/', '/'))),
+                    $('#webports\\.show_gui').is(':checked') ? '' : $('<p>').text('{{ lang._("Opening the firewall by its IP address without a port no longer shows the web GUI.") }}'),
                     $('<p>').text('{{ lang._("Caddy then uses ports 80 and 443. Connections to the web GUI and to your sites are interrupted for a moment.") }}')),
                 btnOKLabel: move ? '{{ lang._("Move") }}' : '{{ lang._("Continue") }}',
                 callback: function (ok) {
@@ -232,7 +239,7 @@
         </table>
     </div>
     <div id="webports" class="tab-pane fade in">
-        <p>{{ lang._('Lets Caddy use ports 80 and 443 directly, without port forwards. The OPNsense web GUI moves to another port if it is on one of them, and still opens at the LAN address of this firewall without a port. The internet can never reach it that way.') }}</p>
+        <p>{{ lang._('Lets Caddy use ports 80 and 443 directly, without port forwards. The OPNsense web GUI moves to another port if it is on one of them, and can still open at the LAN address of this firewall without a port. The internet can never reach it that way.') }}</p>
         <p>{{ lang._('While this is off, Caddy listens on ports 10080 (HTTP) and 10443 (HTTPS). To publish sites then, forward WAN 80 and 443 to 127.0.0.1 ports 10080 and 10443 (Firewall > NAT > Port Forward).') }}</p>
         <p id="cmddy-ports-gui" style="display:none">{{ lang._('The web GUI does not need to move. Its port (System > Settings > Administration):') }} <b></b></p>
         <div id="cmddy-ports-result" class="alert alert-info" style="display:none"></div>

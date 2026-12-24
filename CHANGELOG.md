@@ -6,12 +6,20 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- OPNsense: **Forward LAN 80 and 443 to the Web GUI** on the Web Ports tab. Turn it off to keep both ports for your sites and open the web GUI on its own port only.
+- OPNsense: **VPN Networks** on the Web Ports tab also shows the web GUI to visitors from a VPN such as Tailscale. Only private networks are accepted, and never one that contains an internet interface's address.
+
 ### Changed
 
 - OPNsense: **Web Ports** only moves the web GUI when it is on port 80 or 443. On any other port it stays where it is, and the page no longer asks for a new one.
 
 ### Fixed
 
+- OPNsense: switching the web ports no longer stays at "Moving the web GUI to port 7443" after it worked. The switch now ends, checks both addresses and undoes itself if one doesn't answer.
+- OPNsense: a web GUI set to HTTP now shows on both ports 80 and 443 of the LAN address. For one set to HTTPS, port 80 redirects to 443 as before.
+- OPNsense: links to the moved web GUI use HTTP or HTTPS as the web GUI itself does, also when the page is open through Caddy.
 - OPNsense 25.7: **Use Ports 80 and 443** no longer ends in "Unexpected error, check log for details".
 - OPNsense 25.7: only full administrators can save the Web Ports settings, as in later versions.
 

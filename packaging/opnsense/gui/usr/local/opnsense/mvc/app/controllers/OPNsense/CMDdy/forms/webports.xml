@@ -6,10 +6,24 @@
         <help>The OPNsense web GUI moves to this port, and stays reachable there even when CMDdy is stopped.</help>
     </field>
     <field>
+        <id>webports.show_gui</id>
+        <label>Forward LAN 80 and 443 to the Web GUI</label>
+        <type>checkbox</type>
+        <help>Opening the firewall by its LAN address without a port still shows the web GUI, through Caddy. Without this, ports 80 and 443 are for your sites only and the web GUI opens on its own port.</help>
+    </field>
+    <field>
         <id>webports.lan_interfaces</id>
         <label>Internal Interfaces</label>
         <type>select_multiple</type>
-        <help>Opening the firewall by its IP address on these interfaces shows the web GUI, for visitors from their networks only. Interfaces that lead to the internet are refused.</help>
+        <help>Your internal networks. If ports 80 and 443 are forwarded to the web GUI, it shows at the address of these interfaces, for visitors from their networks only. Interfaces that lead to the internet are refused.</help>
+    </field>
+    <field>
+        <id>webports.vpn_networks</id>
+        <label>VPN Networks</label>
+        <type>select_multiple</type>
+        <style>tokenize</style>
+        <allownew>true</allownew>
+        <help>Networks of a VPN whose visitors also get the web GUI when they open the firewall by its IP address. For Tailscale enter 100.64.0.0/10 (and fd7a:115c:a1e0::/48 for IPv6), then open the firewall's Tailscale address. Its LAN address works too once Disable SNAT is on in the Tailscale settings. A firewall rule must allow the VPN. Private ranges only, and never one that contains the address of an interface that leads to the internet.</help>
     </field>
     <field>
         <id>webports.firewall</id>

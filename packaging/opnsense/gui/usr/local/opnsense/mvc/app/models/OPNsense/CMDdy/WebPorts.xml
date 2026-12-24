@@ -10,12 +10,20 @@
             <MaximumValue>65535</MaximumValue>
             <ValidationMessage>Enter a port between 1024 and 65535.</ValidationMessage>
         </gui_port>
+        <show_gui type="BooleanField">
+            <Default>1</Default>
+            <Required>Y</Required>
+        </show_gui>
         <lan_interfaces type="InterfaceField">
             <Default>lan</Default>
             <Required>Y</Required>
             <Multiple>Y</Multiple>
             <ValidationMessage>Choose at least one internal interface.</ValidationMessage>
         </lan_interfaces>
+        <vpn_networks type="NetworkField">
+            <AsList>Y</AsList>
+            <WildcardEnabled>N</WildcardEnabled>
+        </vpn_networks>
         <firewall type="BooleanField">
             <Default>1</Default>
             <Required>Y</Required>

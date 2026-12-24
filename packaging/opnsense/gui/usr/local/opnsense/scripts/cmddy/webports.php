@@ -20,13 +20,15 @@ require_once('util.inc');
 require_once('interfaces.inc');
 
 use OPNsense\CMDdy\WebPorts;
+use OPNsense\Firewall\Util;
 
 const CMDDY_DIR = '/usr/local/etc/cmddy';
 const STATE_FILE = CMDDY_DIR . '/webports.json';        /* what is applied, for this script and the firewall rules */
 const CADDY_FILE = CMDDY_DIR . '/opnsense.json';        /* what CMDdy reads */
 const LIGHTTPD_FILE = '/usr/local/etc/lighttpd_webgui/conf.d/cmddy.conf';
 const RESULT_FILE = '/var/run/cmddy-webports.json';     /* how the last switch went */
-const LOCK_FILE = '/var/run/cmddy-webports.lock';
+/* Opened with "e": the services a switch starts must not inherit the lock and keep it. */
+const LOCK_FILE = '/var/run/cmddy-webports.lck';
 
 /* The web GUI sees Caddy as its visitor. Believe the address Caddy passes on, from this
  * firewall only, so logins are logged and locked out by their real address. */
@@ -109,12 +111,59 @@ function set_gui($settings, $why)
     write_config("CMDdy: {$why}");
 }
 
+/**
+ * The VPN networks that may see the web GUI. One that contains an address of an interface
+ * leading to the internet is left out: its neighbours there could pass for VPN visitors
+ * (some providers use the range Tailscale uses).
+ */
+function vpn_networks($state)
+{
+    $uplink = [];
+    foreach (array_keys($GLOBALS['config']['interfaces'] ?? []) as $interface) {
+        if (WebPorts::isUplink($interface)) {
+            $uplink = array_merge($uplink, array_column(interfaces_addresses([$interface]), 'address'));
+        }
+    }
+    $networks = [];
+    foreach ($state['vpn_networks'] ?? [] as $network) {
+        if (strpos($network, '/') === false) {
+            $network .= strpos($network, ':') !== false ? '/128' : '/32';
+        }
+        $inside = array_filter($uplink, function ($address) use ($network) {
+            return Util::isIPInCIDR($address, $network);
+        });
+        if (WebPorts::isPrivateNetwork($network) && !$inside) {
+            $networks[] = $network;
+        }
+    }
+    return $networks;
+}
+
+/**
+ * This firewall's own addresses in a VPN network, such as its Tailscale address. While the
+ * VPN is down (at boot, it starts after CMDdy) the last known ones stay.
+ */
+function vpn_addresses($network)
+{
+    $in = function ($address) use ($network) {
+        return Util::isIPInCIDR($address, $network);
+    };
+    $now = array_column(interfaces_addresses(array_keys(legacy_interfaces_details())), 'address');
+    return array_filter($now, $in) ?: array_filter(read_json(CADDY_FILE)['gui']['addresses'] ?? [], $in);
+}
+
+/** Whether Caddy shows the web GUI on 80 and 443. Switches of earlier versions always did. */
+function shows_gui($state)
+{
+    return $state['show_gui'] ?? true;
+}
+
 /** The LAN addresses and networks the web GUI is shown on, and its current port, for CMDdy. */
 function caddy_settings($state)
 {
     $addresses = [];
     $networks = [];
-    foreach ($state['lan_interfaces'] as $interface) {
+    foreach (shows_gui($state) ? $state['lan_interfaces'] : [] as $interface) {
         if (WebPorts::isUplink($interface)) {
             continue;
         }
@@ -125,6 +174,11 @@ function caddy_settings($state)
             $addresses[] = $info['address'];
             $networks[] = $info['address'] . '/' . $info['bits'];
         }
+    }
+    /* Without a LAN address there is nothing to show: sync() then keeps the last settings. */
+    foreach (empty($addresses) ? [] : vpn_networks($state) as $network) {
+        $addresses = array_values(array_unique(array_merge($addresses, vpn_addresses($network))));
+        $networks[] = $network;
     }
     return [
         'http_port' => 80,
@@ -181,6 +235,19 @@ function caddy_answers($address, $seconds = 90)
 {
     $host = strpos($address, ':') !== false ? "[{$address}]" : $address;
     return wait_for("https://{$host}/", 'X-CMDdy-OPNsense: gui', $seconds);
+}
+
+/** Without the web GUI on 443 there is no page to check, so ask CMDdy whether Caddy runs. */
+function caddy_runs($seconds = 90)
+{
+    for ($end = time() + $seconds; time() < $end; sleep(2)) {
+        $out = [];
+        exec('/usr/local/bin/php /usr/local/opnsense/scripts/cmddy/stats.php 2>/dev/null', $out);
+        if (!empty(json_decode(implode('', $out), true)['stats']['caddy']['running'])) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function cmddy_running()
@@ -298,14 +365,19 @@ function switch_on()
     check_ports($port);
     $state = [
         'gui_port' => $port,
+        'show_gui' => (string)$mdl->show_gui === '1',
         'lan_interfaces' => array_values(array_filter(explode(',', (string)$mdl->lan_interfaces))),
         'wan_interfaces' => array_values(array_filter(explode(',', (string)$mdl->wan_interfaces))),
+        'vpn_networks' => array_values(array_filter(explode(',', (string)$mdl->vpn_networks))),
         'firewall' => (string)$mdl->firewall === '1',
         /* What "off" goes back to: the settings from before the first switch. */
         'before' => $old['before'] ?? $snap['gui'],
     ];
+    if (count(vpn_networks($state)) !== count($state['vpn_networks'])) {
+        throw new SwitchError('A VPN network contains the address of an interface that leads to the internet. Enter a smaller network.');
+    }
     $caddy = caddy_settings($state);
-    if (empty($caddy['gui']['addresses'])) {
+    if (shows_gui($state) && empty($caddy['gui']['addresses'])) {
         throw new SwitchError('The internal interfaces have no IP address.');
     }
     $caddy['gui']['port'] = (int)$port;
@@ -313,7 +385,7 @@ function switch_on()
     try {
         put_file(STATE_FILE, json_encode($state));
         put_caddy_settings($caddy);
-        put_file(LIGHTTPD_FILE, LIGHTTPD_CONF, 0644);
+        put_file(LIGHTTPD_FILE, shows_gui($state) ? LIGHTTPD_CONF : null, 0644);
         set_gui(['port' => $port, 'noredirect' => true], $move ? "move the web GUI to port {$port}" : 'keep port 80 for Caddy');
         if (!lowports('on')) {
             throw new SwitchError('FreeBSD\'s mac_portacl module could not be set up, so CMDdy can\'t use ports 80 and 443.');
@@ -322,7 +394,11 @@ function switch_on()
         if (!gui_answers($port)) {
             throw new SwitchError("The web GUI did not answer on port {$port}.");
         }
-        if (!caddy_answers($caddy['gui']['addresses'][0])) {
+        if (!shows_gui($state)) {
+            if (!caddy_runs()) {
+                throw new SwitchError('Caddy did not start on ports 80 and 443. CMDdy shows why.');
+            }
+        } elseif (!caddy_answers($caddy['gui']['addresses'][0])) {
             throw new SwitchError('Caddy did not answer on port 443. Check in CMDdy that Caddy is running and that no host uses the firewall\'s IP address.');
         }
     } catch (Throwable $e) {
@@ -396,7 +472,7 @@ function sync($boot)
     }
     $caddy = caddy_settings($state);
     /* An interface that is down for a moment keeps its last address. */
-    if (empty($caddy['gui']['addresses']) || $caddy == read_json(CADDY_FILE)) {
+    if ((shows_gui($state) && empty($caddy['gui']['addresses'])) || $caddy == read_json(CADDY_FILE)) {
         return;
     }
     put_caddy_settings($caddy);
@@ -414,16 +490,22 @@ function sync($boot)
 $action = $argv[1] ?? '';
 if ($action === 'status') {
     $state = read_json(STATE_FILE);
+    $result = read_json(RESULT_FILE);
+    if (($result['state'] ?? '') === 'running' && flock(fopen(LOCK_FILE, 'ce'), LOCK_SH | LOCK_NB)) {
+        /* No switch is running, so that one was cut off. "active" says where things stand. */
+        $result = ['state' => 'ok', 'message' => ''] + $result;
+    }
     echo json_encode([
         'active' => !empty($state),
         'before_port' => empty($state) ? '' : (string)gui_port($state['before']['port']),
         'gui_port' => (string)gui_port(gui_settings()['port']),
+        'gui_scheme' => gui_scheme(),
         'move_gui' => gui_in_the_way(),
-    ] + read_json(RESULT_FILE)), "\n";
+    ] + $result), "\n";
     exit(0);
 }
 
-$lock = fopen(LOCK_FILE, 'c');
+$lock = fopen(LOCK_FILE, 'ce');
 flock($lock, LOCK_EX);
 /* Another run may have changed the configuration while this one waited. */
 OPNsense\Core\Config::getInstance()->forceReload();
