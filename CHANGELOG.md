@@ -11,6 +11,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 - A failed Caddy build says why: which two plugins don't fit together (such as Coraza WAF and CrowdSec, which currently need different versions of a library), or that the disk is full, memory ran out, the internet can't be reached, or a plugin version doesn't exist. The reason is in the notification, at the top of the build log and at its end.
 - OPNsense: **Web Ports** can only be turned on when CMDdy has a Caddy that works. Until then the tab links to the pages in CMDdy that download or build one.
 
+### Fixed
+
+- OPNsense: the firewall Rules page loads again on OPNsense 26.1.11 and later while **Web Ports** adds its firewall rules. Upgrading the package is enough.
+
 ## [2026.12.24.1513] - 2026-12-24
 
 ### Added

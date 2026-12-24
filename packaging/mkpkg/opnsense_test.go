@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -117,6 +118,23 @@ func TestOPNsenseWebPorts(t *testing.T) {
 				t.Errorf("%s: missing %q", file, want)
 			}
 		}
+	}
+}
+
+// OPNsense's Rules page groups rules by the first of six priority digits. It knows 0 and 2 to 5,
+// and any other digit stops the page from loading. An upgrade has to load the new rules.
+func TestOPNsenseRulePriority(t *testing.T) {
+	prios := regexp.MustCompile(`registerFilterRule\((\w+)`).FindAllStringSubmatch(readOPN(t, "gui/usr/local/etc/inc/plugins.inc.d/cmddy.inc"), -1)
+	if len(prios) == 0 {
+		t.Fatal("no firewall rules found")
+	}
+	for _, m := range prios {
+		if n, err := strconv.Atoi(m[1]); err != nil || n < 1 || n > 99999 {
+			t.Errorf("rule priority %s is outside 1 to 99999", m[1])
+		}
+	}
+	if !strings.Contains(readOPN(t, "post-install"), "rc.filter_configure") {
+		t.Error("post-install must reload the firewall rules")
 	}
 }
 

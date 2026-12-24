@@ -46,5 +46,9 @@ fi
 # Port switches of earlier packages never ended: end those, or they undo the switch later.
 pkill -f 'cmddy/webports[.]php on' || true
 /usr/local/etc/rc.d/cmddy start || true
+# Load the firewall rules of this package in place of those from the previous one.
+if [ -s /usr/local/etc/cmddy/webports.json ] && [ -x /usr/local/etc/rc.filter_configure ]; then
+	/usr/local/etc/rc.filter_configure >/dev/null 2>&1 || true
+fi
 # Services > CMDdy appears once the menu and ACL caches are rebuilt.
 rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cache.json
