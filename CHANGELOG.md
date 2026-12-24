@@ -8,6 +8,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Added
 
+- OPNsense: **Web Ports** on the CMDdy page (Services > CMDdy) puts Caddy on ports 80 and 443 without port forwards. The OPNsense web GUI moves to a port you choose (7443 by default) and still opens at the firewall's LAN address. That host is locked in CMDdy, as are the listening ports, and the internet can't reach the web GUI through it. The switch can add the firewall rules, tests itself and puts everything back if something doesn't answer.
 - Local DNS: each server's **Hosts** tab has a **Wildcards** list to also sync names such as `*.example.com` from your wildcard certificates and hosts (none by default). Works with AdGuard Home, Technitium, OPNsense Unbound and Dnsmasq, and OpenWrt (schema v27).
 
 ## [2026.12.22.2207] - 2026-12-22

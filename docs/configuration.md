@@ -106,6 +106,6 @@ Back this folder up. It contains private keys, password hashes and API secrets.
 | Port | Where | Purpose |
 | --- | --- | --- |
 | 8443/tcp | this machine | CMDdy web interface (HTTPS; plain HTTP is redirected) |
-| 80, 443/tcp (+443/udp for HTTP/3) | this machine | Caddy, serving your sites (Settings → Caddy → Listening ports; 10080/10443 on OPNsense) |
+| 80, 443/tcp (+443/udp for HTTP/3) | this machine | Caddy, serving your sites (Settings → Caddy → Listening ports; 10080/10443 on OPNsense until Web Ports is on) |
 | 2019/tcp | localhost only | Caddy admin API, never forwarded (a Unix socket instead of a port wherever the system supports it) |
 | 37583/tcp | SSH server, loopback only | Tunnel health check (configurable) |
