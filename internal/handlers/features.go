@@ -541,6 +541,7 @@ func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"client_certs_on":   h.clientCertsOn(),
 		"caddy_bin":         h.plugins.CaddyBin(),
 		"caddy_available":   h.CaddyAvailable(),
+		"caddy_problem":     h.caddyProblem(),
 		"l4_matchers":       l4MatcherList(),
 		"geoip_db":          h.geoipStatus(),
 		"plugin_hints":      pluginHints,

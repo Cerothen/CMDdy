@@ -72,7 +72,7 @@ Lookup order: `--config`, then `<datadir>/config.yaml`, then `config.yaml` next 
 | `ui_tls` | `auto` | `auto`: the web interface uses HTTPS with a certificate from CMDdy's local CA (`data/ui-tls`). `off`: plain HTTP. |
 | `tls_cert_file` / `tls_key_file` | empty | Use this PEM certificate and key for the web interface instead of the local CA (reloaded when changed). |
 | `http_port` / `https_port` | `80` / `443` | Caddy's default main ports. Settings → Caddy → Listening ports overrides them. |
-| `caddy_bin` | `caddy` | Caddy executable. If it doesn't exist and no build is selected, only the Build Center is shown. |
+| `caddy_bin` | `caddy` | Caddy executable. If it doesn't exist and no build is selected, only the Build Center is shown. A change is read without a restart. A binary chosen in **Settings → Caddy** wins: choose **Use** on the `config.yaml caddy_bin` row to switch to this one. |
 | `caddy_admin_api` | `unix/<datadir>/caddy/admin.sock` (`http://localhost:2019` where the system has no Unix sockets, e.g. Windows before 10 1803) | Caddy's admin API. It is a Unix socket only CMDdy's user can open, so other local users and processes can't reconfigure Caddy. Set an address to use TCP instead. |
 | `db_path` | `<datadir>/cmddy.db` | Main SQLite database. A database from an earlier build is renamed to this on the first start. |
 | `requests_db_path` | `<datadir>/requests.db` | Request history database. |

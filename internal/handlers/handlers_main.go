@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -64,15 +65,21 @@ type Handler struct {
 	plugins     *plugins.Manager
 	audit       *audit.Logger
 	dataDir     string
-	yamlBin     string // caddy_bin from config.yaml
-	threat      *threat.Engine
-	history     *hoststats.Recorder
-	health      *health.Monitor
-	notifier    *notify.Notifier
-	localdns    *localdns.Engine // Local DNS host override sync
-	ddns        *ddns.Engine     // Dynamic DNS
-	maint       maintState
-	configFile  string // config.yaml in use, for backups
+	// yamlBin is caddy_bin from config.yaml (see yamlCaddyBin), read when the file had
+	// the time yamlMod and size yamlSize; guarded by yamlMu.
+	yamlMu     sync.Mutex
+	yamlBin    string
+	yamlMod    time.Time
+	yamlSize   int64
+	adoptMu    sync.Mutex // one switch to a new caddy_bin at a time
+	threat     *threat.Engine
+	history    *hoststats.Recorder
+	health     *health.Monitor
+	notifier   *notify.Notifier
+	localdns   *localdns.Engine // Local DNS host override sync
+	ddns       *ddns.Engine     // Dynamic DNS
+	maint      maintState
+	configFile string // config.yaml in use, for backups
 	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
 	// wipes the data directory after shutting down, then starts again.
 	resetPending atomic.Bool
@@ -197,6 +204,9 @@ func (h *Handler) SetListenAddr(addr string) { h.listenAddr = addr }
 // SetConfigFile records which config.yaml is in use (included in full backups).
 func (h *Handler) SetConfigFile(p string) {
 	h.configFile = p
+	if st, err := os.Stat(p); err == nil {
+		h.yamlMod, h.yamlSize = st.ModTime(), st.Size()
+	}
 	h.generator.AddProtectedPath(p)
 }
 
@@ -773,6 +783,7 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"pending_hosts":      pendingHosts,
 		"caddy_bin":          h.supervisor.CaddyBin(),
 		"caddy_available":    h.CaddyAvailable(),
+		"caddy_problem":      h.caddyProblem(),
 		"supervisor":         h.supervisor.Info(),
 		"server_time":        time.Now(),
 		"tunnel":             h.tunnelBrief(),

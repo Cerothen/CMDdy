@@ -3,14 +3,18 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/config"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/plugins"
 )
@@ -18,7 +22,7 @@ import (
 // binaryPathFor maps a selection ("" = config.yaml) to an executable path.
 func (h *Handler) binaryPathFor(name string) (string, error) {
 	if strings.TrimSpace(name) == "" {
-		return h.yamlBin, nil
+		return h.yamlCaddyBin(), nil
 	}
 	p := h.plugins.BuiltBinaryPath(name)
 	if p == "" {
@@ -52,9 +56,85 @@ func executableExists(p string) bool {
 	return false
 }
 
-// CaddyAvailable reports whether the Caddy executable in use exists.
+// executableProblem says why p can't be run by the account CMDdy runs as ("" = it can).
+func executableProblem(p string) string {
+	_, err := exec.LookPath(p)
+	if err == nil {
+		return ""
+	}
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		who := "the account CMDdy runs as"
+		if u, uerr := user.Current(); uerr == nil {
+			who += " (" + u.Username + ")"
+		}
+		if _, serr := os.Stat(p); serr == nil {
+			return fmt.Sprintf("%s is not executable for %s", p, who)
+		}
+		dir := filepath.Dir(p)
+		for dir != filepath.Dir(dir) {
+			if _, serr := os.Stat(dir); serr == nil {
+				break
+			}
+			dir = filepath.Dir(dir)
+		}
+		return fmt.Sprintf("%s has no access to the folder %s, so it can't run %s", who, dir, p)
+	case errors.Is(err, fs.ErrNotExist):
+		return p + " doesn't exist"
+	case errors.Is(err, exec.ErrNotFound):
+		return p + " was not found on the PATH"
+	}
+	return err.Error()
+}
+
+// yamlCaddyBin returns caddy_bin from config.yaml, read again when the file has changed.
+func (h *Handler) yamlCaddyBin() string {
+	h.yamlMu.Lock()
+	defer h.yamlMu.Unlock()
+	if h.configFile == "" {
+		return h.yamlBin
+	}
+	st, err := os.Stat(h.configFile)
+	if err != nil || (st.ModTime().Equal(h.yamlMod) && st.Size() == h.yamlSize) {
+		return h.yamlBin
+	}
+	h.yamlMod, h.yamlSize = st.ModTime(), st.Size()
+	cfg, err := config.Load(h.configFile, h.dataDir)
+	if err != nil {
+		log.Printf("reading caddy_bin again: %v", err)
+		return h.yamlBin
+	}
+	config.ResolveBinaries(cfg, filepath.Dir(h.configFile), h.dataDir)
+	h.yamlBin = cfg.CaddyBin
+	return h.yamlBin
+}
+
+// CaddyAvailable reports whether the Caddy executable in use exists. When it doesn't but
+// the caddy_bin now in config.yaml does, that one is used from then on.
 func (h *Handler) CaddyAvailable() bool {
-	return executableExists(h.supervisor.CaddyBin())
+	if executableExists(h.supervisor.CaddyBin()) {
+		return true
+	}
+	p := h.yamlCaddyBin()
+	if !executableExists(p) {
+		return false
+	}
+	h.adoptMu.Lock()
+	defer h.adoptMu.Unlock()
+	if h.supervisor.CaddyBin() != p {
+		h.useBinary(p)
+		_ = h.audit.LogSystem("caddy_binary_auto", "No Caddy binary was available; using caddy_bin from config.yaml: "+p)
+		go h.AutoStart()
+	}
+	return true
+}
+
+// caddyProblem says why there is no usable Caddy executable ("" = there is one).
+func (h *Handler) caddyProblem() string {
+	if h.CaddyAvailable() {
+		return executableProblem(h.supervisor.CaddyBin())
+	}
+	return executableProblem(h.yamlCaddyBin())
 }
 
 // ApplyBinarySelection switches to the build chosen in Global Settings (called at startup).
@@ -74,7 +154,7 @@ func (h *Handler) ApplyBinarySelection() {
 		log.Printf("selected Caddy binary unavailable, using config.yaml caddy_bin: %v", err)
 		_ = h.audit.LogSystem("caddy_binary_missing", err.Error()+"; falling back to config.yaml caddy_bin")
 	}
-	if executableExists(h.yamlBin) {
+	if executableExists(h.yamlCaddyBin()) {
 		return
 	}
 	if bins := h.plugins.ListBuiltBinaries(); len(bins) > 0 {
@@ -91,14 +171,16 @@ func (h *Handler) handleListBinaries(w http.ResponseWriter, r *http.Request) {
 	if gs != nil {
 		selected = gs.CaddyBinary
 	}
+	yamlBin := h.yamlCaddyBin()
 	middleware.JSONResponse(w, http.StatusOK, map[string]interface{}{
-		"current":        h.supervisor.CaddyBin(),
-		"yaml_bin":       h.yamlBin,
-		"yaml_bin_found": executableExists(h.yamlBin),
-		"target":         plugins.TargetPlatform(),
-		"selected":       selected,
-		"bin_dir":        h.plugins.BinDir(),
-		"binaries":       h.plugins.ListBuiltBinaries(),
+		"current":          h.supervisor.CaddyBin(),
+		"yaml_bin":         yamlBin,
+		"yaml_bin_found":   executableExists(yamlBin),
+		"yaml_bin_problem": executableProblem(yamlBin),
+		"target":           plugins.TargetPlatform(),
+		"selected":         selected,
+		"bin_dir":          h.plugins.BinDir(),
+		"binaries":         h.plugins.ListBuiltBinaries(),
 	})
 }
 
@@ -190,7 +272,7 @@ func (h *Handler) selectBinary(name string, restart, allowMissing bool) (binaryS
 func (h *Handler) binarySwitchNote(name string, res binarySwitch) string {
 	label := name
 	if label == "" {
-		label = "config.yaml caddy_bin (" + filepath.Base(h.yamlBin) + ")"
+		label = "config.yaml caddy_bin (" + filepath.Base(h.yamlCaddyBin()) + ")"
 	}
 	note := ""
 	if len(res.lost) > 0 {
@@ -359,6 +441,8 @@ func (h *Handler) handleUploadBinary(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusConflict, plugins.ErrBuildRunning.Error())
 		return
 	}
+	// A slow connection may need longer than the server's usual read timeout.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(time.Hour))
 	body := http.MaxBytesReader(w, r.Body, plugins.MaxBinarySize+1)
 	b, version, err := h.plugins.InstallBinary(body, plugins.SourceUpload)
 	if err != nil {
@@ -369,7 +453,7 @@ func (h *Handler) handleUploadBinary(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDownloadOfficialBinary downloads a standard Caddy for this OS and CPU from
-// caddyserver.com (POST /api/caddy/binaries/download).
+// Caddy's GitHub releases (POST /api/caddy/binaries/download).
 func (h *Handler) handleDownloadOfficialBinary(w http.ResponseWriter, r *http.Request) {
 	if h.buildRunning() {
 		middleware.ErrorResponse(w, http.StatusConflict, plugins.ErrBuildRunning.Error())
@@ -380,7 +464,7 @@ func (h *Handler) handleDownloadOfficialBinary(w http.ResponseWriter, r *http.Re
 		middleware.ErrorResponse(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	h.installedBinary(w, r, b, version, "downloaded from caddyserver.com")
+	h.installedBinary(w, r, b, version, "downloaded from Caddy's GitHub releases")
 }
 
 // handleDownloadBinary sends a stored build, upload or download to the browser
