@@ -177,6 +177,25 @@ func (m *Manager) InstallBinary(src io.Reader, source string) (BuiltBinary, stri
 	if source != SourceUpload && source != SourceOfficial {
 		return BuiltBinary{}, "", fmt.Errorf("invalid source %q", source)
 	}
+	return m.installBinary(src, source, "")
+}
+
+// RestoreBinary puts a build from a backup back under its own name, after
+// ValidateCaddyBinary accepts it. A build with that name is kept as it is.
+func (m *Manager) RestoreBinary(src io.Reader, name string) (BuiltBinary, error) {
+	target := m.BuiltBinaryPath(name)
+	if target == "" || filepath.Base(target) != name {
+		return BuiltBinary{}, fmt.Errorf("invalid binary name %q", name)
+	}
+	if fileExists(target) {
+		return BuiltBinary{Name: name, Path: target}, nil
+	}
+	b, _, err := m.installBinary(src, "", name)
+	return b, err
+}
+
+// installBinary checks src and saves it as name, or as caddy_<source>_<time>.
+func (m *Manager) installBinary(src io.Reader, source, name string) (BuiltBinary, string, error) {
 	if err := os.MkdirAll(m.BinDir(), 0o755); err != nil {
 		return BuiltBinary{}, "", err
 	}
@@ -210,9 +229,12 @@ func (m *Manager) InstallBinary(src io.Reader, source string) (BuiltBinary, stri
 	}
 	// Names carry the time to the second; two installs in the same second take the next free one.
 	at := time.Now()
-	name := fmt.Sprintf("caddy_%s_%s%s", source, at.Format("20060102-150405"), ext)
+	restored := name != ""
+	if !restored {
+		name = fmt.Sprintf("caddy_%s_%s%s", source, at.Format("20060102-150405"), ext)
+	}
 	target := filepath.Join(m.BinDir(), name)
-	for i := 0; fileExists(target) && i < 60; i++ {
+	for i := 0; !restored && fileExists(target) && i < 60; i++ {
 		at = at.Add(time.Second)
 		name = fmt.Sprintf("caddy_%s_%s%s", source, at.Format("20060102-150405"), ext)
 		target = filepath.Join(m.BinDir(), name)

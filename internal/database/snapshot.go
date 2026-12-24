@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -83,47 +84,26 @@ func (db *DB) RestoreConfig(path string) error {
 	}
 	defer func() { _, _ = c.ExecContext(ctx, `PRAGMA foreign_keys = ON`) }()
 
-	colsOf := func(schema, t string) (map[string]bool, []string, error) {
-		rows, err := c.QueryContext(ctx, `PRAGMA `+schema+`.table_info(`+quoteIdent(t)+`)`)
-		if err != nil {
-			return nil, nil, err
-		}
-		defer rows.Close()
-		set := map[string]bool{}
-		var order []string
-		for rows.Next() {
-			var cid, notnull, pk int
-			var name, typ string
-			var dflt interface{}
-			if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
-				return nil, nil, err
-			}
-			set[name] = true
-			order = append(order, name)
-		}
-		return set, order, rows.Err()
-	}
-
 	tx, err := c.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	for _, t := range ConfigTables {
-		snapCols, _, err := colsOf("snap", t)
+		snapCols, err := columnsOf(ctx, tx, "snap", t)
 		if err != nil {
 			return err
 		}
 		if len(snapCols) == 0 {
 			continue // table not in this snapshot
 		}
-		_, mainOrder, err := colsOf("main", t)
+		mainOrder, err := columnsOf(ctx, tx, "main", t)
 		if err != nil {
 			return err
 		}
 		var common []string
 		for _, col := range mainOrder {
-			if snapCols[col] {
+			if slices.Contains(snapCols, col) {
 				common = append(common, quoteIdent(col))
 			}
 		}
