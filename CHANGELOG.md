@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.24.0147] - 2026-12-24
+
 ### Added
 
 - OPNsense: a **CMDdy (Caddy)** dashboard widget with failed and total hosts, bandwidth, requests, fail2ban blocks and certificates.
