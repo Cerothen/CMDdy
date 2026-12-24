@@ -52,6 +52,8 @@ func apiBodyLimit(path string) int64 {
 		return 64 << 10
 	case "/api/caddy/binaries/upload":
 		return plugins.MaxBinarySize + 1 // one more, so the handler can say that it is too large
+	case "/api/backup/upload":
+		return handlers.MaxBackupSize + 1
 	}
 	return 32 << 20
 }

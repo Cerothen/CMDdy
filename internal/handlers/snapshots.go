@@ -408,11 +408,12 @@ func userName(r *http.Request) string {
 
 // handleFullBackup streams a zip with everything needed to rebuild this install:
 // the database (which holds the applied Caddyfile), config.yaml, basic auth files and Caddy's
-// certificate storage. Downloaded binaries and build folders are left out.
+// certificate storage. Caddy builds are included when asked for; build folders are left out.
 func (h *Handler) handleFullBackup(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	withHistory := q.Get("history") == "1"
 	withGeoIP := q.Get("geoip") == "1"
+	withBinaries := q.Get("binaries") == "1"
 
 	tmp, err := os.MkdirTemp("", "cmddy-backup-")
 	if err != nil {
@@ -453,15 +454,19 @@ func (h *Handler) handleFullBackup(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = io.Copy(zf, f)
 	}
+	gs, _ := h.db.GetGlobalSettings()
+	storage := filepath.Clean(h.generator.StoragePath(gs))
+	manifest, _ := json.MarshalIndent(h.backupManifest(dbName, storage), "", "  ")
+	if zf, err := zw.Create(backupManifestName); err == nil {
+		_, _ = zf.Write(manifest)
+	}
 	addFile(dbCopy, "data/"+dbName)
 	if h.configFile != "" {
 		addFile(h.configFile, "config.yaml")
 	}
 
-	gs, _ := h.db.GetGlobalSettings()
-	storage := filepath.Clean(h.generator.StoragePath(gs))
 	dbPath := filepath.Clean(h.db.Path())
-	skipTop := map[string]bool{"bin": true, "build": true, "go": true, "health": true, "logs": true, "tmp": true}
+	skipTop := map[string]bool{"bin": true, "build": true, "go": true, "health": true, "logs": true, "tmp": true, restoreCopiesDir: true}
 	if !withHistory {
 		skipTop["history"] = true
 	}
@@ -513,8 +518,15 @@ func (h *Handler) handleFullBackup(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	}
+	if withBinaries {
+		for _, b := range h.plugins.ListBuiltBinaries() {
+			addFile(b.Path, "data/bin/"+b.Name)
+		}
+	}
 	readme := "CMDdy backup made " + time.Now().Format(time.RFC1123) + "\n\n" +
-		"To restore: stop CMDdy, copy the files in data/ into your data directory\n" +
+		"To restore all or some of it, also on another kind of system: open CMDdy and choose\n" +
+		"CMDdy Settings > History & Backup > Restore a Backup.\n\n" +
+		"To restore everything by hand: stop CMDdy, copy the files in data/ into your data directory\n" +
 		"(and config.yaml next to the program), then start it again.\n"
 	if zf, err := zw.Create("README.txt"); err == nil {
 		_, _ = zf.Write([]byte(readme))

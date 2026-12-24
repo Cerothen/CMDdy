@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,7 +89,7 @@ func TestSetupCaddyBuild(t *testing.T) {
 	h.buildJob.build = func(_ []string, _ bool, live io.Writer) (plugins.BuildResult, error) {
 		fmt.Fprintln(live, "downloading go")
 		<-release
-		return plugins.BuildResult{}, errors.New("network down")
+		return plugins.BuildResult{}, &plugins.BuildError{Reason: "A and B don't fit", Lines: []string{"x.go:1: undefined"}}
 	}
 	if code, m := call(http.MethodPost); code != http.StatusAccepted || m["state"] != "running" {
 		t.Fatalf("start: %d %v", code, m)
@@ -99,7 +100,8 @@ func TestSetupCaddyBuild(t *testing.T) {
 	}
 	close(release)
 	m := waitState("failed")
-	if !bytes.Contains([]byte(m["output"].(string)), []byte("downloading go")) || m["error"] == "" {
+	if out := m["output"].(string); !strings.Contains(out, "downloading go") || m["error"] != "Build failed: A and B don't fit" ||
+		!strings.HasSuffix(out, "\nBuild failed: A and B don't fit\n  x.go:1: undefined\n") {
 		t.Fatalf("failed status: %v", m)
 	}
 

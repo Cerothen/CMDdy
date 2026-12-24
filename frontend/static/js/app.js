@@ -1705,13 +1705,14 @@
       {
         title: 'Your sites',
         html: () => `<p>${hosts.length ? `You have <strong>${hosts.length}</strong> host${hosts.length === 1 ? '' : 's'}.` : 'No hosts yet.'} Add one from a template (Nextcloud, Home Assistant, Jellyfin, MeshCentral and about 50 others), or bring existing sites over.</p>
-          <div class="btn-row"><button type="button" class="btn btn-primary" id="wz-add">+ Add a host</button><button type="button" class="btn btn-secondary" id="wz-import">Import from Caddyfile / NPM</button></div>
+          <div class="btn-row"><button type="button" class="btn btn-primary" id="wz-add">+ Add a host</button><button type="button" class="btn btn-secondary" id="wz-import">Import from Caddyfile / NPM</button><button type="button" class="btn btn-secondary" id="wz-restore">Restore a CMDdy backup</button></div>
           <h4 class="sub-head">Worth doing next</h4>
           <ul class="wz-list"><li><a href="#" id="wz-2fa">Two-factor sign-in</a> for your own account</li><li><a href="#/monitoring/notify" class="wz-link">Notifications</a> for outages, certificate problems and error spikes</li>
             <li><a href="#/monitoring/health" class="wz-link">Health checks</a> and a <a href="#/monitoring/status" class="wz-link">public status page</a></li><li><a href="#/cmddy/history" class="wz-link">Backups</a> of your configuration</li></ul>`,
         bind: () => {
           $('#wz-add').onclick = () => { ov.close(); navigate('#/sites'); setTimeout(() => openSiteModal(null), 300); };
           $('#wz-import').onclick = () => { ov.close(); navigate('#/sites'); setTimeout(openMigrationImport, 300); };
+          $('#wz-restore').onclick = () => { ov.close(); navigate('#/cmddy/history'); setTimeout(() => openRestoreBackup(), 300); };
           $('#wz-2fa').onclick = (e) => { e.preventDefault(); openTwoFactor(); };
         },
       },
@@ -2504,7 +2505,7 @@
       bar.querySelector('.bs-meta').textContent = `Step ${step} of ${steps}${b.elapsed ? ` · ${Math.floor(b.elapsed / 60)}:${String(b.elapsed % 60).padStart(2, '0')}` : ''}`;
       bar.querySelector('.bp-fill').style.width = `${Math.round(((step - 0.5) / steps) * 100)}%`;
     } else if (was && state.currentRoute !== 'build' && ['done', 'failed', 'cancelled'].includes(b.state)) {
-      Toast.show(b.state === 'done' ? `Caddy build finished${b.name ? ` (${b.name})` : ''}` : (b.error || 'The Caddy build failed'), { done: 'success', failed: 'error', cancelled: 'warning' }[b.state], 8000);
+      Toast.show(b.state === 'done' ? `Caddy build finished${b.name ? ` (${b.name})` : ''}` : (b.error || 'The Caddy build failed'), { done: 'success', failed: 'error', cancelled: 'warning' }[b.state], b.state === 'failed' ? 15000 : 8000);
     }
   }
 
@@ -11305,6 +11306,130 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     input.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
   }
 
+  // The parts of a backup, in the order they are listed: [key, label, info].
+  const RESTORE_PARTS = [
+    ['hosts', 'Hosts, Routes & Access Control', 'Also templates, access lists, forward auth, basic auth groups and sign-in portals, because hosts link to them.'],
+    ['threats', 'Threat Blocking', 'Bans, fail2ban, CrowdSec, country filter, rate limits, web firewall settings and exclusions.'],
+    ['certificates', 'Certificates & DNS Providers', 'TLS settings, your own certificates, wildcards, DNS-01 providers, the client certificate CA, and the certificates and ACME accounts Caddy already has.'],
+    ['tunnels', 'Tunnels', 'The SSH tunnel, port agents, their keys and forwarded ports.'],
+    ['dns', 'Local DNS & Dynamic DNS', 'On another system, its own Local DNS addresses are kept, and so are the servers added from the CMDdy page in OPNsense.'],
+    ['notifications', 'Notifications', ''],
+    ['error_pages', 'Error Pages', ''],
+    ['monitoring', 'Monitoring Settings', 'Health checks, statistics, request history settings, the statistics API and the status page.'],
+    ['caddy', 'Caddy Settings', 'Force HTTPS, trusted proxies, start and restart behaviour, memory limit and log file. Ports are separate.'],
+    ['plugins', 'Build Center Plugins', 'The list of plugins, so you can build the same Caddy here.'],
+    ['geoip', 'GeoIP Database', ''],
+    ['binaries', 'Caddy Builds', 'Caddy executables only run on the operating system and CPU they were built for.'],
+    ['users', 'Users & Sign-In', 'Users, groups, permissions, single sign-on, two-factor sign-in, passkeys, API tokens and dashboards. Everyone except the superuser is signed out.'],
+    ['statistics', 'Statistics', 'Traffic totals and health history of the hosts. Request history is not restored.'],
+    ['ports', 'Listening Ports', "Caddy's main HTTP and HTTPS ports. Without this, restored hosts and tunnels use the ports of this system."],
+    ['sign_in', 'Superuser Sign-In', 'The user name and password in config.yaml. Its other settings belong to the system and are never replaced.'],
+  ];
+
+  // Upload a full backup, then pick the parts that replace what is here.
+  function openRestoreBackup(onDone) {
+    let xhr = null; // the running upload; closing the dialog stops it
+    let uploaded = null; // the backup the server holds until it is used or dropped
+    const ov = openOverlay('Restore a backup', '<div id="rb-body"></div>', {
+      large: true,
+      sticky: true,
+      onClose: () => {
+        if (xhr) xhr.abort();
+        if (uploaded) API.del(`/api/backup/upload/${encodeURIComponent(uploaded)}`).catch(() => { /* removed after an hour */ });
+      },
+    });
+    const body = ov.$('#rb-body');
+    body.innerHTML = `
+      <p>Pick a full backup (<span class="mono">cmddy-backup-....zip</span>). Nothing changes until you have chosen the parts to restore.</p>
+      <div class="form-group"><label for="rb-file">Backup File</label><input type="file" id="rb-file" accept=".zip,application/zip"></div>
+      ${uploadProgressHtml('rb-progress')}
+      <p class="form-error hidden" id="rb-err" role="alert"></p>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="rb-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="rb-upload" disabled>Upload and check</button></div>`;
+    const file = ov.$('#rb-file');
+    const go = ov.$('#rb-upload');
+    const err = ov.$('#rb-err');
+    file.onchange = () => { go.disabled = !file.files.length; err.classList.add('hidden'); };
+    ov.$('#rb-cancel').onclick = ov.close;
+    go.onclick = () => {
+      go.disabled = true;
+      file.disabled = true;
+      err.classList.add('hidden');
+      xhr = uploadFile('/api/backup/upload', file.files[0], ov.$('#rb-progress'), {
+        checking: 'Reading the backup',
+        done: (data) => { xhr = null; uploaded = data.id; choose(data); },
+        fail: (msg) => {
+          xhr = null;
+          err.textContent = msg;
+          err.classList.remove('hidden');
+          file.disabled = false;
+          go.disabled = false;
+        },
+      });
+    };
+
+    const choose = (b) => {
+      const parts = new Map(b.parts.map((p) => [p.key, p]));
+      const row = ([key, label, info]) => {
+        const p = parts.get(key);
+        if (!p) return '';
+        return `<div class="restore-part"><label class="toggle-label"><input type="checkbox" class="rb-part" value="${esc(key)}" ${p.default ? 'checked' : ''} ${p.available ? '' : 'disabled'}> ${esc(label)}</label>${infoHtml(info)}
+          <span class="muted small">${esc(p.available ? p.detail : p.reason)}</span></div>`;
+      };
+      const from = [b.platform && `made on ${b.platform}`, b.version && `CMDdy ${b.version}`].filter(Boolean).join(', ');
+      body.innerHTML = `
+        <p>${b.same_install ? 'This backup is from this installation' : 'This backup is from another installation'}${from ? ` (${esc(from)})` : ''}. This system is <span class="mono">${esc(b.this_platform)}</span>.</p>
+        ${sectionHtml({ title: 'Parts to Restore', info: 'Each part you pick replaces that part here. The other parts stay as they are.', body: `<div class="restore-parts">${RESTORE_PARTS.map(row).join('')}</div>` })}
+        <label class="toggle-label"><input type="checkbox" id="rb-pause" ${b.same_install ? '' : 'checked'}> Keep Tunnels, Local DNS and Dynamic DNS Turned Off</label>${infoHtml('While the old system still runs, both would use the same tunnel and change the same DNS records. Turn them on here once the old one is off.')}
+        <p class="muted small">The current state is saved first. Hosts and Caddy settings wait for you to review and apply them; the other parts are used straight away.</p>
+        <p class="form-error hidden" id="rb-err2" role="alert"></p>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" id="rb-cancel2">Cancel</button>
+          <button type="button" class="btn btn-warning" id="rb-restore">Restore</button></div>`;
+      const picked = () => [...body.querySelectorAll('.rb-part:checked')].map((x) => x.value);
+      const pause = ov.$('#rb-pause');
+      const restore = ov.$('#rb-restore');
+      const update = () => {
+        const list = picked();
+        restore.disabled = !list.length;
+        pause.disabled = !list.includes('tunnels') && !list.includes('dns');
+      };
+      body.querySelectorAll('.rb-part').forEach((x) => { x.onchange = update; });
+      update();
+      ov.$('#rb-cancel2').onclick = ov.close;
+      restore.onclick = async () => {
+        const list = picked();
+        const names = RESTORE_PARTS.filter(([key]) => list.includes(key)).map(([, label]) => label).join(', ');
+        if (!await confirmAction('Replace these parts with the ones from the backup?', { target: names, ok: 'Restore', danger: true })) return;
+        ov.$('#rb-err2').classList.add('hidden');
+        restore.disabled = true;
+        try {
+          const res = await API.post('/api/backup/restore', { id: b.id, parts: list, pause: pause.checked });
+          uploaded = null;
+          ov.close();
+          Toast.show('Backup restored. Review and apply the changes to use them.', 'success', 7000);
+          refreshTopbarStatus();
+          if (onDone) onDone();
+          if (res.warnings.length) showRestoreNotes(res.warnings);
+          else applyConfig(null);
+        } catch (e) {
+          ov.$('#rb-err2').textContent = e.message;
+          ov.$('#rb-err2').classList.remove('hidden');
+          restore.disabled = false;
+        }
+      };
+    };
+  }
+
+  // What needs attention on this system after a restore, then the review of the changes.
+  function showRestoreNotes(notes) {
+    const ov = openOverlay('Check these after the restore', `
+      <ul class="wz-list">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+      <div class="modal-footer"><button type="button" class="btn btn-secondary" id="rn-close">Close</button>
+        <button type="button" class="btn btn-primary" id="rn-apply">Review and apply</button></div>`, { large: true });
+    ov.$('#rn-close').onclick = ov.close;
+    ov.$('#rn-apply').onclick = () => { ov.close(); applyConfig(null); };
+  }
+
   let historyPage = 1;
   async function loadHistoryPane(editable, page) {
     const pane = document.getElementById('history-pane');
@@ -11341,13 +11466,19 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       </div>
       ${isAdmin() ? `<div class="card">
         <div class="card-header"><div><h3>Full Backup</h3>
-          <p class="muted">One zip with the database (hosts, users, settings, statistics), config.yaml, the applied Caddyfile, basic auth and ban files and Caddy's certificates. Caddy binaries and build folders are left out.</p></div></div>
+          <p class="muted">One zip with the database (hosts, users, settings, statistics), config.yaml, the applied Caddyfile, basic auth and ban files and Caddy's certificates. Build folders are left out.</p></div></div>
         <div class="checkbox-row">
           <label class="toggle-label"><input type="checkbox" id="bk-history"> Include Configuration History</label>
           <label class="toggle-label"><input type="checkbox" id="bk-geoip"> Include GeoIP Database</label>
+          <label class="toggle-label"><input type="checkbox" id="bk-binaries"> Include Caddy Builds${infoHtml('The Caddy executables built or uploaded here. They only run on the same operating system and CPU as this one. On any other system, build Caddy again there: your plugin list is always in the backup.')}</label>
           <button type="button" id="bk-go" class="btn btn-primary btn-sm">Download full backup</button>
         </div>
-        <p class="muted small">To restore on a new machine: stop CMDdy, unzip, copy the files in <span class="mono">data/</span> into the data directory and config.yaml next to the program, then start it.</p>
+        <p class="muted small hidden" id="bk-binaries-note"></p>
+      </div>
+      <div class="card" id="restore-card">
+        <div class="card-header"><div><h3>Restore a Backup</h3>
+          <p class="muted">Upload a full backup from this or another system and pick the parts to use. It works between different kinds of system, such as Debian and OPNsense.</p></div>
+          <button type="button" id="restore-go" class="btn btn-secondary btn-sm">Restore a backup...</button></div>
       </div>
       <div class="card card-danger" id="reset-card">
         <div class="card-header"><div><h3>Reset to a Fresh Install</h3>
@@ -11367,6 +11498,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (next) next.onclick = () => loadHistoryPane(editable, historyPage + 1);
     const reset = document.getElementById('reset-go');
     if (reset) reset.onclick = openResetDialog;
+    const restore = document.getElementById('restore-go');
+    if (restore) restore.onclick = () => openRestoreBackup(() => loadHistoryPane(editable));
+    const bkBin = document.getElementById('bk-binaries');
+    if (bkBin) bkBin.onchange = async () => {
+      const note = document.getElementById('bk-binaries-note');
+      note.classList.toggle('hidden', !bkBin.checked);
+      if (!bkBin.checked || note.textContent) return;
+      let target = 'this operating system and CPU';
+      try { target = (await API.get('/api/caddy/binaries')).target || target; } catch { /* the general wording will do */ }
+      note.textContent = `These Caddy builds only run on ${target}. They can't be moved to another kind of system.`;
+    };
     const snap = document.getElementById('hist-snap');
     if (snap) snap.onclick = async () => {
       const note = await promptText('Note for this snapshot (optional)', '', { title: 'Save snapshot', ok: 'Save snapshot' });
@@ -11421,7 +11563,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const label = bk.textContent;
       bk.textContent = 'Preparing...';
       try {
-        await API.download(`/api/backup?history=${document.getElementById('bk-history').checked ? 1 : 0}&geoip=${document.getElementById('bk-geoip').checked ? 1 : 0}`, 'cmddy-backup.zip');
+        await API.download(`/api/backup?history=${document.getElementById('bk-history').checked ? 1 : 0}&geoip=${document.getElementById('bk-geoip').checked ? 1 : 0}&binaries=${document.getElementById('bk-binaries').checked ? 1 : 0}`, 'cmddy-backup.zip');
       } catch (e) { Toast.show(e.message, 'error'); }
       bk.disabled = false;
       bk.textContent = label;
@@ -13734,7 +13876,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       if (b.state === 'cancelled') {
         Toast.show('The build was cancelled', 'warning');
       } else if (b.state === 'failed') {
-        Toast.show(b.error || 'The build failed', 'error', 8000);
+        Toast.show(b.error || 'The build failed', 'error', 15000);
       } else if (b.state === 'done' && b.activated && b.auto_apply) {
         const off = (b.disabled || []).length;
         Toast.show(`Caddy built and in use (${b.name}).${off ? ` ${off} feature${off === 1 ? ' is' : 's are'} now left out.` : ''}`, off ? 'warning' : 'success', 8000);
@@ -13834,6 +13976,46 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (btn) { btn.disabled = false; btn.textContent = label; }
   }
 
+  // Upload progress markup and its update function, for dialogs that send a file.
+  function uploadProgressHtml(id) {
+    return `<div class="build-progress hidden" id="${id}">
+        <div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong class="up-stage" role="status"></strong><span class="muted small up-meta"></span></div>
+        <div class="bp-bar" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100"><div class="bp-fill"></div></div>
+      </div>`;
+  }
+  // Sends a file as the request body and shows the progress in el (uploadProgressHtml).
+  // Returns the request; abort() stops the upload without calling anything.
+  function uploadFile(path, file, el, { checking, done, fail }) {
+    const bar = el.querySelector('.bp-bar');
+    const show = (sent, total) => {
+      const pct = total ? Math.floor((sent / total) * 100) : 0;
+      bar.setAttribute('aria-valuenow', String(pct));
+      bar.querySelector('.bp-fill').style.width = `${pct}%`;
+      el.querySelector('.up-stage').textContent = sent < total ? 'Uploading' : checking;
+      el.querySelector('.up-meta').textContent = sent < total ? `${pct}% · ${formatBytes(sent)} of ${formatBytes(total)}` : '';
+    };
+    const failed = (msg) => { el.classList.add('hidden'); fail(msg); };
+    el.classList.remove('hidden');
+    show(0, file.size || 1);
+    // XMLHttpRequest, because fetch doesn't report upload progress.
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', path);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) show(e.loaded, e.total); };
+    xhr.upload.onload = () => show(1, 1);
+    xhr.onerror = () => failed('The upload was interrupted. Check the connection and try again.');
+    xhr.onload = () => {
+      const { status, responseText } = xhr;
+      let data = {};
+      try { data = JSON.parse(responseText); } catch { /* not from CMDdy, such as a proxy's error page */ }
+      if (status === 401) showLogin();
+      if (status < 200 || status > 299) { failed(data.error || `Upload failed (${status})`); return; }
+      done(data);
+    };
+    xhr.send(file);
+    return xhr;
+  }
+
   // Upload your own Caddy executable. The server checks that it is Caddy, built for this
   // OS and CPU, before keeping it.
   function openUploadCaddy(target, onDone) {
@@ -13842,10 +14024,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <p>Pick a Caddy executable built for <span class="mono">${esc(target || 'this system')}</span>. It is checked before it is kept: it must be an executable for this OS and CPU, built from Caddy (<span class="mono">github.com/caddyserver/caddy/v2</span>), and answer <span class="mono">caddy version</span>. Anything else is refused.</p>
       <div class="form-group" style="margin-top:10px"><label for="cu-file">Caddy Executable</label><input type="file" id="cu-file"></div>
       <p class="muted small">It is saved in <span class="mono">data/bin</span> as <span class="mono">caddy_upload_&lt;date-time&gt;</span>. The maximum size is 400 MB.</p>
-      <div class="build-progress hidden" id="cu-progress">
-        <div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong id="cu-stage" role="status"></strong><span class="muted small" id="cu-meta"></span></div>
-        <div class="bp-bar" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100"><div class="bp-fill"></div></div>
-      </div>
+      ${uploadProgressHtml('cu-progress')}
       <p class="form-error hidden" id="cu-err"></p>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" id="cu-cancel">Cancel</button>
@@ -13856,49 +14035,23 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const err = ov.$('#cu-err');
     file.onchange = () => { go.disabled = !file.files.length; err.classList.add('hidden'); };
     ov.$('#cu-cancel').onclick = ov.close;
-    const progress = ov.$('#cu-progress');
-    const bar = progress.querySelector('.bp-bar');
-    const show = (sent, total) => {
-      const pct = total ? Math.floor((sent / total) * 100) : 0;
-      bar.setAttribute('aria-valuenow', String(pct));
-      bar.querySelector('.bp-fill').style.width = `${pct}%`;
-      ov.$('#cu-stage').textContent = sent < total ? 'Uploading' : 'Checking the file';
-      ov.$('#cu-meta').textContent = sent < total ? `${pct}% · ${formatBytes(sent)} of ${formatBytes(total)}` : '';
-    };
-    const fail = (msg) => {
-      xhr = null;
-      err.textContent = msg;
-      err.classList.remove('hidden');
-      progress.classList.add('hidden');
-      file.disabled = false;
-      go.disabled = false;
-    };
-    // XMLHttpRequest, because fetch doesn't report upload progress.
     go.onclick = () => {
       const f = file.files[0];
       if (!f) return;
       go.disabled = true;
       file.disabled = true;
       err.classList.add('hidden');
-      progress.classList.remove('hidden');
-      show(0, f.size || 1);
-      xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/caddy/binaries/upload');
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.upload.onprogress = (e) => { if (e.lengthComputable) show(e.loaded, e.total); };
-      xhr.upload.onload = () => show(1, 1);
-      xhr.onerror = () => fail('The upload was interrupted. Check the connection and try again.');
-      xhr.onload = () => {
-        const { status, responseText } = xhr;
-        let data = {};
-        try { data = JSON.parse(responseText); } catch { /* not from CMDdy, such as a proxy's error page */ }
-        if (status === 401) showLogin();
-        if (status < 200 || status > 299) { fail(data.error || `Upload failed (${status})`); return; }
-        xhr = null;
-        ov.close();
-        binaryAdded(data, onDone);
-      };
-      xhr.send(f);
+      xhr = uploadFile('/api/caddy/binaries/upload', f, ov.$('#cu-progress'), {
+        checking: 'Checking the file',
+        done: (data) => { xhr = null; ov.close(); binaryAdded(data, onDone); },
+        fail: (msg) => {
+          xhr = null;
+          err.textContent = msg;
+          err.classList.remove('hidden');
+          file.disabled = false;
+          go.disabled = false;
+        },
+      });
     };
   }
 

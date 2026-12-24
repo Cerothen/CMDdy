@@ -6,6 +6,26 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.24.1652] - 2026-12-24
+
+### Changed
+
+- A failed Caddy build says why: which two plugins don't fit together (such as Coraza WAF and CrowdSec, which currently need different versions of a library), or that the disk is full, memory ran out, the internet can't be reached, or a plugin version doesn't exist. The reason is in the notification, at the top of the build log and at its end.
+- OPNsense: **Web Ports** can only be turned on when CMDdy has a Caddy that works. Until then the tab links to the pages in CMDdy that download or build one.
+- OPNsense: the **Web Ports** tab says that its firewall rules only cover ports 80 and 443. Any other port needs your own rule.
+
+### Fixed
+
+- OPNsense: the firewall Rules page loads again on OPNsense 26.1.11 and later while **Web Ports** adds its firewall rules. Upgrading the package is enough.
+
+## [2026.12.24.1513] - 2026-12-24
+
+### Added
+
+- **Restore a Backup** (**CMDdy Settings → History & Backup**): upload a full backup and pick the parts to use, such as hosts, threat blocking, certificates, tunnels, DNS and notifications. The backup may come from another kind of system, for example Debian to OPNsense. This system's ports, the OPNsense web GUI forward and OPNsense's own Local DNS servers are kept, and paths and secrets are converted. Tunnels, Local DNS and Dynamic DNS can stay turned off until the old system is.
+- **Include Caddy Builds** in a full backup. They only run on the same operating system and CPU, and CMDdy refuses them anywhere else.
+- Setup guide: **Restore a CMDdy backup** on the last step.
+
 ## [2026.12.24.0619] - 2026-12-24
 
 ### Added

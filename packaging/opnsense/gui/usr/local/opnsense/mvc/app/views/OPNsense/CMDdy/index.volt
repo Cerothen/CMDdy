@@ -56,6 +56,7 @@
                 '{{ lang._("Fail2ban blocks") }}', th.engine_enabled ? 'text-info' : 'text-muted');
 
             note('cmddy-stats-error', 'warning', data.error);
+            needCaddy(data);
             $('#cmddy-details').toggle(known);
             row('row-caddy', true, (c.running ? '{{ lang._("Up for") }} ' + dur(c.uptime_sec) : stopped) +
                 (c.pending_changes ? ', {{ lang._("changes waiting to apply") }}' : ''), c.running ? (c.pending_changes ? 'text-warning' : '') : 'text-danger');
@@ -81,6 +82,19 @@
 
         // Web ports: Caddy on 80 and 443, the web GUI on a port of its own.
         let webports = {}, switching = null;
+        // Without a Caddy that works nothing would answer on the ports. null = not known yet.
+        let caddyProblem = null;
+        function needCaddy(data) {
+            if (switching !== null || (data.running && !data.stats)) { return; }
+            caddyProblem = data.running ? data.caddy_problem || '' : '{{ lang._("CMDdy is not running.") }}';
+            note('cmddy-ports-caddy-text', 'warning', data.running ? '{{ lang._("CMDdy has no working Caddy yet. Download or build one in CMDdy to turn this on.") }}'
+                : '{{ lang._("Start CMDdy to turn this on.") }}');
+            $('#cmddy-ports-caddy small').text(data.running ? caddyProblem : '');
+            $('#cmddy-ports-caddy a').toggle(!!data.running);
+            if (webports.state !== undefined) { showWebports(webports); }
+        }
+        $('#cmddy-get-caddy').attr('href', url + '#/settings/caddy');
+        $('#cmddy-build-caddy').attr('href', url + '#/build');
         function guiUrl(port) {
             // This page may be open through Caddy, which is HTTPS whatever the web GUI itself uses.
             const scheme = webports.gui_scheme || location.protocol.slice(0, -1);
@@ -97,7 +111,9 @@
             $('[id="row_webports.gui_port"]').toggle(!!data.move_gui);
             $('#cmddy-ports-gui').toggle(!data.move_gui).find('b').text(data.gui_port || '');
             const busy = data.state === 'running' || switching !== null;
-            $('#cmddy-ports-on, #cmddy-ports-off').prop('disabled', busy);
+            $('#cmddy-ports-off').prop('disabled', busy);
+            $('#cmddy-ports-on').prop('disabled', busy || (!data.active && caddyProblem !== ''));
+            $('#cmddy-ports-caddy').toggle(!data.active && !!caddyProblem);
             if (switching === null) {
                 note('cmddy-ports-result', data.state, data.message);
             }
@@ -305,6 +321,12 @@
         <p>{{ lang._('Lets Caddy use ports 80 and 443 directly, without port forwards. The OPNsense web GUI moves to another port if it is on one of them, and can still open at the LAN address of this firewall without a port. The internet can never reach it that way.') }}</p>
         <p>{{ lang._('While this is off, Caddy listens on ports 10080 (HTTP) and 10443 (HTTPS). To publish sites then, forward WAN 80 and 443 to 127.0.0.1 ports 10080 and 10443 (Firewall > NAT > Port Forward).') }}</p>
         <p id="cmddy-ports-gui" style="display:none">{{ lang._('The web GUI does not need to move. Its port (System > Settings > Administration):') }} <b></b></p>
+        <div id="cmddy-ports-caddy" style="display:none">
+            <p id="cmddy-ports-caddy-text"></p>
+            <p><small></small></p>
+            <p><a id="cmddy-get-caddy" class="btn btn-primary" target="_blank" rel="noopener"><i class="fa fa-download fa-fw"></i> {{ lang._('Download Caddy in CMDdy') }}</a>
+                <a id="cmddy-build-caddy" class="btn btn-default" target="_blank" rel="noopener"><i class="fa fa-wrench fa-fw"></i> {{ lang._('Build Caddy in CMDdy') }}</a></p>
+        </div>
         <p id="cmddy-ports-result" style="display:none"></p>
         <p id="cmddy-ports-tailscale" style="display:none"></p>
         {{ partial("layout_partials/base_form", ['fields': formWebports, 'id': 'frm_webports']) }}

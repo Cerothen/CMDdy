@@ -29,6 +29,11 @@ binaries. There you can **switch** between them, list each one's **Modules**, **
 the plugins you selected ticked, as far as the page offers them. Pick your platform, download the file there and upload
 it in CMDdy. CMDdy doesn't fetch it by itself because Caddy's maintainers keep that service for people using the page.
 
+**When a build fails**, the notification and the build log (first and last lines) say why. When two plugins need
+different versions of the same library, both are named: turn one of them off and build again. This only shows once
+Caddy is compiled, so CMDdy can't warn before the build. Other reasons it recognises: a full disk, too little memory,
+no internet connection, and a plugin or version that doesn't exist. Otherwise the last error lines are shown.
+
 **Low-memory hosts:** when a build fails because the compiler ran out of memory (killed by the OOM killer, or any
 failure on a host with less than 2 GB of RAM), CMDdy tries once more in low-memory mode: one CPU (`GOMAXPROCS=1`),
 `GOGC=20`, a `GOMEMLIMIT` of the total RAM (or a lower cgroup limit) minus about 28% headroom, lowered to the free

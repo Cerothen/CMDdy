@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -127,6 +128,35 @@ func (h *Handler) CaddyAvailable() bool {
 		go h.AutoStart()
 	}
 	return true
+}
+
+// caddyRunProblem says why the Caddy in use can't work ("" = it can). Unlike caddyProblem it
+// also runs `caddy version`, once for each version of the file.
+func (h *Handler) caddyRunProblem() string {
+	if p := h.caddyProblem(); p != "" {
+		return p
+	}
+	bin, err := exec.LookPath(h.supervisor.CaddyBin())
+	if err != nil {
+		return err.Error()
+	}
+	st, err := os.Stat(bin)
+	if err != nil {
+		return err.Error()
+	}
+	id := fmt.Sprintf("%s %d %s", bin, st.Size(), st.ModTime())
+	h.adoptMu.Lock()
+	defer h.adoptMu.Unlock()
+	if h.runsOK == id {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(ctx, bin, "version").Run(); err != nil {
+		return fmt.Sprintf("%s does not run on this system: %v", bin, err)
+	}
+	h.runsOK = id
+	return ""
 }
 
 // caddyProblem says why there is no usable Caddy executable ("" = there is one).

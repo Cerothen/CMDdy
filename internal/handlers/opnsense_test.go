@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -55,6 +56,28 @@ func TestOPNsenseStatsKey(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	if rec.Code != 200 || out["global"]["caddy"] == nil || out["global"]["threats"] == nil || out["hosts"] != nil {
 		t.Errorf("statistics: %d %s", rec.Code, rec.Body.String())
+	}
+	// OPNsense only gives ports 80 and 443 to a Caddy that runs.
+	problem := func() string {
+		var m map[string]any
+		_ = json.Unmarshal(doJSON(mux, "GET", "/api/stats", "", nil, key).Body.Bytes(), &m)
+		s, _ := m["caddy_problem"].(string)
+		return s
+	}
+	bin := filepath.Join(t.TempDir(), "caddy")
+	h.supervisor.SetCaddyBin(bin)
+	if p := problem(); p == "" {
+		t.Error("no problem reported without a Caddy")
+	}
+	if runtime.GOOS != "windows" {
+		for script, ok := range map[string]bool{"#!/bin/sh\nexit 0\n": true, "#!/bin/sh\nexit 1\n# broken\n": false} {
+			if err := os.WriteFile(bin, []byte(script), 0o700); err != nil { //nolint:gosec // a test executable
+				t.Fatal(err)
+			}
+			if p := problem(); (p == "") != ok {
+				t.Errorf("%q: problem %q", script, p)
+			}
+		}
 	}
 	if rec := doJSON(mux, "GET", "/api/hosts", "", nil, key); rec.Code != 401 {
 		t.Errorf("the key opened the hosts: %d", rec.Code)

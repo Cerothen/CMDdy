@@ -18,6 +18,7 @@
 require_once('config.inc');
 require_once('util.inc');
 require_once('interfaces.inc');
+require_once(__DIR__ . '/api.inc');
 
 use OPNsense\CMDdy\WebPorts;
 use OPNsense\Firewall\Util;
@@ -325,11 +326,24 @@ function restore($snap)
     restart_all(true);
 }
 
-/** CMDdy keeps its old ports while changes wait to be applied, so ask before starting. */
-function check_cmddy()
+/**
+ * CMDdy keeps its old ports while changes wait to be applied, so ask before starting.
+ * The ports are only given to a Caddy that works.
+ */
+function check_cmddy($turn_on = false)
 {
     if (!cmddy_running()) {
         throw new SwitchError('Start CMDdy first.');
+    }
+    if ($turn_on) {
+        try {
+            $problem = cmddy_api('/api/stats')['caddy_problem'] ?? '';
+        } catch (CMDdyError $e) {
+            throw new SwitchError($e->getMessage());
+        }
+        if ($problem !== '') {
+            throw new SwitchError('CMDdy has no working Caddy yet. Download or build one in CMDdy, then try again. (' . $problem . ')');
+        }
     }
     $cmd = '/usr/local/bin/cmddy opnsense-check --config ' . CMDDY_DIR . '/config.yaml --datadir /var/db/cmddy';
     $out = [];
@@ -373,7 +387,7 @@ function switch_on()
     foreach ($mdl->performValidation(true) as $message) {
         throw new SwitchError((string)$message->getMessage());
     }
-    check_cmddy();
+    check_cmddy(true);
     $move = gui_in_the_way();
     $port = $move ? (string)$mdl->gui_port : gui_settings()['port'];
     $old = read_json(STATE_FILE);

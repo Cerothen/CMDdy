@@ -183,6 +183,7 @@ More: [Monitoring and alerts](monitoring.md).
 - **Audit log** of changes, sign-ins and key exports.
 - **Configuration history:** every Apply is saved (last 30). View diffs and restore.
 - **Full backup:** one zip with the database, config, Caddyfile, auth and ban files, and certificates.
+- **Selective restore:** upload a full backup from this or another kind of system and pick the parts to use.
 - **Statistics API:** `/api/stats` in the automation API (personal tokens), plus an optional global read-only
   key with an IP allow list and selectable groups for Home Assistant, Grafana or Homepage. Also available in
   **Prometheus** text format at `/api/stats/metrics`.

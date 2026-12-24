@@ -62,7 +62,8 @@ function cmddy_webports_sync($verbose = false)
 
 /**
  * Lets visitors reach Caddy on the web ports. Not "quick" and placed before the rules made
- * in the GUI, so a block rule there still wins.
+ * in the GUI, so a block rule there still wins. The priority stays below 100000: the Rules
+ * page groups rules by its first of six digits, has no group for 1 and then fails to load.
  */
 function cmddy_firewall(\OPNsense\Firewall\Plugin $fw)
 {
@@ -72,7 +73,7 @@ function cmddy_firewall(\OPNsense\Firewall\Plugin $fw)
     }
     foreach (array_merge($state['wan_interfaces'], $state['lan_interfaces']) as $interface) {
         foreach ([['tcp', '80'], ['tcp', '443'], ['udp', '443']] as list($protocol, $port)) {
-            $fw->registerFilterRule(100000, [
+            $fw->registerFilterRule(99999, [
                 'type' => 'pass',
                 'direction' => 'in',
                 'quick' => false,
