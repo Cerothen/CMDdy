@@ -2,6 +2,7 @@ package localdns
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -187,5 +188,57 @@ func TestOpenWrt(t *testing.T) {
 	}
 	if _, err := client(t, "openwrt", srv.URL+"/nope", map[string]string{"password": "pw"}).List(ctx, nil); err == nil || !strings.Contains(err.Error(), "LuCI") {
 		t.Fatalf("no ubus: %v", err)
+	}
+}
+
+// Wildcards live in dnsmasq's address list; entries someone else made stay.
+func TestOpenWrtWildcards(t *testing.T) {
+	list := []any{"/other.lan/10.0.0.9"}
+	srv, _ := fake(t, func(w http.ResponseWriter, _ *http.Request, body string) {
+		var req struct {
+			Params []json.RawMessage `json:"params"`
+		}
+		_ = json.Unmarshal([]byte(body), &req)
+		var method string
+		var args struct {
+			Type, Section, Option string
+			Values                map[string]any
+		}
+		_ = json.Unmarshal(req.Params[2], &method)
+		_ = json.Unmarshal(req.Params[3], &args)
+		res := map[string]any{}
+		switch {
+		case method == "login":
+			res["ubus_rpc_session"] = "S1"
+		case method == "get" && args.Type == "dnsmasq":
+			main := map[string]any{".index": 0, "domain": "lan"}
+			if list != nil {
+				main["address"] = list
+			}
+			res["values"] = map[string]any{"cfg02": map[string]any{".index": 5}, "cfg01": main}
+		case method == "set" && args.Section == "cfg01":
+			list = args.Values["address"].([]any)
+		case method == "delete" && args.Section == "cfg01" && args.Option == "address":
+			list = nil
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"result": []any{0, res}})
+	})
+	c := client(t, "openwrt", srv.URL, map[string]string{"username": "root", "password": "pw"})
+	ctx := context.Background()
+	rec := Record{Host: "*.example.com", Type: "A", Value: "10.0.0.1"}
+	id, err := c.Add(ctx, rec)
+	if err != nil || len(list) != 2 || list[1] != "/example.com/10.0.0.1" {
+		t.Fatalf("%v %v", list, err)
+	}
+	rec.ID = id
+	recs, err := c.List(ctx, nil)
+	if err != nil || len(recs) != 2 || recs[1] != rec {
+		t.Fatalf("%v %v", recs, err)
+	}
+	if err := c.Delete(ctx, rec); err != nil || len(list) != 1 || list[0] != "/other.lan/10.0.0.9" {
+		t.Fatalf("%v %v", list, err)
+	}
+	if err := c.Delete(ctx, recs[0]); err != nil || list != nil {
+		t.Fatalf("last entry: %v %v", list, err)
 	}
 }

@@ -34,6 +34,7 @@ type LocalDNSServer struct {
 	// Host selection and schedule, per server.
 	HostMode        string     `json:"host_mode"`
 	HostIDs         []int64    `json:"host_ids"`
+	Wildcards       []string   `json:"wildcards"`        // *.example.com names to sync as well
 	IntervalSeconds int        `json:"interval_seconds"` // 0 = manual and after apply only
 	SyncOnApply     bool       `json:"sync_on_apply"`
 	LastSync        *time.Time `json:"last_sync,omitempty"`

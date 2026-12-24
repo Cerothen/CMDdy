@@ -103,6 +103,9 @@ func (db *DB) ListLocalDNSServers() ([]models.LocalDNSServer, error) {
 	}
 	for i := range out {
 		out[i] = withHostIDs(out[i], hosts)
+		if out[i].Wildcards, err = db.localDNSServerWildcards(out[i].ID); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -116,8 +119,28 @@ func (db *DB) GetLocalDNSServer(id string) (models.LocalDNSServer, error) {
 	if err != nil {
 		return s, err
 	}
+	if s.Wildcards, err = db.localDNSServerWildcards(id); err != nil {
+		return s, err
+	}
 	hosts, err := db.localDNSServerHosts()
 	return withHostIDs(s, hosts), err
+}
+
+func (db *DB) localDNSServerWildcards(id string) ([]string, error) {
+	rows, err := db.conn.Query(`SELECT hostname FROM localdns_server_wildcards WHERE server_id = ? ORDER BY hostname`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
 }
 
 // SaveLocalDNSServer creates (empty ID) or updates a server; credentials are sealed.
@@ -152,6 +175,14 @@ func (db *DB) SaveLocalDNSServer(s models.LocalDNSServer) (models.LocalDNSServer
 			return s, err
 		}
 	}
+	if _, err := tx.Exec(`DELETE FROM localdns_server_wildcards WHERE server_id = ?`, s.ID); err != nil {
+		return s, err
+	}
+	for _, n := range s.Wildcards {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO localdns_server_wildcards (server_id, hostname) VALUES (?, ?)`, s.ID, n); err != nil {
+			return s, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return s, err
 	}
@@ -168,6 +199,12 @@ func (db *DB) DeleteLocalDNSServer(id string) error {
 		return errLocalDNSServerNotFound
 	}
 	return nil
+}
+
+// DeleteLocalDNSServerWildcard unpicks a wildcard name of a server.
+func (db *DB) DeleteLocalDNSServerWildcard(serverID, hostname string) error {
+	_, err := db.conn.Exec(`DELETE FROM localdns_server_wildcards WHERE server_id = ? AND hostname = ?`, serverID, hostname)
+	return err
 }
 
 // SetLocalDNSServerStatus records the outcome of a server's last sync.
@@ -328,6 +365,16 @@ func migrateLocalDNSPerServer(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// migrateLocalDNSWildcards (v27) adds the wildcard names picked for each server.
+func migrateLocalDNSWildcards(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS localdns_server_wildcards (
+		server_id TEXT NOT NULL REFERENCES localdns_servers(id) ON DELETE CASCADE,
+		hostname TEXT NOT NULL,
+		PRIMARY KEY (server_id, hostname)
+	)`)
+	return err
 }
 
 func tableHasColumn(tx *sql.Tx, table, col string) (bool, error) {

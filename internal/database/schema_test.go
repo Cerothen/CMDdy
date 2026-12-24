@@ -794,7 +794,7 @@ func TestLocalDNSMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{`DROP TABLE localdns_records`, `DROP TABLE localdns_server_hosts`, `DROP TABLE localdns_servers`, `DROP TABLE localdns_settings`, `PRAGMA user_version = 11`} {
+	for _, s := range []string{`DROP TABLE localdns_records`, `DROP TABLE localdns_server_hosts`, `DROP TABLE localdns_server_wildcards`, `DROP TABLE localdns_servers`, `DROP TABLE localdns_settings`, `PRAGMA user_version = 11`} {
 		if _, err := db.conn.Exec(s); err != nil {
 			t.Fatal(err)
 		}
@@ -813,7 +813,7 @@ func TestLocalDNSMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := db.SaveLocalDNSServer(models.LocalDNSServer{Name: "PH", Provider: "pihole", Enabled: true, URL: "http://ph", Config: map[string]string{"password": "hunter2"},
-		HostMode: models.LocalDNSInclude, HostIDs: []int64{hid, 999999}, IntervalSeconds: 600})
+		HostMode: models.LocalDNSInclude, HostIDs: []int64{hid, 999999}, Wildcards: []string{"*.b.lan", "*.a.lan", "*.a.lan"}, IntervalSeconds: 600})
 	if err != nil || s.Config["password"] != "hunter2" || s.HostMode != models.LocalDNSInclude || s.IntervalSeconds != 600 || len(s.HostIDs) != 1 || s.HostIDs[0] != hid {
 		t.Fatalf("%+v %v", s, err)
 	}
@@ -821,6 +821,15 @@ func TestLocalDNSMigration(t *testing.T) {
 	_ = db.conn.QueryRow(`SELECT config FROM localdns_servers WHERE id = ?`, s.ID).Scan(&raw)
 	if strings.Contains(raw, "hunter2") {
 		t.Error("credentials stored in plain text")
+	}
+	if list, _ := db.ListLocalDNSServers(); len(list) != 1 || strings.Join(list[0].Wildcards, " ") != "*.a.lan *.b.lan" {
+		t.Errorf("wildcards %+v", list)
+	}
+	if err := db.DeleteLocalDNSServerWildcard(s.ID, "*.a.lan"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.GetLocalDNSServer(s.ID); strings.Join(got.Wildcards, " ") != "*.b.lan" {
+		t.Errorf("unpicked %v", got.Wildcards)
 	}
 	if err := db.PutLocalDNSRecord(models.LocalDNSRecord{ServerID: s.ID, Hostname: "app.lan", Type: "A", Value: "10.0.0.1"}); err != nil {
 		t.Fatal(err)

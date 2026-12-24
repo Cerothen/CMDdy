@@ -2,6 +2,7 @@ package caddy
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -43,6 +44,9 @@ func Env(dataDir string) []string {
 
 // EnsureHome creates the Caddy folders.
 func EnsureHome(dataDir string) error {
+	if st, err := os.Stat(HomeDir(dataDir)); err == nil && !st.IsDir() {
+		return fmt.Errorf("%s is a file, but CMDdy needs a folder there for Caddy's certificates and working files: move the file somewhere else and restart CMDdy", HomeDir(dataDir))
+	}
 	for _, d := range []string{HomeDir(dataDir), filepath.Join(HomeDir(dataDir), "data"), filepath.Join(HomeDir(dataDir), "config"), StorageDir(dataDir)} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err

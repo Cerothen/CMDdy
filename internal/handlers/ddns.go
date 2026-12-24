@@ -152,7 +152,8 @@ func (h *Handler) handleGetDDNS(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// hostHostnames lists the hostnames of the web hosts (for record pickers), with the host they belong to.
+// hostHostnames lists the hostnames of the web hosts and the names of the wildcard
+// certificates (for record pickers), with what they belong to.
 func (h *Handler) hostHostnames() []map[string]string {
 	out := []map[string]string{}
 	hosts, err := h.db.ListHosts()
@@ -177,6 +178,13 @@ func (h *Handler) hostHostnames() []map[string]string {
 			}
 			seen[n] = true
 			out = append(out, map[string]string{"name": n, "host": ho.Name})
+		}
+	}
+	wcs, _ := h.db.ListWildcardCerts()
+	for _, wc := range wcs {
+		if n := "*." + strings.ToLower(wc.Domain); !seen[n] {
+			seen[n] = true
+			out = append(out, map[string]string{"name": n, "host": "Wildcard certificate"})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i]["name"] < out[j]["name"] })

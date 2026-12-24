@@ -462,6 +462,9 @@ func (h *Handler) ServeStatsAPI(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusMethodNotAllowed, "use GET")
 		return
 	}
+	if h.serveOPNsenseStats(w, r) {
+		return
+	}
 	s := h.db.GetStatsAPISettings()
 	if !s.Enabled || s.Token == "" {
 		middleware.ErrorResponse(w, http.StatusUnauthorized, "the global statistics key is turned off; use a personal API token")

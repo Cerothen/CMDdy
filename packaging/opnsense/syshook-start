@@ -1,5 +1,7 @@
 #!/bin/sh
 # OPNsense boot hook: start CMDdy once the firewall and networking are up.
 if [ -f /etc/rc.conf.d/cmddy ] && grep -q '^cmddy_enable="YES"' /etc/rc.conf.d/cmddy; then
+	# The LAN addresses may have changed while the firewall was off.
+	/usr/local/bin/php /usr/local/opnsense/scripts/cmddy/webports.php boot
 	/usr/local/etc/rc.d/cmddy start
 fi

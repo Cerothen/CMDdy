@@ -10,7 +10,7 @@ import (
 
 // Technitium DNS Server: zone records through /api/zones/records/*, API token.
 func init() {
-	register(&Provider{Key: "technitium", Label: "Technitium DNS", URLExample: "http://192.168.1.4:5380",
+	register(&Provider{Key: "technitium", Label: "Technitium DNS", URLExample: "http://192.168.1.4:5380", Wildcards: true,
 		Info: "Adds A/AAAA records to an authoritative zone. Create an API token under Administration > Sessions.",
 		Fields: []Field{
 			{Key: "token", Label: "API Token", Type: "password", Required: true},
@@ -107,6 +107,10 @@ func (t *technitium) Add(ctx context.Context, rec Record) (string, error) {
 	err := t.addRecord(ctx, rec, t.zone)
 	if err == nil || t.zone != "" || !t.create || !strings.Contains(strings.ToLower(err.Error()), "zone") {
 		return "", err
+	}
+	if isWildcard(rec.Host) {
+		// A zone made for it would also answer for the domain's own records (mail...).
+		return "", fmt.Errorf("Technitium has no zone for %s: add one for %s first", rec.Host, rec.Host[2:])
 	}
 	// No zone holds the name: a zone of its own keeps the parent domain resolving upstream.
 	if _, zerr := t.do(ctx, "create", url.Values{"zone": {rec.Host}, "type": {"Primary"}}); zerr != nil && !strings.Contains(strings.ToLower(zerr.Error()), "already exists") {

@@ -466,7 +466,9 @@ func (s *Supervisor) launch(manual bool) error {
 
 	args := []string{"run", "--config", caddyfilePath, "--adapter", "caddyfile"}
 	cmd := exec.Command(s.caddyBin, args...)
-	_ = EnsureHome(s.dataDir)
+	if err := EnsureHome(s.dataDir); err != nil {
+		return err
+	}
 	cmd.Dir = HomeDir(s.dataDir)
 	cmd.Env = Env(s.dataDir)
 	if s.memLimit != nil {
@@ -789,7 +791,9 @@ func (s *Supervisor) Validate(content string) (string, error) {
 	if runtime.GOOS != "windows" {
 		cmd.Stdin = strings.NewReader(content)
 	}
-	_ = EnsureHome(s.dataDir)
+	if err := EnsureHome(s.dataDir); err != nil {
+		return "", err
+	}
 	cmd.Dir = HomeDir(s.dataDir)
 	cmd.Env = Env(s.dataDir)
 	var out bytes.Buffer

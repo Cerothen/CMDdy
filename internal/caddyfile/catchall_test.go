@@ -40,7 +40,8 @@ func catchAllScenario(t *testing.T, ts models.ThreatSettings) (*Generator, strin
 		t.Fatal(err)
 	}
 	dns, _ := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Main", Provider: "cloudflare", Credentials: `{"api_token":"` + cfMainToken + `"}`})
-	if err := db.SetDefaultDNSProvider(dns); err != nil {
+	if err := db.SaveTLSConfig(&models.TLSConfig{AcmeEmail: "ops@example.com", CertAuthority: "production", DNSProviderID: dns,
+		DNSProvider: "cloudflare", DNSCredentials: `{"api_token":"` + cfMainToken + `"}`}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.CreateWildcardCert(&models.WildcardCert{Domain: "example.com", Enabled: true}); err != nil {

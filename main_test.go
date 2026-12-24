@@ -9,6 +9,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/config"
 
 	"github.com/Cerothen/CMDdy/internal/caddy"
+	"github.com/Cerothen/CMDdy/internal/plugins"
 )
 
 // Security: the help endpoint must only serve the embedded docs, never other files.
@@ -36,6 +37,18 @@ func TestServeHelpFile(t *testing.T) {
 		serveHelpFile(w, r)
 		if w.Code != 404 {
 			t.Errorf("%q: code %d, want 404", p, w.Code)
+		}
+	}
+}
+
+// Caddy executables are larger than other requests may be.
+func TestAPIBodyLimit(t *testing.T) {
+	if got := apiBodyLimit("/api/caddy/binaries/upload"); got <= plugins.MaxBinarySize {
+		t.Errorf("Caddy upload limit = %d, want more than %d", got, plugins.MaxBinarySize)
+	}
+	for path, want := range map[string]int64{"/api/login": 64 << 10, "/api/hosts": 32 << 20, "/api/caddy/binaries/download": 32 << 20} {
+		if got := apiBodyLimit(path); got != want {
+			t.Errorf("%s: limit %d, want %d", path, got, want)
 		}
 	}
 }

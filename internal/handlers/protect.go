@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Cerothen/CMDdy/internal/caddyfile"
 	"github.com/Cerothen/CMDdy/internal/models"
 )
 
@@ -42,6 +43,13 @@ func (h *Handler) checkCode(texts ...string) error {
 }
 
 func (h *Handler) checkHostRefs(host *models.Host) error {
+	if host.Type != "l4" {
+		for _, n := range caddyfile.SiteNames(host) {
+			if h.generator.OPNsenseAddress(n) {
+				return fmt.Errorf("%s shows the OPNsense web GUI; that is set in OPNsense under Services > CMDdy", n)
+			}
+		}
+	}
 	if host.Type == "static" && (strings.TrimSpace(host.RootDir) != "" || host.BrowseEnabled) {
 		if err := h.generator.CheckSiteFolder(host.RootDir); err != nil {
 			return err

@@ -2,7 +2,9 @@ package localdns
 
 import (
 	"context"
+	"errors"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -14,12 +16,14 @@ type memStore struct {
 	st      models.LocalDNSSettings
 	servers []models.LocalDNSServer
 	hosts   []models.Host
+	certs   []models.WildcardCert
 	ledger  map[string]models.LocalDNSRecord // server|host|type
 }
 
 func (m *memStore) LocalDNSSettings() (models.LocalDNSSettings, error)    { return m.st, nil }
 func (m *memStore) ListLocalDNSServers() ([]models.LocalDNSServer, error) { return m.servers, nil }
 func (m *memStore) ListHosts() ([]models.Host, error)                     { return m.hosts, nil }
+func (m *memStore) ListWildcardCerts() ([]models.WildcardCert, error)     { return m.certs, nil }
 func (m *memStore) LocalDNSRecords(id string) ([]models.LocalDNSRecord, error) {
 	out := []models.LocalDNSRecord{}
 	for _, r := range m.ledger {
@@ -39,12 +43,26 @@ func (m *memStore) DeleteLocalDNSRecord(id, h, t string) error {
 	return nil
 }
 func (m *memStore) SetLocalDNSServerStatus(string, time.Time, string) error { return nil }
+func (m *memStore) DeleteLocalDNSServerWildcard(id, h string) error {
+	for i := range m.servers {
+		if m.servers[i].ID == id {
+			m.servers[i].Wildcards = slices.DeleteFunc(m.servers[i].Wildcards, func(w string) bool { return w == h })
+		}
+	}
+	return nil
+}
 
 // fakeServer is an in-memory DNS server.
 type fakeServer struct {
 	recs    []Record
 	applied int
 	nextID  int
+	extra   []Record // names of other record types
+	stuck   string   // a host whose record can't be deleted
+}
+
+func (f *fakeServer) Names(context.Context) ([]Record, error) {
+	return append(append([]Record(nil), f.recs...), f.extra...), nil
 }
 
 func (f *fakeServer) List(context.Context, []string) ([]Record, error) {
@@ -57,6 +75,9 @@ func (f *fakeServer) Add(_ context.Context, r Record) (string, error) {
 	return r.ID, nil
 }
 func (f *fakeServer) Delete(_ context.Context, r Record) error {
+	if r.Host == f.stuck {
+		return errors.New("refused")
+	}
 	out := f.recs[:0]
 	for _, x := range f.recs {
 		if !(x.Host == r.Host && x.Type == r.Type && x.Value == r.Value) {
@@ -210,6 +231,79 @@ func TestSyncPerServerHostsAndSchedule(t *testing.T) {
 	if len(got) != 1 || got[0].ServerID != "s1" {
 		t.Fatalf("after apply %+v", got)
 	}
+}
+
+// Wildcards are synced only when picked, still configured, and possible on the server.
+func TestSyncWildcards(t *testing.T) {
+	srv := &fakeServer{}
+	e, m := newTestEngine(srv, models.Host{ID: 1, Enabled: true, Hostnames: "app.example.com *.host.lan"})
+	m.certs = []models.WildcardCert{{Domain: "example.com"}}
+	e.SyncAll(context.Background())
+	if len(srv.recs) != 1 {
+		t.Fatalf("nothing picked: %v", srv.values())
+	}
+	m.servers[0].Wildcards = []string{"*.example.com", "*.host.lan", "*.gone.lan"}
+	e.SyncAll(context.Background())
+	if v := srv.values(); len(v) != 3 || v["*.example.com/A"] != "192.168.1.10" || v["*.host.lan/A"] != "192.168.1.10" || v["app.example.com/A"] == "" {
+		t.Fatalf("picked: %v", v)
+	}
+	if names, skipped, _, _ := e.Preview(m.servers[0]); len(names) != 3 || len(skipped) != 0 {
+		t.Fatalf("preview %v %v", names, skipped)
+	}
+	m.certs = nil
+	e.SyncAll(context.Background())
+	if v := srv.values(); len(v) != 2 || v["*.example.com/A"] != "" {
+		t.Fatalf("certificate removed: %v", v)
+	}
+	m.servers[0].Provider = "pihole"
+	e.SyncAll(context.Background())
+	if v := srv.values(); len(v) != 1 || v["app.example.com/A"] == "" {
+		t.Fatalf("no wildcard support: %v", v)
+	}
+}
+
+// Unbound does not start with records under a wildcard: the two never exist together.
+func TestSyncWildcardAlone(t *testing.T) {
+	srv := &fakeServer{}
+	e, m := newTestEngine(srv, models.Host{ID: 1, Enabled: true, Hostnames: "app.example.com example.com other.lan"})
+	m.servers[0].Provider = "opnsense_unbound"
+	m.certs = []models.WildcardCert{{Domain: "example.com"}}
+	both := func(want ...string) {
+		t.Helper()
+		got := []string{}
+		for k := range srv.values() {
+			got = append(got, k)
+		}
+		sort.Strings(got)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("server %v, want %v", got, want)
+		}
+	}
+	e.SyncAll(context.Background())
+	both("app.example.com/A", "example.com/A", "other.lan/A")
+	m.servers[0].Wildcards = []string{"*.example.com"}
+	// A record that can't be deleted keeps the wildcard away.
+	srv.stuck = "app.example.com"
+	if res := e.SyncAll(context.Background())[0]; res.Error == "" {
+		t.Fatal("the failed delete must be reported")
+	}
+	both("app.example.com/A", "other.lan/A")
+	srv.stuck = ""
+	e.SyncAll(context.Background())
+	both("*.example.com/A", "other.lan/A")
+	// Someone adds a record of another type under it: the wildcard gives way.
+	srv.extra = []Record{{Host: "mail.example.com", ID: "x"}}
+	res := e.SyncAll(context.Background())[0]
+	if res.Error != "" || len(res.Conflicts) != 1 || res.Conflicts[0].Host != "*.example.com" {
+		t.Fatalf("result %+v", res)
+	}
+	both("app.example.com/A", "example.com/A", "other.lan/A")
+	// The wildcard can't be deleted: no names are added beside it.
+	srv.extra = nil
+	e.SyncAll(context.Background())
+	srv.stuck, m.servers[0].Wildcards = "*.example.com", nil
+	e.SyncAll(context.Background())
+	both("*.example.com/A", "other.lan/A")
 }
 
 func TestValidate(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/models"
+	"github.com/Cerothen/CMDdy/internal/opnsense"
 	"github.com/Cerothen/CMDdy/internal/threat"
 )
 
@@ -35,6 +36,8 @@ type Generator struct {
 	protected []string
 	// askURL is CMDdy's on-demand TLS ask endpoint (internal/ondemand); "" = none.
 	askURL string
+	// opnsense: web port settings made in OPNsense (see opnsense.go); nil = none.
+	opnsense *opnsense.WebPorts
 }
 
 // SetOnDemandAsk sets the URL of the on-demand TLS ask endpoint.
@@ -246,6 +249,9 @@ func (g *Generator) renderBody(ctx *renderCtx) (string, error) {
 		}
 	}
 	g.writeSecurityPortalSites(&buf, g.db.GetSecurityConfig(), usedNames)
+
+	// 3b1. The OPNsense web GUI on the firewall's LAN addresses
+	g.writeOPNsenseSites(&buf, ctx.http)
 
 	// 3b2. Internal proxies of the forward-auth servers (health-checked once by Caddy)
 	g.writeInternalAuthSites(&buf)
@@ -710,6 +716,9 @@ func (g *Generator) mainPorts(gs *models.GlobalSettings) (string, string) {
 	}
 	if gs != nil && gs.HTTPSPort > 0 {
 		sp = gs.HTTPSPort
+	}
+	if g.opnsense != nil {
+		hp, sp = g.opnsense.HTTPPort, g.opnsense.HTTPSPort
 	}
 	return strconv.Itoa(hp), strconv.Itoa(sp)
 }
@@ -1871,6 +1880,9 @@ func (g *Generator) writeTLSDirective(buf *strings.Builder, host *models.Host, i
 	if models.HostOnDemand(host, tc) && g.askURL != "" {
 		// Obtain the certificate during the first handshake (approved by on_demand_tls ask).
 		sub = append(sub, "on_demand")
+	}
+	if head == "" && host.TLSMode != "custom" {
+		sub = append(sub, g.hostDNSLines(host, tc)...)
 	}
 	sub = append(sub, g.clientAuthTLSLines(host)...)
 	if head == "" && len(sub) == 0 {

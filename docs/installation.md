@@ -19,7 +19,7 @@ continue with [Getting started](getting-started.md). Command-line options and `c
 | Flatpak (per-user desktop install) | x86_64, aarch64 | `packaging/flatpak/` (built by `build.sh` with flatpak-builder) | **Experimental**: manifest checked, not built in testing |
 | OpenWrt 21.02+ / GL.iNet firmware (opkg) | aarch64, armv7, x86_64 | `cmddy_<version>_openwrt-<cpu>.ipk` | **Experimental**: x86_64 installed and removed in testing (OpenWrt 24.10), not yet run on a router |
 | OpenWrt 25.12+ (apk) | aarch64, armv7, x86_64 | `cmddy_<version>_openwrt-<cpu>.apk` | **Experimental**: x86_64 installed and removed in testing (OpenWrt 25.12), not yet run on a router |
-| OPNsense 26.7+ (FreeBSD 15) / 26.1 (FreeBSD 14) | amd64 | `cmddy-opnsense-amd64.pkg` / `cmddy-opnsense-fbsd14-amd64.pkg` | **Experimental**: package format checked, not yet run on OPNsense |
+| OPNsense 26.7+ (FreeBSD 15) / 25.7 and 26.1 (FreeBSD 14) | amd64 | `cmddy-opnsense-amd64.pkg` / `cmddy-opnsense-fbsd14-amd64.pkg` | **Experimental**: package format checked, not yet run on OPNsense |
 | macOS 12 or newer | Apple silicon (arm64) | build from source | **Experimental**: not regularly tested |
 
 CMDdy has no runtime dependencies. The Build Center needs internet access the first time to download
@@ -251,17 +251,18 @@ to the log file.
 pkg add ./cmddy-opnsense-amd64.pkg
 ```
 
-On OPNsense 26.1 (FreeBSD 14) use `cmddy-opnsense-fbsd14-amd64.pkg` instead; `pkg` refuses a package built for another FreeBSD version.
+On OPNsense 25.7 and 26.1 (FreeBSD 14) use `cmddy-opnsense-fbsd14-amd64.pkg` instead; `pkg` refuses a package built for another FreeBSD version.
 
 Run it as root on the firewall (console option 8 or SSH). Because OPNsense itself uses ports 80 and 443, the package
 sets Caddy's ports to **10080 (HTTP) and 10443 (HTTPS)** in `/usr/local/etc/cmddy/config.yaml`; change them later in
 Settings → Caddy. It creates the `cmddy` account, the data folder `/var/db/cmddy` and the log
 `/var/log/cmddy/cmddy.log` (or `/var/db/cmddy/log/cmddy.log` when `/var/log` is full), starts the service and starts it at boot. It also adds `configctl cmddy
 start|stop|restart|status`, a Monit check that restarts CMDdy if it stops (turn on **Services → Monit**), and
-a **Services → CMDdy (Caddy)** page in the OPNsense menu with the service status, Start/Stop/Restart buttons and
-an **Open CMDdy** button. CMDdy is also listed with the other services on the Lobby dashboard and under System →
-Diagnostics → Services. The web interface is on port 10440: allow it from your LAN only. To serve sites to the internet, add NAT port forwards from
-WAN 80/443 to 127.0.0.1 10080/10443 after moving the OPNsense GUI off 443. `pkg delete cmddy` keeps the config and
+a **Services → CMDdy (Caddy)** page in the OPNsense menu with the service status, statistics, service controls and
+an **Open CMDdy** button. A **CMDdy (Caddy)** widget can be added to the Lobby dashboard, and CMDdy is listed with the other services there and under System →
+Diagnostics → Services. The web interface is on port 10440: allow it from your LAN only. To serve sites to the internet, turn on **Web Ports** on that page: Caddy
+gets ports 80 and 443, the OPNsense web GUI moves to another port (7443 by default) and still opens at the firewall's
+LAN address, and the firewall rules can be added for you. `pkg delete cmddy` keeps the config and
 data. Details: `/usr/local/share/doc/cmddy/README-opnsense.md`.
 
 On plain FreeBSD, `cmddy --install-service` writes an rc.d script that does the same.

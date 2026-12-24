@@ -29,7 +29,9 @@ and send **HSTS** for this host.
 - **Let's Encrypt lifetime:** classic 90 days, the TLS server profile, or short-lived 6-day certificates.
 - **Renewal window:** renew when this share of a certificate's lifetime is left (Caddy's
   `renewal_window_ratio`, default a third). It applies to every certificate Caddy manages.
-- **Default DNS-01 provider:** one of the providers below, used for every automatic certificate.
+- **Default DNS-01 provider:** one of the providers below, used for every automatic certificate, or **None** (what a
+  new installation starts with). With a default, Caddy uses only DNS-01, so names on another DNS host can't get a
+  certificate. Choose **None** in that case: wildcards keep their own provider and other names use HTTP-01 / TLS-ALPN-01.
   DNS-01 providers on a supported DNS host can also be reused by [Dynamic DNS](ddns.md) updaters.
 - **DNS resolvers:** name servers Caddy uses for TLS lookups, such as checking that a DNS-01 challenge record has
   propagated (Caddy's `tls_resolvers`, Caddy 2.11.2 or newer). IP addresses separated by spaces, each with an optional
@@ -55,8 +57,8 @@ The CA checks a TXT record that Caddy creates through your DNS provider's API. N
 it is the only way to get **wildcard certificates**. Supported providers (31): ACME-DNS, Alibaba Cloud DNS, Azure DNS, Bunny, Cloudflare, ClouDNS, deSEC, DigitalOcean, DNSimple, DuckDNS, dynv6, Gandi, GoDaddy, Google Cloud DNS, Hetzner, Infomaniak, IONOS, Linode, Mail-in-a-Box, Namecheap, NameSilo, netcup, Netlify, Njalla, OVHcloud, Porkbun, PowerDNS, RFC 2136 (BIND, Knot and others), AWS Route 53, Tencent Cloud DNSPod and Vultr. Each needs its `caddy-dns` plugin; a provider whose plugin is missing is shown
 disabled with a **Needs caddy-dns/…** badge.
 
-Providers are a list in their own **DNS challenge providers** card: add one per DNS host or account. One is the
-default; each wildcard certificate can pick another.
+Providers are a list in their own **DNS challenge providers** card: add one per DNS host or account. Each
+wildcard certificate names the one it uses. Adding a provider doesn't make it the default.
 
 > **Warning:** Give the DNS API token the smallest rights it needs (for Cloudflare: Zone → DNS → Edit, for the
 > one zone only). The token is stored in CMDdy's database and is shown as `[redacted]` in diffs and exports.
@@ -66,8 +68,9 @@ default; each wildcard certificate can pick another.
 A wildcard certificate (`*.example.com`) covers every direct subdomain. Add the domain on the **Wildcards** tab;
 hosts that are direct subdomains share the certificate instead of getting one each (Caddy 2.10 and newer).
 `*.example.com` doesn't match `example.com` itself, so the wildcard's site block also obtains the bare domain (a
-second certificate from the same DNS-01 provider) when no host serves it; a host on the bare domain keeps its own
-certificate from the global ACME settings. Each wildcard shows the first
+second certificate from the same DNS-01 provider) when no host serves it; a host on the bare domain, or on a
+deeper name such as `a.b.example.com`, gets its own certificate with the wildcard's DNS-01 provider. If such a host also
+has names outside the domain, it uses the global ACME settings; split it into two hosts to avoid that. Each wildcard shows the first
 four hosts that use it; **+N more** opens the full list. Pick the DNS-01 provider per wildcard, **Renew** one on
 demand, or **Delete** it (its issued certificate is moved to `cert-backups/`).
 

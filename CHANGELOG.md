@@ -6,6 +6,64 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.24.0619] - 2026-12-24
+
+### Added
+
+- OPNsense: a **Local DNS** tab on the CMDdy page shows whether CMDdy has this firewall's Dnsmasq and Unbound, and adds them with one click. They arrive ready to use but turned off, with an API key that can only edit host records.
+- OPNsense: when Tailscale runs on the firewall, the Web Ports tab fills in its networks and **Allow VPNs on the LAN Address** for you to apply.
+- Build Center: **Get from caddyserver.com** opens Caddy's download page with the selected plugins ticked, then takes the downloaded file.
+- Uploading a Caddy executable shows its progress, and closing the dialog stops the upload.
+- **Download** in a Caddy binary's ⋯ menu (**Settings → Caddy**) saves a built, uploaded or official Caddy to your computer. Administrators only.
+- OPNsense: **Forward LAN 80 and 443 to the Web GUI** on the Web Ports tab. Turn it off to keep both ports for your sites and open the web GUI on its own port only.
+- OPNsense: **Allow VPNs on the LAN Address** on the Web Ports tab, off by default, shows the web GUI at the LAN address over VPNs that connect from the firewall itself, such as Tailscale.
+- OPNsense: **VPN Networks** on the Web Ports tab also shows the web GUI to visitors from a VPN such as Tailscale. Only private networks are accepted, and never one that contains an internet interface's address.
+
+### Changed
+
+- Adding the first DNS-01 provider no longer makes it the default for every certificate. Existing installations keep their default; set **Default DNS-01 Provider** to **None** if some of your domains use another DNS host.
+- Each wildcard certificate stores the DNS-01 provider it uses instead of following the default.
+- **Download official Caddy** gets Caddy from its GitHub releases and checks the SHA-512 checksum. Caddy's maintainers don't want other software to use the caddyserver.com download service.
+- A changed `caddy_bin` in `config.yaml` is picked up without restarting CMDdy.
+- OPNsense: the dashboard widget refreshes once a minute instead of every 15 seconds, to use less CPU.
+- OPNsense: **Web Ports** only moves the web GUI when it is on port 80 or 443. On any other port it stays where it is, and the page no longer asks for a new one.
+
+### Fixed
+
+- Notifications appear just below the title bar, so they no longer cover **Pending changes · Apply**. Scrolled down, they stay at the top of the window.
+- Dashboard: typing in a widget is no longer interrupted when another widget changes its height.
+- OPNsense: messages on the CMDdy page are readable in every theme.
+- Setting **Default DNS-01 Provider** to **None** no longer stops wildcard certificates. They keep their provider, and domains outside them use the HTTP-01 and TLS-ALPN-01 challenges.
+- A host on a wildcard's bare domain (`example.com`) or on a deeper name (`a.b.example.com`) uses the wildcard's DNS-01 provider for its own certificate.
+- A file named `caddy` in the data folder, where CMDdy needs a folder, is now named as the problem instead of "not a directory".
+- Uploading a Caddy executable larger than 32 MB no longer fails with "request body too large".
+- When `caddy_bin` can't be used, CMDdy says why: the file is missing, not executable, or in a folder its account can't open.
+- OPNsense: switching the web ports no longer stays at "Moving the web GUI to port 7443" after it worked. The switch now ends, checks both addresses and undoes itself if one doesn't answer.
+- OPNsense: a web GUI set to HTTP now shows on both ports 80 and 443 of the LAN address. For one set to HTTPS, port 80 redirects to 443 as before.
+- OPNsense: links to the moved web GUI use HTTP or HTTPS as the web GUI itself does, also when the page is open through Caddy.
+- OPNsense 25.7: **Use Ports 80 and 443** no longer ends in "Unexpected error, check log for details".
+- OPNsense 25.7: only full administrators can save the Web Ports settings, as in later versions.
+
+## [2026.12.24.0147] - 2026-12-24
+
+### Added
+
+- OPNsense: a **CMDdy (Caddy)** dashboard widget with failed and total hosts, bandwidth, requests, fail2ban blocks and certificates.
+- OPNsense: the CMDdy page shows at the top whether CMDdy and Caddy run, the hosts and the fail2ban blocks. The page now uses OPNsense's own controls and follows its theme, and its statistics no longer need an API token.
+- OPNsense: **Web Ports** on the CMDdy page (Services > CMDdy) puts Caddy on ports 80 and 443 without port forwards. The OPNsense web GUI moves to a port you choose (7443 by default) and still opens at the firewall's LAN address. That host is locked in CMDdy, as are the listening ports, and the internet can't reach the web GUI through it. The switch can add the firewall rules, tests itself and puts everything back if something doesn't answer.
+- Local DNS: each server's **Hosts** tab has a **Wildcards** list to also sync names such as `*.example.com` from your wildcard certificates and hosts (none by default). Works with AdGuard Home, Technitium, OPNsense Unbound and Dnsmasq, and OpenWrt (schema v27).
+
+## [2026.12.22.2207] - 2026-12-22
+
+### Changed
+
+- Request History: countries in the summary, its pickers and the Country filter show their name, such as `CA - Canada`. The filter is a searchable list.
+- Dynamic DNS updaters: the record lists also offer the names of your wildcard certificates, such as `*.example.com`.
+
+### Fixed
+
+- Request History: the summary card is always in place and shows the loading animation while its numbers are read, instead of appearing late and moving the page. A slow answer to an earlier search no longer replaces a newer one.
+
 ## [2026.12.22.0700] - 2026-12-22
 
 ### Added

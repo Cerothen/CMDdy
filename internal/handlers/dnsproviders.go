@@ -86,10 +86,6 @@ func (h *Handler) handleCreateDNSProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 	p.ID = id
-	// The first provider becomes the default.
-	if tc, err := h.db.GetTLSConfig(); err == nil && tc.DNSProviderID == 0 && strings.TrimSpace(tc.DNSProvider) == "" {
-		_ = h.db.SetDefaultDNSProvider(id)
-	}
 	h.auditLog(r, "dns_provider_create", fmt.Sprintf("Added DNS-01 provider %s (%s)", p.Name, p.Provider))
 	p.Credentials = maskTLS(models.TLSConfig{DNSCredentials: p.Credentials}).DNSCredentials
 	middleware.JSONResponse(w, http.StatusCreated, p)

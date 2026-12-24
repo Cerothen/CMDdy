@@ -1,0 +1,40 @@
+<model>
+    <mount>//OPNsense/cmddy/webports</mount>
+    <version>1.0.0</version>
+    <description>CMDdy on the web ports, with the OPNsense web GUI on another port</description>
+    <items>
+        <gui_port type="IntegerField">
+            <Default>7443</Default>
+            <Required>Y</Required>
+            <MinimumValue>1024</MinimumValue>
+            <MaximumValue>65535</MaximumValue>
+            <ValidationMessage>Enter a port between 1024 and 65535.</ValidationMessage>
+        </gui_port>
+        <show_gui type="BooleanField">
+            <Default>1</Default>
+            <Required>Y</Required>
+        </show_gui>
+        <lan_interfaces type="InterfaceField">
+            <Default>lan</Default>
+            <Required>Y</Required>
+            <Multiple>Y</Multiple>
+            <ValidationMessage>Choose at least one internal interface.</ValidationMessage>
+        </lan_interfaces>
+        <vpn_networks type="NetworkField">
+            <AsList>Y</AsList>
+            <WildcardEnabled>N</WildcardEnabled>
+        </vpn_networks>
+        <vpn_lan type="BooleanField">
+            <Default>0</Default>
+            <Required>Y</Required>
+        </vpn_lan>
+        <firewall type="BooleanField">
+            <Default>1</Default>
+            <Required>Y</Required>
+        </firewall>
+        <wan_interfaces type="InterfaceField">
+            <Default>wan</Default>
+            <Multiple>Y</Multiple>
+        </wan_interfaces>
+    </items>
+</model>

@@ -61,6 +61,8 @@ func runSubcommand(args []string, stdout, stderr io.Writer) (code int, ok bool) 
 			break
 		}
 		err = cliRemote("caddy", args[1], args[2:], stdout, stderr)
+	case "opnsense-check": // run by the port switch on the CMDdy page in OPNsense
+		err = cliOPNsenseCheck(args[1:], stdout, stderr)
 	case "help":
 		fmt.Fprint(stdout, cliUsage)
 	default:

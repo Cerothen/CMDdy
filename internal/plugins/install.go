@@ -1,9 +1,13 @@
 package plugins
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"debug/buildinfo"
 	"debug/elf"
 	"debug/macho"
@@ -13,9 +17,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -29,8 +36,9 @@ const CaddyModule = "github.com/caddyserver/caddy/v2"
 // MaxBinarySize caps an uploaded or downloaded Caddy executable.
 const MaxBinarySize = 400 << 20
 
-// OfficialDownloadURL is Caddy's download API (a standard build for an OS and CPU).
-var OfficialDownloadURL = "https://caddyserver.com/api/download"
+// CaddyReleasesURL holds Caddy's official builds. caddyserver.com/api/download is not used:
+// Caddy's maintainers keep it for their download page and the caddy command.
+var CaddyReleasesURL = "https://github.com/caddyserver/caddy/releases"
 
 // Binary sources, taken from the file name tag (caddy_<tag>_<time>).
 const (
@@ -215,33 +223,143 @@ func (m *Manager) InstallBinary(src io.Reader, source string) (BuiltBinary, stri
 	return BuiltBinary{Name: name, Path: target, Size: n, BuiltAt: at, Plugins: []string{}, Source: source, SHA256: hex.EncodeToString(sum.Sum(nil))}, version, nil
 }
 
-// officialURL is the download API URL of a standard Caddy for this OS and CPU.
-func officialURL() string {
-	u := fmt.Sprintf("%s?os=%s&arch=%s", OfficialDownloadURL, runtime.GOOS, runtime.GOARCH)
-	if runtime.GOARCH == "arm" {
-		u += "&arm=7"
+// officialAsset names the archive of a Caddy release for an OS and CPU.
+func officialAsset(version, goos, goarch string) string {
+	ext := ".tar.gz"
+	switch goos {
+	case "darwin":
+		goos = "mac"
+	case "windows":
+		ext = ".zip"
 	}
-	return u
+	if goarch == "arm" {
+		goarch = "armv7"
+	}
+	return fmt.Sprintf("caddy_%s_%s_%s%s", version, goos, goarch, ext)
 }
 
-// DownloadOfficial downloads a standard Caddy for this OS and CPU from caddyserver.com
-// and installs it like an upload (validated, named caddy_official_<time>).
-func (m *Manager) DownloadOfficial(ctx context.Context) (BuiltBinary, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, officialURL(), nil)
+var releaseTagRe = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+
+// download fetches from into w, at most max bytes. It returns the URL that answered, after
+// redirects.
+func download(ctx context.Context, c *http.Client, from string, max int64, w io.Writer) (*url.URL, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
 	if err != nil {
-		return BuiltBinary{}, "", err
+		return nil, err
 	}
-	resp, err := safehttp.Client(10 * time.Minute).Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
-		return BuiltBinary{}, "", fmt.Errorf("download Caddy: %w", err)
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return BuiltBinary{}, "", fmt.Errorf("download Caddy: HTTP %d from %s", resp.StatusCode, OfficialDownloadURL)
+		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, from)
 	}
-	return m.InstallBinary(resp.Body, SourceOfficial)
+	n, err := io.Copy(w, io.LimitReader(resp.Body, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if n > max {
+		return nil, fmt.Errorf("%s is larger than %d MB", from, max>>20)
+	}
+	return resp.Request.URL, nil
+}
+
+// DownloadOfficial downloads the newest standard Caddy for this OS and CPU from Caddy's
+// GitHub releases, checks it against the release's SHA-512 list and installs it like an
+// upload (validated, named caddy_official_<time>).
+func (m *Manager) DownloadOfficial(ctx context.Context) (BuiltBinary, string, error) {
+	fail := func(err error) (BuiltBinary, string, error) {
+		return BuiltBinary{}, "", fmt.Errorf("download Caddy: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	client := safehttp.Client(10 * time.Minute)
+
+	// /latest redirects to the newest full release, /tag/v<version>.
+	page, err := download(ctx, client, CaddyReleasesURL+"/latest", 16<<20, io.Discard)
+	if err != nil {
+		return fail(err)
+	}
+	tag := path.Base(page.Path)
+	if !releaseTagRe.MatchString(tag) {
+		return fail(fmt.Errorf("no release found at %s", CaddyReleasesURL))
+	}
+	version := strings.TrimPrefix(tag, "v")
+	base := CaddyReleasesURL + "/download/" + tag + "/"
+	asset := officialAsset(version, runtime.GOOS, runtime.GOARCH)
+
+	var sums bytes.Buffer
+	if _, err := download(ctx, client, base+"caddy_"+version+"_checksums.txt", 1<<20, &sums); err != nil {
+		return fail(err)
+	}
+	want := ""
+	for _, line := range strings.Split(sums.String(), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[1] == asset {
+			want = strings.ToLower(f[0])
+		}
+	}
+	if want == "" {
+		return fail(fmt.Errorf("release %s has no build for %s; build Caddy in the Build Center instead", tag, TargetPlatform()))
+	}
+
+	if err := os.MkdirAll(m.BinDir(), 0o755); err != nil {
+		return fail(err)
+	}
+	tmp, err := os.CreateTemp(m.BinDir(), ".archive-*")
+	if err != nil {
+		return fail(err)
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	sum := sha512.New()
+	if _, err := download(ctx, client, base+asset, MaxBinarySize, io.MultiWriter(tmp, sum)); err != nil {
+		return fail(err)
+	}
+	if hex.EncodeToString(sum.Sum(nil)) != want {
+		return fail(fmt.Errorf("%s doesn't match its SHA-512 checksum", asset))
+	}
+	exe, err := caddyInArchive(tmp, strings.HasSuffix(asset, ".zip"))
+	if err != nil {
+		return fail(fmt.Errorf("%s: %w", asset, err))
+	}
+	defer exe.Close()
+	return m.InstallBinary(exe, SourceOfficial)
+}
+
+// caddyInArchive opens the Caddy executable in a release archive.
+func caddyInArchive(f *os.File, isZip bool) (io.ReadCloser, error) {
+	if isZip {
+		st, err := f.Stat()
+		if err != nil {
+			return nil, err
+		}
+		zr, err := zip.NewReader(f, st.Size())
+		if err != nil {
+			return nil, err
+		}
+		return zr.Open("caddy.exe")
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	tr := tar.NewReader(gz)
+	for {
+		hd, err := tr.Next()
+		if err == io.EOF {
+			return nil, errors.New("the archive holds no caddy")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if hd.Typeflag == tar.TypeReg && path.Base(hd.Name) == "caddy" {
+			return io.NopCloser(tr), nil
+		}
+	}
 }
 
 // ModulesOf runs `list-modules` on a Caddy executable.

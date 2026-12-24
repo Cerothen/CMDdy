@@ -22,8 +22,12 @@ Caddy. The **Build Center** does that for you with the standard Caddy tooling:
 If Go or xcaddy are missing, they are downloaded into `data/build`. The Go download is checked against the Go
 checksum database before use. Builds are stored in `data/bin` and listed in **Settings → Caddy** (the
 **Choose binary** button on **Current Caddy binary** jumps there), together with uploaded and downloaded
-binaries. There you can **switch** between them, list each one's **Modules**, and delete old ones (also in
-bulk). If a new build fails to start, CMDdy rolls back to the previous one automatically.
+binaries. There you can **switch** between them, list each one's **Modules**, **Download** one to your computer
+(administrators, in the row's ⋯ menu), and delete old ones (also in bulk). If a new build fails to start, CMDdy rolls back to the previous one automatically.
+
+**Without building:** **Get from caddyserver.com** opens [Caddy's download page](https://caddyserver.com/download) with
+the plugins you selected ticked, as far as the page offers them. Pick your platform, download the file there and upload
+it in CMDdy. CMDdy doesn't fetch it by itself because Caddy's maintainers keep that service for people using the page.
 
 **Low-memory hosts:** when a build fails because the compiler ran out of memory (killed by the OOM killer, or any
 failure on a host with less than 2 GB of RAM), CMDdy tries once more in low-memory mode: one CPU (`GOMAXPROCS=1`),

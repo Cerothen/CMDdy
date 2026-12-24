@@ -71,6 +71,115 @@ func wafBinariesServer(t *testing.T) (*Handler, *http.ServeMux, *http.Cookie) {
 	return h, mux, login(t, mux, "superadmin", "secret123")
 }
 
+// Administrators can download a stored binary; other names and other users are refused.
+func TestDownloadBinary(t *testing.T) {
+	h, mux, ck := wafBinariesServer(t)
+	const name = "caddy_full_20990101-000000"
+	get := func(name string, ck *http.Cookie) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, wafReq(http.MethodGet, "/api/caddy/binaries/"+name+"/download", "", ck))
+		return rec
+	}
+	want, err := os.ReadFile(filepath.Join(h.plugins.BinDir(), name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := get(name, ck)
+	if rec.Code != http.StatusOK || rec.Body.String() != string(want) {
+		t.Fatalf("download: %d %q", rec.Code, rec.Body.String())
+	}
+	if cd := rec.Header().Get("Content-Disposition"); cd != `attachment; filename="`+name+`"` {
+		t.Errorf("Content-Disposition = %q", cd)
+	}
+	if rec := get("caddy_std_20990101-000000", ck); rec.Code != http.StatusNotFound {
+		t.Errorf("missing build: %d", rec.Code)
+	}
+	if rec := get("..%2F..%2Fconfig.yaml", ck); rec.Code != http.StatusBadRequest {
+		t.Errorf("bad binary name: %d", rec.Code)
+	}
+	if code, out := jsonCall(mux, ck, http.MethodPost, "/api/users", `{"username":"bob","password":"bob-password-1","role":"viewer"}`); code != http.StatusCreated {
+		t.Fatalf("create viewer: %d %v", code, out)
+	}
+	if rec := get(name, login(t, mux, "bob", "bob-password-1")); rec.Code != http.StatusForbidden {
+		t.Errorf("viewer download: %d", rec.Code)
+	}
+}
+
+// A caddy_bin changed in config.yaml is picked up without a restart, and used when there
+// was no Caddy before.
+func TestYamlCaddyBinPickedUp(t *testing.T) {
+	h, mux := routeTestServer(t)
+	ck := login(t, mux, "superadmin", "secret123")
+	dir := t.TempDir()
+	gs, err := h.db.GetGlobalSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs.AutoStartCaddy = false // the file below is not a real Caddy
+	if err := h.db.SaveGlobalSettings(gs); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing-caddy")
+	h.yamlBin = missing
+	h.useBinary(missing)
+	cfg := filepath.Join(dir, "config.yaml")
+	write := func(bin string) {
+		if err := os.WriteFile(cfg, []byte("caddy_bin: '"+bin+"'\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(missing)
+	h.SetConfigFile(cfg)
+	if h.CaddyAvailable() {
+		t.Fatal("missing caddy_bin reported as available")
+	}
+	_, out := jsonCall(mux, ck, http.MethodGet, "/api/caddy/binaries", "")
+	if !strings.Contains(fmt.Sprint(out["yaml_bin_problem"]), "doesn't exist") {
+		t.Errorf("problem = %v", out["yaml_bin_problem"])
+	}
+	bin := filepath.Join(dir, "caddy.exe")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(bin)
+	if !h.CaddyAvailable() || h.supervisor.CaddyBin() != bin {
+		t.Fatalf("new caddy_bin not used: %s", h.supervisor.CaddyBin())
+	}
+	if p := h.caddyProblem(); p != "" {
+		t.Errorf("problem with a usable caddy_bin: %s", p)
+	}
+}
+
+func TestExecutableProblem(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs Unix permissions and an account they apply to")
+	}
+	dir := filepath.Join(t.TempDir(), "closed")
+	bin := filepath.Join(dir, "sub", "caddy")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if p := executableProblem(bin); !strings.Contains(p, "is not executable for") {
+		t.Errorf("without the execute bit: %q", p)
+	}
+	if err := os.Chmod(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if p := executableProblem(bin); p != "" {
+		t.Errorf("usable file: %q", p)
+	}
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if p := executableProblem(bin); !strings.Contains(p, "no access to the folder "+dir+",") {
+		t.Errorf("closed folder: %q", p)
+	}
+}
+
 // jsonCall sends a request and decodes the JSON answer.
 func jsonCall(mux *http.ServeMux, ck *http.Cookie, method, path, body string) (int, map[string]any) {
 	rec := httptest.NewRecorder()

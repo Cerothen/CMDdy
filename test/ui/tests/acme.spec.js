@@ -98,3 +98,20 @@ test('Certificates in Use: long hostname lists collapse to a count that opens th
   await expect(cells.nth(1).locator('.badge-more')).toHaveCount(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('a new DNS-01 provider is not the default, and a wildcard is offered it by name', async ({ page }) => {
+  await signIn(page);
+  const before = (await api(page, 'GET', '/api/dns-providers')).data;
+  const made = await api(page, 'POST', '/api/dns-providers', { name: 'Wild DNS', provider: 'cloudflare', credentials: '{"api_token":"tok"}' });
+  expect(made.status).toBe(201);
+  try {
+    const list = (await api(page, 'GET', '/api/dns-providers')).data;
+    expect(list.find((p) => p.id === made.data.id).default).toBe(false);
+    await page.goto('/#/certs/wildcards');
+    const sel = page.locator('#wild-dns');
+    await expect(sel.locator('option', { hasText: 'Wild DNS' })).toHaveCount(1);
+    if (!before.length) await expect(sel).toHaveValue(String(made.data.id));
+  } finally {
+    await api(page, 'DELETE', `/api/dns-providers/${made.data.id}`);
+  }
+});

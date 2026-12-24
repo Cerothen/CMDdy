@@ -16,7 +16,14 @@ class ServiceController extends ApiControllerBase
     {
         $out = trim((new Backend())->configdRun('cmddy status'));
         $running = strpos($out, 'is running') !== false;
-        return ['status' => $running ? 'running' : 'stopped', 'message' => $out];
+        return [
+            'status' => $running ? 'running' : 'stopped',
+            'widget' => [
+                'caption_start' => gettext('Start CMDdy'),
+                'caption_stop' => gettext('Stop CMDdy'),
+                'caption_restart' => gettext('Restart CMDdy'),
+            ],
+        ];
     }
 
     private function run($action)

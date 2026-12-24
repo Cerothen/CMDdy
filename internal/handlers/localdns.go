@@ -78,6 +78,13 @@ func (h *Handler) readLocalDNSServer(r *http.Request, id string) (models.LocalDN
 	if s.HostMode == "" {
 		s.HostMode = models.LocalDNSExclude
 	}
+	for i, n := range s.Wildcards {
+		w, ok := localdns.CleanWildcard(n)
+		if !ok {
+			return s, fmt.Errorf("%q is not a wildcard name like *.example.com", n)
+		}
+		s.Wildcards[i] = w
+	}
 	switch {
 	case s.HostMode != models.LocalDNSInclude && s.HostMode != models.LocalDNSExclude:
 		return s, fmt.Errorf("host selection must be include or exclude")
@@ -112,6 +119,7 @@ func (h *Handler) handleGetLocalDNS(w http.ResponseWriter, r *http.Request) {
 		previews[s.ID] = preview{names, skipped}
 	}
 	hosts, _ := h.db.ListHosts()
+	certs, _ := h.db.ListWildcardCerts()
 	type hostItem struct {
 		ID        int64  `json:"id"`
 		Name      string `json:"name"`
@@ -125,7 +133,7 @@ func (h *Handler) handleGetLocalDNS(w http.ResponseWriter, r *http.Request) {
 	}
 	middleware.JSONResponse(w, http.StatusOK, map[string]any{
 		"settings": st, "servers": servers, "providers": localdns.Providers(), "records": records,
-		"results": h.localdns.Results(), "previews": previews, "hosts": hl,
+		"results": h.localdns.Results(), "previews": previews, "hosts": hl, "wildcards": localdns.Wildcards(hosts, certs),
 		"detected": map[string]any{"ipv4": localdns.DetectIPv4(), "container": localdns.InContainer()},
 	})
 }

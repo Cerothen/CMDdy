@@ -484,6 +484,11 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.generator.OPNsense() != nil && (gs.HTTPPort != prev.HTTPPort || gs.HTTPSPort != prev.HTTPSPort) {
+		middleware.ErrorResponse(w, http.StatusConflict, "the listening ports are set in OPNsense; unlock them there under Services > CMDdy")
+		return
+	}
+
 	// Only settings that change the generated Caddyfile mark hosts as pending.
 	caddyfileChanged := gs.GlobalForceHTTPS != prev.GlobalForceHTTPS || gs.UnknownHostAction != prev.UnknownHostAction ||
 		gs.UnknownHostRedirectURL != prev.UnknownHostRedirectURL || gs.UnknownHostHTML != prev.UnknownHostHTML ||
@@ -536,6 +541,7 @@ func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"client_certs_on":   h.clientCertsOn(),
 		"caddy_bin":         h.plugins.CaddyBin(),
 		"caddy_available":   h.CaddyAvailable(),
+		"caddy_problem":     h.caddyProblem(),
 		"l4_matchers":       l4MatcherList(),
 		"geoip_db":          h.geoipStatus(),
 		"plugin_hints":      pluginHints,

@@ -6,4 +6,19 @@
             <pattern>api/cmddy/*</pattern>
         </patterns>
     </page-services-cmddy>
+    <page-cmddy-localdns>
+        <name>CMDdy: Local DNS records (API)</name>
+        <patterns>
+            <pattern>api/dnsmasq/settings/searchHost</pattern>
+            <pattern>api/dnsmasq/settings/addHost</pattern>
+            <pattern>api/dnsmasq/settings/delHost/*</pattern>
+            <pattern>api/dnsmasq/service/reconfigure</pattern>
+            <pattern>api/unbound/settings/searchHostOverride</pattern>
+            <pattern>api/unbound/settings/searchHostAlias</pattern>
+            <pattern>api/unbound/settings/addHostOverride</pattern>
+            <pattern>api/unbound/settings/delHostOverride/*</pattern>
+            <pattern>api/unbound/service/reconfigure</pattern>
+            <pattern>api/unbound/service/status</pattern>
+        </patterns>
+    </page-cmddy-localdns>
 </acl>

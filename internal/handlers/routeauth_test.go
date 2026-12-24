@@ -109,6 +109,9 @@ func TestPublicRoutesAreKnown(t *testing.T) {
 		"GET /api/sso/{id}/callback":      true,
 		"POST /api/sso/{id}/acs":          true,
 		"GET /api/sso/{id}/metadata":      true,
+		// These take the key of OPNsense's own pages instead of a session (TestOPNsenseLocalDNS).
+		"GET /api/opnsense/localdns":  true,
+		"POST /api/opnsense/localdns": true,
 	}
 	for _, r := range h.routes {
 		if r.Public && !allowed[r.Method+" "+r.Path] {

@@ -259,9 +259,20 @@
       el.className = `toast toast-${type}`;
       el.textContent = message;
       container.appendChild(el);
+      this.place();
       setTimeout(() => el.remove(), ms);
     },
+    // Toasts sit below the title bar while it is in view, so they don't cover its Apply button.
+    place() {
+      const container = document.getElementById('toast-container');
+      if (!container || !container.firstChild) return;
+      const bar = document.querySelector('.topbar');
+      const bottom = bar ? bar.getBoundingClientRect().bottom : 0;
+      container.style.top = bottom > 8 ? `${bottom + 10}px` : '';
+    },
   };
+  window.addEventListener('scroll', () => Toast.place(), { passive: true });
+  window.addEventListener('resize', () => Toast.place());
 
   // Labels in form groups point at their field, so clicking a label focuses it and screen
   // readers announce it (applied to every page and dialog as it is drawn).
@@ -393,6 +404,9 @@
     if (kind === 'card') return `<div class="skeleton" aria-busy="true" aria-label="Loading">${line(40)}${line(90)}${line(75)}</div>`;
     return `<div class="skeleton" aria-busy="true" aria-label="Loading">${Array.from({ length: rows }, (_, i) => `<div class="sk-row">${line(90 - (i % 3) * 12)}</div>`).join('')}</div>`;
   }
+  // Covers the box it is the last child of with CMDdy's loading animation while the box has
+  // the class is-loading. For a card whose data can take a while; the old content stays.
+  const loadingCoverHtml = () => `<div class="loading-cover" role="status" aria-label="${esc(t('Loading...'))}"><img src="/static/brand/loading.svg" width="56" height="56" alt=""></div>`;
   function emptyHtml(text, cta = '') {
     return `<div class="empty-state"><p>${esc(text)}</p>${cta}</div>`;
   }
@@ -1706,12 +1720,13 @@
       steps.unshift({
         title: 'Installing Caddy',
         html: () => `<p>No Caddy executable was found. Choose how to get one: CMDdy starts using it straight away, and the guide continues once it is ready.</p>
+          ${state.lastStatus.caddy_problem ? `<p class="muted small">${esc(state.lastStatus.caddy_problem)}</p>` : ''}
           <div class="btn-row" id="wz-cb-choose">
             <button type="button" class="btn btn-primary" id="wz-cb-download">Download official Caddy</button>
             <button type="button" class="btn btn-secondary" id="wz-cb-upload">Upload Caddy...</button>
             <button type="button" class="btn btn-secondary" id="wz-cb-build">Build Caddy here</button>
           </div>
-          <p class="muted small"><strong>Download</strong> fetches a standard Caddy for this machine from caddyserver.com (quickest). <strong>Upload</strong> takes your own Caddy executable, checked before it is used. <strong>Build</strong> compiles a standard Caddy with Go and xcaddy (several minutes). Plugins can be added later in the Build Center.</p>
+          <p class="muted small"><strong>Download</strong> fetches a standard Caddy for this machine from Caddy's GitHub releases (quickest). <strong>Upload</strong> takes your own Caddy executable, checked before it is used. <strong>Build</strong> compiles a standard Caddy with Go and xcaddy (several minutes). Plugins can be added later in the Build Center.</p>
           <p id="wz-cb-state" class="small"></p>
           <pre id="wz-cb-out" class="log-viewer build-output hidden"></pre>
           <div class="btn-row hidden" id="wz-cb-retry-row"><button type="button" class="btn btn-primary" id="wz-cb-retry">Try again</button>${firstRun ? '' : '<a href="#/build" class="wz-link">Open the Build Center</a>'}</div>`,
@@ -2445,6 +2460,19 @@
   function mainPorts() {
     const st = state.lastStatus || {};
     return { http: st.http_port || 80, https: st.https_port || 443, defHttp: st.default_http_port || 80, defHttps: st.default_https_port || 443 };
+  }
+
+  // Web port settings made in OPNsense (null = none): the main ports are fixed there, and
+  // the OPNsense web GUI has a host that can't be changed here.
+  function opnsensePorts() { return (state.lastStatus || {}).opnsense || null; }
+  function opnsenseHostHtml() {
+    const o = opnsensePorts();
+    if (!o || !(o.addresses || []).length) return '';
+    const links = o.addresses.map((a) => { const u = `https://${a.includes(':') ? `[${a}]` : a}`; return `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(a)}</a>`; }).join(', ');
+    return `<div class="site-managed"><div class="site-info">
+      <div class="site-title"><span class="site-name">OPNsense Web GUI</span> <span class="badge badge-muted">Locked</span> <span class="badge badge-muted">LAN Only</span>${infoHtml('Shows the OPNsense web GUI when this firewall is opened by its LAN address. Never reachable from the internet. Change or remove it in OPNsense under Services > CMDdy.')}</div>
+      <div class="site-meta"><span class="mono site-hosts">${links}</span><span class="mono site-dest">${esc(o.gui_scheme)}://127.0.0.1:${esc(String(o.gui_port))}</span></div>
+    </div></div>`;
   }
 
   // ---------- Build progress notification ----------
@@ -3255,7 +3283,12 @@
     // still in the DOM without a gridstackNode, so skip those.
     const ordered = () => grid.getGridItems().filter((el) => el.gridstackNode)
       .sort((a, b) => (a.gridstackNode.y - b.gridstackNode.y) || (a.gridstackNode.x - b.gridstackNode.x));
-    const sortDom = () => ordered().forEach((el) => gridEl.appendChild(el));
+    // Moving a widget takes the focus out of its fields, so only a changed order is applied.
+    const sortDom = () => {
+      const want = ordered();
+      const have = [...gridEl.children].filter((el) => want.includes(el));
+      if (want.some((el, i) => el !== have[i])) want.forEach((el) => gridEl.appendChild(el));
+    };
     const save = () => {
       if (grid.getColumn() === 12) {
         grid.getGridItems().forEach((el) => {
@@ -4402,6 +4435,7 @@
             <button type="button" class="btn btn-ghost btn-sm" id="bulk-clear">Clear selection</button>
           </span>
         </div>` : ''}
+        <div id="sites-managed">${opnsenseHostHtml()}</div>
         <div id="sites-list" class="site-list"><p class="muted">Loading hosts...</p></div>
       </div>
     `;
@@ -9016,7 +9050,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Status</label><input type="text" id="rf-status" class="input-xs" value="${esc(f.status)}" placeholder="404, 5xx, 400-499"></div>
           <div class="form-group"><label>Method</label><select id="rf-method">${['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => opt(m, m || 'Any', f.method)).join('')}</select></div>
           <div class="form-group"><label>Client IP</label><input type="text" id="rf-ip" value="${esc(f.ip)}" placeholder="1.2.3.4 or 10.0.0.0/8"></div>
-          <div class="form-group"><label>Country</label><input type="text" id="rf-country" class="input-xs" maxlength="2" value="${esc(f.country)}" placeholder="CA"></div>
+          <div class="form-group rf-country"><label>Country</label><select id="rf-country" data-search>${opt('', 'Any', f.country)}${[...COUNTRIES].sort((a, b) => a.code.localeCompare(b.code)).map((c) => opt(c.code, countryLabel(c.code), f.country)).join('')}${f.country && !COUNTRIES.some((c) => c.code === f.country) ? opt(f.country, countryLabel(f.country), f.country) : ''}</select></div>
           <div class="form-group"><label>Path</label><input type="text" id="rf-path" value="${esc(f.path)}" placeholder="/api/* or part of a path"></div>
           <div class="form-group"><label>User</label><input type="text" id="rf-user" value="${esc(f.user)}"></div>
           <div class="form-group"><label>Slower Than (ms)</label><input type="number" id="rf-minms" class="input-xs" min="0" value="${esc(f.min_ms)}"></div>
@@ -9027,12 +9061,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             ${isAdmin() ? '<a class="btn btn-ghost btn-sm" href="#/monitoring/reqlog">Retention settings</a>' : ''}</div>
         </form>
       </div>
-      <div id="rq-summary"></div>
+      <div class="card loading-box is-loading" id="rq-summary-card" aria-busy="true"><div id="rq-summary"></div>${loadingCoverHtml()}</div>
       <div class="card"><div id="rq-table"><p class="muted">Loading...</p></div></div>`;
     const $f = (id) => document.getElementById(id);
     const read = () => {
       Object.assign(f, { range: $f('rf-range').value, from: $f('rf-from').value, to: $f('rf-to').value, host: $f('rf-host').value, hostname: $f('rf-hostname').value.trim(), outcome: $f('rf-outcome').value,
-        status: $f('rf-status').value.trim(), method: $f('rf-method').value, ip: $f('rf-ip').value.trim(), country: $f('rf-country').value.trim().toUpperCase(),
+        status: $f('rf-status').value.trim(), method: $f('rf-method').value, ip: $f('rf-ip').value.trim(), country: $f('rf-country').value,
         path: $f('rf-path').value.trim(), user: $f('rf-user').value.trim(), min_ms: $f('rf-minms').value, q: $f('rf-q').value.trim(), sort: $f('rf-sort').value });
       localStorage.setItem('cmddy_req_filter', JSON.stringify(f));
     };
@@ -9043,8 +9077,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     let tops = {};
     let countryMap = [];
     let summaryTotal = 0;
-    const topLabel = (k, v) => (k === 'outcome' ? reqCatLabel(v) : v);
+    const topLabel = (k, v) => (k === 'outcome' ? reqCatLabel(v) : k === 'country' ? countryLabel(v) : v);
     // applyPick filters on one or more values from a top list (comma-separated: any of them).
+    // Searchable selects show the chosen option in their own text box, which follows the change event.
+    const setSelect = (id, v) => { const sel = $f(id); sel.value = v; sel.dispatchEvent(new Event('change')); };
     const applyPick = (k, vals) => {
       const v = vals.join(', ');
       if (k === 'outcome') {
@@ -9052,15 +9088,19 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const joined = vals.join(',');
         if (![...sel.options].some((o) => o.value === joined)) sel.insertAdjacentHTML('beforeend', opt(joined, vals.length === 1 ? reqCatLabel(joined) : `${vals.length} outcomes`, joined));
         sel.value = joined;
+      } else if (k === 'country') {
+        const sel = $f('rf-country');
+        if (![...sel.options].some((o) => o.value === v)) sel.insertAdjacentHTML('beforeend', opt(v, countryLabel(v), v));
+        setSelect('rf-country', v);
       } else if (k === 'hostname') {
         const h = vals.length === 1 ? httpHosts.find((x) => (x.hostnames || '').toLowerCase().split(/[\s,]+/).includes(vals[0])) : null;
-        if (h) { $f('rf-host').value = String(h.id); $f('rf-hostname').value = ''; } else $f('rf-hostname').value = v;
+        if (h) { setSelect('rf-host', String(h.id)); $f('rf-hostname').value = ''; } else $f('rf-hostname').value = v;
       } else $f(`rf-${k}`).value = v;
       offset = 0;
       read(); setExport(); loadAll();
     };
     const clearPick = (k) => {
-      if (k === 'outcome') $f('rf-outcome').value = '';
+      if (k === 'outcome' || k === 'country') setSelect(`rf-${k}`, '');
       else $f(`rf-${k}`).value = '';
       offset = 0;
       read(); setExport(); loadAll();
@@ -9102,7 +9142,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const parts = [`Time: ${f.range === 'custom' ? `${f.from || 'start'} to ${f.to || 'now'}` : label(REQ_RANGES, f.range)}`];
       if (f.host) parts.push(`Host: ${(httpHosts.find((h) => String(h.id) === String(f.host)) || { name: f.host }).name}`);
       if (f.outcome) parts.push(`Outcome: ${f.outcome.split(',').map((o) => (REQ_OUTCOMES.some(([x]) => x === o) ? label(REQ_OUTCOMES, o) : reqCatLabel(o))).join(', ')}`);
-      for (const [k, l] of [['hostname', 'Hostname'], ['status', 'Status'], ['method', 'Method'], ['ip', 'Client IP'], ['country', 'Country'], ['path', 'Path'], ['user', 'User'], ['q', 'Search']]) if (f[k]) parts.push(`${l}: ${f[k]}`);
+      for (const [k, l] of [['hostname', 'Hostname'], ['status', 'Status'], ['method', 'Method'], ['ip', 'Client IP'], ['country', 'Country'], ['path', 'Path'], ['user', 'User'], ['q', 'Search']]) if (f[k]) parts.push(`${l}: ${k === 'country' ? countryLabel(f[k]) : f[k]}`);
       if (f.min_ms) parts.push(`Slower than ${f.min_ms} ms`);
       return parts.join(' · ');
     };
@@ -9128,11 +9168,24 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         applyPick('country', [p.dataset.id.toUpperCase()]);
       });
     };
-    const loadSummary = async () => {
+    // The card stays in place: a new search shows the loading animation over it, the
+    // timed refresh (quiet) swaps the numbers without one.
+    let sumRun = 0;
+    let sumBusy = false;
+    const loadSummary = async (quiet) => {
       const box = $f('rq-summary');
-      if (!box) return;
+      const card = $f('rq-summary-card');
+      if (!box || (quiet && sumBusy)) return;
+      const run = ++sumRun;
+      if (!quiet) {
+        sumBusy = true;
+        card.classList.add('is-loading');
+        card.setAttribute('aria-busy', 'true');
+      }
+      const current = () => run === sumRun && box.isConnected;
       try {
         const s = await API.get(`/api/requests/summary?${reqQuery(f)}`);
+        if (!current()) return; // a newer search is on its way
         const blocked = (s.categories || []).filter((c) => c.key.startsWith('blocked_')).reduce((a, c) => a + c.count, 0);
         const errs = (s.categories || []).filter((c) => ['client_error', 'server_error', 'outage'].includes(c.key)).reduce((a, c) => a + c.count, 0);
         const res = s.bucket_sec >= 86400 ? 'd' : s.bucket_sec >= 3600 ? 'h' : 'm';
@@ -9148,8 +9201,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         countryMap = s.country_map || [];
         summaryTotal = Number(s.total) || 0;
         // Each list shows its top 5; the button beside the title picks one or more of the top 100.
-        const topList = (title, list, key, fmt) => `<div class="rq-top"><h4>${title}${(list || []).length ? ` <button type="button" class="btn btn-ghost btn-icon btn-sm rq-more" data-k="${key}" data-title="${esc(title)}" title="Choose from the top ${Math.min(list.length, 100)}" aria-label="Choose from the top ${Math.min(list.length, 100)}">&#9776;</button>${key === 'country' ? '<button type="button" class="btn btn-ghost btn-icon btn-sm rq-more rq-map-btn" title="Show on a world map" aria-label="Show on a world map">&#127760;</button>' : ''}` : ''}</h4>${(list || []).length ? `<ul>${list.slice(0, 5).map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}">${fmt ? fmt(c.key) : esc(c.key)}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
-        box.innerHTML = `<div class="card">
+        const topList = (title, list, key) => `<div class="rq-top"><h4>${title}${(list || []).length ? ` <button type="button" class="btn btn-ghost btn-icon btn-sm rq-more" data-k="${key}" data-title="${esc(title)}" title="Choose from the top ${Math.min(list.length, 100)}" aria-label="Choose from the top ${Math.min(list.length, 100)}">&#9776;</button>${key === 'country' ? '<button type="button" class="btn btn-ghost btn-icon btn-sm rq-more rq-map-btn" title="Show on a world map" aria-label="Show on a world map">&#127760;</button>' : ''}` : ''}</h4>${(list || []).length ? `<ul>${list.slice(0, 5).map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}" title="${esc(topLabel(key, c.key))}">${esc(topLabel(key, c.key))}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
+        box.innerHTML = `
           <div class="stat-tiles">
             <div class="stat-tile"><span class="muted small">Requests</span><strong>${Number(s.total).toLocaleString()}</strong></div>
             <div class="stat-tile"><span class="muted small">Blocked</span><strong>${blocked.toLocaleString()}</strong><span class="muted small">${s.total ? pct((blocked / s.total) * 100) : '0%'}</span></div>
@@ -9159,19 +9212,27 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </div>
           ${s.total ? timeChart('rq-chart', buckets, res, series, (v) => Number(v).toLocaleString(), { title: 'Requests over time by outcome' }) : '<p class="muted">No requests match these filters.</p>'}
           ${s.total ? `<div class="rq-tops">
-            ${topList('Outcomes', s.categories, 'outcome', (k) => reqCatLabel(k))}
+            ${topList('Outcomes', s.categories, 'outcome')}
             ${topList('Hosts', s.hosts, 'hostname')}
             ${topList('Client IPs', s.ips, 'ip')}
             ${topList('Paths', s.paths, 'path')}
             ${topList('Status', s.statuses, 'status')}
             ${(s.countries || []).length ? topList('Countries', s.countries, 'country') : ''}
             ${(s.users || []).length ? topList('Users', s.users, 'user') : ''}
-          </div>` : ''}</div>`;
+          </div>` : ''}`;
         if (s.total) bindTimeChart(box, 'rq-chart', buckets, res, series, (v) => Number(v).toLocaleString());
         box.querySelectorAll('.rq-pick').forEach((b) => { b.onclick = () => applyPick(b.dataset.k, [b.dataset.v]); });
         box.querySelectorAll('.rq-more:not(.rq-map-btn)').forEach((b) => { b.onclick = () => openTopPicker(b.dataset.k, b.dataset.title); });
         box.querySelectorAll('.rq-map-btn').forEach((b) => { b.onclick = openCountryMap; });
-      } catch (e) { box.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; }
+      } catch (e) {
+        if (current()) box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+      } finally {
+        if (current()) {
+          sumBusy = false;
+          card.classList.remove('is-loading');
+          card.removeAttribute('aria-busy');
+        }
+      }
     };
     const loadTable = async () => {
       const box = $f('rq-table');
@@ -9200,13 +9261,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         $f('rq-next').onclick = () => { offset += limit; loadTable(); };
       } catch (e) { box.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; }
     };
-    const loadAll = () => { loadSummary(); loadTable(); };
+    const loadAll = (quiet) => { loadSummary(quiet); loadTable(); };
     $f('rf-range').onchange = () => document.querySelectorAll('.rf-custom').forEach((x) => x.classList.toggle('hidden', $f('rf-range').value !== 'custom'));
     $f('rq-filters').onsubmit = (e) => { e.preventDefault(); offset = 0; read(); setExport(); loadAll(); };
     $f('rf-reset').onclick = () => { localStorage.removeItem('cmddy_req_filter'); state.subRoute = ''; renderRequests(); };
     setExport();
     loadAll();
-    startPageTimer('requests', () => { if (offset === 0) loadAll(); });
+    startPageTimer('requests', () => { if (offset === 0) loadAll(true); });
   }
 
   function openRequestDetail(e) {
@@ -9418,7 +9479,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label for="tls-ca">Certificate Authority</label>
                 <select id="tls-ca">${opt('local', 'None: local certificates only', tc.cert_authority)}${opt('production', "Let's Encrypt (production)", tc.cert_authority)}${opt('staging', "Let's Encrypt (staging)", tc.cert_authority)}${opt('zerossl', 'ZeroSSL', tc.cert_authority)}</select></div>
             </div>
-            <div class="form-group"><label for="tls-dns-default">Default DNS-01 Provider${infoHtml('Used for every automatic certificate and for wildcards set to the default. Add providers in the card below.')}</label>
+            <div class="form-group"><label for="tls-dns-default">Default DNS-01 Provider${infoHtml('Used for every automatic certificate, so it must manage the DNS of all your domains: Caddy then never tries the HTTP-01 or TLS-ALPN-01 challenge. Choose None when some domains use another DNS host. Wildcard certificates keep their own provider either way.')}</label>
               <select id="tls-dns-default" data-search>${opt('0', 'None (HTTP-01 / TLS-ALPN-01)', String(tc.dns_provider_id || 0))}${provs.map((p) => opt(String(p.id), `${p.name} (${typeName(p.provider)})${hasDNSModule(p.provider) ? '' : ' - plugin missing'}`, String(tc.dns_provider_id || 0))).join('')}</select></div>
             <div class="form-group"><label for="tls-resolvers">DNS Resolvers${infoHtml("Name servers Caddy asks during TLS work, such as checking that a DNS-01 challenge record has propagated. IP addresses separated by spaces, each with an optional :port (53 when left out), e.g. 1.1.1.1 8.8.8.8. Blank uses the operating system's resolvers. Caddy's tls_resolvers option; needs Caddy 2.11.2 or newer.")}</label>
               <input type="text" id="tls-resolvers" class="mono" value="${esc((tc.resolvers || []).join(' '))}" placeholder="Blank = operating system resolvers"></div>` })}
@@ -9473,7 +9534,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       main.querySelectorAll('.dns-edit').forEach((b) => { b.onclick = () => openDNSProviderDialog(provs.find((p) => String(p.id) === b.dataset.id), renderTLS); });
       main.querySelectorAll('.dns-del').forEach((b) => {
         b.onclick = async () => {
-          if (!await confirmAction(`Delete the DNS-01 provider "${b.dataset.name}"? Wildcards that use it go back to the default provider.`)) return;
+          if (!await confirmAction(`Delete the DNS-01 provider "${b.dataset.name}"? Wildcards that use it fall back to the default provider, if there is one.`)) return;
           try { await API.del(`/api/dns-providers/${b.dataset.id}`); Toast.show('DNS provider deleted (pending apply)', 'success'); refreshTopbarStatus(); renderTLS(); } catch (err) { Toast.show(err.message, 'error'); }
         };
       });
@@ -9729,7 +9790,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="card-header"><div><h3>Caddy Process</h3>
             <p class="muted">These take effect immediately and don't need an apply.</p></div>
             ${isAdmin() ? `<div class="btn-row"><button type="button" id="gs-bin-upload" class="btn btn-secondary btn-sm" title="Use your own Caddy executable (checked before it is kept)">Upload Caddy...</button>
-              <button type="button" id="gs-bin-download" class="btn btn-secondary btn-sm" title="Download a standard Caddy for ${esc(bins.target || 'this system')} from caddyserver.com">Download official Caddy</button></div>` : ''}</div>
+              <button type="button" id="gs-bin-download" class="btn btn-secondary btn-sm" title="Download a standard Caddy for ${esc(bins.target || 'this system')} from Caddy's GitHub releases">Download official Caddy</button></div>` : ''}</div>
           <fieldset class="fieldset" id="gs-binaries"><legend>Caddy Binary</legend>
             <div id="binaries-list"><p class="muted">Loading...</p></div></fieldset>
           ${sectionHtml({ title: 'Start & Restart', body: `
@@ -9750,12 +9811,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="card">
           <div class="card-header"><div><h3>Listening Ports</h3>
             <p class="muted">The ports Caddy serves hosts on and how plain HTTP is handled. Changing them needs an apply.</p></div></div>
+          ${opnsensePorts() ? '<div class="info-banner" id="gs-ports-locked">These ports are set in OPNsense. To change them here, move the web GUI back first on the CMDdy page in OPNsense (Services > CMDdy).</div>' : ''}
           ${sectionHtml({ title: 'Ports', info: 'Hosts\' HTTP and HTTPS port checkboxes use these. Leave empty for the default. Public certificates from Let\'s Encrypt and ZeroSSL need the internet to reach Caddy on 80 or 443 (or the DNS-01 challenge); with other ports, forward 80 and 443 on your router or firewall to these ports.', body: `
             <div class="form-row">
               <div class="form-group"><label for="gs-http-port">HTTP Port</label>
-                <input type="number" id="gs-http-port" min="1" max="65535" step="1" value="${gs.http_port || ''}" placeholder="${mainPorts().defHttp}"></div>
+                <input type="number" id="gs-http-port" min="1" max="65535" step="1" value="${opnsensePorts() ? mainPorts().http : gs.http_port || ''}" placeholder="${mainPorts().defHttp}" ${opnsensePorts() ? 'disabled' : ''}></div>
               <div class="form-group"><label for="gs-https-port">HTTPS Port</label>
-                <input type="number" id="gs-https-port" min="1" max="65535" step="1" value="${gs.https_port || ''}" placeholder="${mainPorts().defHttps}"></div>
+                <input type="number" id="gs-https-port" min="1" max="65535" step="1" value="${opnsensePorts() ? mainPorts().https : gs.https_port || ''}" placeholder="${mainPorts().defHttps}" ${opnsensePorts() ? 'disabled' : ''}></div>
             </div>` })}
           ${sectionHtml({ title: 'HTTPS Upgrade', body: `
             <label class="toggle-label block"><input type="checkbox" id="gs-force-https" ${checked(gs.global_force_https)}> Force HTTPS for Every Host${infoHtml(`Every HTTP(S) host redirects HTTP requests to HTTPS, overriding the per-host setting. Hosts with TLS turned off are left on HTTP. Port ${mainPorts().http} redirects to ${mainPorts().https}; custom ports redirect to HTTPS on the same port.`)}</label>` })}
@@ -10161,8 +10223,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         crowdsec_api_key: document.getElementById('gs-cs-key').value.trim(),
         crowdsec_ticker_interval: document.getElementById('gs-cs-ticker').value.trim(),
         auto_start_caddy: document.getElementById('gs-autostart').checked,
-        http_port: Number(document.getElementById('gs-http-port').value) || 0,
-        https_port: Number(document.getElementById('gs-https-port').value) || 0,
+        http_port: opnsensePorts() ? gs.http_port : Number(document.getElementById('gs-http-port').value) || 0,
+        https_port: opnsensePorts() ? gs.https_port : Number(document.getElementById('gs-https-port').value) || 0,
         trusted_proxies: document.getElementById('gs-trusted-proxies').value.trim(),
         auto_restart_caddy: document.getElementById('gs-autorestart').checked,
         caddy_log_file: document.getElementById('gs-logfile').checked,
@@ -10341,7 +10403,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // Add or edit a server: Connection, Hosts, Schedule and Notes tabs.
   function openLocalDNSServer(ctx, srv, done) {
     const isNew = !srv;
-    const s = srv ? JSON.parse(JSON.stringify(srv)) : { id: '', name: '', provider: '', enabled: true, url: '', config: {}, ipv4: '', ipv6: '', notes: '', host_mode: 'exclude', host_ids: [], interval_seconds: 900, sync_on_apply: true };
+    const s = srv ? JSON.parse(JSON.stringify(srv)) : { id: '', name: '', provider: '', enabled: true, url: '', config: {}, ipv4: '', ipv6: '', notes: '', host_mode: 'exclude', host_ids: [], wildcards: [], interval_seconds: 900, sync_on_apply: true };
     const pv = (ctx.previews || {})[s.id];
     const hostItems = ctx.hosts.map((h) => ({ value: h.id, label: h.name, sub: (h.hostnames || '').split(/[\s,]+/).filter(Boolean).slice(0, 2).join(', ') }));
     const tabs = [['conn', 'Connection'], ['hosts', 'Hosts'], ['sched', 'Schedule'], ['notes', 'Notes']];
@@ -10360,12 +10422,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label for="lds-ipv6">IPv6 Address</label><input type="text" id="lds-ipv6" class="mono" value="${esc(s.ipv6)}" placeholder="LAN Address"></div></div>` })}
       </div>
       <div class="tab-pane" data-pane="hosts">
-        ${sectionHtml({ title: 'Hosts', info: 'Enabled web hosts only. Wildcards and IP addresses are skipped.', body: `<div class="form-row">
+        ${sectionHtml({ title: 'Hosts', info: 'Enabled web hosts only. IP addresses are skipped, and wildcards unless picked below.', body: `<div class="form-row">
             <div class="form-group"><label for="lds-hostmode">Host Selection</label>
               <select id="lds-hostmode">${opt('exclude', 'All Hosts Except Those Picked', s.host_mode)}${opt('include', 'Only the Hosts Picked', s.host_mode)}</select></div>
             <div class="form-group"><label>Hosts</label>${pickerHtml('lds-hosts', hostItems, s.host_ids, { placeholder: 'No hosts picked', search: 'Search by host name or hostname', noun: 'hosts' })}</div>
           </div>
           ${pv ? `<p class="muted small">Synced now (saved settings): ${badgeList(pv.hostnames, { max: 6, empty: '<span class="muted">none</span>' })}${(pv.skipped || []).length ? ` · Skipped: ${badgeList(pv.skipped, { max: 3, cls: 'badge-muted' })}` : ''}</p>` : ''}` })}
+        ${sectionHtml({ title: 'Wildcards', info: 'Names from your wildcard certificates and hosts. A picked wildcard sends every name under its domain to CMDdy unless the server has a record for that name, also names that are hosted elsewhere. OPNsense and OpenWrt include the domain itself (example.com for *.example.com).', body: `<div id="lds-wild">
+          <div class="form-group"><label>Wildcards</label>${pickerHtml('lds-wildcards', (ctx.wildcards || []).map((w) => ({ value: w, label: w })), s.wildcards, { placeholder: 'No wildcards picked', search: 'Search wildcards', noun: 'wildcards' })}</div></div>
+          <p class="muted small" id="lds-nowild"></p>` })}
       </div>
       <div class="tab-pane" data-pane="sched">
         ${sectionHtml({ title: 'Schedule', body: `<div class="form-row">
@@ -10386,6 +10451,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     ov.$$('#lds-tabs .tab-btn').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
     ov.$('#lds-form').addEventListener('invalid', (e) => { const p = e.target.closest('.tab-pane'); if (p && !p.classList.contains('active')) showTab(p.dataset.pane); }, true);
     bindPicker(ov.el, 'lds-hosts');
+    bindPicker(ov.el, 'lds-wildcards');
     bindDurInputs(ov.el);
     const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
     const drafts = { [s.provider]: { ...s.config } };
@@ -10396,6 +10462,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const url = ov.$('#lds-url') ? ov.$('#lds-url').value : s.url;
       shown = p ? p.key : '';
       const box = ov.$('#lds-fields');
+      const noWild = Boolean(p) && !p.wildcards;
+      ov.$('#lds-wild').classList.toggle('hidden', noWild);
+      ov.$('#lds-nowild').classList.toggle('hidden', !noWild);
+      ov.$('#lds-nowild').textContent = noWild ? `${p.label} can't hold wildcard records through its API.` : '';
       if (!p) { box.innerHTML = '<p class="muted">Pick a provider to see its settings.</p>'; return; }
       const cfg = drafts[p.key] || {};
       box.innerHTML = sectionHtml({ title: 'Connection', info: p.info, body: `<div class="nc-fields-grid">
@@ -10421,7 +10491,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       ov.$$('#lds-fields [data-key]').forEach((el) => { config[el.dataset.key] = el.value; });
       return { id: s.id, name: ov.$('#lds-name').value.trim(), provider: ov.$('#lds-provider').value, enabled: ov.$('#lds-enabled').checked,
         url: ov.$('#lds-url') ? ov.$('#lds-url').value.trim() : '', config, ipv4: ov.$('#lds-ipv4').value.trim(), ipv6: ov.$('#lds-ipv6').value.trim(), notes: ov.$('#lds-notes').value,
-        host_mode: ov.$('#lds-hostmode').value, host_ids: pickerValues(ov.el, 'lds-hosts').map(Number),
+        host_mode: ov.$('#lds-hostmode').value, host_ids: pickerValues(ov.el, 'lds-hosts').map(Number), wildcards: pickerValues(ov.el, 'lds-wildcards'),
         interval_seconds: readDur(ov.el, 'lds-interval'), sync_on_apply: ov.$('#lds-onapply').checked };
     };
     ov.$('#lds-test').onclick = async () => {
@@ -10451,7 +10521,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try { d = await API.get('/api/localdns'); } catch (e) { main.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
     const st = d.settings || {};
     const det = d.detected || {};
-    const ctx = { providers: d.providers || [], hosts: d.hosts || [], previews: d.previews || {} };
+    const ctx = { providers: d.providers || [], hosts: d.hosts || [], wildcards: d.wildcards || [], previews: d.previews || {} };
     const byKey = Object.fromEntries(ctx.providers.map((p) => [p.key, p]));
     const servers = d.servers || [];
     const byId = Object.fromEntries(servers.map((x) => [x.id, x]));
@@ -12636,6 +12706,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     issued: ['badge-accent', 'Issued'],
     pending: ['badge-warning', 'Waiting for apply / issue'],
     needs_dns: ['badge-danger', 'Needs a DNS-01 provider'],
+    needs_acme: ['badge-danger', 'Public certificates off'],
     disabled: ['badge-muted', 'Disabled'],
   };
 
@@ -12950,7 +13021,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const [dnsProvs, customs] = await Promise.all([API.get('/api/dns-providers').catch(() => []), API.get('/api/custom-certs').catch(() => [])]);
     if (!main.isConnected) return; // the page changed meanwhile
     const dnsDefault = dnsProvs.find((p) => p.default);
-    const dnsProvOptions = (cur) => `<option value="0">Default${dnsDefault ? ` (${esc(dnsDefault.name)})` : ''}</option>${dnsProvs.filter((p) => !p.default).map((p) => `<option value="${p.id}" ${Number(cur) === p.id ? 'selected' : ''}>${esc(p.name)}${hasDNSModule(p.provider) ? '' : ' - plugin missing'}</option>`).join('')}`;
+    const dnsPreset = dnsDefault || (dnsProvs.length === 1 ? dnsProvs[0] : null);
+    const dnsProvOptions = (cur) => `${cur || dnsPreset ? '' : '<option value="0">Choose a provider</option>'}${dnsProvs.map((p) => `<option value="${p.id}" ${Number(cur || (dnsPreset || {}).id) === p.id ? 'selected' : ''}>${esc(p.name)}${hasDNSModule(p.provider) ? '' : ' - plugin missing'}</option>`).join('')}`;
     const counts = { valid: 0, expiring: 0, expired: 0 };
     list.forEach((c) => { counts[c.status] = (counts[c.status] || 0) + 1; });
 
@@ -13000,7 +13072,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             const [cls, label] = WILD_STATUS[w.status] || ['badge-muted', w.status];
             return `<tr>
               <td><span class="mono">*.${esc(w.domain)}</span>${w.notes ? `<div class="muted small">${esc(w.notes)}</div>` : ''}
-                ${editor && dnsProvs.length > 1 ? `<div><select class="input-sm wild-dns" data-id="${w.id}" aria-label="DNS-01 provider for *.${esc(w.domain)}">${dnsProvOptions(w.dns_provider_id)}</select></div>` : `<div class="muted small">DNS-01: ${esc(w.dns_provider_name || (dnsDefault ? `${dnsDefault.name} (default)` : 'default'))}</div>`}</td>
+                ${editor && dnsProvs.length > 1 ? `<div><select class="input-sm wild-dns" data-id="${w.id}" aria-label="DNS-01 provider for *.${esc(w.domain)}">${dnsProvOptions(w.dns_provider_id)}</select></div>` : `<div class="muted small">DNS-01: ${esc(w.dns_provider_name || (dnsDefault ? dnsDefault.name : 'none'))}</div>`}</td>
               <td><span class="badge ${cls}">${esc(label)}</span></td>
               <td>${hostBadges3(w.hosts, '<span class="muted small">none yet</span>')}</td>
               <td class="nowrap">${esc(w.expires || '')}</td>
@@ -13319,6 +13391,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return { code, name: label, en: name };
   }).sort((a, b) => a.name.localeCompare(b.name));
   const countryName = (code) => (COUNTRIES.find((c) => c.code === code) || { name: code }).name;
+  // "CA - Canada"; codes without a name and lists of codes stay as they are.
+  const countryLabel = (code) => { const n = countryName(code); return n === code ? code : `${code} - ${n}`; };
   const flagOf = (code) => (/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map((ch) => 0x1F1E6 + ch.charCodeAt(0) - 65)) : '');
 
   function countryPickerHtml(id, value) {
@@ -13513,6 +13587,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <p>No Caddy executable was found (<span class="mono">${esc(caps.caddy_bin || 'caddy')}</span>), so the other pages are hidden until one exists.
           Pick any plugins below (or none, for a standard Caddy) and press <strong>Build Caddy</strong>. Go and xcaddy are downloaded into <span class="mono">data/build</span> if they are missing.
           The new binary is used straight away and Caddy starts automatically.</p>
+        ${caps.caddy_problem ? `<p class="form-error" id="bc-problem">${esc(caps.caddy_problem)}</p>` : ''}
         ${isAdmin() ? `<p>Or skip the build: <button type="button" class="btn btn-secondary btn-sm" id="bc-get-official">Download official Caddy</button>
           <button type="button" class="btn btn-secondary btn-sm" id="bc-get-upload">Upload Caddy...</button></p>` : '<p class="form-error">Ask an admin to build Caddy.</p>'}
       </div>` : ''}
@@ -13557,6 +13632,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-all" title="Every supported plugin, including all DNS providers; makes a bigger binary">Select everything</button>
             <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-none" title="Untick every supported plugin">Clear selection</button>
             ${isAdmin() ? `<label class="toggle-label" title="Delete the module cache, build cache and temp files after the build"><input type="checkbox" id="chk-build-cleanup" ${checked(localStorage.getItem('cmddy_build_cleanup') !== '0')}> Clean up Build Files Afterwards</label>
+            <button type="button" id="bc-get-page" class="btn btn-secondary btn-sm" title="Get a Caddy with these plugins from Caddy's own download page instead of building it here">Get from caddyserver.com...</button>
             <button id="btn-build-caddy" class="btn btn-primary btn-sm">Build Caddy</button>` : ''}
           </div>` : ''}
         </div>
@@ -13578,8 +13654,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     document.getElementById('btn-refresh-caps').onclick = async () => { await loadCapabilities(); renderPlugins(); };
     document.getElementById('btn-choose-binary').onclick = () => { state.scrollToBinaries = true; };
     const getOfficial = document.getElementById('bc-get-official');
+    const done = async () => { await loadCapabilities(); renderPlugins(); };
+    const getPage = document.getElementById('bc-get-page');
+    if (getPage) getPage.onclick = () => openCaddyDownloadPage(done);
     if (getOfficial) {
-      const done = async () => { await loadCapabilities(); renderPlugins(); };
       getOfficial.onclick = (e) => downloadOfficialCaddy(e.target, done);
       document.getElementById('bc-get-upload').onclick = () => openUploadCaddy('', done);
     }
@@ -13746,7 +13824,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (onDone) onDone(res);
   }
 
-  // Download a standard Caddy for this OS and CPU from caddyserver.com.
+  // Download a standard Caddy for this OS and CPU from Caddy's GitHub releases.
   async function downloadOfficialCaddy(btn, onDone) {
     const label = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Downloading...'; }
@@ -13759,38 +13837,111 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // Upload your own Caddy executable. The server checks that it is Caddy, built for this
   // OS and CPU, before keeping it.
   function openUploadCaddy(target, onDone) {
+    let xhr = null; // the running upload; closing the dialog stops it
     const ov = openOverlay('Upload a Caddy executable', `
       <p>Pick a Caddy executable built for <span class="mono">${esc(target || 'this system')}</span>. It is checked before it is kept: it must be an executable for this OS and CPU, built from Caddy (<span class="mono">github.com/caddyserver/caddy/v2</span>), and answer <span class="mono">caddy version</span>. Anything else is refused.</p>
       <div class="form-group" style="margin-top:10px"><label for="cu-file">Caddy Executable</label><input type="file" id="cu-file"></div>
       <p class="muted small">It is saved in <span class="mono">data/bin</span> as <span class="mono">caddy_upload_&lt;date-time&gt;</span>. The maximum size is 400 MB.</p>
+      <div class="build-progress hidden" id="cu-progress">
+        <div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong id="cu-stage" role="status"></strong><span class="muted small" id="cu-meta"></span></div>
+        <div class="bp-bar" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100"><div class="bp-fill"></div></div>
+      </div>
       <p class="form-error hidden" id="cu-err"></p>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" id="cu-cancel">Cancel</button>
         <button type="button" class="btn btn-primary" id="cu-go" disabled>Upload and check</button>
-      </div>`, { sticky: true });
+      </div>`, { sticky: true, onClose: () => { if (xhr) xhr.abort(); } });
     const file = ov.$('#cu-file');
     const go = ov.$('#cu-go');
     const err = ov.$('#cu-err');
     file.onchange = () => { go.disabled = !file.files.length; err.classList.add('hidden'); };
     ov.$('#cu-cancel').onclick = ov.close;
-    go.onclick = async () => {
+    const progress = ov.$('#cu-progress');
+    const bar = progress.querySelector('.bp-bar');
+    const show = (sent, total) => {
+      const pct = total ? Math.floor((sent / total) * 100) : 0;
+      bar.setAttribute('aria-valuenow', String(pct));
+      bar.querySelector('.bp-fill').style.width = `${pct}%`;
+      ov.$('#cu-stage').textContent = sent < total ? 'Uploading' : 'Checking the file';
+      ov.$('#cu-meta').textContent = sent < total ? `${pct}% · ${formatBytes(sent)} of ${formatBytes(total)}` : '';
+    };
+    const fail = (msg) => {
+      xhr = null;
+      err.textContent = msg;
+      err.classList.remove('hidden');
+      progress.classList.add('hidden');
+      file.disabled = false;
+      go.disabled = false;
+    };
+    // XMLHttpRequest, because fetch doesn't report upload progress.
+    go.onclick = () => {
       const f = file.files[0];
       if (!f) return;
       go.disabled = true;
-      go.textContent = 'Uploading and checking...';
-      try {
-        const res = await fetch('/api/caddy/binaries/upload', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+      file.disabled = true;
+      err.classList.add('hidden');
+      progress.classList.remove('hidden');
+      show(0, f.size || 1);
+      xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/caddy/binaries/upload');
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) show(e.loaded, e.total); };
+      xhr.upload.onload = () => show(1, 1);
+      xhr.onerror = () => fail('The upload was interrupted. Check the connection and try again.');
+      xhr.onload = () => {
+        const { status, responseText } = xhr;
+        let data = {};
+        try { data = JSON.parse(responseText); } catch { /* not from CMDdy, such as a proxy's error page */ }
+        if (status === 401) showLogin();
+        if (status < 200 || status > 299) { fail(data.error || `Upload failed (${status})`); return; }
+        xhr = null;
         ov.close();
         binaryAdded(data, onDone);
-      } catch (e) {
-        err.textContent = e.message;
-        err.classList.remove('hidden');
-        go.disabled = false;
-        go.textContent = 'Upload and check';
-      }
+      };
+      xhr.send(f);
     };
+  }
+
+  // Caddy's download page with the plugins of the next build ticked. Caddy's maintainers
+  // allow downloads on that page only (not by other software), so the person downloads
+  // the file there and uploads it here.
+  const CADDY_DOWNLOAD_PAGE = 'https://caddyserver.com/download';
+  function caddyDownloadPageUrl(modules) {
+    const u = new URL(CADDY_DOWNLOAD_PAGE);
+    const paths = new Set();
+    modules.forEach((m) => {
+      paths.add(m);
+      // The page may list a repository instead of the package in it; it ignores unknown paths.
+      paths.add(m.split('/').slice(0, 3).join('/'));
+    });
+    paths.forEach((p) => u.searchParams.append('package', p));
+    return u.href;
+  }
+
+  async function openCaddyDownloadPage(onDone) {
+    let list;
+    let target = '';
+    try {
+      const [plugs, bins] = await Promise.all([API.get('/api/plugins'), API.get('/api/caddy/binaries')]);
+      list = (plugs || []).filter((p) => p.enabled);
+      target = bins.target || '';
+    } catch (e) { Toast.show(e.message, 'error'); return; }
+    const ov = openOverlay('Get Caddy from caddyserver.com', `
+      <p>Caddy's own download page builds Caddy with plugins for you. Its maintainers ask that downloads are started there, so this takes three steps:</p>
+      <ol class="wz-list">
+        <li>Open the page. ${list.length ? 'These plugins are ticked there if it offers them:' : 'No plugins are selected in the Build Center, so it gives a standard Caddy.'}
+          ${list.length ? `<div id="cd-plugins">${badgeList(list.map((p) => p.module_path.replace(/^github\.com\//, '') + (p.version ? `@${p.version}` : '')), { max: 999, cls: 'badge-muted' })}</div>` : ''}</li>
+        <li>Set <strong>Platform</strong> to <span class="mono">${esc(target)}</span>, check the plugins and download.</li>
+        <li>Upload the file here. It is checked before it is kept.</li>
+      </ol>
+      ${list.some((p) => p.version) ? '<p class="muted small">The page uses the latest plugin versions. Enter the versions shown above there to keep them.</p>' : ''}
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cd-cancel">Cancel</button>
+        <button type="button" class="btn btn-secondary" id="cd-upload">Upload Caddy...</button>
+        <a class="btn btn-primary" id="cd-open" target="_blank" rel="noopener noreferrer" href="${esc(caddyDownloadPageUrl(list.map((p) => p.module_path.split('@')[0])))}">Open Download Page</a>
+      </div>`, { sticky: true });
+    ov.$('#cd-cancel').onclick = ov.close;
+    ov.$('#cd-upload').onclick = () => { ov.close(); openUploadCaddy(target, onDone); };
   }
 
   function promptUseBinary(name, running) {
@@ -13863,7 +14014,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <tbody>${shown.map((b, i) => `<tr class="bin-row${inUse(b) ? ' bin-inuse' : ''}" data-name="${esc(b.name)}">
         ${admin ? `<td class="col-sel">${deletable(b) ? `<input type="checkbox" class="bin-sel" data-name="${esc(b.name)}" ${binSel.has(b.name) ? 'checked' : ''} aria-label="Select ${esc(b.label)}">` : ''}</td>` : ''}
         <td><span class="mono">${esc(b.label)}</span>${b.name === '' && res.yaml_bin_found === false ? ' <span class="badge badge-danger">not found</span>' : (inUse(b) ? ' <span class="badge badge-accent">in use</span>' : '')}
-          ${b.name === '' ? `<div class="muted small mono">${esc(b.path)}</div>` : ''}</td>
+          ${b.name === '' ? `<div class="muted small mono">${esc(b.path)}</div>${res.yaml_bin_problem && b.path !== 'caddy' ? `<div class="form-error small">${esc(res.yaml_bin_problem)}</div>` : ''}` : ''}</td>
         <td>${pluginsCell(b)}</td>
         <td class="nowrap">${b.built_at ? esc(formatTime(b.built_at)) : ''}</td>
         <td class="nowrap">${b.size ? formatBytes(b.size) : ''}</td>
@@ -13872,6 +14023,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           ${admin && !inUse(b) ? '<button type="button" class="btn btn-primary btn-sm bin-use">Use</button>' : ''}
           ${menuHtml(`bin-menu-${binPage}-${i}`, [
             { cls: 'bin-info', label: 'Details' },
+            admin && b.name !== '' && { cls: 'bin-dl', label: 'Download', title: 'Download this Caddy executable to your computer' },
             deletable(b) && { sep: true },
             deletable(b) && { cls: 'bin-del', label: 'Delete', danger: true },
           ])}</td>
@@ -13923,6 +14075,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </div>
           <div class="modal-footer"><button type="button" class="btn btn-secondary" id="bi-close">Close</button></div>`);
         ov.$('#bi-close').onclick = ov.close;
+      };
+    });
+    wrap.querySelectorAll('.bin-dl').forEach((b) => {
+      b.onclick = async () => {
+        const n = nameOf(b);
+        Toast.show(`Downloading ${n}...`, 'info');
+        try { await API.download(`/api/caddy/binaries/${encodeURIComponent(n)}/download`, n); } catch (e) { Toast.show(e.message, 'error'); }
       };
     });
     wrap.querySelectorAll('.bin-del').forEach((b) => { b.onclick = () => delBins([nameOf(b)]); });
@@ -14587,7 +14746,6 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { sel: '#sp-host, #sp-cookie', strip: /\s/g, v: ['isFQDN'], opts: { isFQDN: FQDN_LOOSE }, alt: [/^\.[\w.-]+$/], msg: 'Enter a host name, e.g. auth.example.com' },
     { sel: '#sp-admins', list: 'lines', v: ['isEmail'], msg: 'Not an email address: "{item}"' },
     { sel: '#ts-mm-id', strip: /[^0-9]/g, v: ['isInt'], opts: { isInt: { min: 1 } }, msg: 'Enter the numeric MaxMind account ID' },
-    { sel: '#rf-country', v: ['isISO31661Alpha2'], msg: 'Enter a two-letter country code, e.g. DE' },
     { sel: '#tls-resolvers', list: 'space', port: true, v: ['isIP'], msg: 'Not an IP address: "{item}" (space separated, each with an optional :port)' },
     { sel: '#ld-ipv4, #lds-ipv4', strip: /\s/g, v: ['isIP'], opts: { isIP: 4 }, msg: 'Enter an IPv4 address, e.g. 192.168.1.10' },
     { sel: '#ld-ipv6, #lds-ipv6', strip: /\s/g, v: ['isIP'], opts: { isIP: 6 }, msg: 'Enter an IPv6 address, e.g. fd00::10' },

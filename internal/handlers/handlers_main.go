@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -64,15 +65,21 @@ type Handler struct {
 	plugins     *plugins.Manager
 	audit       *audit.Logger
 	dataDir     string
-	yamlBin     string // caddy_bin from config.yaml
-	threat      *threat.Engine
-	history     *hoststats.Recorder
-	health      *health.Monitor
-	notifier    *notify.Notifier
-	localdns    *localdns.Engine // Local DNS host override sync
-	ddns        *ddns.Engine     // Dynamic DNS
-	maint       maintState
-	configFile  string // config.yaml in use, for backups
+	// yamlBin is caddy_bin from config.yaml (see yamlCaddyBin), read when the file had
+	// the time yamlMod and size yamlSize; guarded by yamlMu.
+	yamlMu     sync.Mutex
+	yamlBin    string
+	yamlMod    time.Time
+	yamlSize   int64
+	adoptMu    sync.Mutex // one switch to a new caddy_bin at a time
+	threat     *threat.Engine
+	history    *hoststats.Recorder
+	health     *health.Monitor
+	notifier   *notify.Notifier
+	localdns   *localdns.Engine // Local DNS host override sync
+	ddns       *ddns.Engine     // Dynamic DNS
+	maint      maintState
+	configFile string // config.yaml in use, for backups
 	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
 	// wipes the data directory after shutting down, then starts again.
 	resetPending atomic.Bool
@@ -94,6 +101,8 @@ type Handler struct {
 	listenAddr string
 	updates    *updater.Manager // CMDdy's own update check
 	restart    func()           // shuts CMDdy down and starts it again (set by main)
+	// opnsenseStatsKey reads the global statistics for OPNsense's pages ("" = not on OPNsense).
+	opnsenseStatsKey string
 }
 
 // New creates a new Handler with all dependencies.
@@ -195,6 +204,9 @@ func (h *Handler) SetListenAddr(addr string) { h.listenAddr = addr }
 // SetConfigFile records which config.yaml is in use (included in full backups).
 func (h *Handler) SetConfigFile(p string) {
 	h.configFile = p
+	if st, err := os.Stat(p); err == nil {
+		h.yamlMod, h.yamlSize = st.ModTime(), st.Size()
+	}
 	h.generator.AddProtectedPath(p)
 }
 
@@ -269,6 +281,8 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	// Statistics for other tools: a personal API token, or the static read-only statistics key.
 	mux.Handle("GET /api/stats", h.statsKeyOr(authed(h.handleStatsAPI)))
 	mux.Handle("GET /api/stats/metrics", h.statsKeyOr(authed(h.handleStatsAPI)))
+	mux.HandleFunc("GET /api/opnsense/localdns", h.handleOPNsenseLocalDNS)
+	mux.HandleFunc("POST /api/opnsense/localdns", h.handleOPNsenseLocalDNSSave)
 	mux.Handle("GET /api/stats/sites", authed(h.handleSiteStats))
 	mux.Handle("GET /api/stats/live", authed(h.handleLiveStats))
 	mux.Handle("POST /api/stats/sites/reset", editorMw(h.handleResetSiteStats))
@@ -546,6 +560,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("DELETE /api/caddy/binaries/{name}", adminMw(h.handleDeleteBinary))
 	mux.Handle("POST /api/caddy/binaries/upload", adminMw(h.handleUploadBinary))
 	mux.Handle("POST /api/caddy/binaries/download", adminMw(h.handleDownloadOfficialBinary))
+	mux.Handle("GET /api/caddy/binaries/{name}/download", adminMw(h.handleDownloadBinary))
 	mux.Handle("GET /api/caddy/binaries/modules", authed(h.handleBinaryModules))
 	mux.Handle("GET /api/caddy/process", authed(h.handleProcessInfo))
 
@@ -761,6 +776,7 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"https_port":         sp,
 		"default_http_port":  dhp,
 		"default_https_port": dsp,
+		"opnsense":           h.opnsenseBrief(),
 		"running":            st.Running,
 		"pid":                st.PID,
 		"started_at":         st.StartedAt,
@@ -769,12 +785,22 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"pending_hosts":      pendingHosts,
 		"caddy_bin":          h.supervisor.CaddyBin(),
 		"caddy_available":    h.CaddyAvailable(),
+		"caddy_problem":      h.caddyProblem(),
 		"supervisor":         h.supervisor.Info(),
 		"server_time":        time.Now(),
 		"tunnel":             h.tunnelBrief(),
 		// The host editor greys out its own Force HTTPS when this is on.
 		"global_force_https": gs != nil && gs.GlobalForceHTTPS,
 	})
+}
+
+// opnsenseBrief says which web ports and which host are set in OPNsense: nil when none are.
+func (h *Handler) opnsenseBrief() map[string]any {
+	w := h.generator.OPNsense()
+	if w == nil {
+		return nil
+	}
+	return map[string]any{"addresses": w.GUI.Addresses, "gui_scheme": w.GUI.Scheme, "gui_port": w.GUI.Port}
 }
 
 // tunnelBrief is the sidebar's tunnel summary: nil while the tunnel is turned off.
