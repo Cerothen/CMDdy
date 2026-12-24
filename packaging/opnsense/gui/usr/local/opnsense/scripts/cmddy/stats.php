@@ -23,7 +23,7 @@ function cmddy_stats()
     if (!isset($data['global'])) {
         return ['running' => true, 'error' => 'CMDdy sent no statistics.'];
     }
-    return ['running' => true, 'stats' => $data['global']];
+    return ['running' => true, 'stats' => $data['global'], 'caddy_problem' => $data['caddy_problem'] ?? ''];
 }
 
 echo json_encode(cmddy_stats()), "\n";

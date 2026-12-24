@@ -39,6 +39,8 @@ directory) or install one with `pkg install caddy` and leave `caddy_bin: caddy` 
 
 ## Web ports 80 and 443
 
+CMDdy needs a working Caddy first: download or build one in CMDdy. The tab links there while there is none.
+
 **Services > CMDdy (Caddy) > Web Ports** gives ports 80 and 443 to Caddy, so no port forwards are needed. The
 install doesn't do this by itself. Try it with console access at hand the first time.
 

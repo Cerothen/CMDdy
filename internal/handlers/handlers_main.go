@@ -72,6 +72,7 @@ type Handler struct {
 	yamlMod    time.Time
 	yamlSize   int64
 	adoptMu    sync.Mutex // one switch to a new caddy_bin at a time
+	runsOK     string     // the Caddy executable that last ran `caddy version` (path, size and time)
 	threat     *threat.Engine
 	history    *hoststats.Recorder
 	health     *health.Monitor

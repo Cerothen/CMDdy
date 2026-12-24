@@ -42,6 +42,9 @@ func (h *Handler) serveOPNsenseStats(w http.ResponseWriter, r *http.Request) boo
 	for _, t := range models.StatsTypes {
 		types[t] = t != "performance"
 	}
-	middleware.JSONResponse(w, http.StatusOK, h.buildStats(statsOpts{types: types, global: true, settings: true}, nil))
+	out := h.buildStats(statsOpts{types: types, global: true, settings: true}, nil)
+	// OPNsense gives ports 80 and 443 to Caddy only when there is one that runs.
+	out["caddy_problem"] = h.caddyRunProblem()
+	middleware.JSONResponse(w, http.StatusOK, out)
 	return true
 }

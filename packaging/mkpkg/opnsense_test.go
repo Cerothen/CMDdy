@@ -94,7 +94,7 @@ func TestOPNsenseWebPorts(t *testing.T) {
 	const scripts = "gui/usr/local/opnsense/scripts/cmddy/"
 	sw := readOPN(t, scripts+"webports.php")
 	for _, want := range []string{"'/webports.json'", "'/opnsense.json'", "X-CMDdy-OPNsense: gui", "restore($snap)",
-		`extforward.forwarder = ( "127.0.0.1" => "trust" )`, "cmddy opnsense-check"} {
+		`extforward.forwarder = ( "127.0.0.1" => "trust" )`, "cmddy opnsense-check", "check_cmddy(true)", "caddy_problem"} {
 		if !strings.Contains(sw, want) {
 			t.Errorf("webports.php: missing %q", want)
 		}
@@ -204,7 +204,7 @@ func TestOPNsenseLocalDNS(t *testing.T) {
 		gui + "scripts/cmddy/localdns.php": {"DNS_PRIVILEGE = 'page-cmddy-localdns'", "DNS_USER = 'cmddy-dns'"},
 		gui + "scripts/cmddy/webports.php": {"cmddy localdns refresh", "tailscale_networks()"},
 		gui + "mvc/app/controllers/OPNsense/CMDdy/Api/LocaldnsController.php": {"'page-all'", "'user-config-readonly'", "isPost()"},
-		gui + "mvc/app/views/OPNsense/CMDdy/index.volt":                       {"/api/cmddy/localdns/add/", "fillTailscale()", "#/dns/localdns"},
+		gui + "mvc/app/views/OPNsense/CMDdy/index.volt":                       {"/api/cmddy/localdns/add/", "fillTailscale()", "#/dns/localdns", "needCaddy(data)", "#/settings/caddy", "#/build"},
 	} {
 		s := readOPN(t, file)
 		for _, want := range wants {
