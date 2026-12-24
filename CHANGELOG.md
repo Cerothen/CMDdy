@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.24.1513] - 2026-12-24
+
 ### Added
 
 - **Restore a Backup** (**CMDdy Settings → History & Backup**): upload a full backup and pick the parts to use, such as hosts, threat blocking, certificates, tunnels, DNS and notifications. The backup may come from another kind of system, for example Debian to OPNsense. This system's ports, the OPNsense web GUI forward and OPNsense's own Local DNS servers are kept, and paths and secrets are converted. Tunnels, Local DNS and Dynamic DNS can stay turned off until the old system is.
