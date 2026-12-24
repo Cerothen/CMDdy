@@ -43,8 +43,48 @@ test('settings: upload a Caddy executable shows the server check result', async 
   await page.click('#cu-go');
   await expect(page.locator('#cu-err')).toContainText('not a Caddy executable');
   expect(uploaded).toBe(9);
+  await expect(page.locator('#cu-progress')).toBeHidden();
+  await expect(page.locator('#cu-go')).toBeEnabled();
   await expect(page.locator('#gs-bin-download')).toBeVisible();
   expect(errors.filter((e) => !/400/.test(e)), errors.join('\n')).toEqual([]);
+});
+
+test('settings: a Caddy upload shows its progress and stops when the dialog closes', async ({ page }) => {
+  const errors = watchErrors(page);
+  let aborted = false;
+  page.on('requestfailed', (r) => { if (r.url().endsWith('/api/caddy/binaries/upload')) aborted = true; });
+  await page.route('**/api/caddy/binaries/upload', () => { /* never answers */ });
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  await page.click('#gs-bin-upload');
+  await expect(page.locator('#cu-progress')).toBeHidden();
+  await page.setInputFiles('#cu-file', { name: 'caddy', mimeType: 'application/octet-stream', buffer: Buffer.from('not caddy') });
+  await page.click('#cu-go');
+  await expect(page.locator('#cu-progress')).toBeVisible();
+  await expect(page.locator('#cu-progress [role="progressbar"]')).toHaveAttribute('aria-valuenow', /^\d+$/);
+  await expect(page.locator('#cu-go')).toBeDisabled();
+  await page.click('#cu-cancel');
+  await expect.poll(() => aborted).toBe(true);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test("build center: Caddy's download page opens with the plugins of the next build", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.route('**/api/plugins', (route) => route.fulfill({ json: [
+    { id: 1, module_path: 'github.com/mholt/caddy-l4', version: '', enabled: true },
+    { id: 2, module_path: 'github.com/hslatman/caddy-crowdsec-bouncer/http', version: 'v0.9.2', enabled: true },
+    { id: 3, module_path: 'github.com/caddy-dns/cloudflare', version: '', enabled: false },
+  ] }));
+  await signIn(page);
+  await page.goto('/#/build');
+  await page.click('#bc-get-page');
+  await expect(page.locator('#cd-plugins')).toContainText('mholt/caddy-l4');
+  const u = new URL(await page.locator('#cd-open').getAttribute('href'));
+  expect(u.origin + u.pathname).toBe('https://caddyserver.com/download');
+  expect(u.searchParams.getAll('package')).toEqual(['github.com/mholt/caddy-l4', 'github.com/hslatman/caddy-crowdsec-bouncer/http', 'github.com/hslatman/caddy-crowdsec-bouncer']);
+  await page.click('#cd-upload');
+  await expect(page.locator('#cu-file')).toBeVisible();
+  expect(errors, errors.join('\n')).toEqual([]);
 });
 
 test('setup guide can download the official Caddy instead of building one', async ({ page }) => {

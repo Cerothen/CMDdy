@@ -44,10 +44,13 @@ CMDdy needs a Caddy executable. If none is found, only the **Build Center** is s
 
 - **Build one** in the [Build Center](build-center.md). Go and xcaddy are downloaded into the data folder if
   they are missing, so nothing else needs to be installed.
-- **Download the official one**: a standard Caddy for this OS and CPU from caddyserver.com.
+- **Download the official one**: the newest standard Caddy for this OS and CPU from
+  [Caddy's GitHub releases](https://github.com/caddyserver/caddy/releases), checked against the release's checksums.
 - **Upload your own** Caddy executable. It is checked first: it must be an executable for this OS and CPU,
   built from Caddy, and answer `caddy version`; anything else is refused.
-- **Point to an existing one** by setting `caddy_bin` in `config.yaml`.
+- **Point to an existing one** by setting `caddy_bin` in `config.yaml`. The change is picked up without a restart.
+  The account CMDdy runs as must be able to run the file and open every folder above it; if it can't, the page
+  says what is in the way.
 
 Pick the plugins you need while building. Options that need a plugin the running Caddy lacks are shown greyed
 out with a **Needs …** badge, so you can always see what a plugin would add.

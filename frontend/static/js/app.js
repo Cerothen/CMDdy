@@ -1709,12 +1709,13 @@
       steps.unshift({
         title: 'Installing Caddy',
         html: () => `<p>No Caddy executable was found. Choose how to get one: CMDdy starts using it straight away, and the guide continues once it is ready.</p>
+          ${state.lastStatus.caddy_problem ? `<p class="muted small">${esc(state.lastStatus.caddy_problem)}</p>` : ''}
           <div class="btn-row" id="wz-cb-choose">
             <button type="button" class="btn btn-primary" id="wz-cb-download">Download official Caddy</button>
             <button type="button" class="btn btn-secondary" id="wz-cb-upload">Upload Caddy...</button>
             <button type="button" class="btn btn-secondary" id="wz-cb-build">Build Caddy here</button>
           </div>
-          <p class="muted small"><strong>Download</strong> fetches a standard Caddy for this machine from caddyserver.com (quickest). <strong>Upload</strong> takes your own Caddy executable, checked before it is used. <strong>Build</strong> compiles a standard Caddy with Go and xcaddy (several minutes). Plugins can be added later in the Build Center.</p>
+          <p class="muted small"><strong>Download</strong> fetches a standard Caddy for this machine from Caddy's GitHub releases (quickest). <strong>Upload</strong> takes your own Caddy executable, checked before it is used. <strong>Build</strong> compiles a standard Caddy with Go and xcaddy (several minutes). Plugins can be added later in the Build Center.</p>
           <p id="wz-cb-state" class="small"></p>
           <pre id="wz-cb-out" class="log-viewer build-output hidden"></pre>
           <div class="btn-row hidden" id="wz-cb-retry-row"><button type="button" class="btn btn-primary" id="wz-cb-retry">Try again</button>${firstRun ? '' : '<a href="#/build" class="wz-link">Open the Build Center</a>'}</div>`,
@@ -9773,7 +9774,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="card-header"><div><h3>Caddy Process</h3>
             <p class="muted">These take effect immediately and don't need an apply.</p></div>
             ${isAdmin() ? `<div class="btn-row"><button type="button" id="gs-bin-upload" class="btn btn-secondary btn-sm" title="Use your own Caddy executable (checked before it is kept)">Upload Caddy...</button>
-              <button type="button" id="gs-bin-download" class="btn btn-secondary btn-sm" title="Download a standard Caddy for ${esc(bins.target || 'this system')} from caddyserver.com">Download official Caddy</button></div>` : ''}</div>
+              <button type="button" id="gs-bin-download" class="btn btn-secondary btn-sm" title="Download a standard Caddy for ${esc(bins.target || 'this system')} from Caddy's GitHub releases">Download official Caddy</button></div>` : ''}</div>
           <fieldset class="fieldset" id="gs-binaries"><legend>Caddy Binary</legend>
             <div id="binaries-list"><p class="muted">Loading...</p></div></fieldset>
           ${sectionHtml({ title: 'Start & Restart', body: `
@@ -13568,6 +13569,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <p>No Caddy executable was found (<span class="mono">${esc(caps.caddy_bin || 'caddy')}</span>), so the other pages are hidden until one exists.
           Pick any plugins below (or none, for a standard Caddy) and press <strong>Build Caddy</strong>. Go and xcaddy are downloaded into <span class="mono">data/build</span> if they are missing.
           The new binary is used straight away and Caddy starts automatically.</p>
+        ${caps.caddy_problem ? `<p class="form-error" id="bc-problem">${esc(caps.caddy_problem)}</p>` : ''}
         ${isAdmin() ? `<p>Or skip the build: <button type="button" class="btn btn-secondary btn-sm" id="bc-get-official">Download official Caddy</button>
           <button type="button" class="btn btn-secondary btn-sm" id="bc-get-upload">Upload Caddy...</button></p>` : '<p class="form-error">Ask an admin to build Caddy.</p>'}
       </div>` : ''}
@@ -13612,6 +13614,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-all" title="Every supported plugin, including all DNS providers; makes a bigger binary">Select everything</button>
             <button type="button" class="btn btn-secondary btn-sm sp-quick-btn" id="sp-none" title="Untick every supported plugin">Clear selection</button>
             ${isAdmin() ? `<label class="toggle-label" title="Delete the module cache, build cache and temp files after the build"><input type="checkbox" id="chk-build-cleanup" ${checked(localStorage.getItem('cmddy_build_cleanup') !== '0')}> Clean up Build Files Afterwards</label>
+            <button type="button" id="bc-get-page" class="btn btn-secondary btn-sm" title="Get a Caddy with these plugins from Caddy's own download page instead of building it here">Get from caddyserver.com...</button>
             <button id="btn-build-caddy" class="btn btn-primary btn-sm">Build Caddy</button>` : ''}
           </div>` : ''}
         </div>
@@ -13633,8 +13636,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     document.getElementById('btn-refresh-caps').onclick = async () => { await loadCapabilities(); renderPlugins(); };
     document.getElementById('btn-choose-binary').onclick = () => { state.scrollToBinaries = true; };
     const getOfficial = document.getElementById('bc-get-official');
+    const done = async () => { await loadCapabilities(); renderPlugins(); };
+    const getPage = document.getElementById('bc-get-page');
+    if (getPage) getPage.onclick = () => openCaddyDownloadPage(done);
     if (getOfficial) {
-      const done = async () => { await loadCapabilities(); renderPlugins(); };
       getOfficial.onclick = (e) => downloadOfficialCaddy(e.target, done);
       document.getElementById('bc-get-upload').onclick = () => openUploadCaddy('', done);
     }
@@ -13801,7 +13806,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (onDone) onDone(res);
   }
 
-  // Download a standard Caddy for this OS and CPU from caddyserver.com.
+  // Download a standard Caddy for this OS and CPU from Caddy's GitHub releases.
   async function downloadOfficialCaddy(btn, onDone) {
     const label = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Downloading...'; }
@@ -13814,38 +13819,111 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // Upload your own Caddy executable. The server checks that it is Caddy, built for this
   // OS and CPU, before keeping it.
   function openUploadCaddy(target, onDone) {
+    let xhr = null; // the running upload; closing the dialog stops it
     const ov = openOverlay('Upload a Caddy executable', `
       <p>Pick a Caddy executable built for <span class="mono">${esc(target || 'this system')}</span>. It is checked before it is kept: it must be an executable for this OS and CPU, built from Caddy (<span class="mono">github.com/caddyserver/caddy/v2</span>), and answer <span class="mono">caddy version</span>. Anything else is refused.</p>
       <div class="form-group" style="margin-top:10px"><label for="cu-file">Caddy Executable</label><input type="file" id="cu-file"></div>
       <p class="muted small">It is saved in <span class="mono">data/bin</span> as <span class="mono">caddy_upload_&lt;date-time&gt;</span>. The maximum size is 400 MB.</p>
+      <div class="build-progress hidden" id="cu-progress">
+        <div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong id="cu-stage" role="status"></strong><span class="muted small" id="cu-meta"></span></div>
+        <div class="bp-bar" role="progressbar" aria-label="Upload progress" aria-valuemin="0" aria-valuemax="100"><div class="bp-fill"></div></div>
+      </div>
       <p class="form-error hidden" id="cu-err"></p>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" id="cu-cancel">Cancel</button>
         <button type="button" class="btn btn-primary" id="cu-go" disabled>Upload and check</button>
-      </div>`, { sticky: true });
+      </div>`, { sticky: true, onClose: () => { if (xhr) xhr.abort(); } });
     const file = ov.$('#cu-file');
     const go = ov.$('#cu-go');
     const err = ov.$('#cu-err');
     file.onchange = () => { go.disabled = !file.files.length; err.classList.add('hidden'); };
     ov.$('#cu-cancel').onclick = ov.close;
-    go.onclick = async () => {
+    const progress = ov.$('#cu-progress');
+    const bar = progress.querySelector('.bp-bar');
+    const show = (sent, total) => {
+      const pct = total ? Math.floor((sent / total) * 100) : 0;
+      bar.setAttribute('aria-valuenow', String(pct));
+      bar.querySelector('.bp-fill').style.width = `${pct}%`;
+      ov.$('#cu-stage').textContent = sent < total ? 'Uploading' : 'Checking the file';
+      ov.$('#cu-meta').textContent = sent < total ? `${pct}% · ${formatBytes(sent)} of ${formatBytes(total)}` : '';
+    };
+    const fail = (msg) => {
+      xhr = null;
+      err.textContent = msg;
+      err.classList.remove('hidden');
+      progress.classList.add('hidden');
+      file.disabled = false;
+      go.disabled = false;
+    };
+    // XMLHttpRequest, because fetch doesn't report upload progress.
+    go.onclick = () => {
       const f = file.files[0];
       if (!f) return;
       go.disabled = true;
-      go.textContent = 'Uploading and checking...';
-      try {
-        const res = await fetch('/api/caddy/binaries/upload', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+      file.disabled = true;
+      err.classList.add('hidden');
+      progress.classList.remove('hidden');
+      show(0, f.size || 1);
+      xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/caddy/binaries/upload');
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) show(e.loaded, e.total); };
+      xhr.upload.onload = () => show(1, 1);
+      xhr.onerror = () => fail('The upload was interrupted. Check the connection and try again.');
+      xhr.onload = () => {
+        const { status, responseText } = xhr;
+        let data = {};
+        try { data = JSON.parse(responseText); } catch { /* not from CMDdy, such as a proxy's error page */ }
+        if (status === 401) showLogin();
+        if (status < 200 || status > 299) { fail(data.error || `Upload failed (${status})`); return; }
+        xhr = null;
         ov.close();
         binaryAdded(data, onDone);
-      } catch (e) {
-        err.textContent = e.message;
-        err.classList.remove('hidden');
-        go.disabled = false;
-        go.textContent = 'Upload and check';
-      }
+      };
+      xhr.send(f);
     };
+  }
+
+  // Caddy's download page with the plugins of the next build ticked. Caddy's maintainers
+  // allow downloads on that page only (not by other software), so the person downloads
+  // the file there and uploads it here.
+  const CADDY_DOWNLOAD_PAGE = 'https://caddyserver.com/download';
+  function caddyDownloadPageUrl(modules) {
+    const u = new URL(CADDY_DOWNLOAD_PAGE);
+    const paths = new Set();
+    modules.forEach((m) => {
+      paths.add(m);
+      // The page may list a repository instead of the package in it; it ignores unknown paths.
+      paths.add(m.split('/').slice(0, 3).join('/'));
+    });
+    paths.forEach((p) => u.searchParams.append('package', p));
+    return u.href;
+  }
+
+  async function openCaddyDownloadPage(onDone) {
+    let list;
+    let target = '';
+    try {
+      const [plugs, bins] = await Promise.all([API.get('/api/plugins'), API.get('/api/caddy/binaries')]);
+      list = (plugs || []).filter((p) => p.enabled);
+      target = bins.target || '';
+    } catch (e) { Toast.show(e.message, 'error'); return; }
+    const ov = openOverlay('Get Caddy from caddyserver.com', `
+      <p>Caddy's own download page builds Caddy with plugins for you. Its maintainers ask that downloads are started there, so this takes three steps:</p>
+      <ol class="wz-list">
+        <li>Open the page. ${list.length ? 'These plugins are ticked there if it offers them:' : 'No plugins are selected in the Build Center, so it gives a standard Caddy.'}
+          ${list.length ? `<div id="cd-plugins">${badgeList(list.map((p) => p.module_path.replace(/^github\.com\//, '') + (p.version ? `@${p.version}` : '')), { max: 999, cls: 'badge-muted' })}</div>` : ''}</li>
+        <li>Set <strong>Platform</strong> to <span class="mono">${esc(target)}</span>, check the plugins and download.</li>
+        <li>Upload the file here. It is checked before it is kept.</li>
+      </ol>
+      ${list.some((p) => p.version) ? '<p class="muted small">The page uses the latest plugin versions. Enter the versions shown above there to keep them.</p>' : ''}
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cd-cancel">Cancel</button>
+        <button type="button" class="btn btn-secondary" id="cd-upload">Upload Caddy...</button>
+        <a class="btn btn-primary" id="cd-open" target="_blank" rel="noopener noreferrer" href="${esc(caddyDownloadPageUrl(list.map((p) => p.module_path.split('@')[0])))}">Open Download Page</a>
+      </div>`, { sticky: true });
+    ov.$('#cd-cancel').onclick = ov.close;
+    ov.$('#cd-upload').onclick = () => { ov.close(); openUploadCaddy(target, onDone); };
   }
 
   function promptUseBinary(name, running) {
@@ -13918,7 +13996,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <tbody>${shown.map((b, i) => `<tr class="bin-row${inUse(b) ? ' bin-inuse' : ''}" data-name="${esc(b.name)}">
         ${admin ? `<td class="col-sel">${deletable(b) ? `<input type="checkbox" class="bin-sel" data-name="${esc(b.name)}" ${binSel.has(b.name) ? 'checked' : ''} aria-label="Select ${esc(b.label)}">` : ''}</td>` : ''}
         <td><span class="mono">${esc(b.label)}</span>${b.name === '' && res.yaml_bin_found === false ? ' <span class="badge badge-danger">not found</span>' : (inUse(b) ? ' <span class="badge badge-accent">in use</span>' : '')}
-          ${b.name === '' ? `<div class="muted small mono">${esc(b.path)}</div>` : ''}</td>
+          ${b.name === '' ? `<div class="muted small mono">${esc(b.path)}</div>${res.yaml_bin_problem && b.path !== 'caddy' ? `<div class="form-error small">${esc(res.yaml_bin_problem)}</div>` : ''}` : ''}</td>
         <td>${pluginsCell(b)}</td>
         <td class="nowrap">${b.built_at ? esc(formatTime(b.built_at)) : ''}</td>
         <td class="nowrap">${b.size ? formatBytes(b.size) : ''}</td>

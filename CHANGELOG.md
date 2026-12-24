@@ -8,6 +8,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Added
 
+- Build Center: **Get from caddyserver.com** opens Caddy's download page with the selected plugins ticked, then takes the downloaded file.
+- Uploading a Caddy executable shows its progress, and closing the dialog stops the upload.
 - **Download** in a Caddy binary's ⋯ menu (**Settings → Caddy**) saves a built, uploaded or official Caddy to your computer. Administrators only.
 - OPNsense: **Forward LAN 80 and 443 to the Web GUI** on the Web Ports tab. Turn it off to keep both ports for your sites and open the web GUI on its own port only.
 - OPNsense: **Allow VPNs on the LAN Address** on the Web Ports tab, off by default, shows the web GUI at the LAN address over VPNs that connect from the firewall itself, such as Tailscale.
@@ -15,11 +17,15 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Changed
 
+- **Download official Caddy** gets Caddy from its GitHub releases and checks the SHA-512 checksum. Caddy's maintainers don't want other software to use the caddyserver.com download service.
+- A changed `caddy_bin` in `config.yaml` is picked up without restarting CMDdy.
 - OPNsense: the dashboard widget refreshes once a minute instead of every 15 seconds, to use less CPU.
 - OPNsense: **Web Ports** only moves the web GUI when it is on port 80 or 443. On any other port it stays where it is, and the page no longer asks for a new one.
 
 ### Fixed
 
+- Uploading a Caddy executable larger than 32 MB no longer fails with "request body too large".
+- When `caddy_bin` can't be used, CMDdy says why: the file is missing, not executable, or in a folder its account can't open.
 - OPNsense: switching the web ports no longer stays at "Moving the web GUI to port 7443" after it worked. The switch now ends, checks both addresses and undoes itself if one doesn't answer.
 - OPNsense: a web GUI set to HTTP now shows on both ports 80 and 443 of the LAN address. For one set to HTTPS, port 80 redirects to 443 as before.
 - OPNsense: links to the moved web GUI use HTTP or HTTPS as the web GUI itself does, also when the page is open through Caddy.
