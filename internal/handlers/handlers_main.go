@@ -80,6 +80,7 @@ type Handler struct {
 	ddns       *ddns.Engine     // Dynamic DNS
 	maint      maintState
 	configFile string // config.yaml in use, for backups
+	restoring  restoreState
 	// resetPending is set when an admin asked to reset CMDdy to a fresh install: main
 	// wipes the data directory after shutting down, then starts again.
 	resetPending atomic.Bool
@@ -142,6 +143,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	h.migrateStatusHost()
 	h.migratePortalHosts()
 	go h.sealSnapshots()
+	h.cleanBackupUploads()
 	_ = db.RecordAppliedHosts(true)
 	h.setupTunnel()
 	if gs, err := db.GetGlobalSettings(); err == nil {
@@ -305,6 +307,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/snapshots/{name}/restore", adminMw(h.handleRestoreSnapshot))
 	mux.Handle("DELETE /api/snapshots/{name}", editorMw(h.handleDeleteSnapshot))
 	mux.Handle("GET /api/backup", adminMw(h.handleFullBackup))
+	mux.Handle("POST /api/backup/upload", adminMw(h.handleUploadBackup))
+	mux.Handle("DELETE /api/backup/upload/{id}", adminMw(h.handleDiscardBackup))
+	mux.Handle("POST /api/backup/restore", adminMw(h.handleRestoreBackup))
 
 	// Hosts
 	mux.Handle("GET /api/templates", authed(h.handleListTemplates))
