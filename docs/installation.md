@@ -262,7 +262,7 @@ a **Services → CMDdy (Caddy)** page in the OPNsense menu with the service stat
 an **Open CMDdy** button. A **CMDdy (Caddy)** widget can be added to the Lobby dashboard, and CMDdy is listed with the other services there and under System →
 Diagnostics → Services. The web interface is on port 10440: allow it from your LAN only. To serve sites to the internet, turn on **Web Ports** on that page: Caddy
 gets ports 80 and 443, the OPNsense web GUI moves to another port (7443 by default) and still opens at the firewall's
-LAN address, and the firewall rules can be added for you. `pkg delete cmddy` keeps the config and
+LAN address, and the firewall rules for ports 80 and 443 (no others) can be added for you. `pkg delete cmddy` keeps the config and
 data. Details: `/usr/local/share/doc/cmddy/README-opnsense.md`.
 
 On plain FreeBSD, `cmddy --install-service` writes an rc.d script that does the same.

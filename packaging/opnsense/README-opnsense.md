@@ -52,7 +52,7 @@ install doesn't do this by itself. Try it with console access at hand the first 
 | VPN Networks | Visitors from these networks get the web GUI too: the tunnel network of WireGuard, OpenVPN or IPsec, the other site's network, or `100.64.0.0/10` for Tailscale. Private ranges only. A network that contains an internet interface's address is refused, and dropped if that address changes later. |
 | | While Tailscale runs on the firewall, this and the next setting are filled in until you apply settings with it running. |
 | Allow VPNs on the LAN Address | Off by default. For VPNs that open connections to the LAN address from the firewall itself, as Tailscale does. CMDdy can't tell their visitors from other programs there. On, those connections get the web GUI unless a proxy's headers show they were passed on by a site. Don't forward raw TCP ports from the internet to the LAN address then. |
-| Add Firewall Rules | Allows TCP 80/443 and UDP 443 to the firewall on the internal and public interfaces. Your own block rules still win. |
+| Add Firewall Rules for Ports 80 and 443 Only | Allows TCP 80/443 and UDP 443 to the firewall on the internal and public interfaces. No other port is opened: add your own rules for those, such as 10440 (CMDdy), the web GUI's port or TCP and UDP ports that Caddy forwards. Your own block rules still win. |
 | Public Interfaces | Where the internet reaches your sites. Only the interface's own address is opened. |
 
 **Use Ports 80 and 443** moves the web GUI if needed, turns off its own redirect from port 80, restarts CMDdy and then checks
@@ -63,7 +63,7 @@ that both answer. If one doesn't, everything is put back and the page says why. 
 - The web GUI host answers only visitors who connect to a LAN address from that LAN's network, or a VPN network you entered. Use the web GUI port
   from other networks.
 - If a VPN's visitors read that the web GUI is not shown to connections made by the firewall itself, turn on **Allow
-  VPNs on the LAN Address**, or add the VPN's network above and open the firewall's address in it. A VPN network also needs a firewall rule that allows TCP 443 to the firewall: **Add Firewall Rules** covers interfaces only.
+  VPNs on the LAN Address**, or add the VPN's network above and open the firewall's address in it. A VPN network also needs a firewall rule that allows TCP 443 to the firewall: **Add Firewall Rules for Ports 80 and 443 Only** covers interfaces only.
 - The bare IP address has a certificate from CMDdy's local CA, so browsers warn until you trust that CA.
 - If a site uses client certificates, the address without a port redirects to the web GUI port.
 - Logins through Caddy are logged with the visitor's address and count for OPNsense's login lockout: a file in
