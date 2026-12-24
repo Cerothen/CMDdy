@@ -23,6 +23,11 @@
             const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
             return d ? d + 'd ' + h + 'h' : (h ? h + 'h ' + m + 'm' : m + 'm');
         }
+        // A message in the page's own text colour: some themes' alert boxes are hard to read.
+        function note(id, kind, text) {
+            const icon = {ok: 'fa-check-circle text-success', failed: 'fa-times-circle text-danger', warning: 'fa-exclamation-triangle text-warning'}[kind] || 'fa-info-circle text-info';
+            return $('#' + id).toggle(!!text).empty().append($('<i class="fa fa-fw" aria-hidden="true"></i>').addClass(icon), ' ', $('<strong>').text(text || ''));
+        }
         // A tile at the top: its value, the line below it and the colour class of its icon.
         function tile(id, value, sub, cls) {
             $('#' + id + ' .stats-counter-text').text(value);
@@ -50,7 +55,7 @@
             tile('tile-bans', !known ? '-' : (th.engine_enabled ? num(th.active_bans) : '{{ lang._("Off") }}'),
                 '{{ lang._("Fail2ban blocks") }}', th.engine_enabled ? 'text-info' : 'text-muted');
 
-            $('#cmddy-stats-error').toggle(!!data.error).text(data.error || '');
+            note('cmddy-stats-error', 'warning', data.error);
             $('#cmddy-details').toggle(known);
             row('row-caddy', true, (c.running ? '{{ lang._("Up for") }} ' + dur(c.uptime_sec) : stopped) +
                 (c.pending_changes ? ', {{ lang._("changes waiting to apply") }}' : ''), c.running ? (c.pending_changes ? 'text-warning' : '') : 'text-danger');
@@ -94,9 +99,7 @@
             const busy = data.state === 'running' || switching !== null;
             $('#cmddy-ports-on, #cmddy-ports-off').prop('disabled', busy);
             if (switching === null) {
-                $('#cmddy-ports-result').toggle(!!data.message).text(data.message || '')
-                    .removeClass('alert-info alert-danger alert-success')
-                    .addClass(data.state === 'failed' ? 'alert-danger' : (data.state === 'ok' ? 'alert-success' : 'alert-info'));
+                note('cmddy-ports-result', data.state, data.message);
             }
         }
         function refreshWebports() {
@@ -110,9 +113,8 @@
         function switchPorts(action, port) {
             // The firewall's clock, from the last status, decides which result is the new one.
             switching = (webports.time || 0) + 1;
-            $('#cmddy-ports-result').show().removeClass('alert-danger alert-success').addClass('alert-info')
-                .text('{{ lang._("Switching. The web GUI and CMDdy restart, which takes up to two minutes. If it fails, everything is put back.") }} ')
-                .append(port ? $('<a>').attr('href', guiUrl(port)).text('{{ lang._("Open the web GUI at its new address") }}') : '');
+            note('cmddy-ports-result', 'running', '{{ lang._("Switching. The web GUI and CMDdy restart, which takes up to two minutes. If it fails, everything is put back.") }}')
+                .append(' ', port ? $('<a>').attr('href', guiUrl(port)).text('{{ lang._("Open the web GUI at its new address") }}') : '');
             $('#cmddy-ports-on, #cmddy-ports-off').prop('disabled', true);
             ajaxCall('/api/cmddy/webports/' + action, {}, function (data, status) {
                 if (status !== 'success' || data.result !== 'ok') {
@@ -200,7 +202,7 @@
             </div>
         </div>
     </div>
-    <div id="cmddy-stats-error" class="alert alert-warning" style="display:none"></div>
+    <p id="cmddy-stats-error" style="display:none"></p>
 </div>
 
 <ul class="nav nav-tabs" data-tabs="tabs" id="maintabs">
@@ -242,7 +244,8 @@
         <p>{{ lang._('Lets Caddy use ports 80 and 443 directly, without port forwards. The OPNsense web GUI moves to another port if it is on one of them, and can still open at the LAN address of this firewall without a port. The internet can never reach it that way.') }}</p>
         <p>{{ lang._('While this is off, Caddy listens on ports 10080 (HTTP) and 10443 (HTTPS). To publish sites then, forward WAN 80 and 443 to 127.0.0.1 ports 10080 and 10443 (Firewall > NAT > Port Forward).') }}</p>
         <p id="cmddy-ports-gui" style="display:none">{{ lang._('The web GUI does not need to move. Its port (System > Settings > Administration):') }} <b></b></p>
-        <div id="cmddy-ports-result" class="alert alert-info" style="display:none"></div>
+        <p id="cmddy-ports-result" style="display:none"></p>
+        <p id="cmddy-ports-tailscale" style="display:none"></p>
         {{ partial("layout_partials/base_form", ['fields': formWebports, 'id': 'frm_webports']) }}
         <button id="cmddy-ports-on" class="btn btn-primary" type="button" disabled="disabled">{{ lang._('Use Ports 80 and 443') }}</button>
         <button id="cmddy-ports-off" class="btn btn-default" type="button" style="display:none">{{ lang._('Stop Using Them') }}</button>
