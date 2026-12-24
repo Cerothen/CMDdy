@@ -340,6 +340,9 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	met := caddy.NewMetricsCollector(cfg.CaddyAdminAPI)
 	gen := caddyfile.New(db, dataDir, cfg.CaddyAdminAPI)
 	gen.SetDefaultPorts(cfg.HTTPPort, cfg.HTTPSPort)
+	if err := applyOPNsense(cfg.LoadedFrom, gen, db); err != nil {
+		log.Printf("web ports set in OPNsense: %v (not used)", err)
+	}
 	// Caddy's on-demand TLS asks this loopback endpoint before obtaining a certificate.
 	if askURL, err := ondemand.New(db).Listen(); err != nil {
 		log.Printf("on-demand TLS ask endpoint: %v (on-demand TLS stays off)", err)

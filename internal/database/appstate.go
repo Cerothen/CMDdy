@@ -12,6 +12,8 @@ const (
 	StateSnapshotKeep = "snapshot_keep" // how many unpinned config snapshots are kept
 	// StateOnDemandAskPort is the loopback port of the on-demand TLS ask endpoint.
 	StateOnDemandAskPort = "ondemand_ask_port"
+	// StateOPNsensePorts is "<http>/<https>" while OPNsense sets Caddy's main ports ("" = it doesn't).
+	StateOPNsensePorts = "opnsense_ports"
 )
 
 // GetState returns the value stored under key and whether it is set.

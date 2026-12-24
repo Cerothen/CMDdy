@@ -761,6 +761,7 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"https_port":         sp,
 		"default_http_port":  dhp,
 		"default_https_port": dsp,
+		"opnsense":           h.opnsenseBrief(),
 		"running":            st.Running,
 		"pid":                st.PID,
 		"started_at":         st.StartedAt,
@@ -775,6 +776,15 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 		// The host editor greys out its own Force HTTPS when this is on.
 		"global_force_https": gs != nil && gs.GlobalForceHTTPS,
 	})
+}
+
+// opnsenseBrief says which web ports and which host are set in OPNsense: nil when none are.
+func (h *Handler) opnsenseBrief() map[string]any {
+	w := h.generator.OPNsense()
+	if w == nil {
+		return nil
+	}
+	return map[string]any{"addresses": w.GUI.Addresses, "gui_scheme": w.GUI.Scheme, "gui_port": w.GUI.Port}
 }
 
 // tunnelBrief is the sidebar's tunnel summary: nil while the tunnel is turned off.
