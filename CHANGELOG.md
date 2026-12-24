@@ -24,6 +24,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Fixed
 
+- A file named `caddy` in the data folder, where CMDdy needs a folder, is now named as the problem instead of "not a directory".
 - Uploading a Caddy executable larger than 32 MB no longer fails with "request body too large".
 - When `caddy_bin` can't be used, CMDdy says why: the file is missing, not executable, or in a folder its account can't open.
 - OPNsense: switching the web ports no longer stays at "Moving the web GUI to port 7443" after it worked. The switch now ends, checks both addresses and undoes itself if one doesn't answer.
