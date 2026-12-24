@@ -45,6 +45,17 @@ var helpFS embed.FS
 
 var version = "dev"
 
+// apiBodyLimit is the largest request body an API path accepts.
+func apiBodyLimit(path string) int64 {
+	switch path {
+	case "/api/login":
+		return 64 << 10
+	case "/api/caddy/binaries/upload":
+		return plugins.MaxBinarySize + 1 // one more, so the handler can say that it is too large
+	}
+	return 32 << 20
+}
+
 // uiCSP is the Content-Security-Policy of the web UI page.
 const uiCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; " +
@@ -433,11 +444,7 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			limit := int64(32 << 20)
-			if r.URL.Path == "/api/login" {
-				limit = 64 << 10
-			}
-			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			r.Body = http.MaxBytesReader(w, r.Body, apiBodyLimit(r.URL.Path))
 			// API answers carry config and account data: never kept by a browser or proxy cache.
 			w.Header().Set("Cache-Control", "no-store")
 			mux.ServeHTTP(w, r)
