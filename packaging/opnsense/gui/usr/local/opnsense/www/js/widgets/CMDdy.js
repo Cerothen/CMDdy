@@ -6,7 +6,7 @@
 export default class CMDdy extends BaseTableWidget {
     constructor() {
         super();
-        this.tickTimeout = 15;
+        this.tickTimeout = 60;
     }
 
     getMarkup() {

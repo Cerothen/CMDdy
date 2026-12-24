@@ -14,6 +14,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Changed
 
+- OPNsense: the dashboard widget refreshes once a minute instead of every 15 seconds, to use less CPU.
 - OPNsense: **Web Ports** only moves the web GUI when it is on port 80 or 443. On any other port it stays where it is, and the page no longer asks for a new one.
 
 ### Fixed

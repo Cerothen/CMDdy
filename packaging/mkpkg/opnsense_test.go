@@ -63,6 +63,7 @@ func TestOPNsenseStats(t *testing.T) {
 		gui + "scripts/cmddy/stats.php": {"/var/db/cmddy/opnsense-stats.key", "/api/stats"},
 		view:                            {"/api/cmddy/stats/dashboard", "theme_file_or_default(", "updateServiceControlUI('cmddy')", "tile-caddy", "tile-hosts", "tile-bans"},
 		widget:                          {"extends BaseTableWidget", "/api/cmddy/stats/dashboard", "health.down", "caddy.hosts_total", "traffic.bytes_total", "threats.active_bans"},
+		widget:                          {"this.tickTimeout = 60;"},
 		gui + "www/js/widgets/Metadata/CMDdy.xml": {"<filename>CMDdy.js</filename>", "<endpoint>/api/cmddy/stats/dashboard</endpoint>"},
 	} {
 		s := readOPN(t, file)
