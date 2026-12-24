@@ -6,6 +6,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Changed
+
+- OPNsense: the **Web Ports** tab says that its firewall rules are basic ones. A block rule of yours that matches the same traffic wins, so you may need your own pass rules above it.
+
 ## [2026.12.24.1652] - 2026-12-24
 
 ### Changed
