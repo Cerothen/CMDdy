@@ -204,6 +204,7 @@ func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (Bui
 	env := m.goEnv(goRoot)
 	env = setEnv(env, "XCADDY_WHICH_GO", goBin)
 	env = setEnv(env, "XCADDY_GO_BIN", goBin)
+	env = setEnv(env, "XCADDY_SKIP_CLEANUP", "1") // a failed build is explained from its folder, removed below
 
 	name := BinaryName(modules, time.Now())
 	target := filepath.Join(m.BinDir(), name)
@@ -254,6 +255,13 @@ func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (Bui
 		return cmd.Run()
 	})
 
+	var problem *BuildError
+	if err != nil && ctx.Err() == nil {
+		problem = diagnoseBuild(buf.String(), m.moduleGraph(goBin, env), modules, m.BuildDir())
+	}
+	for _, d := range m.xcaddyDirs() {
+		_ = os.RemoveAll(d)
+	}
 	if cleanup {
 		m.cleanBuildFiles(out, goBin, env)
 	}
@@ -265,6 +273,9 @@ func (m *Manager) BuildLive(modules []string, cleanup bool, live io.Writer) (Bui
 			return res, ErrBuildCancelled
 		}
 		res.Output = buf.String()
+		if problem != nil {
+			return res, problem
+		}
 		return res, fmt.Errorf("xcaddy build failed: %w", err)
 	}
 	if !fileExists(target) {

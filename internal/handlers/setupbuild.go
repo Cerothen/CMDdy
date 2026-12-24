@@ -104,6 +104,14 @@ func (h *Handler) startBuild(r *http.Request, source string, modules []string, c
 				return
 			}
 			j.state, j.errMsg = "failed", "Build failed: "+err.Error()
+			// The reason ends the log too, below the cleanup.
+			fmt.Fprintf(&j.out, "\n%s\n", j.errMsg)
+			var be *plugins.BuildError
+			if errors.As(err, &be) {
+				for _, l := range be.Lines {
+					fmt.Fprintf(&j.out, "  %s\n", l)
+				}
+			}
 			return
 		}
 		j.state, j.name, j.path, j.activated, j.applyErr, j.disabled = "done", res.Name, res.Path, activated, applyErr, disabled

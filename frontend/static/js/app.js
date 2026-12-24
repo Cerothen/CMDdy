@@ -2505,7 +2505,7 @@
       bar.querySelector('.bs-meta').textContent = `Step ${step} of ${steps}${b.elapsed ? ` · ${Math.floor(b.elapsed / 60)}:${String(b.elapsed % 60).padStart(2, '0')}` : ''}`;
       bar.querySelector('.bp-fill').style.width = `${Math.round(((step - 0.5) / steps) * 100)}%`;
     } else if (was && state.currentRoute !== 'build' && ['done', 'failed', 'cancelled'].includes(b.state)) {
-      Toast.show(b.state === 'done' ? `Caddy build finished${b.name ? ` (${b.name})` : ''}` : (b.error || 'The Caddy build failed'), { done: 'success', failed: 'error', cancelled: 'warning' }[b.state], 8000);
+      Toast.show(b.state === 'done' ? `Caddy build finished${b.name ? ` (${b.name})` : ''}` : (b.error || 'The Caddy build failed'), { done: 'success', failed: 'error', cancelled: 'warning' }[b.state], b.state === 'failed' ? 15000 : 8000);
     }
   }
 
@@ -13876,7 +13876,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       if (b.state === 'cancelled') {
         Toast.show('The build was cancelled', 'warning');
       } else if (b.state === 'failed') {
-        Toast.show(b.error || 'The build failed', 'error', 8000);
+        Toast.show(b.error || 'The build failed', 'error', 15000);
       } else if (b.state === 'done' && b.activated && b.auto_apply) {
         const off = (b.disabled || []).length;
         Toast.show(`Caddy built and in use (${b.name}).${off ? ` ${off} feature${off === 1 ? ' is' : 's are'} now left out.` : ''}`, off ? 'warning' : 'success', 8000);
