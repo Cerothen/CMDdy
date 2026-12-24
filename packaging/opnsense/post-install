@@ -32,6 +32,8 @@ else
 fi
 chown root:cmddy /usr/local/etc/cmddy/config.yaml
 chmod 0640 /usr/local/etc/cmddy/config.yaml
+# Token pasted for the statistics by earlier packages: no longer used.
+rm -f /usr/local/etc/cmddy/opnsense-stats.token
 echo 'cmddy_enable="YES"' > /etc/rc.conf.d/cmddy
 # configd learns the cmddy actions (configctl cmddy start|stop|restart|status).
 if [ -x /usr/local/etc/rc.d/configd ]; then

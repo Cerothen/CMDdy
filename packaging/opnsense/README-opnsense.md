@@ -80,12 +80,17 @@ Updates from CMDdy's Updates tab are installed by a root cron job (`/usr/local/e
 checks `/var/spool/cmddy-update` every minute, downloads the requested release itself, checks it and installs it
 with pkg. CMDdy keeps running as its own account. The last result is in `/var/db/cmddy-update/status.json`.
 
-## Status dashboard
+## Statistics in OPNsense
 
-The CMDdy page under Services shows a status dashboard that refreshes every 15 seconds: Caddy, host counts,
-failing health checks, the SSH tunnel, requests, threat blocking and certificates. It reads CMDdy's Statistics API:
-turn it on in CMDdy (Settings > Statistics API) and paste its token on the CMDdy page. The token is kept in
-`/usr/local/etc/cmddy/opnsense-stats.token`, readable by root only.
+The top of the CMDdy page shows whether CMDdy and Caddy run, how many hosts there are (and how many fail their health
+check) and how many addresses fail2ban blocks. The Overview tab adds bandwidth, requests, certificates and the tunnel.
+
+For the dashboard, edit it (Lobby > Dashboard, the pencil) and add the **CMDdy (Caddy)** widget. Users need the
+"Services: CMDdy" privilege to see it.
+
+Both follow the OPNsense theme and need no setup. CMDdy writes a new key to `/var/db/cmddy/opnsense-stats.key`
+(readable by CMDdy and root) at every start. It only reads the overall statistics, and works while the Statistics API
+is off. Bandwidth counts from the last start of Caddy.
 
 ## Remove
 

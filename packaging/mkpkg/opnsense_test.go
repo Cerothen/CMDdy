@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -52,22 +53,37 @@ func TestOPNsenseDirectories(t *testing.T) {
 	}
 }
 
-// The CMDdy page polls the Statistics API through its own controller for a status dashboard.
-func TestOPNsenseStatsDashboard(t *testing.T) {
-	ctl := readOPN(t, "gui/usr/local/opnsense/mvc/app/controllers/OPNsense/CMDdy/Api/StatsController.php")
-	for _, want := range []string{"scope=global", "Authorization: Bearer", "function dashboardAction", "function tokenAction", "isPost()"} {
-		if !strings.Contains(ctl, want) {
-			t.Errorf("StatsController.php: missing %q", want)
+// The CMDdy page and the dashboard widget read the same statistics, and take their looks
+// from OPNsense's theme only.
+func TestOPNsenseStats(t *testing.T) {
+	const gui = "gui/usr/local/opnsense/"
+	view, widget := gui+"mvc/app/views/OPNsense/CMDdy/index.volt", gui+"www/js/widgets/CMDdy.js"
+	for file, wants := range map[string][]string{
+		"actions_cmddy.conf":            {"[stats]", "scripts/cmddy/stats.php", "type:script_output"},
+		gui + "scripts/cmddy/stats.php": {"/var/db/cmddy/opnsense-stats.key", "/api/stats"},
+		view:                            {"/api/cmddy/stats/dashboard", "theme_file_or_default(", "updateServiceControlUI('cmddy')", "tile-caddy", "tile-hosts", "tile-bans"},
+		widget:                          {"extends BaseTableWidget", "/api/cmddy/stats/dashboard", "health.down", "caddy.hosts_total", "traffic.bytes_total", "threats.active_bans"},
+		gui + "www/js/widgets/Metadata/CMDdy.xml": {"<filename>CMDdy.js</filename>", "<endpoint>/api/cmddy/stats/dashboard</endpoint>"},
+	} {
+		s := readOPN(t, file)
+		for _, want := range wants {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s: missing %q", file, want)
+			}
 		}
 	}
-	view := readOPN(t, "gui/usr/local/opnsense/mvc/app/views/OPNsense/CMDdy/index.volt")
-	for _, want := range []string{"/api/cmddy/stats/dashboard", "setInterval(refreshStats", "g.tunnel", "g.health", "g.caddy"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("index.volt: missing %q", want)
+	colour := regexp.MustCompile(`#[0-9a-fA-F]{6}\b|rgba?\(|(?:^|[\s;"])(?:color|background(?:-color)?)\s*:`)
+	for _, file := range []string{view, widget} {
+		if m := colour.FindString(readOPN(t, file)); m != "" {
+			t.Errorf("%s: sets its own colour (%q)", file, m)
 		}
 	}
-	if s := readOPN(t, "gui/usr/local/opnsense/mvc/app/models/OPNsense/CMDdy/Settings.php"); !strings.Contains(s, "/api/stats") {
-		t.Error("Settings.php must use the /api/stats path")
+	// Every text the widget shows needs an entry in its metadata.
+	meta := readOPN(t, gui+"www/js/widgets/Metadata/CMDdy.xml")
+	for _, m := range regexp.MustCompile(`(?:\bt|this\.translations)\.([a-z]+)`).FindAllStringSubmatch(readOPN(t, widget), -1) {
+		if !strings.Contains(meta, "<"+m[1]+">") {
+			t.Errorf("CMDdy.xml: no text for %q", m[1])
+		}
 	}
 }
 

@@ -1,0 +1,34 @@
+<metadata>
+    <cmddy>
+        <filename>CMDdy.js</filename>
+        <link>/ui/cmddy/</link>
+        <endpoints>
+            <endpoint>/api/cmddy/stats/dashboard</endpoint>
+        </endpoints>
+        <translations>
+            <title>CMDdy (Caddy)</title>
+            <services>Services</services>
+            <running>Running</running>
+            <stopped>Stopped</stopped>
+            <pending>Changes waiting to apply</pending>
+            <hosts>Failed Hosts</hosts>
+            <of>of</of>
+            <bandwidth>Total Bandwidth</bandwidth>
+            <received>Received</received>
+            <sent>Sent</sent>
+            <since>since Caddy started</since>
+            <requests>Requests (24 h)</requests>
+            <errors>errors</errors>
+            <connections>Active Connections</connections>
+            <bans>Fail2ban Blocks</bans>
+            <active>active</active>
+            <recent>in 24 h</recent>
+            <off>Off</off>
+            <certificates>Certificates</certificates>
+            <expiring>expiring</expiring>
+            <expired>expired</expired>
+            <tunnel>Tunnel</tunnel>
+            <unavailable>Not available</unavailable>
+        </translations>
+    </cmddy>
+</metadata>
