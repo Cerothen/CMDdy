@@ -259,9 +259,20 @@
       el.className = `toast toast-${type}`;
       el.textContent = message;
       container.appendChild(el);
+      this.place();
       setTimeout(() => el.remove(), ms);
     },
+    // Toasts sit below the title bar while it is in view, so they don't cover its Apply button.
+    place() {
+      const container = document.getElementById('toast-container');
+      if (!container || !container.firstChild) return;
+      const bar = document.querySelector('.topbar');
+      const bottom = bar ? bar.getBoundingClientRect().bottom : 0;
+      container.style.top = bottom > 8 ? `${bottom + 10}px` : '';
+    },
   };
+  window.addEventListener('scroll', () => Toast.place(), { passive: true });
+  window.addEventListener('resize', () => Toast.place());
 
   // Labels in form groups point at their field, so clicking a label focuses it and screen
   // readers announce it (applied to every page and dialog as it is drawn).

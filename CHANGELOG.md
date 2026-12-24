@@ -28,6 +28,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Fixed
 
+- Notifications appear just below the title bar, so they no longer cover **Pending changes · Apply**. Scrolled down, they stay at the top of the window.
+- Dashboard: typing in a widget is no longer interrupted when another widget changes its height.
 - OPNsense: messages on the CMDdy page are readable in every theme.
 - Setting **Default DNS-01 Provider** to **None** no longer stops wildcard certificates. They keep their provider, and domains outside them use the HTTP-01 and TLS-ALPN-01 challenges.
 - A host on a wildcard's bare domain (`example.com`) or on a deeper name (`a.b.example.com`) uses the wildcard's DNS-01 provider for its own certificate.

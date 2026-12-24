@@ -151,3 +151,23 @@ test('vendored libraries load and are the pinned versions', async ({ page }) => 
   expect(v.validator).toBe(want);
   expect(v.grid).toBe('function');
 });
+
+test('toasts sit below the title bar, and at the top once it is scrolled away', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  await expect(page.locator('#settings-form button[type=submit]')).toBeVisible();
+  const pending = page.locator('#topbar-pending');
+  const top = () => page.locator('.toast').first().evaluate((el) => el.getBoundingClientRect().top);
+  const barBottom = () => page.locator('.topbar').evaluate((el) => el.getBoundingClientRect().bottom);
+  await page.route('**/api/settings', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.continue()));
+  await page.evaluate(() => { document.getElementById('settings-form').requestSubmit(); window.scrollTo(0, 0); });
+  await expect(page.locator('.toast').first()).toBeVisible();
+  expect(await top()).toBeGreaterThanOrEqual(await barBottom());
+  // The Apply button can be clicked while the toast is there.
+  await pending.evaluate((el) => el.classList.remove('hidden'));
+  await pending.click({ trial: true, timeout: 2000 });
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await expect.poll(top).toBeLessThan(30);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(async () => (await top()) >= (await barBottom())).toBe(true);
+});

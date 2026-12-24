@@ -159,7 +159,7 @@ until the request ends (automatic, via `API.request`). Don't build your own.
 - Skeletons, not full-page spinners (`loadingCoverHtml()` for a card with a slow query). Keep the loaded layout's height to avoid jumps.
 - Heavy views (logs, request history, charts, editors) load their data when opened.
 - Every destructive action goes through `confirmAction` with the item's name.
-- Every async mutation ends with a toast.
+- Every async mutation ends with a toast. Toasts sit just below the title bar while it is in view, never over it.
 
 ## 10. Checklist for New UI (humans and agents)
 
