@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.24.0619] - 2026-12-24
+
 ### Added
 
 - OPNsense: a **Local DNS** tab on the CMDdy page shows whether CMDdy has this firewall's Dnsmasq and Unbound, and adds them with one click. They arrive ready to use but turned off, with an API key that can only edit host records.
