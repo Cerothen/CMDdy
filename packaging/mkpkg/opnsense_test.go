@@ -107,7 +107,7 @@ func TestOPNsenseWebPorts(t *testing.T) {
 			"'quick' => false", "'to' => $interface . 'ip'", "'newwanip'"},
 		"gui/usr/local/opnsense/mvc/app/models/OPNsense/CMDdy/WebPorts.xml":                    {"<Default>7443</Default>"},
 		"gui/usr/local/opnsense/mvc/app/models/OPNsense/CMDdy/WebPorts.php":                    {"function isUplink("},
-		"gui/usr/local/opnsense/mvc/app/controllers/OPNsense/CMDdy/Api/WebportsController.php": {"throwNotFullAdmin", "isPost()"},
+		"gui/usr/local/opnsense/mvc/app/controllers/OPNsense/CMDdy/Api/WebportsController.php": {"'page-all'", "'user-config-readonly'", "function setActionHook()", "isPost()"},
 		scripts + "lowports.sh": {"mac_portacl", "tcp:443", "udp:443", "reservedhigh=1023"},
 	} {
 		s := readOPN(t, file)
@@ -116,5 +116,31 @@ func TestOPNsenseWebPorts(t *testing.T) {
 				t.Errorf("%s: missing %q", file, want)
 			}
 		}
+	}
+}
+
+// OPNsense 25.7 lacks some helpers of later versions: using one ends in "Unexpected error,
+// check log for details".
+func TestOPNsense257(t *testing.T) {
+	const gui = "gui/usr/local/opnsense/"
+	for _, file := range []string{gui + "scripts/cmddy/webports.php", gui + "mvc/app/controllers/OPNsense/CMDdy/Api/WebportsController.php",
+		"gui/usr/local/etc/inc/plugins.inc.d/cmddy.inc"} {
+		s := readOPN(t, file)
+		for _, newer := range []string{"mwexecfm(", "throwReadOnly(", "throwNotFullAdmin(", "$internalSaveRequiresAdmin"} {
+			if strings.Contains(s, newer) {
+				t.Errorf("%s: %s is not in OPNsense 25.7", file, newer)
+			}
+		}
+	}
+}
+
+// A web GUI that is on neither 80 nor 443 is not asked to move.
+func TestOPNsenseWebGUIStays(t *testing.T) {
+	const gui = "gui/usr/local/opnsense/"
+	if s := readOPN(t, gui+"scripts/cmddy/webports.php"); !strings.Contains(s, "$move ? (string)$mdl->gui_port : gui_settings()['port']") {
+		t.Error("webports.php: the port must stay when the web GUI is on neither 80 nor 443")
+	}
+	if s := readOPN(t, gui+"mvc/app/views/OPNsense/CMDdy/index.volt"); !strings.Contains(s, `$('[id="row_webports.gui_port"]').toggle(!!data.move_gui)`) {
+		t.Error("index.volt: the port field must hide when the web GUI does not need to move")
 	}
 }

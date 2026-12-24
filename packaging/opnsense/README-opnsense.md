@@ -28,7 +28,7 @@ The install:
   stops answering. Turn on **Services > Monit** to use it.
 
 Two packages are built (amd64): `cmddy-<version>-opnsense-amd64.pkg` for OPNsense 26.7 and later (FreeBSD 15), and
-`cmddy-<version>-opnsense-fbsd14-amd64.pkg` for OPNsense 26.1 (FreeBSD 14). The built-in updater picks the one that
+`cmddy-<version>-opnsense-fbsd14-amd64.pkg` for OPNsense 25.7 and 26.1 (FreeBSD 14). The built-in updater picks the one that
 matches the running FreeBSD version.
 
 ## Use
@@ -44,14 +44,14 @@ install doesn't do this by itself. Try it with console access at hand the first 
 
 | Setting | Meaning |
 | --- | --- |
-| Web GUI Port | Where the OPNsense web GUI moves to (7443 by default). It always answers there, also when CMDdy is stopped, and OPNsense's anti-lockout rule follows it. |
+| Web GUI Port | Only shown while the OPNsense web GUI is on port 80 or 443: where it moves to (7443 by default). On any other port it stays where it is. It always answers there, also when CMDdy is stopped, and OPNsense's anti-lockout rule follows it. |
 | Internal Interfaces | Opening the firewall by its IP address on these interfaces still shows the web GUI. Interfaces that lead to the internet are refused. |
 | Add Firewall Rules | Allows TCP 80/443 and UDP 443 to the firewall on the internal and public interfaces. Your own block rules still win. |
 | Public Interfaces | Where the internet reaches your sites. Only the interface's own address is opened. |
 
-**Use Ports 80 and 443** moves the web GUI, turns off its own redirect from port 80, restarts CMDdy and then checks
+**Use Ports 80 and 443** moves the web GUI if needed, turns off its own redirect from port 80, restarts CMDdy and then checks
 that both answer. If one doesn't, everything is put back and the page says why. Apply pending changes in CMDdy first.
-**Move Back** undoes it, and so does removing the package.
+**Stop Using Them** undoes it, and so does removing the package.
 
 - While it is on, CMDdy shows the listening ports and the web GUI's host as locked.
 - The web GUI host answers only visitors who connect to a LAN address from that LAN's network. Use the web GUI port
@@ -63,7 +63,7 @@ that both answer. If one doesn't, everything is put back and the page says why. 
 - CMDdy still runs without root rights. FreeBSD's `mac_portacl` module allows its account these ports only.
 - Setting the web GUI back to 443 under System > Settings > Administration also turns the option off.
 
-From a console, `configctl cmddy webports off` moves the web GUI back.
+From a console, `configctl cmddy webports off` does the same.
 
 Without this option, forward WAN ports 80 and 443 to `127.0.0.1` ports 10080 and 10443 (Firewall > NAT > Port
 Forward), after moving the OPNsense web GUI off port 443 (System > Settings > Administration). The ports can be

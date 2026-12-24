@@ -185,7 +185,7 @@ function caddy_answers($address, $seconds = 90)
 
 function cmddy_running()
 {
-    return mwexecfm('/usr/local/etc/rc.d/cmddy status') === 0;
+    return mwexecf('/usr/local/etc/rc.d/cmddy status', [], true) === 0;
 }
 
 function lowports($action)
@@ -196,6 +196,12 @@ function lowports($action)
 function restart_gui()
 {
     mwexecf('/usr/local/etc/rc.restart_webgui');
+}
+
+/** Whether the web GUI is on a port Caddy needs. Otherwise it stays where it is. */
+function gui_in_the_way()
+{
+    return in_array(gui_port(gui_settings()['port']), [80, 443], true);
 }
 
 /** Everything a switch changes, so a failed one can be undone. */
@@ -215,7 +221,7 @@ function snapshot()
 function restart_all($cmddy)
 {
     if ($cmddy) {
-        mwexecfm('/usr/local/etc/rc.d/cmddy stop');
+        mwexecf('/usr/local/etc/rc.d/cmddy stop', [], true);
     }
     restart_gui();
     configd_run('filter reload');
@@ -223,7 +229,7 @@ function restart_all($cmddy)
         lowports('off');
     }
     if ($cmddy) {
-        mwexecfm('/usr/local/etc/rc.d/cmddy start');
+        mwexecf('/usr/local/etc/rc.d/cmddy start', [], true);
     }
 }
 
@@ -285,7 +291,8 @@ function switch_on()
         throw new SwitchError((string)$message->getMessage());
     }
     check_cmddy();
-    $port = (string)$mdl->gui_port;
+    $move = gui_in_the_way();
+    $port = $move ? (string)$mdl->gui_port : gui_settings()['port'];
     $old = read_json(STATE_FILE);
     $snap = snapshot();
     check_ports($port);
@@ -302,12 +309,12 @@ function switch_on()
         throw new SwitchError('The internal interfaces have no IP address.');
     }
     $caddy['gui']['port'] = (int)$port;
-    result('running', "Moving the web GUI to port {$port}.");
+    result('running', $move ? "Moving the web GUI to port {$port}." : 'Giving ports 80 and 443 to Caddy.');
     try {
         put_file(STATE_FILE, json_encode($state));
         put_caddy_settings($caddy);
         put_file(LIGHTTPD_FILE, LIGHTTPD_CONF, 0644);
-        set_gui(['port' => $port, 'noredirect' => true], "move the web GUI to port {$port}");
+        set_gui(['port' => $port, 'noredirect' => true], $move ? "move the web GUI to port {$port}" : 'keep port 80 for Caddy');
         if (!lowports('on')) {
             throw new SwitchError('FreeBSD\'s mac_portacl module could not be set up, so CMDdy can\'t use ports 80 and 443.');
         }
@@ -329,19 +336,23 @@ function switch_off($uninstall = false)
 {
     $state = read_json(STATE_FILE);
     if (empty($state)) {
-        throw new SwitchError('The web GUI was not moved.');
+        throw new SwitchError('Caddy does not use ports 80 and 443.');
     }
     if (!$uninstall) {
         check_cmddy();
     }
     $snap = snapshot();
     $before = $state['before'];
-    result('running', 'Moving the web GUI back to port ' . gui_port($before['port']) . '.');
+    if (!in_array(gui_port($before['port']), [80, 443], true)) {
+        /* It was not moved by the switch, so it stays where it is now. */
+        $before['port'] = $snap['gui']['port'];
+    }
+    result('running', 'Taking ports 80 and 443 from Caddy.');
     try {
         foreach ([STATE_FILE, CADDY_FILE, LIGHTTPD_FILE] as $file) {
             put_file($file, null);
         }
-        set_gui($before, 'move the web GUI back to port ' . gui_port($before['port']));
+        set_gui($before, 'web GUI on port ' . gui_port($before['port']));
         restart_all(!$uninstall);
         if (!gui_answers(gui_port($before['port']))) {
             throw new SwitchError('The web GUI did not answer on port ' . gui_port($before['port']) . '.');
@@ -353,7 +364,7 @@ function switch_off($uninstall = false)
         restore($snap);
         throw new SwitchError($e->getMessage() . ' Everything was put back as it was.');
     }
-    result('ok', 'The web GUI is back on port ' . gui_port($before['port']) . '. Caddy uses the ports set in CMDdy.');
+    result('ok', 'The web GUI is on port ' . gui_port($before['port']) . '. Caddy uses the ports set in CMDdy.');
 }
 
 /** Follows changes made elsewhere in OPNsense while the web GUI is moved. */
@@ -364,7 +375,7 @@ function sync($boot)
         return;
     }
     $gui = gui_settings();
-    if (in_array(gui_port($gui['port']), [80, 443], true)) {
+    if (gui_in_the_way()) {
         /* Someone moved the web GUI back by hand. It needs the port more than Caddy does. */
         foreach ([STATE_FILE, CADDY_FILE, LIGHTTPD_FILE] as $file) {
             put_file($file, null);
@@ -394,8 +405,8 @@ function sync($boot)
         put_file(STATE_FILE, json_encode($state));
     }
     if (!$boot && cmddy_running()) {
-        mwexecfm('/usr/local/etc/rc.d/cmddy stop');
-        mwexecfm('/usr/local/etc/rc.d/cmddy start');
+        mwexecf('/usr/local/etc/rc.d/cmddy stop', [], true);
+        mwexecf('/usr/local/etc/rc.d/cmddy start', [], true);
     }
     log_msg('CMDdy web ports: updated the LAN addresses and web GUI port for Caddy');
 }
@@ -406,6 +417,8 @@ if ($action === 'status') {
     echo json_encode([
         'active' => !empty($state),
         'before_port' => empty($state) ? '' : (string)gui_port($state['before']['port']),
+        'gui_port' => (string)gui_port(gui_settings()['port']),
+        'move_gui' => gui_in_the_way(),
     ] + read_json(RESULT_FILE)), "\n";
     exit(0);
 }

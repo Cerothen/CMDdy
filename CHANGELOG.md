@@ -6,6 +6,15 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Changed
+
+- OPNsense: **Web Ports** only moves the web GUI when it is on port 80 or 443. On any other port it stays where it is, and the page no longer asks for a new one.
+
+### Fixed
+
+- OPNsense 25.7: **Use Ports 80 and 443** no longer ends in "Unexpected error, check log for details".
+- OPNsense 25.7: only full administrators can save the Web Ports settings, as in later versions.
+
 ## [2026.12.24.0147] - 2026-12-24
 
 ### Added
