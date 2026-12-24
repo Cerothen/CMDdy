@@ -111,6 +111,8 @@ var apiSummaries = map[string]string{
 	"GET /api/dashboard/stats":           "Dashboard statistics.",
 	"GET /api/dashboard/integrations":    "Dashboard summary of Local DNS servers, Dynamic DNS (public IP, history, updaters) and recent notifications. Admin only.",
 	"GET /api/stats":                     "Statistics for other tools (query: scope=all|global|hosts, host, types). Also accepts the global read-only statistics key.",
+	"GET /api/opnsense/localdns":         "Which of this firewall's DNS services Local DNS has. Only for the CMDdy page in OPNsense, with its own key.",
+	"POST /api/opnsense/localdns":        "Add a DNS service of this firewall to Local DNS, turned off. Only for the CMDdy page in OPNsense, with its own key.",
 	"GET /api/stats/metrics":             "The same statistics in Prometheus text format.",
 	"GET /api/stats/live":                "Live traffic samples over a WebSocket (Upgrade: websocket).",
 	"GET /api/templates":                 "List templates in the library.",

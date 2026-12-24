@@ -281,6 +281,8 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	// Statistics for other tools: a personal API token, or the static read-only statistics key.
 	mux.Handle("GET /api/stats", h.statsKeyOr(authed(h.handleStatsAPI)))
 	mux.Handle("GET /api/stats/metrics", h.statsKeyOr(authed(h.handleStatsAPI)))
+	mux.HandleFunc("GET /api/opnsense/localdns", h.handleOPNsenseLocalDNS)
+	mux.HandleFunc("POST /api/opnsense/localdns", h.handleOPNsenseLocalDNSSave)
 	mux.Handle("GET /api/stats/sites", authed(h.handleSiteStats))
 	mux.Handle("GET /api/stats/live", authed(h.handleLiveStats))
 	mux.Handle("POST /api/stats/sites/reset", editorMw(h.handleResetSiteStats))

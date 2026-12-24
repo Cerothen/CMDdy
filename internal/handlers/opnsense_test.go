@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/opnsense"
 )
 
@@ -66,5 +67,77 @@ func TestOPNsenseStatsKey(t *testing.T) {
 	}
 	if rec := doJSON(mux, "GET", "/api/stats", "", nil, key); rec.Code != 401 {
 		t.Errorf("an old key still works: %d", rec.Code)
+	}
+}
+
+// The CMDdy page in OPNsense adds this firewall's DNS services turned off, only once, and
+// only with its own key. Both share the newest API key and follow the web GUI's address.
+func TestOPNsenseLocalDNS(t *testing.T) {
+	h, mux := routeTestServer(t)
+	path := filepath.Join(t.TempDir(), OPNsenseStatsKeyFile)
+	if err := h.WriteOPNsenseStatsKey(path); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	key := map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(b))}
+	const url = "/api/opnsense/localdns"
+	add := `{"provider":"opnsense_dnsmasq","key":"k1","secret":"s1","url":"https://127.0.0.1:7443","ipv4":"192.168.1.1"}`
+	admin := login(t, mux, "superadmin", "secret123")
+	if rec := doJSON(mux, "POST", url, add, admin, nil); rec.Code != 401 {
+		t.Errorf("without the key: %d", rec.Code)
+	}
+	post := func(body string, code int) {
+		t.Helper()
+		if rec := doJSON(mux, "POST", url, body, nil, key); rec.Code != code {
+			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	list := func() []models.LocalDNSServer {
+		t.Helper()
+		l, err := h.db.ListLocalDNSServers()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	post(`{"url":"https://127.0.0.1:9443"}`, 200) // nothing to follow yet
+	post(strings.Replace(add, "127.0.0.1", "203.0.113.9", 1), 400)
+	post(strings.Replace(add, "opnsense_dnsmasq", "adguard", 1), 400)
+	post(strings.Replace(add, `"s1"`, `""`, 1), 400)
+	if l := list(); len(l) != 0 {
+		t.Fatalf("refused requests left %v", l)
+	}
+	post(add, 200)
+	post(add, 200)
+	l := list()
+	if len(l) != 1 || l[0].Enabled || l[0].IPv4 != "192.168.1.1" || l[0].Config["skip_tls_verify"] != "yes" || l[0].Config["secret"] != "s1" {
+		t.Fatalf("added: %+v", l)
+	}
+	l[0].Enabled, l[0].IPv4 = true, "192.168.1.9" // an admin's own choice
+	if _, err := h.db.SaveLocalDNSServer(l[0]); err != nil {
+		t.Fatal(err)
+	}
+	post(`{"provider":"opnsense_unbound","key":"k2","secret":"s2","url":"https://127.0.0.1:7443","ipv4":"192.168.1.1"}`, 200)
+	post(`{"url":"http://127.0.0.1:8080","ipv4":"192.168.2.1"}`, 200)
+	l = list()
+	if len(l) != 2 || !l[0].Enabled || l[1].Enabled || l[0].IPv4 != "192.168.1.9" || l[1].IPv4 != "192.168.2.1" {
+		t.Fatalf("after the second: %+v", l)
+	}
+	for _, s := range l {
+		if s.Config["key"] != "k2" || s.Config["secret"] != "s2" || s.URL != "http://127.0.0.1:8080" {
+			t.Errorf("%s: %s %v", s.Provider, s.URL, s.Config)
+		}
+	}
+	rec := doJSON(mux, "GET", url, "", nil, key)
+	if s := rec.Body.String(); rec.Code != 200 || strings.Count(s, `"present":true`) != 2 || strings.Contains(s, "s2") || !strings.Contains(s, `"key":"k2"`) {
+		t.Errorf("status: %d %s", rec.Code, s)
+	}
+	// A deleted one stays away until it is added again.
+	if err := h.db.DeleteLocalDNSServer(l[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	post(`{"url":"https://127.0.0.1:7443"}`, 200)
+	if l := list(); len(l) != 1 {
+		t.Errorf("came back: %v", l)
 	}
 }

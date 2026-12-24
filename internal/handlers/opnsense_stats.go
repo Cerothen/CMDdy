@@ -14,7 +14,8 @@ import (
 const OPNsenseStatsKeyFile = "opnsense-stats.key"
 
 // WriteOPNsenseStatsKey makes a new key and saves it to path. The key lasts until CMDdy
-// restarts, only reads the global statistics, and works while the Statistics API is off.
+// restarts and works while the Statistics API is off. It reads the global statistics and
+// adds this firewall's DNS services to Local DNS (see opnsense_localdns.go), nothing else.
 func (h *Handler) WriteOPNsenseStatsKey(path string) error {
 	key := newToken()
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -27,9 +28,14 @@ func (h *Handler) WriteOPNsenseStatsKey(path string) error {
 	return nil
 }
 
+// opnsenseKeyRequest reports whether a request carries the OPNsense key.
+func (h *Handler) opnsenseKeyRequest(r *http.Request) bool {
+	return h.opnsenseStatsKey != "" && subtle.ConstantTimeCompare([]byte(requestToken(r)), []byte(h.opnsenseStatsKey)) == 1
+}
+
 // serveOPNsenseStats answers a request that carries the OPNsense key, and reports whether it did.
 func (h *Handler) serveOPNsenseStats(w http.ResponseWriter, r *http.Request) bool {
-	if h.opnsenseStatsKey == "" || subtle.ConstantTimeCompare([]byte(requestToken(r)), []byte(h.opnsenseStatsKey)) != 1 {
+	if !h.opnsenseKeyRequest(r) {
 		return false
 	}
 	types := map[string]bool{}
