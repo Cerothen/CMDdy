@@ -3272,7 +3272,12 @@
     // still in the DOM without a gridstackNode, so skip those.
     const ordered = () => grid.getGridItems().filter((el) => el.gridstackNode)
       .sort((a, b) => (a.gridstackNode.y - b.gridstackNode.y) || (a.gridstackNode.x - b.gridstackNode.x));
-    const sortDom = () => ordered().forEach((el) => gridEl.appendChild(el));
+    // Moving a widget takes the focus out of its fields, so only a changed order is applied.
+    const sortDom = () => {
+      const want = ordered();
+      const have = [...gridEl.children].filter((el) => want.includes(el));
+      if (want.some((el, i) => el !== have[i])) want.forEach((el) => gridEl.appendChild(el));
+    };
     const save = () => {
       if (grid.getColumn() === 12) {
         grid.getGridItems().forEach((el) => {
