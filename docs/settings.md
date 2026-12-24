@@ -288,10 +288,36 @@ See [Users and permissions](users-permissions.md#single-sign-on).
   to keep it for good: pinned snapshots don't count toward the limit and are never removed as the oldest.
   The list is paged, newest first. View the diff against the current file and restore any of them.
 - **Full backup:** one zip with the database, `config.yaml`, the Caddyfile, auth and ban files, and
-  certificates.
+  certificates. Optionally with the configuration history, the GeoIP database and the Caddy builds. Caddy
+  builds only run on the operating system and CPU they were made for.
+- **Restore a Backup** (admins): upload a full backup and pick the parts to use. See
+  [Moving to another system](#moving-to-another-system).
 - **Reset to a fresh install** (admins): deletes everything in the data directory (database, history,
   certificates, Caddy builds, logs) and restarts CMDdy as a new installation with the setup guide.
   `config.yaml` is kept. Confirm with your two-factor code, or your password if you have no two-factor sign-in.
+
+### Moving to another system
+
+A full backup can be restored on another kind of system, such as from Debian to OPNsense:
+
+1. Update CMDdy on both systems, then download a full backup from the old one.
+2. On the new one, open **CMDdy Settings → History & Backup → Restore a Backup** and upload it (up to 4 GB).
+3. Pick the parts. Each one replaces that part of the new system; the others stay as they are.
+4. Review and apply the changes, then turn on tunnels, Local DNS and Dynamic DNS once the old system is off.
+
+| Part | Good to know |
+| --- | --- |
+| Hosts, Routes & Access Control | Listening ports follow the new system's main ports. Paths in the old data folder are changed to the new one. Hosts that point at `localhost` or at files that don't exist here are listed afterwards. |
+| Certificates & DNS Providers | Includes the certificates and ACME accounts Caddy already has, so nothing is issued again. |
+| Local DNS & Dynamic DNS | The new system keeps its own Local DNS addresses and the servers added from the CMDdy page in OPNsense. |
+| Caddy Builds | Only offered when the backup was made on the same operating system and CPU. Elsewhere, restore **Build Center Plugins** and build Caddy again. |
+| Users & Sign-In | Off by default. Everyone except the superuser is signed out. Passkeys only work under the same web address. |
+| Listening Ports | Off by default. Not offered while OPNsense sets the ports. |
+| Superuser Sign-In | Off by default. Needs a `config.yaml` that CMDdy may change, which most packages don't allow. Used after a restart. |
+
+Always left out: request history, the configuration history, the audit log, update settings, the certificate
+storage folder and the other settings in `config.yaml`. Before a restore, the database and every replaced file
+are copied to `restore-backups/` in the data folder (the last three are kept).
 
 > **Warning:** A full backup contains private keys, password hashes and API secrets. Store it like a password.
 

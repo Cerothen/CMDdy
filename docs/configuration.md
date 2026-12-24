@@ -93,6 +93,7 @@ copy.
 | `bin/`, `build/` | Caddy builds; Go, xcaddy and build caches. |
 | `history/` | Saved configurations (last 30 applies). |
 | `cert-backups/` | Certificates moved aside by Re-issue. |
+| `restore-backups/` | The database and files from before the last three restores of a backup. |
 | `geoip/` | Downloaded country databases. |
 | `fail2ban/`, `security/`, `*.basicauth` | Ban files, caddy-security data, basic auth files. |
 | `health/`, `maintenance/`, `status/` | Down pages, maintenance pages, public status page. |
