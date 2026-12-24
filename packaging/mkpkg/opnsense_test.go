@@ -204,7 +204,7 @@ func TestOPNsenseLocalDNS(t *testing.T) {
 		gui + "scripts/cmddy/localdns.php": {"DNS_PRIVILEGE = 'page-cmddy-localdns'", "DNS_USER = 'cmddy-dns'"},
 		gui + "scripts/cmddy/webports.php": {"cmddy localdns refresh", "tailscale_networks()"},
 		gui + "mvc/app/controllers/OPNsense/CMDdy/Api/LocaldnsController.php": {"'page-all'", "'user-config-readonly'", "isPost()"},
-		gui + "mvc/app/views/OPNsense/CMDdy/index.volt":                       {"/api/cmddy/localdns/add/", "fillTailscale()"},
+		gui + "mvc/app/views/OPNsense/CMDdy/index.volt":                       {"/api/cmddy/localdns/add/", "fillTailscale()", "#/dns/localdns"},
 	} {
 		s := readOPN(t, file)
 		for _, want := range wants {

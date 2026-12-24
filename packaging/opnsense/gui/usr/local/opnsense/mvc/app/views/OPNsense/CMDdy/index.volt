@@ -184,7 +184,7 @@
         setInterval(refreshWebports, 5000);
 
         // Local DNS: whether CMDdy has this firewall's DNS services, and a button to add them.
-        $('#cmddy-dns-open').attr('href', url + '#/dns');
+        $('#cmddy-dns-open').attr('href', url + '#/dns/localdns');
         let dnsBusy = false;
         function showDns(data) {
             note('cmddy-dns-error', 'warning', data.error);
