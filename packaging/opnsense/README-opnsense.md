@@ -47,7 +47,8 @@ install doesn't do this by itself. Try it with console access at hand the first 
 | Web GUI Port | Only shown while the OPNsense web GUI is on port 80 or 443: where it moves to (7443 by default). On any other port it stays where it is. It always answers there, also when CMDdy is stopped, and OPNsense's anti-lockout rule follows it. |
 | Forward LAN 80 and 443 to the Web GUI | On (default): opening the firewall by its LAN address without a port still shows the web GUI, through Caddy. Off: the ports are for your sites only, and the web GUI opens on its own port. Whether the web GUI uses HTTP or HTTPS is read from OPNsense and followed when it changes: an HTTPS web GUI shows on 443 and port 80 redirects to it, an HTTP one shows on both. |
 | Internal Interfaces | Your internal networks: the forward works on these interfaces' addresses, and firewall rules are added for them. Interfaces that lead to the internet are refused. |
-| VPN Networks | Visitors from these networks get the web GUI too, for example `100.64.0.0/10` for Tailscale. Private ranges only. A network that contains an internet interface's address is refused, and dropped if that address changes later. |
+| VPN Networks | Visitors from these networks get the web GUI too: the tunnel network of WireGuard, OpenVPN or IPsec, the other site's network, or `100.64.0.0/10` for Tailscale. Private ranges only. A network that contains an internet interface's address is refused, and dropped if that address changes later. |
+| Allow VPNs on the LAN Address | Off by default. For VPNs that open connections to the LAN address from the firewall itself, as Tailscale does. CMDdy can't tell their visitors from other programs there. On, those connections get the web GUI unless a proxy's headers show they were passed on by a site. Don't forward raw TCP ports from the internet to the LAN address then. |
 | Add Firewall Rules | Allows TCP 80/443 and UDP 443 to the firewall on the internal and public interfaces. Your own block rules still win. |
 | Public Interfaces | Where the internet reaches your sites. Only the interface's own address is opened. |
 
@@ -58,9 +59,8 @@ that both answer. If one doesn't, everything is put back and the page says why. 
 - While it is on, CMDdy shows the listening ports and the web GUI's host as locked.
 - The web GUI host answers only visitors who connect to a LAN address from that LAN's network, or a VPN network you entered. Use the web GUI port
   from other networks.
-- Over Tailscale, add its network above and open the firewall's Tailscale address. Tailscale opens connections to the
-  LAN address from the firewall itself, which are refused, unless **Disable SNAT** is on in VPN > Tailscale > Settings.
-  The VPN also needs a firewall rule that allows TCP 443 to the firewall: **Add Firewall Rules** covers interfaces only.
+- If a VPN's visitors read that the web GUI is not shown to connections made by the firewall itself, turn on **Allow
+  VPNs on the LAN Address**, or add the VPN's network above and open the firewall's address in it. A VPN network also needs a firewall rule that allows TCP 443 to the firewall: **Add Firewall Rules** covers interfaces only.
 - The bare IP address has a certificate from CMDdy's local CA, so browsers warn until you trust that CA.
 - If a site uses client certificates, the address without a port redirects to the web GUI port.
 - Logins through Caddy are logged with the visitor's address and count for OPNsense's login lockout: a file in

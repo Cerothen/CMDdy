@@ -24,6 +24,10 @@
             <AsList>Y</AsList>
             <WildcardEnabled>N</WildcardEnabled>
         </vpn_networks>
+        <vpn_lan type="BooleanField">
+            <Default>0</Default>
+            <Required>Y</Required>
+        </vpn_lan>
         <firewall type="BooleanField">
             <Default>1</Default>
             <Required>Y</Required>

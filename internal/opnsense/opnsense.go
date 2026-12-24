@@ -34,6 +34,9 @@ type GUI struct {
 	Addresses []netip.Addr `json:"addresses"`
 	// Networks are those interfaces' networks: only visitors in them reach the GUI.
 	Networks []netip.Prefix `json:"networks"`
+	// AllowSelf also lets in connections the firewall makes to its own LAN address, as
+	// some VPNs (Tailscale) do for their visitors.
+	AllowSelf bool `json:"allow_self"`
 }
 
 // Load reads the file from the folder of config.yaml. It returns nil when there is none.

@@ -179,8 +179,8 @@ func TestOPNsenseVPNNetworks(t *testing.T) {
 func TestOPNsenseForwardGUI(t *testing.T) {
 	const gui = "gui/usr/local/opnsense/"
 	for file, wants := range map[string][]string{
-		gui + "scripts/cmddy/webports.php":                            {"foreach (shows_gui($state) ? $state['lan_interfaces'] : [] as", "'gui_scheme' => gui_scheme()", "$state['show_gui'] ?? true"},
-		gui + "mvc/app/models/OPNsense/CMDdy/WebPorts.xml":            {`<show_gui type="BooleanField">`},
+		gui + "scripts/cmddy/webports.php":                            {"foreach (shows_gui($state) ? $state['lan_interfaces'] : [] as", "'gui_scheme' => gui_scheme()", "$state['show_gui'] ?? true", "'allow_self' => shows_gui($state) && !empty($state['vpn_lan'])"},
+		gui + "mvc/app/models/OPNsense/CMDdy/WebPorts.xml":            {`<show_gui type="BooleanField">`, "<vpn_lan type=\"BooleanField\">\n            <Default>0</Default>"},
 		gui + "mvc/app/controllers/OPNsense/CMDdy/forms/webports.xml": {"<id>webports.show_gui</id>"},
 		gui + "mvc/app/views/OPNsense/CMDdy/index.volt":               {"webports.gui_scheme"},
 	} {

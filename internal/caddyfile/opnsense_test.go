@@ -72,6 +72,31 @@ func TestOPNsenseWebPorts(t *testing.T) {
 	}
 }
 
+// Some VPNs open connections to the LAN address from the firewall itself. They are let in
+// only when allowed, and never when a proxy passed them on.
+func TestOPNsenseVPNOnLAN(t *testing.T) {
+	t.Parallel()
+	_, gen, _ := buildScenario(t)
+	for _, allow := range []bool{false, true} {
+		w := testWebPorts()
+		w.GUI.AllowSelf = allow
+		gen.SetOPNsense(w)
+		out, err := gen.Render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "vars {http.request.local.host} 192.168.1.1\n\t\tremote_ip 192.168.1.1\n\t\theader !X-Forwarded-For\n"
+		if strings.Contains(out, want) != allow || strings.Contains(out, "handle @cmddy_opnsense_vpn") != allow {
+			t.Errorf("allowed %v:\n%s", allow, out)
+		}
+		if bin := testcaddy.Path(testcaddy.Full, "CADDY_FULL_BIN"); bin != "" {
+			if res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput(); err != nil {
+				t.Fatalf("caddy rejects it: %v\n%s", err, res)
+			}
+		}
+	}
+}
+
 // An HTTP web GUI shows on both ports. For an HTTPS one port 80 only redirects.
 func TestOPNsenseGUIScheme(t *testing.T) {
 	t.Parallel()

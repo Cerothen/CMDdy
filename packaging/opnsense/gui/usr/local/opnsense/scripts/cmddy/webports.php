@@ -188,6 +188,7 @@ function caddy_settings($state)
             'port' => gui_port(gui_settings()['port']),
             'addresses' => array_values(array_unique($addresses)),
             'networks' => array_values(array_unique($networks)),
+            'allow_self' => shows_gui($state) && !empty($state['vpn_lan']),
         ],
     ];
 }
@@ -369,6 +370,7 @@ function switch_on()
         'lan_interfaces' => array_values(array_filter(explode(',', (string)$mdl->lan_interfaces))),
         'wan_interfaces' => array_values(array_filter(explode(',', (string)$mdl->wan_interfaces))),
         'vpn_networks' => array_values(array_filter(explode(',', (string)$mdl->vpn_networks))),
+        'vpn_lan' => (string)$mdl->vpn_lan === '1',
         'firewall' => (string)$mdl->firewall === '1',
         /* What "off" goes back to: the settings from before the first switch. */
         'before' => $old['before'] ?? $snap['gui'],

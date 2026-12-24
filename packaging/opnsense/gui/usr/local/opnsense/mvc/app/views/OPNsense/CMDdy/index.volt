@@ -127,7 +127,7 @@
             showVpn();
         });
         // Who may see the web GUI on 443 only matters while it is shown there.
-        function showVpn() { $('[id="row_webports.vpn_networks"]').toggle($('#webports\\.show_gui').is(':checked')); }
+        function showVpn() { $('[id="row_webports.vpn_networks"], [id="row_webports.vpn_lan"]').toggle($('#webports\\.show_gui').is(':checked')); }
         $('#webports\\.show_gui').change(showVpn);
         $('#cmddy-ports-on').click(function () {
             const move = !!webports.move_gui, port = move ? $('#webports\\.gui_port').val() : webports.gui_port;

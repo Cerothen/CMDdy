@@ -23,7 +23,13 @@
         <type>select_multiple</type>
         <style>tokenize</style>
         <allownew>true</allownew>
-        <help>Networks of a VPN whose visitors also get the web GUI when they open the firewall by its IP address. For Tailscale enter 100.64.0.0/10 (and fd7a:115c:a1e0::/48 for IPv6), then open the firewall's Tailscale address. Its LAN address works too once Disable SNAT is on in the Tailscale settings. A firewall rule must allow the VPN. Private ranges only, and never one that contains the address of an interface that leads to the internet.</help>
+        <help>Networks of a VPN whose visitors also get the web GUI when they open the firewall by its IP address. For WireGuard, OpenVPN or IPsec enter the tunnel network, for a site-to-site VPN the other site's network, for Tailscale 100.64.0.0/10. A firewall rule must allow the VPN. Private ranges only, and never one that contains the address of an interface that leads to the internet.</help>
+    </field>
+    <field>
+        <id>webports.vpn_lan</id>
+        <label>Allow VPNs on the LAN Address</label>
+        <type>checkbox</type>
+        <help>For VPNs that open connections to the firewall's LAN address from the firewall itself, such as Tailscale. Those are refused without this. Everyone your VPN lets reach the LAN address then sees the web GUI's login page. Requests passed on by a proxied site stay refused, but don't forward raw TCP ports from the internet to the LAN address.</help>
     </field>
     <field>
         <id>webports.firewall</id>
