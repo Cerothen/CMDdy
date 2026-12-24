@@ -258,8 +258,8 @@ sets Caddy's ports to **10080 (HTTP) and 10443 (HTTPS)** in `/usr/local/etc/cmdd
 Settings → Caddy. It creates the `cmddy` account, the data folder `/var/db/cmddy` and the log
 `/var/log/cmddy/cmddy.log` (or `/var/db/cmddy/log/cmddy.log` when `/var/log` is full), starts the service and starts it at boot. It also adds `configctl cmddy
 start|stop|restart|status`, a Monit check that restarts CMDdy if it stops (turn on **Services → Monit**), and
-a **Services → CMDdy (Caddy)** page in the OPNsense menu with the service status, Start/Stop/Restart buttons and
-an **Open CMDdy** button. CMDdy is also listed with the other services on the Lobby dashboard and under System →
+a **Services → CMDdy (Caddy)** page in the OPNsense menu with the service status, statistics, service controls and
+an **Open CMDdy** button. A **CMDdy (Caddy)** widget can be added to the Lobby dashboard, and CMDdy is listed with the other services there and under System →
 Diagnostics → Services. The web interface is on port 10440: allow it from your LAN only. To serve sites to the internet, turn on **Web Ports** on that page: Caddy
 gets ports 80 and 443, the OPNsense web GUI moves to another port (7443 by default) and still opens at the firewall's
 LAN address, and the firewall rules can be added for you. `pkg delete cmddy` keeps the config and
