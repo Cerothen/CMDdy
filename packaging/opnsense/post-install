@@ -43,6 +43,8 @@ fi
 if [ -x /usr/local/bin/monit ] && pgrep -q monit; then
 	/usr/local/bin/monit reload >/dev/null 2>&1 || true
 fi
+# Port switches of earlier packages never ended: end those, or they undo the switch later.
+pkill -f 'cmddy/webports[.]php on' || true
 /usr/local/etc/rc.d/cmddy start || true
 # Services > CMDdy appears once the menu and ACL caches are rebuilt.
 rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /var/lib/php/tmp/opnsense_acl_cache.json
