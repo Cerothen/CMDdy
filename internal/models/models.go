@@ -510,7 +510,7 @@ type WildcardCert struct {
 	Enabled   bool      `json:"enabled"`
 	Notes     string    `json:"notes"`
 	CreatedAt time.Time `json:"created_at"`
-	// DNSProviderID picks the DNS-01 provider (0 = the default one from the TLS settings).
+	// DNSProviderID picks the DNS-01 provider (0 = none picked: the default one, if any).
 	DNSProviderID int64 `json:"dns_provider_id"`
 }
 

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -1702,6 +1703,9 @@ func (db *DB) SaveTLSConfig(tc *models.TLSConfig) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err = pinWildcardsToDefault(context.Background(), tx); err != nil {
+		return err
+	}
 	if _, err = tx.Exec(
 		`UPDATE tls_config SET acme_email=?, cert_authority=?, dns_provider=?, dns_credentials=?, acme_profile=?, renewal_window_ratio=?, dns_provider_id=?,
 			tls_protocols=?, on_demand=?, on_demand_interval=?, on_demand_burst=? WHERE id=1`,
@@ -1925,6 +1929,12 @@ func (db *DB) ListWildcardCerts() ([]models.WildcardCert, error) {
 }
 
 func (db *DB) CreateWildcardCert(w *models.WildcardCert) (int64, error) {
+	if w.DNSProviderID == 0 {
+		var err error
+		if w.DNSProviderID, err = db.wildcardProvider(); err != nil {
+			return 0, err
+		}
+	}
 	res, err := db.conn.Exec(`INSERT INTO wildcard_certs (domain, enabled, notes, dns_provider_id) VALUES (?, ?, ?, ?)`, w.Domain, w.Enabled, w.Notes, w.DNSProviderID)
 	if err != nil {
 		return 0, err
@@ -1934,7 +1944,13 @@ func (db *DB) CreateWildcardCert(w *models.WildcardCert) (int64, error) {
 }
 
 func (db *DB) UpdateWildcardCert(w *models.WildcardCert) error {
-	_, err := db.conn.Exec(`UPDATE wildcard_certs SET enabled = ?, notes = ?, dns_provider_id = ? WHERE id = ?`, w.Enabled, w.Notes, w.DNSProviderID, w.ID)
+	var err error
+	if w.DNSProviderID == 0 {
+		if w.DNSProviderID, err = db.wildcardProvider(); err != nil {
+			return err
+		}
+	}
+	_, err = db.conn.Exec(`UPDATE wildcard_certs SET enabled = ?, notes = ?, dns_provider_id = ? WHERE id = ?`, w.Enabled, w.Notes, w.DNSProviderID, w.ID)
 	if err == nil {
 		db.markWildcardChange()
 	}

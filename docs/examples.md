@@ -104,16 +104,15 @@ Many subdomains, one certificate, no inbound ports needed for validation.
 
 1. **Build Center**: build Caddy with `caddy-dns/cloudflare`.
 2. **Certificates & TLS → ACME & DNS-01**: provider **Cloudflare**, API token (Zone → DNS → Edit).
-3. **Certificates & TLS → Wildcards**: add `example.com`.
+3. **Certificates & TLS → Wildcards**: add `example.com` and pick the provider.
 4. Add hosts such as `a.example.com` and `b.example.com` as usual; they share `*.example.com`.
 
 ```caddyfile
-{
-	acme_dns cloudflare <token>
-}
-
-# Wildcard certificate for *.example.com (DNS-01). Hosts under example.com reuse it.
-*.example.com {
+# Wildcard certificate for *.example.com and example.com (DNS-01). Hosts under example.com reuse it.
+*.example.com, example.com {
+	tls {
+		dns cloudflare <token>
+	}
 	abort
 }
 

@@ -51,3 +51,56 @@ func TestDNSProviderMigrationAndDefaultSync(t *testing.T) {
 		t.Fatalf("wildcards = %+v", ws)
 	}
 }
+
+// v28 gives wildcards that followed the default their own provider; clearing the default,
+// and adding the first provider after a wildcard, keep every wildcard on a provider.
+func TestWildcardsKeepProvider(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wild27.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := func() int64 {
+		t.Helper()
+		ws, err := db.ListWildcardCerts()
+		if err != nil || len(ws) != 1 {
+			t.Fatalf("wildcards = %+v, %v", ws, err)
+		}
+		return ws[0].DNSProviderID
+	}
+	if _, err := db.CreateWildcardCert(&models.WildcardCert{Domain: "example.com", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.CreateDNSProviderConfig(&models.DNSProviderConfig{Name: "Main", Provider: "cloudflare", Credentials: `{"api_token":"tok"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := provider(); got != id {
+		t.Errorf("first provider: wildcard uses %d, want %d", got, id)
+	}
+	if err := db.SaveTLSConfig(&models.TLSConfig{CertAuthority: "production", DNSProviderID: id, DNSProvider: "cloudflare", DNSCredentials: `{"api_token":"tok"}`}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`UPDATE wildcard_certs SET dns_provider_id = 0`, `PRAGMA user_version = 27`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if got := provider(); got != id {
+		t.Errorf("after upgrade: wildcard uses %d, want %d", got, id)
+	}
+	if tc, _ := db.GetTLSConfig(); tc.DNSProviderID != id {
+		t.Errorf("upgrade changed the default to %d", tc.DNSProviderID)
+	}
+	if err := db.SaveTLSConfig(&models.TLSConfig{CertAuthority: "production"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := provider(); got != id {
+		t.Errorf("after clearing the default: wildcard uses %d, want %d", got, id)
+	}
+}

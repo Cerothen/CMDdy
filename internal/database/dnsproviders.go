@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 
@@ -10,7 +11,7 @@ import (
 // DNS-01 challenge providers: several can be configured. tls_config.dns_provider_id names
 // the default one (Caddy's global acme_dns); its type and credentials are copied into
 // tls_config.dns_provider / dns_credentials so everything reading the TLS config keeps
-// working. A wildcard certificate can pick another provider.
+// working. There may be no default; each wildcard certificate names the provider it uses.
 
 // migrateDNSProviders moves a provider set before multi-provider support into the list.
 func migrateDNSProviders(tx *sql.Tx) error {
@@ -83,7 +84,22 @@ func (db *DB) CreateDNSProviderConfig(p *models.DNSProviderConfig) (int64, error
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	// Wildcards added before any provider use the first one.
+	only, err := db.wildcardProvider()
+	if err != nil {
+		return 0, err
+	}
+	if only == id {
+		if _, err := db.conn.Exec(`UPDATE wildcard_certs SET dns_provider_id = ? WHERE dns_provider_id = 0`, id); err != nil {
+			return 0, err
+		}
+		db.markWildcardChange()
+	}
+	return id, nil
 }
 
 // UpdateDNSProviderConfig saves a provider and refreshes the default copy in tls_config.
@@ -111,12 +127,21 @@ func (db *DB) DeleteDNSProviderConfig(id int64) error {
 	return db.syncDefaultDNS()
 }
 
-// SetDefaultDNSProvider makes a provider (0 = none) the default for all certificates.
-func (db *DB) SetDefaultDNSProvider(id int64) error {
-	if _, err := db.conn.Exec(`UPDATE tls_config SET dns_provider_id = ? WHERE id = 1`, id); err != nil {
-		return err
-	}
-	return db.syncDefaultDNS()
+// pinWildcardsToDefault gives wildcards without a provider of their own the current default
+// one, so that changing or clearing the default doesn't stop them.
+func pinWildcardsToDefault(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `UPDATE wildcard_certs SET dns_provider_id = COALESCE((SELECT dns_provider_id FROM tls_config WHERE id = 1), 0)
+		WHERE dns_provider_id = 0`)
+	return err
+}
+
+// wildcardProvider returns the provider to store for a wildcard saved without one: the
+// default, else the only configured provider, else 0 (none).
+func (db *DB) wildcardProvider() (id int64, err error) {
+	err = db.conn.QueryRow(`SELECT COALESCE(
+		(SELECT dns_provider_id FROM tls_config WHERE id = 1 AND (dns_provider_id > 0 OR dns_provider <> '')),
+		(SELECT MIN(id) FROM dns_providers WHERE (SELECT COUNT(*) FROM dns_providers) = 1), 0)`).Scan(&id)
+	return id, err
 }
 
 // syncDefaultDNS copies the default provider's type and credentials into tls_config.

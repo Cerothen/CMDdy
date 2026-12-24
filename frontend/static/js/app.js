@@ -9463,7 +9463,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
               <div class="form-group"><label for="tls-ca">Certificate Authority</label>
                 <select id="tls-ca">${opt('local', 'None: local certificates only', tc.cert_authority)}${opt('production', "Let's Encrypt (production)", tc.cert_authority)}${opt('staging', "Let's Encrypt (staging)", tc.cert_authority)}${opt('zerossl', 'ZeroSSL', tc.cert_authority)}</select></div>
             </div>
-            <div class="form-group"><label for="tls-dns-default">Default DNS-01 Provider${infoHtml('Used for every automatic certificate and for wildcards set to the default. Add providers in the card below.')}</label>
+            <div class="form-group"><label for="tls-dns-default">Default DNS-01 Provider${infoHtml('Used for every automatic certificate, so it must manage the DNS of all your domains: Caddy then never tries the HTTP-01 or TLS-ALPN-01 challenge. Choose None when some domains use another DNS host. Wildcard certificates keep their own provider either way.')}</label>
               <select id="tls-dns-default" data-search>${opt('0', 'None (HTTP-01 / TLS-ALPN-01)', String(tc.dns_provider_id || 0))}${provs.map((p) => opt(String(p.id), `${p.name} (${typeName(p.provider)})${hasDNSModule(p.provider) ? '' : ' - plugin missing'}`, String(tc.dns_provider_id || 0))).join('')}</select></div>
             <div class="form-group"><label for="tls-resolvers">DNS Resolvers${infoHtml("Name servers Caddy asks during TLS work, such as checking that a DNS-01 challenge record has propagated. IP addresses separated by spaces, each with an optional :port (53 when left out), e.g. 1.1.1.1 8.8.8.8. Blank uses the operating system's resolvers. Caddy's tls_resolvers option; needs Caddy 2.11.2 or newer.")}</label>
               <input type="text" id="tls-resolvers" class="mono" value="${esc((tc.resolvers || []).join(' '))}" placeholder="Blank = operating system resolvers"></div>` })}
@@ -9518,7 +9518,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       main.querySelectorAll('.dns-edit').forEach((b) => { b.onclick = () => openDNSProviderDialog(provs.find((p) => String(p.id) === b.dataset.id), renderTLS); });
       main.querySelectorAll('.dns-del').forEach((b) => {
         b.onclick = async () => {
-          if (!await confirmAction(`Delete the DNS-01 provider "${b.dataset.name}"? Wildcards that use it go back to the default provider.`)) return;
+          if (!await confirmAction(`Delete the DNS-01 provider "${b.dataset.name}"? Wildcards that use it fall back to the default provider, if there is one.`)) return;
           try { await API.del(`/api/dns-providers/${b.dataset.id}`); Toast.show('DNS provider deleted (pending apply)', 'success'); refreshTopbarStatus(); renderTLS(); } catch (err) { Toast.show(err.message, 'error'); }
         };
       });
@@ -12690,6 +12690,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     issued: ['badge-accent', 'Issued'],
     pending: ['badge-warning', 'Waiting for apply / issue'],
     needs_dns: ['badge-danger', 'Needs a DNS-01 provider'],
+    needs_acme: ['badge-danger', 'Public certificates off'],
     disabled: ['badge-muted', 'Disabled'],
   };
 
@@ -13004,7 +13005,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const [dnsProvs, customs] = await Promise.all([API.get('/api/dns-providers').catch(() => []), API.get('/api/custom-certs').catch(() => [])]);
     if (!main.isConnected) return; // the page changed meanwhile
     const dnsDefault = dnsProvs.find((p) => p.default);
-    const dnsProvOptions = (cur) => `<option value="0">Default${dnsDefault ? ` (${esc(dnsDefault.name)})` : ''}</option>${dnsProvs.filter((p) => !p.default).map((p) => `<option value="${p.id}" ${Number(cur) === p.id ? 'selected' : ''}>${esc(p.name)}${hasDNSModule(p.provider) ? '' : ' - plugin missing'}</option>`).join('')}`;
+    const dnsPreset = dnsDefault || (dnsProvs.length === 1 ? dnsProvs[0] : null);
+    const dnsProvOptions = (cur) => `${cur || dnsPreset ? '' : '<option value="0">Choose a provider</option>'}${dnsProvs.map((p) => `<option value="${p.id}" ${Number(cur || (dnsPreset || {}).id) === p.id ? 'selected' : ''}>${esc(p.name)}${hasDNSModule(p.provider) ? '' : ' - plugin missing'}</option>`).join('')}`;
     const counts = { valid: 0, expiring: 0, expired: 0 };
     list.forEach((c) => { counts[c.status] = (counts[c.status] || 0) + 1; });
 
@@ -13054,7 +13056,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             const [cls, label] = WILD_STATUS[w.status] || ['badge-muted', w.status];
             return `<tr>
               <td><span class="mono">*.${esc(w.domain)}</span>${w.notes ? `<div class="muted small">${esc(w.notes)}</div>` : ''}
-                ${editor && dnsProvs.length > 1 ? `<div><select class="input-sm wild-dns" data-id="${w.id}" aria-label="DNS-01 provider for *.${esc(w.domain)}">${dnsProvOptions(w.dns_provider_id)}</select></div>` : `<div class="muted small">DNS-01: ${esc(w.dns_provider_name || (dnsDefault ? `${dnsDefault.name} (default)` : 'default'))}</div>`}</td>
+                ${editor && dnsProvs.length > 1 ? `<div><select class="input-sm wild-dns" data-id="${w.id}" aria-label="DNS-01 provider for *.${esc(w.domain)}">${dnsProvOptions(w.dns_provider_id)}</select></div>` : `<div class="muted small">DNS-01: ${esc(w.dns_provider_name || (dnsDefault ? dnsDefault.name : 'none'))}</div>`}</td>
               <td><span class="badge ${cls}">${esc(label)}</span></td>
               <td>${hostBadges3(w.hosts, '<span class="muted small">none yet</span>')}</td>
               <td class="nowrap">${esc(w.expires || '')}</td>

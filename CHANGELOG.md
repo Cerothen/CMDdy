@@ -17,6 +17,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Changed
 
+- Adding the first DNS-01 provider no longer makes it the default for every certificate. Existing installations keep their default; set **Default DNS-01 Provider** to **None** if some of your domains use another DNS host.
+- Each wildcard certificate stores the DNS-01 provider it uses instead of following the default.
 - **Download official Caddy** gets Caddy from its GitHub releases and checks the SHA-512 checksum. Caddy's maintainers don't want other software to use the caddyserver.com download service.
 - A changed `caddy_bin` in `config.yaml` is picked up without restarting CMDdy.
 - OPNsense: the dashboard widget refreshes once a minute instead of every 15 seconds, to use less CPU.
@@ -24,6 +26,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Fixed
 
+- Setting **Default DNS-01 Provider** to **None** no longer stops wildcard certificates. They keep their provider, and domains outside them use the HTTP-01 and TLS-ALPN-01 challenges.
+- A host on a wildcard's bare domain (`example.com`) or on a deeper name (`a.b.example.com`) uses the wildcard's DNS-01 provider for its own certificate.
 - A file named `caddy` in the data folder, where CMDdy needs a folder, is now named as the problem instead of "not a directory".
 - Uploading a Caddy executable larger than 32 MB no longer fails with "request body too large".
 - When `caddy_bin` can't be used, CMDdy says why: the file is missing, not executable, or in a folder its account can't open.

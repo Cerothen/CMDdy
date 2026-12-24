@@ -180,7 +180,7 @@ func TestExpiryThresholdFollowsRenewalWindow(t *testing.T) {
 	}
 }
 
-// Several DNS-01 providers: the first is the default, wildcards pick one, secrets stay masked.
+// Several DNS-01 providers: none becomes the default by itself, wildcards pick one, secrets stay masked.
 func TestDNSProvidersAPI(t *testing.T) {
 	mux, c := round20Server(t)
 	code, b := call20(t, mux, c, "POST", "/api/dns-providers", `{"name":"Main","provider":"cloudflare","credentials":"{\"api_token\":\"secret-a\"}"}`)
@@ -205,8 +205,8 @@ func TestDNSProvidersAPI(t *testing.T) {
 		ID       int64  `json:"dns_provider_id"`
 	}
 	_ = json.Unmarshal(b, &tc)
-	if tc.Provider != "cloudflare" || tc.ID != p1.ID {
-		t.Fatalf("default = %+v, want first provider", tc)
+	if tc.Provider != "" || tc.ID != 0 || p1.ID == 0 {
+		t.Fatalf("default = %+v, want none", tc)
 	}
 	_, b = call20(t, mux, c, "GET", "/api/dns-providers", "")
 	if bytesContain(b, "secret-a") || bytesContain(b, "secret-b") {

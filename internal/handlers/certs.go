@@ -48,7 +48,7 @@ type wildcardView struct {
 	Hosts           []certHostRef `json:"hosts"`             // hosts whose hostnames this certificate covers
 	CertID          string        `json:"cert_id,omitempty"`
 	Expires         string        `json:"expires,omitempty"`
-	Status          string        `json:"status"` // active, issued, pending, needs_dns, disabled
+	Status          string        `json:"status"` // issued, pending, needs_dns, needs_acme, disabled
 }
 
 func hostRefsCovered(hosts []models.Host, names []string) []certHostRef {
@@ -110,6 +110,8 @@ func (h *Handler) handleListCerts(w http.ResponseWriter, r *http.Request) {
 			v.Status = "disabled"
 		case !dnsReady:
 			v.Status = "needs_dns"
+		case !tc.PublicACME():
+			v.Status = "needs_acme"
 		default:
 			v.Status = "pending"
 		}
