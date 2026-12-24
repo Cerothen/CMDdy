@@ -1550,3 +1550,7 @@ td.mono, .val-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, C
 
 /* Error page preview (Server Settings > Unknown Hosts & Error Pages) */
 .ep-frame { display: block; width: 100%; height: min(60vh, 520px); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+
+/* Restore a Backup: the parts to pick, each with what the backup holds. */
+.restore-parts { display: grid; gap: 6px; padding-bottom: 8px; }
+.restore-part { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
