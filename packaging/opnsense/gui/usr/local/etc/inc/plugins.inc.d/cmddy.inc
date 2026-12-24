@@ -30,3 +30,59 @@ function cmddy_services()
     }
     return $services;
 }
+
+/** What the port switch applied (scripts/cmddy/webports.php), or [] when it is off. */
+function cmddy_webports()
+{
+    $file = '/usr/local/etc/cmddy/webports.json';
+    $state = is_readable($file) ? json_decode((string)file_get_contents($file), true) : null;
+    return is_array($state) ? $state : [];
+}
+
+/**
+ * A changed LAN address or web GUI setting reaches CMDdy without a new switch. Saving
+ * System > Settings > Administration runs the "dns" event, address changes "newwanip".
+ */
+function cmddy_configure()
+{
+    return [
+        'dns' => ['cmddy_webports_sync'],
+        'newwanip' => ['cmddy_webports_sync'],
+    ];
+}
+
+function cmddy_webports_sync($verbose = false)
+{
+    if (!empty(cmddy_webports())) {
+        configd_run('cmddy webports sync', true);
+    }
+}
+
+/**
+ * Lets visitors reach Caddy on the web ports. Not "quick" and placed before the rules made
+ * in the GUI, so a block rule there still wins.
+ */
+function cmddy_firewall(\OPNsense\Firewall\Plugin $fw)
+{
+    $state = cmddy_webports();
+    if (empty($state['firewall'])) {
+        return;
+    }
+    foreach (array_merge($state['wan_interfaces'], $state['lan_interfaces']) as $interface) {
+        foreach ([['tcp', '80'], ['tcp', '443'], ['udp', '443']] as list($protocol, $port)) {
+            $fw->registerFilterRule(100000, [
+                'type' => 'pass',
+                'direction' => 'in',
+                'quick' => false,
+                'interface' => $interface,
+                'ipprotocol' => 'inet46',
+                'protocol' => $protocol,
+                'to' => $interface . 'ip',
+                'to_port' => $port,
+                'statetype' => 'keep',
+                'descr' => 'CMDdy: allow web traffic to Caddy',
+                '#ref' => 'ui/cmddy/',
+            ]);
+        }
+    }
+}

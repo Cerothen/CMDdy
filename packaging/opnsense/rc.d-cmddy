@@ -49,6 +49,10 @@ cmddy_start()
 			break
 		fi
 	done
+	# Ports 80 and 443, when the CMDdy page gave them to Caddy.
+	if [ -f "$(dirname ${cmddy_config})/opnsense.json" ]; then
+		/bin/sh /usr/local/opnsense/scripts/cmddy/lowports.sh on || echo "${name}: could not allow ports 80 and 443"
+	fi
 	echo "Starting ${name}."
 	# daemon(8) runs CMDdy as the cmddy account and restarts it if it stops.
 	env HOME=${cmddy_datadir}/home /usr/sbin/daemon -r -R 5 -P ${pidfile} -t ${name} ${logout} \

@@ -1,0 +1,26 @@
+<form>
+    <field>
+        <id>webports.gui_port</id>
+        <label>Web GUI Port</label>
+        <type>text</type>
+        <help>The OPNsense web GUI moves to this port, and stays reachable there even when CMDdy is stopped.</help>
+    </field>
+    <field>
+        <id>webports.lan_interfaces</id>
+        <label>Internal Interfaces</label>
+        <type>select_multiple</type>
+        <help>Opening the firewall by its IP address on these interfaces shows the web GUI, for visitors from their networks only. Interfaces that lead to the internet are refused.</help>
+    </field>
+    <field>
+        <id>webports.firewall</id>
+        <label>Add Firewall Rules</label>
+        <type>checkbox</type>
+        <help>Allows TCP 80 and 443 and UDP 443 (HTTP/3) to this firewall on the internal and public interfaces. The rules are listed with the automatically generated ones. Your own block rules still come first.</help>
+    </field>
+    <field>
+        <id>webports.wan_interfaces</id>
+        <label>Public Interfaces</label>
+        <type>select_multiple</type>
+        <help>Where the internet reaches your sites. Only the interface's own address is opened. Leave empty to keep the sites internal.</help>
+    </field>
+</form>

@@ -92,6 +92,79 @@
         $('#cmddy-stats-change').click(function () { $('#cmddy-stats-setup').toggle(); });
         refreshStats();
         setInterval(refreshStats, 15000);
+
+        // Web ports: Caddy on 80 and 443, the web GUI on a port of its own.
+        let webports = {}, switching = null;
+        function guiUrl(port) {
+            const normal = (location.protocol === 'https:' ? '443' : '80') === String(port);
+            return location.protocol + '//' + location.hostname + (normal ? '' : ':' + port) + '/ui/cmddy/';
+        }
+        function showWebports(data) {
+            webports = data;
+            $('#cmddy-ports-state').text(data.active ? '{{ lang._("On") }}' : '{{ lang._("Off") }}')
+                .removeClass('label-success label-default').addClass(data.active ? 'label-success' : 'label-default');
+            $('#cmddy-ports-on').text(data.active ? '{{ lang._("Apply Changes") }}' : '{{ lang._("Use Ports 80 and 443") }}');
+            $('#cmddy-ports-off').toggle(!!data.active);
+            const busy = data.state === 'running' || switching !== null;
+            $('#cmddy-ports-on, #cmddy-ports-off').prop('disabled', busy);
+            if (switching === null) {
+                $('#cmddy-ports-result').toggle(!!data.message).text(data.message || '')
+                    .removeClass('alert-info alert-danger alert-success')
+                    .addClass(data.state === 'failed' ? 'alert-danger' : (data.state === 'ok' ? 'alert-success' : 'alert-info'));
+            }
+        }
+        function refreshWebports() {
+            ajaxGet('/api/cmddy/webports/status', {}, function (data, status) {
+                if (status !== 'success' || !data) { return; }
+                // The switch ended (or was undone) and this address still answers.
+                if (switching !== null && data.state !== 'running' && data.time >= switching) { switching = null; }
+                showWebports(data);
+            });
+        }
+        function switchPorts(action, port) {
+            // The firewall's clock, from the last status, decides which result is the new one.
+            switching = (webports.time || 0) + 1;
+            $('#cmddy-ports-result').show().removeClass('alert-danger alert-success').addClass('alert-info')
+                .text('{{ lang._("Switching. The web GUI and CMDdy restart, which takes up to two minutes. If it fails, everything is put back.") }} ')
+                .append(port ? $('<a>').attr('href', guiUrl(port)).text('{{ lang._("Open the web GUI at its new address") }}') : '');
+            $('#cmddy-ports-on, #cmddy-ports-off').prop('disabled', true);
+            ajaxCall('/api/cmddy/webports/' + action, {}, function (data, status) {
+                if (status !== 'success' || data.result !== 'ok') {
+                    switching = null;
+                    refreshWebports();
+                }
+            });
+        }
+        mapDataToFormUI({'frm_webports': '/api/cmddy/webports/get'}).done(function () {
+            formatTokenizersUI();
+            $('.selectpicker').selectpicker('refresh');
+        });
+        $('#cmddy-ports-on').click(function () {
+            const port = $('#webports\\.gui_port').val();
+            BootstrapDialog.confirm({
+                title: '{{ lang._("Move the web GUI?") }}',
+                message: $('<div>').append($('<p>').text('{{ lang._("The OPNsense web GUI moves to this address. Note it down, it also works when CMDdy is stopped:") }}'),
+                    $('<p>').append($('<code>').text(guiUrl(port).replace('/ui/cmddy/', '/'))),
+                    $('<p>').text('{{ lang._("Caddy then uses ports 80 and 443. Connections to the web GUI and to your sites are interrupted for a moment.") }}')),
+                btnOKLabel: '{{ lang._("Move") }}',
+                callback: function (ok) {
+                    if (!ok) { return; }
+                    saveFormToEndpoint('/api/cmddy/webports/set', 'frm_webports', function () {
+                        switchPorts('on', String(port) === (location.port || '') ? '' : port);
+                    });
+                }
+            });
+        });
+        $('#cmddy-ports-off').click(function () {
+            BootstrapDialog.confirm({
+                title: '{{ lang._("Move the web GUI back?") }}',
+                message: '{{ lang._("The web GUI returns to its old port and Caddy to the ports set in CMDdy. Sites need port forwards again.") }}',
+                btnOKLabel: '{{ lang._("Move Back") }}',
+                callback: function (ok) { if (ok) { switchPorts('off', webports.before_port); } }
+            });
+        });
+        refreshWebports();
+        setInterval(refreshWebports, 5000);
     });
 </script>
 
@@ -118,9 +191,18 @@
     <div id="cmddy-stats-error" class="alert alert-warning" style="display:none"></div>
     <div id="cmddy-stats" class="row"></div>
     <hr>
+    <h3>{{ lang._('Web Ports') }} <span id="cmddy-ports-state" class="label label-default">…</span></h3>
+    <p>{{ lang._('Lets Caddy use ports 80 and 443 directly, without port forwards. The OPNsense web GUI moves to another port, and still opens at the LAN address of this firewall without a port. The internet can never reach it that way.') }}</p>
+    <div id="cmddy-ports-result" class="alert alert-info" style="display:none"></div>
+    {{ partial("layout_partials/base_form", ['fields': formWebports, 'id': 'frm_webports']) }}
+    <p>
+        <button id="cmddy-ports-on" class="btn btn-primary">{{ lang._('Use Ports 80 and 443') }}</button>
+        <button id="cmddy-ports-off" class="btn btn-default" style="display:none">{{ lang._('Move Back') }}</button>
+    </p>
+    <hr>
     <ul>
         <li>{{ lang._('Allow TCP %s from your LAN only (Firewall > Rules > LAN).')|format(cmddyPort) }}</li>
-        <li>{{ lang._('Caddy listens on ports 10080 (HTTP) and 10443 (HTTPS) by default. To publish sites, forward WAN 80 and 443 to 127.0.0.1 ports 10080 and 10443 (Firewall > NAT > Port Forward).') }}</li>
+        <li>{{ lang._('While Web Ports is off, Caddy listens on ports 10080 (HTTP) and 10443 (HTTPS). To publish sites then, forward WAN 80 and 443 to 127.0.0.1 ports 10080 and 10443 (Firewall > NAT > Port Forward).') }}</li>
         <li>{{ lang._('Config: /usr/local/etc/cmddy/config.yaml. Data: /var/db/cmddy. Log: /var/log/cmddy/cmddy.log.') }}</li>
         <li>{{ lang._('Turn on Services > Monit to have CMDdy restarted if it stops answering.') }}</li>
     </ul>

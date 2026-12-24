@@ -1,2 +1,6 @@
 # pre-deinstall for cmddy: stop the service (an upgrade starts it again in post-install).
 /usr/local/etc/rc.d/cmddy stop || true
+# Removed for good: put the web GUI back on its old port and free 80 and 443.
+if [ -z "${PKG_UPGRADE}" ] && [ -f /usr/local/etc/cmddy/webports.json ]; then
+	/usr/local/bin/php /usr/local/opnsense/scripts/cmddy/webports.php uninstall || true
+fi

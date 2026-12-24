@@ -37,10 +37,37 @@ Open `https://<firewall address>:10440`. Add a firewall rule that allows TCP 104
 only. CMDdy needs a Caddy binary: build one in the Build Center (Go is downloaded into the data
 directory) or install one with `pkg install caddy` and leave `caddy_bin: caddy` in config.yaml.
 
-To serve sites to the internet, forward WAN ports 80 and 443 to `127.0.0.1` ports 10080 and
-10443 (Firewall > NAT > Port Forward), after moving the OPNsense web GUI off port 443
-(System > Settings > Administration). The ports can be changed in CMDdy under
-Settings > Caddy.
+## Web ports 80 and 443
+
+**Services > CMDdy (Caddy) > Web Ports** gives ports 80 and 443 to Caddy, so no port forwards are needed. The
+install doesn't do this by itself. Try it with console access at hand the first time.
+
+| Setting | Meaning |
+| --- | --- |
+| Web GUI Port | Where the OPNsense web GUI moves to (7443 by default). It always answers there, also when CMDdy is stopped, and OPNsense's anti-lockout rule follows it. |
+| Internal Interfaces | Opening the firewall by its IP address on these interfaces still shows the web GUI. Interfaces that lead to the internet are refused. |
+| Add Firewall Rules | Allows TCP 80/443 and UDP 443 to the firewall on the internal and public interfaces. Your own block rules still win. |
+| Public Interfaces | Where the internet reaches your sites. Only the interface's own address is opened. |
+
+**Use Ports 80 and 443** moves the web GUI, turns off its own redirect from port 80, restarts CMDdy and then checks
+that both answer. If one doesn't, everything is put back and the page says why. Apply pending changes in CMDdy first.
+**Move Back** undoes it, and so does removing the package.
+
+- While it is on, CMDdy shows the listening ports and the web GUI's host as locked.
+- The web GUI host answers only visitors who connect to a LAN address from that LAN's network. Use the web GUI port
+  from other networks, such as a VPN you did not select.
+- The bare IP address has a certificate from CMDdy's local CA, so browsers warn until you trust that CA.
+- If a site uses client certificates, the address without a port redirects to the web GUI port.
+- Logins through Caddy are logged with the visitor's address and count for OPNsense's login lockout: a file in
+  `/usr/local/etc/lighttpd_webgui/conf.d` makes the web GUI trust the address Caddy passes on.
+- CMDdy still runs without root rights. FreeBSD's `mac_portacl` module allows its account these ports only.
+- Setting the web GUI back to 443 under System > Settings > Administration also turns the option off.
+
+From a console, `configctl cmddy webports off` moves the web GUI back.
+
+Without this option, forward WAN ports 80 and 443 to `127.0.0.1` ports 10080 and 10443 (Firewall > NAT > Port
+Forward), after moving the OPNsense web GUI off port 443 (System > Settings > Administration). The ports can be
+changed in CMDdy under Settings > Caddy.
 
 ## Service
 
@@ -65,6 +92,8 @@ turn it on in CMDdy (Settings > Statistics API) and paste its token on the CMDdy
 ```sh
 pkg delete cmddy
 ```
+
+If Web Ports is on, the OPNsense web GUI goes back to its old port.
 
 The config (`/usr/local/etc/cmddy`), the data (`/var/db/cmddy`) and the `cmddy` account are
 kept so hosts and certificates are never lost. Delete them by hand if you no longer need them.

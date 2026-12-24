@@ -13,6 +13,7 @@ class IndexController extends \OPNsense\Base\IndexController
     {
         $this->view->cmddyPort = Settings::uiPort();
         $this->view->cmddyHTTPS = Settings::uiHTTPS();
+        $this->view->formWebports = $this->getForm('webports');
         $this->view->pick('OPNsense/CMDdy/index');
     }
 }

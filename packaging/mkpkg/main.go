@@ -225,10 +225,9 @@ const pkgMessage = `CMDdy is installed and running.
                  (or configctl cmddy start|stop|restart|status)
   Monitoring:    enable Services > Monit; the cmddy check restarts it if it stops.
 
-To serve sites from the internet, allow TCP 10440 only from your LAN, and add
-Firewall > NAT > Port Forward rules from WAN 80 and 443 to 127.0.0.1 ports 10080 and
-10443 (or move the OPNsense web GUI off 443 first). Firewall rules are not changed by
-this package.
+Allow TCP 10440 only from your LAN. To serve sites on ports 80 and 443, open
+Services > CMDdy > Web Ports in OPNsense: it moves the OPNsense web GUI to another
+port (7443 by default) and can add the firewall rules. Installing changes neither.
 `
 
 func buildOPNsense(bin, version, out string, freebsd int) error {

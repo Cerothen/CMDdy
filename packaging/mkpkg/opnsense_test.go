@@ -70,3 +70,35 @@ func TestOPNsenseStatsDashboard(t *testing.T) {
 		t.Error("Settings.php must use the /api/stats path")
 	}
 }
+
+// The port switch must be undoable, must not run on upgrades, and its parts must agree on
+// the files they share.
+func TestOPNsenseWebPorts(t *testing.T) {
+	const scripts = "gui/usr/local/opnsense/scripts/cmddy/"
+	sw := readOPN(t, scripts+"webports.php")
+	for _, want := range []string{"'/webports.json'", "'/opnsense.json'", "X-CMDdy-OPNsense: gui", "restore($snap)",
+		`extforward.forwarder = ( "127.0.0.1" => "trust" )`, "cmddy opnsense-check"} {
+		if !strings.Contains(sw, want) {
+			t.Errorf("webports.php: missing %q", want)
+		}
+	}
+	for file, wants := range map[string][]string{
+		"pre-deinstall":      {`-z "${PKG_UPGRADE}"`, "webports.php uninstall"},
+		"syshook-start":      {"webports.php boot"},
+		"rc.d-cmddy":         {"opnsense.json", "lowports.sh on"},
+		"actions_cmddy.conf": {"[webports]", "[webports_status]"},
+		"gui/usr/local/etc/inc/plugins.inc.d/cmddy.inc": {"/usr/local/etc/cmddy/webports.json", "function cmddy_firewall(",
+			"'quick' => false", "'to' => $interface . 'ip'", "'newwanip'"},
+		"gui/usr/local/opnsense/mvc/app/models/OPNsense/CMDdy/WebPorts.xml":                    {"<Default>7443</Default>"},
+		"gui/usr/local/opnsense/mvc/app/models/OPNsense/CMDdy/WebPorts.php":                    {"function isUplink("},
+		"gui/usr/local/opnsense/mvc/app/controllers/OPNsense/CMDdy/Api/WebportsController.php": {"throwNotFullAdmin", "isPost()"},
+		scripts + "lowports.sh": {"mac_portacl", "tcp:443", "udp:443", "reservedhigh=1023"},
+	} {
+		s := readOPN(t, file)
+		for _, want := range wants {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s: missing %q", file, want)
+			}
+		}
+	}
+}
