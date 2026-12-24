@@ -2450,6 +2450,19 @@
     return { http: st.http_port || 80, https: st.https_port || 443, defHttp: st.default_http_port || 80, defHttps: st.default_https_port || 443 };
   }
 
+  // Web port settings made in OPNsense (null = none): the main ports are fixed there, and
+  // the OPNsense web GUI has a host that can't be changed here.
+  function opnsensePorts() { return (state.lastStatus || {}).opnsense || null; }
+  function opnsenseHostHtml() {
+    const o = opnsensePorts();
+    if (!o || !(o.addresses || []).length) return '';
+    const links = o.addresses.map((a) => { const u = `https://${a.includes(':') ? `[${a}]` : a}`; return `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(a)}</a>`; }).join(', ');
+    return `<div class="site-managed"><div class="site-info">
+      <div class="site-title"><span class="site-name">OPNsense Web GUI</span> <span class="badge badge-muted">Locked</span> <span class="badge badge-muted">LAN Only</span>${infoHtml('Shows the OPNsense web GUI when this firewall is opened by its LAN address. Never reachable from the internet. Change or remove it in OPNsense under Services > CMDdy.')}</div>
+      <div class="site-meta"><span class="mono site-hosts">${links}</span><span class="mono site-dest">${esc(o.gui_scheme)}://127.0.0.1:${esc(String(o.gui_port))}</span></div>
+    </div></div>`;
+  }
+
   // ---------- Build progress notification ----------
   // While a Caddy build runs, every page (the Build Center too) shows a sticky
   // notification with its stage and progress (admins only), with buttons for the
@@ -4405,6 +4418,7 @@
             <button type="button" class="btn btn-ghost btn-sm" id="bulk-clear">Clear selection</button>
           </span>
         </div>` : ''}
+        <div id="sites-managed">${opnsenseHostHtml()}</div>
         <div id="sites-list" class="site-list"><p class="muted">Loading hosts...</p></div>
       </div>
     `;
@@ -9780,12 +9794,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="card">
           <div class="card-header"><div><h3>Listening Ports</h3>
             <p class="muted">The ports Caddy serves hosts on and how plain HTTP is handled. Changing them needs an apply.</p></div></div>
+          ${opnsensePorts() ? '<div class="info-banner" id="gs-ports-locked">These ports are set in OPNsense. To change them here, move the web GUI back first on the CMDdy page in OPNsense (Services > CMDdy).</div>' : ''}
           ${sectionHtml({ title: 'Ports', info: 'Hosts\' HTTP and HTTPS port checkboxes use these. Leave empty for the default. Public certificates from Let\'s Encrypt and ZeroSSL need the internet to reach Caddy on 80 or 443 (or the DNS-01 challenge); with other ports, forward 80 and 443 on your router or firewall to these ports.', body: `
             <div class="form-row">
               <div class="form-group"><label for="gs-http-port">HTTP Port</label>
-                <input type="number" id="gs-http-port" min="1" max="65535" step="1" value="${gs.http_port || ''}" placeholder="${mainPorts().defHttp}"></div>
+                <input type="number" id="gs-http-port" min="1" max="65535" step="1" value="${opnsensePorts() ? mainPorts().http : gs.http_port || ''}" placeholder="${mainPorts().defHttp}" ${opnsensePorts() ? 'disabled' : ''}></div>
               <div class="form-group"><label for="gs-https-port">HTTPS Port</label>
-                <input type="number" id="gs-https-port" min="1" max="65535" step="1" value="${gs.https_port || ''}" placeholder="${mainPorts().defHttps}"></div>
+                <input type="number" id="gs-https-port" min="1" max="65535" step="1" value="${opnsensePorts() ? mainPorts().https : gs.https_port || ''}" placeholder="${mainPorts().defHttps}" ${opnsensePorts() ? 'disabled' : ''}></div>
             </div>` })}
           ${sectionHtml({ title: 'HTTPS Upgrade', body: `
             <label class="toggle-label block"><input type="checkbox" id="gs-force-https" ${checked(gs.global_force_https)}> Force HTTPS for Every Host${infoHtml(`Every HTTP(S) host redirects HTTP requests to HTTPS, overriding the per-host setting. Hosts with TLS turned off are left on HTTP. Port ${mainPorts().http} redirects to ${mainPorts().https}; custom ports redirect to HTTPS on the same port.`)}</label>` })}
@@ -10191,8 +10206,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         crowdsec_api_key: document.getElementById('gs-cs-key').value.trim(),
         crowdsec_ticker_interval: document.getElementById('gs-cs-ticker').value.trim(),
         auto_start_caddy: document.getElementById('gs-autostart').checked,
-        http_port: Number(document.getElementById('gs-http-port').value) || 0,
-        https_port: Number(document.getElementById('gs-https-port').value) || 0,
+        http_port: opnsensePorts() ? gs.http_port : Number(document.getElementById('gs-http-port').value) || 0,
+        https_port: opnsensePorts() ? gs.https_port : Number(document.getElementById('gs-https-port').value) || 0,
         trusted_proxies: document.getElementById('gs-trusted-proxies').value.trim(),
         auto_restart_caddy: document.getElementById('gs-autorestart').checked,
         caddy_log_file: document.getElementById('gs-logfile').checked,
