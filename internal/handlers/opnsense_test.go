@@ -74,13 +74,25 @@ func TestOPNsenseStatsKey(t *testing.T) {
 // only with its own key. Both share the newest API key and follow the web GUI's address.
 func TestOPNsenseLocalDNS(t *testing.T) {
 	h, mux := routeTestServer(t)
+	const url = "/api/opnsense/localdns"
+	refused := func(when string) {
+		t.Helper()
+		for _, m := range []string{"GET", "POST"} {
+			for _, auth := range []map[string]string{nil, {"Authorization": "Bearer "}, {"Authorization": "Bearer wrong"}} {
+				if rec := doJSON(mux, m, url, "{}", nil, auth); rec.Code != 401 {
+					t.Errorf("%s, %s with %v: %d", when, m, auth, rec.Code)
+				}
+			}
+		}
+	}
+	refused("not on OPNsense")
 	path := filepath.Join(t.TempDir(), OPNsenseStatsKeyFile)
 	if err := h.WriteOPNsenseStatsKey(path); err != nil {
 		t.Fatal(err)
 	}
+	refused("on OPNsense")
 	b, _ := os.ReadFile(path)
 	key := map[string]string{"Authorization": "Bearer " + strings.TrimSpace(string(b))}
-	const url = "/api/opnsense/localdns"
 	add := `{"provider":"opnsense_dnsmasq","key":"k1","secret":"s1","url":"https://127.0.0.1:7443","ipv4":"192.168.1.1"}`
 	admin := login(t, mux, "superadmin", "secret123")
 	if rec := doJSON(mux, "POST", url, add, admin, nil); rec.Code != 401 {
