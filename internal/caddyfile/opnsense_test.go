@@ -72,6 +72,34 @@ func TestOPNsenseWebPorts(t *testing.T) {
 	}
 }
 
+// An HTTP web GUI shows on both ports. For an HTTPS one port 80 only redirects.
+func TestOPNsenseGUIScheme(t *testing.T) {
+	t.Parallel()
+	_, gen, _ := buildScenario(t)
+	for scheme, want := range map[string]string{"http": "reverse_proxy http://127.0.0.1:7443", "https": "redir https://192.168.1.1{uri} 302"} {
+		w := testWebPorts()
+		w.GUI.Scheme = scheme
+		gen.SetOPNsense(w)
+		out, err := gen.Render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, block, _ := strings.Cut(out, "\nhttp://192.168.1.1 {\n")
+		block, _, _ = strings.Cut(block, "\n}\n")
+		if !strings.Contains(block, want) || !strings.Contains(block, "not remote_ip 192.168.1.1") || !strings.Contains(block, "handle {\n\t\tabort") {
+			t.Errorf("%s: missing %q or a check in\n%s", scheme, want, block)
+		}
+		if strings.Contains(block, "reverse_proxy") != (scheme == "http") {
+			t.Errorf("%s: wrong answer on port 80\n%s", scheme, block)
+		}
+		if bin := testcaddy.Path(testcaddy.Full, "CADDY_FULL_BIN"); bin != "" {
+			if res, err := exec.Command(bin, "adapt", "--config", renderedFile(t, gen), "--adapter", "caddyfile", "--validate").CombinedOutput(); err != nil {
+				t.Fatalf("caddy rejects it: %v\n%s", err, res)
+			}
+		}
+	}
+}
+
 // A host from before the option was turned on keeps its address: two sites with the same
 // address would make Caddy refuse the whole configuration.
 func TestOPNsenseAddressTaken(t *testing.T) {
