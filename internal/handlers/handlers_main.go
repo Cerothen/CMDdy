@@ -94,6 +94,8 @@ type Handler struct {
 	listenAddr string
 	updates    *updater.Manager // CMDdy's own update check
 	restart    func()           // shuts CMDdy down and starts it again (set by main)
+	// opnsenseStatsKey reads the global statistics for OPNsense's pages ("" = not on OPNsense).
+	opnsenseStatsKey string
 }
 
 // New creates a new Handler with all dependencies.

@@ -365,6 +365,11 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	h.SetConfigFile(cfg.LoadedFrom)
 	h.SetListenAddr(cfg.ListenAddr)
 	installedState(cfg, db)
+	if fi, err := os.Stat("/usr/local/opnsense"); err == nil && fi.IsDir() {
+		if err := h.WriteOPNsenseStatsKey(filepath.Join(dataDir, handlers.OPNsenseStatsKeyFile)); err != nil {
+			log.Printf("statistics for the OPNsense pages: %v (not shown there)", err)
+		}
+	}
 	h.SetTunnelBinaries(cfg.SSHBin, cfg.PlinkBin)
 	restartCh := make(chan struct{}, 1)
 	h.SetRestart(func() {
