@@ -1881,6 +1881,9 @@ func (g *Generator) writeTLSDirective(buf *strings.Builder, host *models.Host, i
 		// Obtain the certificate during the first handshake (approved by on_demand_tls ask).
 		sub = append(sub, "on_demand")
 	}
+	if head == "" && host.TLSMode != "custom" {
+		sub = append(sub, g.hostDNSLines(host, tc)...)
+	}
 	sub = append(sub, g.clientAuthTLSLines(host)...)
 	if head == "" && len(sub) == 0 {
 		return

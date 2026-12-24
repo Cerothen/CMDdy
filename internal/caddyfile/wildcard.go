@@ -2,6 +2,7 @@ package caddyfile
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/Cerothen/CMDdy/internal/models"
@@ -79,15 +80,7 @@ func (g *Generator) planWildcards(tc *models.TLSConfig, httpHosts []models.Host,
 		if !w.Enabled {
 			continue
 		}
-		provider, creds, own := "", "", false
-		if tc != nil {
-			provider, creds = strings.TrimSpace(tc.DNSProvider), tc.DNSCredentials
-		}
-		if w.DNSProviderID > 0 {
-			if p, err := g.db.GetDNSProviderConfig(w.DNSProviderID); err == nil && p != nil && p.ID != tcDefaultID(tc) {
-				provider, creds, own = p.Provider, p.Credentials, true
-			}
-		}
+		provider, creds, own := g.wildcardDNS(w, tc)
 		switch {
 		case provider == "":
 			plan.warnings = append(plan.warnings, fmt.Sprintf("# WARNING: wildcard certificate *.%s needs a DNS-01 provider (TLS page); skipped", w.Domain))
@@ -104,9 +97,6 @@ func (g *Generator) planWildcards(tc *models.TLSConfig, httpHosts []models.Host,
 			e := wildcardEntry{WildcardCert: w, apex: !used[w.Domain]}
 			if own {
 				e.ownDNS = formatTLSDNS(provider, creds)
-			}
-			if !e.apex && own {
-				plan.warnings = append(plan.warnings, fmt.Sprintf("# NOTE: %s is a host's hostname, so that host gets its own certificate with the global ACME settings, not the wildcard's DNS-01 provider", w.Domain))
 			}
 			plan.active = append(plan.active, e)
 		}
@@ -144,6 +134,78 @@ func (g *Generator) writeWildcardSites(buf *strings.Builder, plan wildcardPlan, 
 		g.writeCatchAllBody(buf, gs)
 		buf.WriteString("}\n\n")
 	}
+}
+
+// wildcardDNS returns the DNS-01 provider a wildcard uses; own is true when it isn't the
+// default one, which Caddy's global acme_dns already covers.
+func (g *Generator) wildcardDNS(w models.WildcardCert, tc *models.TLSConfig) (provider, creds string, own bool) {
+	if w.DNSProviderID > 0 && w.DNSProviderID != tcDefaultID(tc) {
+		if p, err := g.db.GetDNSProviderConfig(w.DNSProviderID); err == nil && p != nil {
+			return p.Provider, p.Credentials, true
+		}
+	}
+	if tc != nil {
+		return strings.TrimSpace(tc.DNSProvider), tc.DNSCredentials, false
+	}
+	return "", "", false
+}
+
+// customTLSRe finds a tls directive in a host's custom configuration.
+var customTLSRe = regexp.MustCompile(`(?m)^\s*tls\b`)
+
+// hostDNSLines returns the dns subdirective for a host that gets its own certificate for a
+// name in a wildcard's domain which the wildcard itself doesn't cover: the bare domain, a
+// deeper subdomain or the *.domain name. Names outside every wildcard's domain keep the
+// global ACME settings, so a host that mixes both gets a note instead.
+func (g *Generator) hostDNSLines(host *models.Host, tc *models.TLSConfig) []string {
+	if !tc.PublicACME() || customTLSRe.MatchString(host.CustomConfig) {
+		return nil
+	}
+	list, err := g.db.ListWildcardCerts()
+	if err != nil {
+		return nil
+	}
+	dns, needed, outside := "", false, false
+	for _, n := range siteNames(host) {
+		n = strings.ToLower(n)
+		if i := strings.IndexAny(n, ":/"); i >= 0 {
+			n = n[:i]
+		}
+		var best *models.WildcardCert // the most specific domain that holds the name
+		for i := range list {
+			w := &list[i]
+			if w.Enabled && (n == w.Domain || strings.HasSuffix(n, "."+w.Domain)) && (best == nil || len(w.Domain) > len(best.Domain)) {
+				best = w
+			}
+		}
+		if best == nil {
+			outside = true
+			continue
+		}
+		provider, creds, own := g.wildcardDNS(*best, tc)
+		if !own || !g.feat().hasDNS(provider) {
+			outside = true
+			continue
+		}
+		block := formatTLSDNS(provider, creds)
+		if dns != "" && dns != block {
+			outside = true
+			continue
+		}
+		dns = block
+		needed = needed || WildcardDomainOf(n) != best.Domain
+	}
+	if !needed || dns == "" {
+		return nil
+	}
+	if outside {
+		return []string{"# NOTE: this host's names don't share one DNS-01 provider, so they use the global ACME settings; split them into separate hosts to use a wildcard's provider"}
+	}
+	lines := strings.Split(dns, "\n")
+	for i := range lines {
+		lines[i] = strings.TrimPrefix(lines[i], "\t\t")
+	}
+	return lines
 }
 
 func tcDefaultID(tc *models.TLSConfig) int64 {
