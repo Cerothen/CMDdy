@@ -152,6 +152,20 @@ function vpn_addresses($network)
     return array_filter($now, $in) ?: array_filter(read_json(CADDY_FILE)['gui']['addresses'] ?? [], $in);
 }
 
+/** The networks of Tailscale's own interface, or [] when it isn't in use here. */
+function tailscale_networks()
+{
+    $found = [];
+    foreach (interfaces_addresses(['tailscale0']) as $info) {
+        foreach (['100.64.0.0/10', 'fd7a:115c:a1e0::/48'] as $network) {
+            if (Util::isIPInCIDR($info['address'], $network)) {
+                $found[] = $network;
+            }
+        }
+    }
+    return vpn_networks(['vpn_networks' => array_values(array_unique($found))]);
+}
+
 /** Whether Caddy shows the web GUI on 80 and 443. Switches of earlier versions always did. */
 function shows_gui($state)
 {
@@ -372,6 +386,8 @@ function switch_on()
         'vpn_networks' => array_values(array_filter(explode(',', (string)$mdl->vpn_networks))),
         'vpn_lan' => (string)$mdl->vpn_lan === '1',
         'firewall' => (string)$mdl->firewall === '1',
+        /* From now on the page leaves the VPN settings as they were applied. */
+        'tailscale' => !empty(tailscale_networks()) || !empty($old['tailscale']),
         /* What "off" goes back to: the settings from before the first switch. */
         'before' => $old['before'] ?? $snap['gui'],
     ];
@@ -504,6 +520,8 @@ if ($action === 'status') {
         'gui_scheme' => gui_scheme(),
         'move_gui' => gui_in_the_way(),
     ] + $result), "\n";
+        /* For the page to fill in, until settings were applied with Tailscale running. */
+        'tailscale' => empty($state['tailscale']) ? tailscale_networks() : [],
     exit(0);
 }
 

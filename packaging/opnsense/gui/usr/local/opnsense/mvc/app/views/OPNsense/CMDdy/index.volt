@@ -108,9 +108,29 @@
                 // The switch ended (or was undone) and this address still answers.
                 if (switching !== null && data.state !== 'running' && data.time >= switching) { switching = null; }
                 showWebports(data);
+                fillTailscale();
             });
         }
+        // Tailscale runs here and no settings were applied since: fill in what it needs, once.
+        let formReady = false, tailscaleDone = false;
+        function fillTailscale() {
+            const networks = webports.tailscale || [];
+            if (!formReady || tailscaleDone || !networks.length) { return; }
+            tailscaleDone = true;
+            const field = $('#webports\\.vpn_networks'), lan = $('#webports\\.vpn_lan'), have = field.val() || [];
+            // A smaller part of Tailscale's range that was entered by hand is enough.
+            const missing = networks.filter(function (n) {
+                const start = n.includes(':') ? /^fd7a:115c:a1e0:/i : /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+                return !have.some(function (h) { return start.test(h); });
+            });
+            if (!missing.length && lan.is(':checked')) { return; }
+            missing.forEach(function (n) { field.tokenize2().trigger('tokenize:tokens:add', [n, n, true]); });
+            lan.prop('checked', true);
+            note('cmddy-ports-tailscale', 'info', webports.active ? '{{ lang._("Tailscale is running here, so its settings are filled in below. Press Apply Changes to use them.") }}'
+                : '{{ lang._("Tailscale is running here, so its settings are filled in below. They are used once you turn this on.") }}');
+        }
         function switchPorts(action, port) {
+            $('#cmddy-ports-tailscale').hide();
             // The firewall's clock, from the last status, decides which result is the new one.
             switching = (webports.time || 0) + 1;
             note('cmddy-ports-result', 'running', '{{ lang._("Switching. The web GUI and CMDdy restart, which takes up to two minutes. If it fails, everything is put back.") }}')
@@ -127,6 +147,8 @@
             formatTokenizersUI();
             $('.selectpicker').selectpicker('refresh');
             showVpn();
+            formReady = true;
+            fillTailscale();
         });
         // Who may see the web GUI on 443 only matters while it is shown there.
         function showVpn() { $('[id="row_webports.vpn_networks"], [id="row_webports.vpn_lan"]').toggle($('#webports\\.show_gui').is(':checked')); }
