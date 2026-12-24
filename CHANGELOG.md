@@ -8,6 +8,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Added
 
+- **Download** in a Caddy binary's ⋯ menu (**Settings → Caddy**) saves a built, uploaded or official Caddy to your computer. Administrators only.
 - OPNsense: **Forward LAN 80 and 443 to the Web GUI** on the Web Ports tab. Turn it off to keep both ports for your sites and open the web GUI on its own port only.
 - OPNsense: **Allow VPNs on the LAN Address** on the Web Ports tab, off by default, shows the web GUI at the LAN address over VPNs that connect from the firewall itself, such as Tailscale.
 - OPNsense: **VPN Networks** on the Web Ports tab also shows the web GUI to visitors from a VPN such as Tailscale. Only private networks are accepted, and never one that contains an internet interface's address.

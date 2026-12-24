@@ -104,6 +104,23 @@ test('settings: binaries table pins the one in use, pages by 5 and lists modules
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('settings: a stored binary downloads from its row menu, the config.yaml one does not', async ({ page }) => {
+  const errors = watchErrors(page);
+  const name = 'caddy_std_20990101-000000';
+  await page.route('**/api/caddy/binaries', (route) => route.fulfill({ json: { current: `/d/bin/${name}`, yaml_bin: '/usr/bin/caddy', yaml_bin_found: true, target: 'linux/amd64', binaries: [{ name, path: `/d/bin/${name}`, size: 1000, built_at: '2099-01-01T00:00:00Z', plugins: [], source: 'build' }] } }));
+  await page.route(`**/api/caddy/binaries/${name}/download`, (route) => route.fulfill({ contentType: 'application/octet-stream', headers: { 'Content-Disposition': `attachment; filename="${name}"` }, body: 'caddy' }));
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  const rows = page.locator('#binaries-list .bin-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1).locator('.bin-dl')).toHaveCount(0);
+  await rows.first().locator('.menu-btn').click();
+  const dl = page.waitForEvent('download');
+  await page.locator('.bin-dl').click();
+  expect((await dl).suggestedFilename()).toBe(name);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('settings: switching to a build without needed plugins names them and asks first', async ({ page }) => {
   const errors = watchErrors(page);
   const builds = ['caddy_full_20990101-000000', 'caddy_bare_20990102-000000'].map((name) => ({ name, path: `/d/bin/${name}`, size: 1000, built_at: '2099-01-01T00:00:00Z', plugins: [], source: 'build' }));

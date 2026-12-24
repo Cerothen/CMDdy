@@ -383,6 +383,32 @@ func (h *Handler) handleDownloadOfficialBinary(w http.ResponseWriter, r *http.Re
 	h.installedBinary(w, r, b, version, "downloaded from caddyserver.com")
 }
 
+// handleDownloadBinary sends a stored build, upload or download to the browser
+// (GET /api/caddy/binaries/{name}/download).
+func (h *Handler) handleDownloadBinary(w http.ResponseWriter, r *http.Request) {
+	p := h.plugins.BuiltBinaryPath(r.PathValue("name"))
+	if p == "" {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid binary name")
+		return
+	}
+	name := filepath.Base(p)
+	f, err := os.Open(p)
+	if err != nil {
+		middleware.ErrorResponse(w, http.StatusNotFound, "Caddy binary not found: "+name)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		middleware.ErrorResponse(w, http.StatusNotFound, "Caddy binary not found: "+name)
+		return
+	}
+	h.auditLog(r, "caddy_binary_download", "Downloaded Caddy binary "+name)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, name))
+	http.ServeContent(w, r, name, st.ModTime(), f)
+}
+
 // handleBinaryModules lists the modules of one binary (GET /api/caddy/binaries/modules?name=;
 // an empty name is the config.yaml caddy_bin).
 func (h *Handler) handleBinaryModules(w http.ResponseWriter, r *http.Request) {

@@ -548,6 +548,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("DELETE /api/caddy/binaries/{name}", adminMw(h.handleDeleteBinary))
 	mux.Handle("POST /api/caddy/binaries/upload", adminMw(h.handleUploadBinary))
 	mux.Handle("POST /api/caddy/binaries/download", adminMw(h.handleDownloadOfficialBinary))
+	mux.Handle("GET /api/caddy/binaries/{name}/download", adminMw(h.handleDownloadBinary))
 	mux.Handle("GET /api/caddy/binaries/modules", authed(h.handleBinaryModules))
 	mux.Handle("GET /api/caddy/process", authed(h.handleProcessInfo))
 

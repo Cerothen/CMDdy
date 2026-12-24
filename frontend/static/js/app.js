@@ -13927,6 +13927,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           ${admin && !inUse(b) ? '<button type="button" class="btn btn-primary btn-sm bin-use">Use</button>' : ''}
           ${menuHtml(`bin-menu-${binPage}-${i}`, [
             { cls: 'bin-info', label: 'Details' },
+            admin && b.name !== '' && { cls: 'bin-dl', label: 'Download', title: 'Download this Caddy executable to your computer' },
             deletable(b) && { sep: true },
             deletable(b) && { cls: 'bin-del', label: 'Delete', danger: true },
           ])}</td>
@@ -13978,6 +13979,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           </div>
           <div class="modal-footer"><button type="button" class="btn btn-secondary" id="bi-close">Close</button></div>`);
         ov.$('#bi-close').onclick = ov.close;
+      };
+    });
+    wrap.querySelectorAll('.bin-dl').forEach((b) => {
+      b.onclick = async () => {
+        const n = nameOf(b);
+        Toast.show(`Downloading ${n}...`, 'info');
+        try { await API.download(`/api/caddy/binaries/${encodeURIComponent(n)}/download`, n); } catch (e) { Toast.show(e.message, 'error'); }
       };
     });
     wrap.querySelectorAll('.bin-del').forEach((b) => { b.onclick = () => delBins([nameOf(b)]); });

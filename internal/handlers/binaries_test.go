@@ -71,6 +71,40 @@ func wafBinariesServer(t *testing.T) (*Handler, *http.ServeMux, *http.Cookie) {
 	return h, mux, login(t, mux, "superadmin", "secret123")
 }
 
+// Administrators can download a stored binary; other names and other users are refused.
+func TestDownloadBinary(t *testing.T) {
+	h, mux, ck := wafBinariesServer(t)
+	const name = "caddy_full_20990101-000000"
+	get := func(name string, ck *http.Cookie) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, wafReq(http.MethodGet, "/api/caddy/binaries/"+name+"/download", "", ck))
+		return rec
+	}
+	want, err := os.ReadFile(filepath.Join(h.plugins.BinDir(), name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := get(name, ck)
+	if rec.Code != http.StatusOK || rec.Body.String() != string(want) {
+		t.Fatalf("download: %d %q", rec.Code, rec.Body.String())
+	}
+	if cd := rec.Header().Get("Content-Disposition"); cd != `attachment; filename="`+name+`"` {
+		t.Errorf("Content-Disposition = %q", cd)
+	}
+	if rec := get("caddy_std_20990101-000000", ck); rec.Code != http.StatusNotFound {
+		t.Errorf("missing build: %d", rec.Code)
+	}
+	if rec := get("..%2F..%2Fconfig.yaml", ck); rec.Code != http.StatusBadRequest {
+		t.Errorf("bad binary name: %d", rec.Code)
+	}
+	if code, out := jsonCall(mux, ck, http.MethodPost, "/api/users", `{"username":"bob","password":"bob-password-1","role":"viewer"}`); code != http.StatusCreated {
+		t.Fatalf("create viewer: %d %v", code, out)
+	}
+	if rec := get(name, login(t, mux, "bob", "bob-password-1")); rec.Code != http.StatusForbidden {
+		t.Errorf("viewer download: %d", rec.Code)
+	}
+}
+
 // jsonCall sends a request and decodes the JSON answer.
 func jsonCall(mux *http.ServeMux, ck *http.Cookie, method, path, body string) (int, map[string]any) {
 	rec := httptest.NewRecorder()
