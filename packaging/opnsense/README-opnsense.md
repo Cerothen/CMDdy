@@ -75,6 +75,17 @@ Without this option, forward WAN ports 80 and 443 to `127.0.0.1` ports 10080 and
 Forward), after moving the OPNsense web GUI off port 443 (System > Settings > Administration). The ports can be
 changed in CMDdy under Settings > Caddy.
 
+## Local DNS
+
+The **Local DNS** tab on the CMDdy page shows whether CMDdy's Local DNS has this firewall's Dnsmasq and Unbound. **Add to
+CMDdy** adds one, turned off. Turn on the one your LAN uses in CMDdy under DNS > Local DNS.
+
+- The first one creates the OPNsense user `cmddy-dns` with an API key that both services share. The user has no usable
+  password and one privilege, **CMDdy: Local DNS records (API)**: read, add and delete host records, and apply them.
+- The records point to the first internal interface of the Web Ports tab, so Caddy must use ports 80 and 443 there.
+- A changed web GUI port or LAN address reaches CMDdy by itself, unless you changed that value in CMDdy.
+- If the key is deleted in OPNsense, the tab offers **Renew Key**. Removing the package deletes the user.
+
 ## Service
 
 ```sh

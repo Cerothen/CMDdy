@@ -4,3 +4,7 @@
 if [ -z "${PKG_UPGRADE}" ] && [ -f /usr/local/etc/cmddy/webports.json ]; then
 	/usr/local/bin/php /usr/local/opnsense/scripts/cmddy/webports.php uninstall || true
 fi
+# And delete the OPNsense user CMDdy's Local DNS used.
+if [ -z "${PKG_UPGRADE}" ]; then
+	/usr/local/bin/php /usr/local/opnsense/scripts/cmddy/localdns.php remove || true
+fi

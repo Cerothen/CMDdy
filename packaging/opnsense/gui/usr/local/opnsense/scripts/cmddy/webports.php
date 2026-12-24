@@ -312,6 +312,7 @@ function restart_all($cmddy)
     }
     if ($cmddy) {
         mwexecf('/usr/local/etc/rc.d/cmddy start', [], true);
+        configd_run('cmddy localdns refresh', true);
     }
 }
 
@@ -385,9 +386,9 @@ function switch_on()
         'wan_interfaces' => array_values(array_filter(explode(',', (string)$mdl->wan_interfaces))),
         'vpn_networks' => array_values(array_filter(explode(',', (string)$mdl->vpn_networks))),
         'vpn_lan' => (string)$mdl->vpn_lan === '1',
-        'firewall' => (string)$mdl->firewall === '1',
         /* From now on the page leaves the VPN settings as they were applied. */
         'tailscale' => !empty(tailscale_networks()) || !empty($old['tailscale']),
+        'firewall' => (string)$mdl->firewall === '1',
         /* What "off" goes back to: the settings from before the first switch. */
         'before' => $old['before'] ?? $snap['gui'],
     ];
@@ -519,9 +520,9 @@ if ($action === 'status') {
         'gui_port' => (string)gui_port(gui_settings()['port']),
         'gui_scheme' => gui_scheme(),
         'move_gui' => gui_in_the_way(),
-    ] + $result), "\n";
         /* For the page to fill in, until settings were applied with Tailscale running. */
         'tailscale' => empty($state['tailscale']) ? tailscale_networks() : [],
+    ] + $result), "\n";
     exit(0);
 }
 

@@ -28,6 +28,8 @@ Add as many servers as you like with **+ Add Server**. **Test connection** signs
 server holds for the synced hostnames. Use **Skip TLS Verify** only for a server on your own network that uses
 a self-signed certificate. Credentials are stored encrypted with `secret.key`.
 
+- On an **OPNsense** firewall that runs CMDdy itself, add its services from Services > CMDdy > Local DNS there: that
+  also makes the API key.
 - **OPNsense** stores a name as host and domain, so single-label names (`nas`) are skipped there. Records carry
   the description `CMDdy`.
 - **Technitium** needs a zone. Set **Zone** to put every record in one zone (for example `home.lan`). Leave it

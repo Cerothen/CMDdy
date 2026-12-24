@@ -60,10 +60,10 @@ func TestOPNsenseStats(t *testing.T) {
 	view, widget := gui+"mvc/app/views/OPNsense/CMDdy/index.volt", gui+"www/js/widgets/CMDdy.js"
 	for file, wants := range map[string][]string{
 		"actions_cmddy.conf":            {"[stats]", "scripts/cmddy/stats.php", "type:script_output"},
-		gui + "scripts/cmddy/stats.php": {"/var/db/cmddy/opnsense-stats.key", "/api/stats"},
+		gui + "scripts/cmddy/api.inc":   {"/var/db/cmddy/opnsense-stats.key"},
+		gui + "scripts/cmddy/stats.php": {"api.inc", "/api/stats"},
 		view:                            {"/api/cmddy/stats/dashboard", "theme_file_or_default(", "updateServiceControlUI('cmddy')", "tile-caddy", "tile-hosts", "tile-bans"},
-		widget:                          {"extends BaseTableWidget", "/api/cmddy/stats/dashboard", "health.down", "caddy.hosts_total", "traffic.bytes_total", "threats.active_bans"},
-		widget:                          {"this.tickTimeout = 60;"},
+		widget:                          {"extends BaseTableWidget", "/api/cmddy/stats/dashboard", "health.down", "caddy.hosts_total", "traffic.bytes_total", "threats.active_bans", "this.tickTimeout = 60;"},
 		gui + "www/js/widgets/Metadata/CMDdy.xml": {"<filename>CMDdy.js</filename>", "<endpoint>/api/cmddy/stats/dashboard</endpoint>"},
 	} {
 		s := readOPN(t, file)
@@ -191,5 +191,37 @@ func TestOPNsenseForwardGUI(t *testing.T) {
 				t.Errorf("%s: missing %q", file, want)
 			}
 		}
+	}
+}
+
+// Local DNS: the page adds a service only when an administrator asks, with a key that opens
+// host records only, and package removal takes the OPNsense user away.
+func TestOPNsenseLocalDNS(t *testing.T) {
+	const gui = "gui/usr/local/opnsense/"
+	for file, wants := range map[string][]string{
+		"actions_cmddy.conf":               {"[localdns]", "[localdns_add]", "[localdns_status]"},
+		"pre-deinstall":                    {"localdns.php remove"},
+		gui + "scripts/cmddy/localdns.php": {"DNS_PRIVILEGE = 'page-cmddy-localdns'", "DNS_USER = 'cmddy-dns'"},
+		gui + "scripts/cmddy/webports.php": {"cmddy localdns refresh", "tailscale_networks()"},
+		gui + "mvc/app/controllers/OPNsense/CMDdy/Api/LocaldnsController.php": {"'page-all'", "'user-config-readonly'", "isPost()"},
+		gui + "mvc/app/views/OPNsense/CMDdy/index.volt":                       {"/api/cmddy/localdns/add/", "fillTailscale()"},
+	} {
+		s := readOPN(t, file)
+		for _, want := range wants {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s: missing %q", file, want)
+			}
+		}
+	}
+	_, priv, ok := strings.Cut(readOPN(t, gui+"mvc/app/models/OPNsense/CMDdy/ACL/ACL.xml"), "<page-cmddy-localdns>")
+	if !ok || strings.Contains(priv, "settings/*") || strings.Contains(priv, "service/*") || strings.Contains(priv, "<pattern>ui/") {
+		t.Errorf("the API key's privilege must name single endpoints:\n%s", priv)
+	}
+	if s := readOPN(t, "post-install"); strings.Contains(s, "localdns.php") {
+		t.Error("post-install must not create the OPNsense user")
+	}
+	// Alert boxes have too little contrast in several themes, OPNsense's own included.
+	if s := readOPN(t, gui+"mvc/app/views/OPNsense/CMDdy/index.volt"); strings.Contains(s, "alert-") {
+		t.Error("index.volt: show messages with note(), not in alert boxes")
 	}
 }

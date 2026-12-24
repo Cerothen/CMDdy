@@ -56,6 +56,8 @@ function cmddy_webports_sync($verbose = false)
     if (!empty(cmddy_webports())) {
         configd_run('cmddy webports sync', true);
     }
+    /* Local DNS uses OPNsense's API at the web GUI's address. */
+    configd_run('cmddy localdns refresh', true);
 }
 
 /**

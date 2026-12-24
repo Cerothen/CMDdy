@@ -182,6 +182,44 @@
         });
         refreshWebports();
         setInterval(refreshWebports, 5000);
+
+        // Local DNS: whether CMDdy has this firewall's DNS services, and a button to add them.
+        $('#cmddy-dns-open').attr('href', url + '#/dns');
+        let dnsBusy = false;
+        function showDns(data) {
+            note('cmddy-dns-error', 'warning', data.error);
+            ['dnsmasq', 'unbound'].forEach(function (name) {
+                const s = (data.services || {})[name], row = $('#dns-' + name);
+                let text = '-', cls = 'label-default';
+                if (s) {
+                    if (s.broken) { text = '{{ lang._("Needs a new key") }}'; cls = 'label-warning'; }
+                    else if (!s.present) { text = '{{ lang._("Not added") }}'; }
+                    else if (!s.enabled) { text = '{{ lang._("Added, turned off") }}'; cls = 'label-info'; }
+                    else { text = s.last_error ? '{{ lang._("On, last sync failed") }}' : '{{ lang._("On") }}'; cls = s.last_error ? 'label-danger' : 'label-success'; }
+                }
+                row.find('.label').removeClass('label-default label-info label-success label-warning label-danger').addClass(cls).text(text);
+                row.find('small').text(s && s.enabled && s.last_error ? s.last_error : '');
+                row.find('button').toggle(!!s && (!s.present || !!s.broken)).prop('disabled', dnsBusy)
+                    .text(s && s.broken ? '{{ lang._("Renew Key") }}' : '{{ lang._("Add to CMDdy") }}');
+            });
+        }
+        function refreshDns() {
+            ajaxGet('/api/cmddy/localdns/status', {}, function (data, status) {
+                if (status === 'success' && data && !dnsBusy) { showDns(data); }
+            });
+        }
+        $('#localdns button').click(function () {
+            const service = $(this).data('service');
+            dnsBusy = true;
+            $('#localdns button').prop('disabled', true);
+            ajaxCall('/api/cmddy/localdns/add/' + service, {}, function (data, status) {
+                dnsBusy = false;
+                if (status === 'success' && data.result === 'ok') { refreshDns(); return; }
+                $('#localdns button').prop('disabled', false);
+                note('cmddy-dns-error', 'warning', (data && data.error) || '{{ lang._("CMDdy could not add it.") }}');
+            });
+        });
+        $('a[href="#localdns"]').on('shown.bs.tab', refreshDns);
     });
 </script>
 
@@ -230,6 +268,7 @@
 <ul class="nav nav-tabs" data-tabs="tabs" id="maintabs">
     <li class="active"><a data-toggle="tab" href="#overview">{{ lang._('Overview') }}</a></li>
     <li><a data-toggle="tab" href="#webports">{{ lang._('Web Ports') }} <span id="cmddy-ports-state" class="label label-default">…</span></a></li>
+    <li><a data-toggle="tab" href="#localdns">{{ lang._('Local DNS') }}</a></li>
 </ul>
 <div class="tab-content content-box" style="padding: 10px;">
     <div id="overview" class="tab-pane fade in active">
@@ -271,5 +310,21 @@
         {{ partial("layout_partials/base_form", ['fields': formWebports, 'id': 'frm_webports']) }}
         <button id="cmddy-ports-on" class="btn btn-primary" type="button" disabled="disabled">{{ lang._('Use Ports 80 and 443') }}</button>
         <button id="cmddy-ports-off" class="btn btn-default" type="button" style="display:none">{{ lang._('Stop Using Them') }}</button>
+    </div>
+    <div id="localdns" class="tab-pane fade in">
+        <p>{{ lang._('CMDdy can keep DNS records for its sites in this firewall, so devices on your LAN reach them directly. Add the service you use here, then turn it on in CMDdy.') }}</p>
+        <p id="cmddy-dns-error" style="display:none"></p>
+        <table class="table table-striped table-condensed">
+            <colgroup><col style="width: 30%"/><col/><col style="width: 20%"/></colgroup>
+            <thead><tr><th>{{ lang._('DNS Service') }}</th><th>{{ lang._('In CMDdy') }}</th><th></th></tr></thead>
+            <tbody>
+                <tr id="dns-dnsmasq"><td>Dnsmasq</td><td><span class="label label-default">-</span> <small></small></td>
+                    <td><button class="btn btn-primary btn-xs" type="button" data-service="dnsmasq" style="display:none"></button></td></tr>
+                <tr id="dns-unbound"><td>Unbound</td><td><span class="label label-default">-</span> <small></small></td>
+                    <td><button class="btn btn-primary btn-xs" type="button" data-service="unbound" style="display:none"></button></td></tr>
+            </tbody>
+        </table>
+        <p>{{ lang._('Adding one creates the OPNsense user cmddy-dns. It has no usable password, and its API key can only read, add and delete host records of Dnsmasq and Unbound. The records point to this firewall, so Caddy must use ports 80 and 443 (Web Ports tab).') }}</p>
+        <p><a id="cmddy-dns-open" class="btn btn-default" target="_blank" rel="noopener"><i class="fa fa-external-link fa-fw"></i> {{ lang._('Open Local DNS in CMDdy') }}</a></p>
     </div>
 </div>

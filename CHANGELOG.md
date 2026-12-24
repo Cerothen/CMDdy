@@ -8,6 +8,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Added
 
+- OPNsense: a **Local DNS** tab on the CMDdy page shows whether CMDdy has this firewall's Dnsmasq and Unbound, and adds them with one click. They arrive ready to use but turned off, with an API key that can only edit host records.
+- OPNsense: when Tailscale runs on the firewall, the Web Ports tab fills in its networks and **Allow VPNs on the LAN Address** for you to apply.
 - Build Center: **Get from caddyserver.com** opens Caddy's download page with the selected plugins ticked, then takes the downloaded file.
 - Uploading a Caddy executable shows its progress, and closing the dialog stops the upload.
 - **Download** in a Caddy binary's ⋯ menu (**Settings → Caddy**) saves a built, uploaded or official Caddy to your computer. Administrators only.
@@ -26,9 +28,9 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Fixed
 
+- OPNsense: messages on the CMDdy page are readable in every theme.
 - Setting **Default DNS-01 Provider** to **None** no longer stops wildcard certificates. They keep their provider, and domains outside them use the HTTP-01 and TLS-ALPN-01 challenges.
 - A host on a wildcard's bare domain (`example.com`) or on a deeper name (`a.b.example.com`) uses the wildcard's DNS-01 provider for its own certificate.
-- OPNsense: messages on the CMDdy page are readable in every theme.
 - A file named `caddy` in the data folder, where CMDdy needs a folder, is now named as the problem instead of "not a directory".
 - Uploading a Caddy executable larger than 32 MB no longer fails with "request body too large".
 - When `caddy_bin` can't be used, CMDdy says why: the file is missing, not executable, or in a folder its account can't open.
