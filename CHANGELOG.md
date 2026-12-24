@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.24.1652] - 2026-12-24
+
 ### Changed
 
 - A failed Caddy build says why: which two plugins don't fit together (such as Coraza WAF and CrowdSec, which currently need different versions of a library), or that the disk is full, memory ran out, the internet can't be reached, or a plugin version doesn't exist. The reason is in the notification, at the top of the build log and at its end.
