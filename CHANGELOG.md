@@ -13,6 +13,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 - Scanner detection: missing `.php` pages count as probe requests, so PHP sweeps are banned after a few tries. On by default.
 - Scanner detection: **Go Easier on Active Visitors** ignores the missing pages of clients with plenty of successful requests. Off by default.
 - fail2ban: a host can be set to **Monitor Only**, which counts towards bans but blocks nobody.
+- Help: a **Map of the interface** lists every page, tab, section and setting.
 
 ### Changed
 
