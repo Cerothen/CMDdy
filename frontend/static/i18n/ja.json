@@ -385,7 +385,6 @@
 "Write the Tunnel Log to a File": "トンネルのログをファイルに書き込む",
 "Yes": "はい",
 "fail2ban Bans": "fail2ban の禁止",
-"fail2ban Rules": "fail2ban ルール",
 "never": "なし",
 "· Apply": "· 適用"
 }

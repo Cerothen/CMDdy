@@ -387,7 +387,6 @@
 "Write the Tunnel Log to a File": "터널 로그를 파일에 기록",
 "Yes": "예",
 "fail2ban Bans": "fail2ban 차단",
-"fail2ban Rules": "fail2ban 규칙",
 "never": "없음",
 "· Apply": "· 적용"
 }

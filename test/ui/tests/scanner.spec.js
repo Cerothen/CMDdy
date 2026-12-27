@@ -2,13 +2,22 @@
 const { test, expect } = require('@playwright/test');
 const { signIn, api, watchErrors } = require('./helpers');
 
-test('fail2ban tab has a Scanner Detection card with titled sections in Proper Case', async ({ page }) => {
+test('fail2ban tab has Banning, Failed Requests and Scanner Detection cards with titled sections in Proper Case', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await page.goto('/#/threats/fail2ban');
   const card = page.locator('#gs-scan-card');
-  await expect(card.locator('h3')).toContainText('Scanner Detection');
-  await expect(card.locator('fieldset.fieldset > legend')).toHaveText([/^Detection/, /^Probe Paths/, /^Path Sweeps/, /^Hostname and Port Sweeps/]);
+  for (const [id, title, sections] of [
+    ['gs-threat-card', 'Banning', [/^Enforcement/, /^Repeat Offenders/, /^Exceptions and Extra Bans/]],
+    ['gs-fail-card', 'Failed Requests', [/^What Counts as a Failure/, /^When to Ban/]],
+    ['gs-scan-card', 'Scanner Detection', [/^When to Ban/, /^Known Scanners/, /^Probe Requests/, /^Sweeps/]],
+  ]) {
+    await expect(page.locator(`#${id} h3`)).toContainText(title);
+    await expect(page.locator(`#${id} fieldset.fieldset > legend`)).toHaveText(sections);
+  }
+  await expect(card.locator('#ts-scan-group option')).toHaveCount(26); // Off, /8 to /32
+  await expect(card.locator('#ts-scan-group')).toHaveValue('24');
+  await expect(card.locator('#ts-scan-agents')).toHaveValue(/ModatScanner/);
   await expect(card.locator('#ts-scan-paths')).toHaveValue(/\.env/);
   for (const id of ['ts-scan-probes', 'ts-scan-404', 'ts-scan-unknown']) {
     await expect(card.locator(`#${id}`)).toHaveAttribute('min', '0');
@@ -17,7 +26,7 @@ test('fail2ban tab has a Scanner Detection card with titled sections in Proper C
   }
   const bad = await page.evaluate(() => {
     const own = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join(' ').replace(/\s+/g, ' ').trim();
-    return [...document.querySelectorAll('#gs-scan-card h3, #gs-scan-card legend, #gs-scan-card .form-group > label:not(.toggle-label)')]
+    return [...document.querySelectorAll(':is(#gs-threat-card, #gs-fail-card, #gs-scan-card) :is(h3, legend, .form-group > label:not(.toggle-label))')]
       .map(own).filter((x) => x && window.cmddyProperCase(x) !== x);
   });
   expect(bad, bad.join('\n')).toEqual([]);
@@ -42,5 +51,21 @@ test('scanner settings save, and a scanner with every check off is refused', asy
   }
   expect((await api(page, 'PUT', '/api/threat/settings', { scanner: { ...cur.scanner, group_prefix: 0 } })).status).toBe(200);
   expect(r.data.settings.scanner.probe_paths).toBe('*/.env*\n*/.git/*');
+  await api(page, 'PUT', '/api/threat/settings', { scanner: cur.scanner });
+});
+
+test('the new scanner options save from the page', async ({ page }) => {
+  await signIn(page);
+  const cur = (await api(page, 'GET', '/api/threat/settings')).data;
+  await page.goto('/#/threats/fail2ban');
+  await page.locator('#ts-scan-group').selectOption('0');
+  await page.locator('#ts-scan-spare').check();
+  await page.locator('#ts-scan-php').uncheck();
+  await page.locator('#ts-scan-agents').fill('ModatScanner\nMyScanner, v2');
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/threat/settings') && r.request().method() === 'PUT');
+  await page.locator('#settings-form button[type="submit"]').first().click();
+  expect((await saved).status()).toBe(200);
+  const sc = (await api(page, 'GET', '/api/threat/settings')).data.scanner;
+  expect(sc).toMatchObject({ group_prefix: 0, spare_active: true, missing_php: false, ban_agents: true, agents: 'ModatScanner\nMyScanner, v2' });
   await api(page, 'PUT', '/api/threat/settings', { scanner: cur.scanner });
 });

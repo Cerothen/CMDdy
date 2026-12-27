@@ -386,7 +386,6 @@
 "Write the Tunnel Log to a File": "将隧道日志写入文件",
 "Yes": "是",
 "fail2ban Bans": "fail2ban 封禁",
-"fail2ban Rules": "fail2ban 规则",
 "never": "从不",
 "· Apply": "· 应用"
 }

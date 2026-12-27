@@ -365,7 +365,6 @@
 "Write the Tunnel Log to a File": "Écrire le journal du tunnel dans un fichier",
 "Yes": "Oui",
 "fail2ban Bans": "Bannissements fail2ban",
-"fail2ban Rules": "Règles fail2ban",
 "never": "jamais",
 "· Apply": "· Appliquer"
 }

@@ -365,7 +365,6 @@
 "Write the Tunnel Log to a File": "Tunnellogboek naar een bestand schrijven",
 "Yes": "Ja",
 "fail2ban Bans": "fail2ban-blokkades",
-"fail2ban Rules": "fail2ban-regels",
 "never": "nooit",
 "· Apply": "· Toepassen"
 }

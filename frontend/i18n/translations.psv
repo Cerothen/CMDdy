@@ -365,7 +365,6 @@ Page|Page|Seite|Pagina|Página|页面|ページ|페이지|Страница|Stron
 Custom HTML|HTML personnalisé|Eigenes HTML|HTML personalizzato|HTML personalizado|自定义 HTML|カスタム HTML|사용자 지정 HTML|Свой HTML|Własny HTML|Eigen HTML|कस्टम HTML
 Redirect Destination|Destination de la redirection|Umleitungsziel|Destinazione del reindirizzamento|Destino de la redirección|重定向目标|リダイレクト先|리디렉션 대상|Адрес перенаправления|Cel przekierowania|Doel van de omleiding|रीडायरेक्ट गंतव्य
 Built-in page|Page intégrée|Integrierte Seite|Pagina integrata|Página integrada|内置页面|組み込みページ|기본 제공 페이지|Встроенная страница|Wbudowana strona|Ingebouwde pagina|अंतर्निहित पृष्ठ
-fail2ban Rules|Règles fail2ban|fail2ban-Regeln|Regole fail2ban|Reglas de fail2ban|fail2ban 规则|fail2ban ルール|fail2ban 규칙|Правила fail2ban|Reguły fail2ban|fail2ban-regels|fail2ban नियम
 CrowdSec Connection|Connexion CrowdSec|CrowdSec-Verbindung|Connessione CrowdSec|Conexión con CrowdSec|CrowdSec 连接|CrowdSec 接続|CrowdSec 연결|Подключение к CrowdSec|Połączenie z CrowdSec|CrowdSec-verbinding|CrowdSec कनेक्शन
 Certificates in Use|Certificats utilisés|Verwendete Zertifikate|Certificati in uso|Certificados en uso|正在使用的证书|使用中の証明書|사용 중인 인증서|Используемые сертификаты|Używane certyfikaty|Certificaten in gebruik|उपयोग में प्रमाणपत्र
 Certificates in Storage|Certificats stockés|Gespeicherte Zertifikate|Certificati archiviati|Certificados almacenados|存储中的证书|保存済みの証明書|저장된 인증서|Сертификаты в хранилище|Certyfikaty w magazynie|Opgeslagen certificaten|स्टोरेज में प्रमाणपत्र

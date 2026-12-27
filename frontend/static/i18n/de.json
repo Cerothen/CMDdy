@@ -361,7 +361,6 @@
 "Write the Tunnel Log to a File": "Tunnel-Protokoll in eine Datei schreiben",
 "Yes": "Ja",
 "fail2ban Bans": "fail2ban-Sperren",
-"fail2ban Rules": "fail2ban-Regeln",
 "never": "nie",
 "· Apply": "· Anwenden"
 }

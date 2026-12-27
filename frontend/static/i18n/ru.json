@@ -387,7 +387,6 @@
 "Write the Tunnel Log to a File": "Записывать журнал туннеля в файл",
 "Yes": "Да",
 "fail2ban Bans": "Блокировки fail2ban",
-"fail2ban Rules": "Правила fail2ban",
 "never": "никогда",
 "· Apply": "· Применить"
 }
