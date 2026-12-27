@@ -140,9 +140,20 @@ func validScanner(sc *models.ScannerPolicy) error {
 	if sc.BanTime < 0 {
 		sc.BanTime = 0
 	}
+	if sc.GroupPrefix != 0 && (sc.GroupPrefix < 8 || sc.GroupPrefix > 32) {
+		return fmt.Errorf("scanner address grouping must be off (0) or a prefix length from 8 to 32")
+	}
 	sc.ProbePaths = strings.Join(models.SplitList(sc.ProbePaths), "\n")
-	if sc.Enabled && (sc.ProbeHits == 0 || sc.ProbePaths == "") && sc.NotFound == 0 && sc.UnknownHosts == 0 {
-		return fmt.Errorf("scanner detection is on but every check is off: set at least one threshold")
+	agents := threat.AgentList(sc.Agents)
+	for _, a := range agents {
+		if threat.MatchesBrowser(a) {
+			return fmt.Errorf("scanner agent %q also matches normal browsers: use a more specific name", a)
+		}
+	}
+	sc.Agents = strings.Join(agents, "\n")
+	probes := sc.ProbeHits > 0 && (sc.ProbePaths != "" || sc.MissingPHP)
+	if sc.Enabled && !probes && sc.NotFound == 0 && sc.UnknownHosts == 0 && (!sc.BanAgents || sc.Agents == "") {
+		return fmt.Errorf("scanner detection is on but every check is off: set at least one threshold or ban known scanner agents")
 	}
 	return nil
 }

@@ -31,9 +31,17 @@ reload**.
 
 Where bans are enforced: **Block Banned IPs on Every Host** on the fail2ban tab (off by default) turns fail2ban
 blocking on for every HTTP host set to **Inherit global**, the default. On a host's Threat Blocking tab,
-**fail2ban Blocking** can instead be **Enabled** or **Disabled** for that host whatever the global setting says.
-Hosts that had fail2ban turned on before this setting existed were set to **Enabled**; the rest inherit.
-A host set to **Enabled** can turn off **Include Global Bans** (on by default, with the current number of global
+**fail2ban Blocking** can instead be set for that host, whatever the global setting says:
+
+- **Off**: requests to the host are ignored. They never lead to a ban, not even by scanner detection, and banned
+  clients can reach it.
+- **Monitor Only**: failed requests and scanners count towards a ban, but banned clients can still reach the host.
+- **Monitor and Block**: banned clients are dropped too.
+
+With **Inherit global** and the global setting off, the host is only watched for scanners. A route that turns on
+fail2ban for itself keeps its host watched, also when the host is **Off**.
+
+A host set to **Monitor and Block** can turn off **Include Global Bans** (on by default, with the current number of global
 bans beside it) to drop only its own bans; with **Inherit global** the global bans always apply. The host's
 **Bans on This Host** table lists only that host's own bans, five per page, with a search box.
 
@@ -65,21 +73,32 @@ It starts again on its own once Caddy is built with the plugin.
 
 ### Scanner detection
 
-The same engine also bans **scanners**, on every HTTP host (with or without fail2ban turned on) and on requests
-to unknown hostnames. A scanner ban covers every fail2ban host, uses the fail2ban whitelist and response, and
+The same engine also bans **scanners**, on every HTTP host whose **fail2ban Blocking** is not **Off** and on
+requests to unknown hostnames. A scanner ban covers every fail2ban host, uses the fail2ban whitelist and response, and
 shows a **scanner** badge in the ban list. Within the **counting window** (default 5 minutes) a client is banned
 (default 1 day, doubled for repeat offenders) after:
 
 - **Probe requests** (default 3): requests for paths no visitor asks for, such as `/.env`, `/.git/config`,
   `phpinfo.php` or cloud key files. They count whatever the response, so apps that answer 200 for every path are
-  covered. The list is editable (`*` is a wildcard; case and query strings are ignored).
+  covered. The list is editable (`*` is a wildcard; case and query strings are ignored). **Count Missing .php Pages** (on by
+  default) also counts every `.php` path a host answers with 404.
 - **Missing paths** (default 30): different paths answered 404; browser filler requests (favicon, manifest)
-  don't count.
+  don't count. With **Go Easier on Active Visitors** (off by default) neither do those of an address with 20 or
+  more successful requests within the counting window.
 - **Unknown host requests** (default 5): requests to hostnames, bare IPs or ports that no host serves. These only
   reach Caddy's log when **Unknown Hosts** is set to something other than Caddy Default. Raw TCP port scans never
   reach Caddy; block those with a firewall.
 
 Set a threshold to 0 to turn that check off.
+
+**Ban Known Scanner Agents** (on by default) bans a client on its first request when its user agent contains an
+entry of **Scanner Agents**, such as ModatScanner, CensysInspect or zgrab. That first request is still answered. The
+list is editable, one per line (`*` is a wildcard, case is ignored); entries that also match normal browsers are refused.
+
+**Group Addresses By** counts the requests of neighbouring IPv4 addresses together: a network size from /8 to /32
+(default /24, 256 addresses) or Off. Once a network reaches a threshold, the address that reached it is banned, and
+so is each further address of it that adds to the count. Its other addresses are not banned. IPv6 addresses are
+grouped by /64. Grouping only applies to scanner detection, not to failed requests.
 
 **Official documentation:** [caddy-fail2ban](https://github.com/Javex/caddy-fail2ban) (the Caddy matcher that
 reads the ban file) and [fail2ban](https://github.com/fail2ban/fail2ban) (the classic daemon, for an external

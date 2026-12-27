@@ -52,8 +52,9 @@ type Engine struct {
 	blocked   map[int64]int // requests from banned IPs per host since start
 	failCount map[int64]int // failures counted per host since start
 	events    []Event
-	written   map[string]string // ban file -> content last written
-	scans     map[string]*scanTrack
+	written   map[string]string      // ban file -> content last written
+	scans     map[string]*scanTrack  // by address, or by network when addresses are grouped
+	good      map[string][]time.Time // latest successful requests per address (ScannerPolicy.SpareActive)
 	started   time.Time
 
 	// supported reports whether the running Caddy build has caddy-fail2ban (have) and
@@ -88,7 +89,8 @@ func rangeSignature(active []models.Ban, now time.Time) string {
 // NewEngine creates an engine; call Run to start its maintenance loop.
 func NewEngine(db *database.DB, dataDir string) *Engine {
 	return &Engine{db: db, dataDir: dataDir, failures: map[failKey][]time.Time{}, blocked: map[int64]int{},
-		failCount: map[int64]int{}, written: map[string]string{}, scans: map[string]*scanTrack{}, started: time.Now()}
+		failCount: map[int64]int{}, written: map[string]string{}, scans: map[string]*scanTrack{},
+		good: map[string][]time.Time{}, started: time.Now()}
 }
 
 // SetSupported tells the engine how to check that Caddy has the caddy-fail2ban plugin.
@@ -240,9 +242,10 @@ type accessLog struct {
 	Logger  string `json:"logger"`
 	Status  int    `json:"status"`
 	Request struct {
-		RemoteIP string `json:"remote_ip"`
-		Host     string `json:"host"`
-		URI      string `json:"uri"`
+		RemoteIP string              `json:"remote_ip"`
+		Host     string              `json:"host"`
+		URI      string              `json:"uri"`
+		Headers  map[string][]string `json:"headers"`
 	} `json:"request"`
 }
 
@@ -408,6 +411,10 @@ func (e *Engine) HandleLogLine(line string) {
 	hostIgnore := ""
 	if h != nil {
 		hostID, hostIgnore = h.ID, h.Threat.IgnoreIPs
+		if h.Fail2BanIgnored() {
+			e.mu.Unlock()
+			return
+		}
 	}
 	if e.bannedLocked(ip, hostID, now) {
 		if h != nil && h.Fail2BanEnabled {
@@ -420,8 +427,11 @@ func (e *Engine) HandleLogLine(line string) {
 		e.mu.Unlock()
 		return
 	}
-	// Scanner detection looks at every host, also ones without fail2ban and unknown names.
-	if why := e.scanLocked(ip, h != nil, strings.ToLower(entry.Request.Host), entry.Request.URI, entry.Status, now); why != "" {
+	// Scanner detection looks at every host that doesn't turn fail2ban off, and at unknown names.
+	req := scanRequest{ip: ip, known: h != nil, target: strings.ToLower(entry.Request.Host), uri: entry.Request.URI,
+		agent: strings.Join(entry.Request.Headers["User-Agent"], " "), status: entry.Status}
+	if why := e.scanLocked(req, now); why != "" {
+		// A network keeps its count, so its next address that adds to it is banned too.
 		delete(e.scans, ip)
 		settings := e.settings
 		e.mu.Unlock()
@@ -433,7 +443,8 @@ func (e *Engine) HandleLogLine(line string) {
 		_, _ = e.Ban(ip, 0, fmt.Sprintf("Scanner: %s on %s", why, where), "scanner", dur, 0)
 		return
 	}
-	if h == nil || !h.Fail2BanEnabled {
+	// A ban for one host does nothing on a host that only monitors.
+	if h == nil || !h.Fail2BanCounts() || (!h.Fail2BanEnabled && e.settings.BanScope == "host") {
 		e.mu.Unlock()
 		return
 	}
@@ -517,6 +528,7 @@ func (e *Engine) Unban(ip string, hostID int64, by string) (int64, error) {
 		}
 	}
 	delete(e.scans, ip)
+	delete(e.scans, e.settings.Scanner.Group(ip)) // or its next request would ban it again
 	e.mu.Unlock()
 	e.addEvent(Event{Time: time.Now(), Kind: "unban", IP: ip, HostID: hostID, Detail: "by " + by})
 	e.Refresh()

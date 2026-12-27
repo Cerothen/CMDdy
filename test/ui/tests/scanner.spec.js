@@ -29,11 +29,18 @@ test('scanner settings save, and a scanner with every check off is refused', asy
   const cur = (await api(page, 'GET', '/api/threat/settings')).data;
   expect(cur.scanner.enabled).toBe(true);
   expect(cur.scanner.probe_hits).toBeGreaterThan(0);
-  const off = { ...cur.scanner, probe_hits: 0, not_found: 0, unknown_hosts: 0 };
+  expect(cur.scanner).toMatchObject({ missing_php: true, spare_active: false, ban_agents: true, group_prefix: 24 });
+  expect(cur.scanner.agents).toContain('ModatScanner');
+  const off = { ...cur.scanner, probe_hits: 0, not_found: 0, unknown_hosts: 0, ban_agents: false };
   expect((await api(page, 'PUT', '/api/threat/settings', { scanner: off })).status).toBe(400);
   const r = await api(page, 'PUT', '/api/threat/settings', { scanner: { ...cur.scanner, not_found: 12, probe_paths: '*/.env*\n\n*/.git/*' } });
   expect(r.status).toBe(200);
   expect(r.data.settings.scanner.not_found).toBe(12);
+  // Grouping is off or /8 to /32, and an agent entry that matches normal browsers is refused.
+  for (const bad of [{ group_prefix: 7 }, { group_prefix: 33 }, { agents: 'zgrab\nmozilla' }]) {
+    expect((await api(page, 'PUT', '/api/threat/settings', { scanner: { ...cur.scanner, ...bad } })).status).toBe(400);
+  }
+  expect((await api(page, 'PUT', '/api/threat/settings', { scanner: { ...cur.scanner, group_prefix: 0 } })).status).toBe(200);
   expect(r.data.settings.scanner.probe_paths).toBe('*/.env*\n*/.git/*');
   await api(page, 'PUT', '/api/threat/settings', { scanner: cur.scanner });
 });
