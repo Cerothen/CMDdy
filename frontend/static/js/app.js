@@ -9378,7 +9378,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const parts = [`Time: ${f.range === 'custom' ? `${f.from || 'start'} to ${f.to || 'now'}` : label(REQ_RANGES, f.range)}`];
       if (f.host) parts.push(`Host: ${(httpHosts.find((h) => String(h.id) === String(f.host)) || { name: f.host }).name}`);
       if (f.outcome) parts.push(`Outcome: ${f.outcome.split(',').map((o) => (REQ_OUTCOMES.some(([x]) => x === o) ? label(REQ_OUTCOMES, o) : reqCatLabel(o))).join(', ')}`);
-      for (const [k, l] of [['hostname', 'Hostname'], ['status', 'Status'], ['method', 'Method'], ['ip', 'Client IP'], ['country', 'Country'], ['path', 'Path'], ['user', 'User'], ['q', 'Search']]) if (f[k]) parts.push(`${l}: ${k === 'country' ? f[k].split(',').map((c) => countryName(c.trim())).join('; ') : f[k]}`);
+      for (const [k, l] of [['hostname', 'Hostname'], ['status', 'Status'], ['method', 'Method'], ['ip', 'Client IP'], ['country', 'Country'], ['path', 'Path'], ['user', 'User'], ['q', 'Search']]) if (f[k]) parts.push(`${l}: ${k === 'country' ? f[k].split(',').map((c) => countryLabel(c.trim())).join('; ') : f[k]}`);
       if (f.net) parts.push(`Clients: ${label(REQ_NETS, f.net)}`);
       if (f.min_ms) parts.push(`Slower than ${f.min_ms} ms`);
       return parts.join(' · ');
