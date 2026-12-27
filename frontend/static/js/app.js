@@ -2723,7 +2723,7 @@
       { k: 'overview', l: 'Overview', help: 'docs/threat-blocking.md', feat: 'threats', src: [{ page: 'threats', cards: ['thr-tiles', 'thr-test-card', 'thr-watch-card', 'thr-f2b-card'] }] },
       { k: 'fail2ban', l: 'fail2ban', help: 'docs/threat-blocking.md#fail2ban', plugin: 'fail2ban', feat: 'threats', src: [{ settings: 'threats', cards: ['gs-threat-card', 'gs-fail-card', 'gs-scan-card'] }] },
       { k: 'crowdsec', l: 'CrowdSec', help: 'docs/threat-blocking.md#crowdsec', plugin: 'crowdsec', feat: 'threats', src: [{ page: 'threats', cards: ['thr-cs-card'] }, { settings: 'threats', cards: ['gs-cs-card'] }] },
-      { k: 'waf', l: 'Web Firewall (WAF)', help: 'docs/threat-blocking.md#web-firewall-coraza-waf', plugin: 'waf', feat: 'threats', src: [{ page: 'threats', cards: ['thr-waf-card'] }] },
+      { k: 'waf', l: 'Web Firewall (WAF)', help: 'docs/threat-blocking.md#web-firewall-coraza-waf', plugin: 'waf', feat: 'threats', src: [{ page: 'threats', cards: ['thr-waf-card', 'thr-waf-events'] }] },
       { k: 'geoip', l: 'GeoIP', help: 'docs/threat-blocking.md#geoip-country-filters', plugin: 'geoip', feat: 'settings', src: [{ settings: 'geoip' }] },
     ],
     monitoring: [

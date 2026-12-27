@@ -20,6 +20,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 - **Threat Blocking → fail2ban** is regrouped into three cards: **Banning** (settings for every ban), **Failed Requests** and **Scanner Detection**.
 - fail2ban: a host's choices are now **Off**, **Monitor Only** and **Monitor and Block**. **Off** (before: Disabled) also stops scanner detection on that host.
 
+### Fixed
+
+- **Threat Blocking → Web Firewall**: the **Firewall Events** card is shown again. It was always hidden.
+
 ## [2026.12.27.1010] - 2026-12-27
 
 ### Fixed
