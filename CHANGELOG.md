@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.27.1409] - 2026-12-27
+
 ### Added
 
 - **Search** (Ctrl+K, or the button at the top right): finds any page, tab, setting or host by name, opens it and marks the setting. Only what your account may open is listed.
