@@ -94,7 +94,7 @@ copy.
 | `history/` | Saved configurations (last 30 applies). |
 | `cert-backups/` | Certificates moved aside by Re-issue. |
 | `restore-backups/` | The database and files from before the last three restores of a backup. |
-| `geoip/` | Downloaded country databases. |
+| `geoip/` | Downloaded GeoIP databases. |
 | `fail2ban/`, `security/`, `*.basicauth` | Ban files, caddy-security data, basic auth files. |
 | `health/`, `maintenance/`, `status/` | Down pages, maintenance pages, public status page. |
 | `tunnel/` | SSH key (if pasted, or `id_tunnel_ed25519` made by **Set up key login**), known hosts. Readable only by CMDdy. |

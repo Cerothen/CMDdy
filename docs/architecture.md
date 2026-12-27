@@ -65,7 +65,7 @@ The generator turns the database into a Caddyfile. Its design rules:
   once at the top and imported where they apply: custom error pages (`cmddy_error_pages`), each host's maintenance
   and backend-down page switch, one import line each with the host's page file and bypass addresses as arguments
   (`cmddy_maint_page`, `cmddy_maint_page_bypass`, `cmddy_down_page`, all serving through `cmddy_page_503`), each host's GeoIP country filter (`cmddy_geoip`, with the
-  database, allow or deny, and countries as arguments), the web application firewall when the host adds no
+  database, allow or deny, and countries as arguments; a filter that lists provinces is written out in the host instead), the web application firewall when the host adds no
   exclusions or directives of its own (`cmddy_waf`), the fail2ban checks (`cmddy_fail2ban` and
   `cmddy_fail2ban_wl` with the matcher, ban file and whitelist as arguments, `cmddy_fail2ban_ranges` for banned
   CIDR ranges), the CrowdSec bouncer (`cmddy_crowdsec`, `cmddy_crowdsec_wl`), and a host's access rules when

@@ -6,7 +6,16 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Added
+
+- GeoIP: choose a **Country** or **City** database (DB-IP Lite or MaxMind GeoLite2). With a City database, country filters can also list provinces and states, such as Ontario, Canada. Existing filters work with both.
+- Request history: the province of each request, with a **Province** filter under the country, when a City database is in use. **Provinces of Past Requests** (**Threat Blocking → GeoIP**) fills it in for earlier requests.
+- Request history: **All | Public | LAN** limits the list, numbers, charts and map to requests from the internet or from your own network.
+- The country map zooms and moves, on the Requests page and on the dashboard. Zoomed in, countries split into provinces, large ones first.
+
 ### Changed
+
+- The request history database gets a province column at the first start.
 
 - OPNsense: the **Web Ports** tab says that its firewall rules are basic ones. A block rule of yours that matches the same traffic wins, so you may need your own pass rules above it.
 

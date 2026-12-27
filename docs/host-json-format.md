@@ -146,7 +146,7 @@ Evaluated for every request **before** any route or target, in this order: fail2
 | `ip_match_values` | string | `""` | One per line (commas/spaces also split). E.g. `"192.168.1.0/24\n10.8.0.5"`. |
 | `ip_match_not` | bool | false | `false` = **allow only** the listed IPs (an empty resolved list denies everyone); `true` = **block** the listed IPs. Denied clients get 403. |
 | `geoip_mode` | string | `""` | `""`/`inherit` = use the global country filter; `none` = no filter; `whitelist` (alias `allow`); `blacklist` (alias `deny`). |
-| `geoip_countries` | string | `""` | ISO 3166-1 alpha-2 codes, comma separated (uppercased on save), e.g. `"US,CA,GB"`. |
+| `geoip_countries` | string | `""` | ISO 3166-1 alpha-2 country codes and ISO 3166-2 province codes, comma separated (uppercased on save), e.g. `"US,CA-ON,CA-QC"`. Provinces need a City GeoIP database when applied. |
 | `fail2ban_mode` | string | `""` | fail2ban blocking (drop banned clients): `""` = inherit the global **Block Banned IPs on Every Host** setting (`fail2ban_all_hosts`, off by default); `on`; `off`. Forced `""` for `l4` (never blocks). |
 | `fail2ban_enabled` | bool | — | Read-only on export: whether fail2ban blocking is in effect (`fail2ban_mode` resolved against the global setting). On import, only used when `fail2ban_mode` is missing (older files): `true` becomes `on`, `false` inherits. |
 | `fail2ban_file` | string | `""` | `""` = global default ban file. |

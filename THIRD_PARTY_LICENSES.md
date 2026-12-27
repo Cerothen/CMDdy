@@ -152,6 +152,7 @@ docs/legal.md.
 | modernc.org/memory | v1.12.1 |
 | modernc.org/sqlite | v1.63.0 |
 | software.sslmate.com/src/go-pkcs12 | v0.8.0 |
+| provinces (web UI) | 5.1.1 |
 | svg-maps-world (web UI) | 2.0.0 |
 
 
@@ -14678,6 +14679,26 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ````
+
+---
+
+## provinces 5.1.1 (web UI)
+
+### LICENSE.md
+
+````text
+Province outlines made from Natural Earth "Admin 1 - States, Provinces" (1:10m, version 5.1.1),
+https://www.naturalearthdata.com. Simplified, grouped by ISO 3166-2 code and projected onto the
+country map; made with frontend/provinces/build.mjs.
+
+Natural Earth terms of use (https://www.naturalearthdata.com/about/terms-of-use/): all versions of
+Natural Earth raster and vector map data are in the public domain. No permission is needed to use
+Natural Earth. Crediting the authors is unnecessary.
+
+Made with Natural Earth.
+
+````
+
 
 ---
 

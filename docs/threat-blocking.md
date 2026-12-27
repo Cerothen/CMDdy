@@ -153,20 +153,39 @@ request, so events can name the host: Coraza's own lines only carry the server a
 
 ## GeoIP country filters
 
-Allow or block countries per host or route, using the free **DB-IP** country database or **MaxMind GeoLite2**
-(needs a free licence key). The database is downloaded into `data/geoip`.
+Allow or block countries, and provinces or states, per host or route, using the free **DB-IP Lite** database or
+**MaxMind GeoLite2** (needs a free licence key). The database is downloaded into `data/geoip`.
 **Refresh database** (Threat Blocking → GeoIP → Database File) downloads the latest copy from the same source
 and reloads Caddy so it reads the new file; pending edits stay unapplied. DB-IP publishes a new file monthly.
 **Automatic Updates** (same section) does this by itself once the file is 1, 4, 7, 14 or 30 days old (default
 **Never**); a failed update keeps the current file, is retried 6 hours later and is recorded in the audit log. A
 database at your own path is never replaced.
 
+**Level of Detail** (Threat Blocking → GeoIP → Download) picks which database the download buttons get:
+
+| Level | Knows | Use it for |
+| --- | --- | --- |
+| **Country** (default) | Countries | A small file; whole-country filters |
+| **City** | Countries, provinces and states | Province filters, provinces in the request history and on the map |
+
+Country filters work the same with both, so you can switch at any time. There are no filters for single cities.
+
+With a City database the country list also finds provinces: type `ont` and pick **Ontario, Canada**. Adding a country
+adds all of it (**Canada: All**); click its chip, or the arrow beside it in the list, to choose provinces instead.
+Provinces are stored as ISO 3166-2 codes such as `CA-ON`. An address whose province isn't known matches no province:
+an allow list turns it away and a block list lets it through. CMDdy refuses to apply province filters while the
+database in use has no provinces, because Caddy couldn't check them.
+
+**Provinces of Past Requests** (same tab) looks up the province of requests recorded before you had a City database.
+It fills in blanks only, in the background, and can be cancelled. An address that has moved to another country since
+is left alone.
+
 A **global country filter** (Threat Blocking → GeoIP) applies to every host. Each host or route picks one of:
 **Inherit global** (the default), **None** (no country filter), **Only allow listed** or **Block listed** with its own
 countries. **Blocked Clients Get** (on the same card) chooses **403 Forbidden** (default) or **connection closed** for
 every country filter.
 
-> **Note:** Country data is approximate and VPNs move people around. Use country filters to cut noise, not as
+> **Note:** Location data is approximate, provinces more so than countries, and VPNs move people around. Use country filters to cut noise, not as
 > the only protection for something sensitive.
 
 **Official documentation:** [caddy-maxmind-geolocation](https://github.com/porech/caddy-maxmind-geolocation),

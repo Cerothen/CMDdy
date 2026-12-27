@@ -38,7 +38,8 @@ them are under permissive licenses that allow redistribution, and their full lic
 The web interface (HTML, CSS and JavaScript) is CMDdy's own code and loads nothing from other sites. It embeds
 validator.js (MIT), GridStack.js (MIT) and the Request History country map from
 [@svg-maps/world](https://github.com/VictorCazanave/svg-maps/tree/master/packages/world) by Victor Cazanave,
-based on the [MapSVG](https://mapsvg.com/maps/world) world map (CC BY 4.0, unmodified); see
+based on the [MapSVG](https://mapsvg.com/maps/world) world map (CC BY 4.0, unmodified), with province
+outlines made from [Natural Earth](https://www.naturalearthdata.com) data (public domain); see
 `frontend/static/vendor/README.md`.
 
 ## Downloaded or built on your machine (not included in the download)
@@ -56,7 +57,7 @@ Center, you must follow the licenses of Caddy and every plugin in it.
 
 ## Data and services
 
-- **DB-IP Lite** country database: *IP Geolocation by [DB-IP](https://db-ip.com)*, licensed under
+- **DB-IP Lite** country or city database: *IP Geolocation by [DB-IP](https://db-ip.com)*, licensed under
   [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The attribution is shown in
   Threat Blocking → GeoIP. Keep it if you show or publish data derived from it.
 - **MaxMind GeoLite2:** *This product can use GeoLite2 data created by MaxMind, available from
@@ -83,7 +84,7 @@ Center, you must follow the licenses of Caddy and every plugin in it.
   can lock out legitimate visitors, including you.
 - **Security features reduce risk; they don't remove it.** Threat blocking, sign-in providers, IP lists and GeoIP
   rely on third-party data and software that can be wrong, incomplete or bypassed.
-- **GeoIP data is approximate.** Country lookups can be wrong, and VPNs and proxies hide a visitor's location. LAN
+- **GeoIP data is approximate.** Country and province lookups can be wrong, and VPNs and proxies hide a visitor's location. LAN
   and private addresses always pass country filters.
 - **Privacy.** Request history, logs, statistics and ban lists store visitors' IP addresses, approximate
   countries, paths and signed-in user names. Depending on where you and your visitors are, laws such as the GDPR
