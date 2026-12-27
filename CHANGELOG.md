@@ -6,6 +6,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Fixed
+
+- Leaving a settings, access control or threat blocking page while it was still loading no longer causes an error in the browser.
+
 ## [2026.12.27.0510] - 2026-12-27
 
 ### Added

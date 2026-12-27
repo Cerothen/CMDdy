@@ -7387,6 +7387,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const editable = canEditGlobal();
     let s;
     try { [s] = await Promise.all([API.get('/api/ratelimit'), fetchAccessUsage()]); } catch (e) { wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    if (!wrap.isConnected) return; // the page was left while this loaded
     const ok = state.caps.ratelimit;
     wrap.innerHTML = `${tabPluginBanners(['ratelimit'])}<div class="card" ${needsAttr('ratelimit', ok)}>
       <div class="card-header"><div><h3>Global Rate Limits ${needsBadge('ratelimit', ok)}</h3>
@@ -7427,6 +7428,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!wrap) return;
     let data;
     try { [data] = await Promise.all([API.get('/api/security'), fetchAccessUsage()]); } catch (e) { wrap.innerHTML = `<p class="form-error">${esc(e.message)}</p>`; return; }
+    if (!wrap.isConnected) return; // the page was left while this loaded
     const cfg = data.config || { portals: [], policies: [] };
     const used = data.policy_hosts || {};
     const admin = isAdmin();
@@ -7677,6 +7679,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       pane.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`;
       return;
     }
+    if (!pane.isConnected) return; // the page was left while this loaded
     const roleSel = (name, v) => `<select data-f="${name}">${['viewer', 'editor', 'admin'].map((r) => `<option value="${r}"${v === r ? ' selected' : ''}>${r}</option>`).join('')}</select>`;
     const provHtml = (p, i) => {
       const saml = p.type === 'saml';
@@ -7777,6 +7780,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       loadSiteListCard(pane.querySelector('#site-list-card'));
       return;
     }
+    if (!pane.isConnected) return; // the page was left while this loaded
     let body;
     if (!t.https) {
       body = `<p>The web UI is served over plain HTTP (<span class="mono">ui_tls: off</span> in config.yaml).</p>
@@ -7856,6 +7860,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try { d = await API.get('/api/settings/stats-api'); } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
     let hosts = [];
     try { hosts = await API.get('/api/hosts'); } catch { /* examples fall back to an id */ }
+    if (!wrap.isConnected) return; // the page was left while this loaded
     const base = `${window.location.origin}${d.path}`;
     const tok = d.token_shown || '';
     const sampleHost = (hosts || []).find((x) => x.enabled) || (hosts || [])[0];
@@ -7966,6 +7971,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try {
       [sp, hosts, health] = await Promise.all([API.get('/api/settings/status-page'), API.get('/api/hosts'), API.get('/api/health').catch(() => ({}))]);
     } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    if (!wrap.isConnected) return; // the page was left while this loaded
     const httpHosts = (hosts || []).filter((x) => x.type !== 'l4' && x.type !== 'status');
     const statusHost = (hosts || []).find((x) => x.id === sp.host_id && x.type === 'status');
     const statusNames = statusHost ? String(statusHost.hostnames || '').split(/[\r\n,]+/).map((t) => t.trim()).filter(Boolean) : [];
@@ -8629,6 +8635,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try {
       [d, wgd] = await Promise.all([API.get('/api/settings/tunnel'), isAdmin() ? API.get('/api/settings/tunnel/wg').catch(() => wgd) : Promise.resolve(wgd)]);
     } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    if (!wrap.isConnected) return; // the page was left while this loaded
     const s = d.settings || {};
     const admin = isAdmin();
     const clients = d.clients || {};
@@ -8913,6 +8920,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!wrap) return;
     let st;
     try { st = await API.get('/api/requests/settings'); } catch (e) { wrap.innerHTML = `<div class="card"><p class="form-error">${esc(e.message)}</p></div>`; return; }
+    if (!wrap.isConnected) return; // the page was left while this loaded
     const s = st.settings || {};
     const admin = isAdmin();
     wrap.innerHTML = `<div class="card">
@@ -12481,6 +12489,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       } catch (e) { Toast.show(e.message, 'error', 7000); }
     };
     await loadBans();
+    if (!$('thr-cs-list')) return; // the page was left while this loaded
     loadCS();
     startPageTimer('threats', () => { if (!anyOverlayOpen()) checkBans(); });
   }
