@@ -1999,7 +1999,7 @@
       ['lan_only', 'host', 'true to allow private network addresses only.'],
       ['ip_match_type / ip_match_not / ip_match_values', 'host', 'remote_ip or remote_ip_list, whether to invert, and the IPs/CIDRs or list file.'],
       ['geoip_mode / geoip_countries', 'host', 'allow or block, and ISO country codes (needs the GeoIP plugin).'],
-      ['fail2ban_mode / crowdsec_mode', 'host', 'fail2ban blocking and the CrowdSec bouncer: blank (inherit the global setting), on or off.'],
+      ['fail2ban_mode / crowdsec_mode', 'host', 'fail2ban blocking and the CrowdSec bouncer: blank (inherit the global setting), on or off. fail2ban_mode also takes monitor (count, don\'t block).'],
       ['access_override / access', 'route', 'true to give the route its own access control (object) instead of the host\'s.'],
       ['threat_override', 'route', 'true to give the route its own fail2ban, CrowdSec and country filter (from access) instead of the host\'s.'],
       ['rate_limit / waf / threat', 'both', 'Rate limit zones, web application firewall and threat blocking overrides (objects; easiest to copy from a host saved as a template).'],
@@ -5619,21 +5619,22 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
           <fieldset class="fieldset http-only" ${needsAttr('fail2ban', state.caps.fail2ban)}>
             <legend>fail2ban ${state.caps.fail2ban ? '' : needsBadge('fail2ban', false)}</legend>
-            <div class="form-group"><label for="h-fail2ban-mode">fail2ban Blocking${infoHtml('Drops clients banned by the ban engine (and listed in the external ban file) on this host. Inherit follows "Block Banned IPs on Every Host" on the Threat Blocking fail2ban tab.')}</label>
+            <div class="form-group"><label for="h-fail2ban-mode">fail2ban Blocking${infoHtml('Off: requests to this host are ignored and nobody is blocked. Monitor Only: failed requests and scanners count towards a ban, but banned clients can still reach this host. Monitor and Block: banned clients (and those in the external ban file) are also dropped here. Inherit follows "Block Banned IPs on Every Host" on the Threat Blocking fail2ban tab; while that is off, this host is only watched for scanners.')}</label>
               <select id="h-fail2ban-mode" ${state.caps.fail2ban || h.fail2ban_mode ? '' : 'disabled'}>
-                ${opt('', `Inherit global (${gsAll.fail2ban_all_hosts ? 'enabled' : 'disabled'})`, h.fail2ban_mode || '')}
-                ${opt('on', 'Enabled', h.fail2ban_mode || '')}
-                ${opt('off', 'Disabled', h.fail2ban_mode || '')}
+                ${opt('', `Inherit global (${gsAll.fail2ban_all_hosts ? 'monitor and block' : 'watch for scanners only'})`, h.fail2ban_mode || '')}
+                ${opt('off', 'Off', h.fail2ban_mode || '')}
+                ${opt('monitor', 'Monitor Only', h.fail2ban_mode || '')}
+                ${opt('on', 'Monitor and Block', h.fail2ban_mode || '')}
               </select></div>
-            <div class="f2b-on indent-block">
-              <label class="toggle-label block"><input type="checkbox" id="h-f2b-global" ${checked(!ht.exclude_global_bans)}> Include Global Bans <span class="muted small" id="h-f2b-global-count"></span>${infoHtml('Also drop clients banned on every host (scanner bans, bans that apply to all hosts). Always on while fail2ban blocking is set to Inherit.')}</label>
+            <div class="f2b-mon indent-block">
+              <label class="toggle-label block f2b-on"><input type="checkbox" id="h-f2b-global" ${checked(!ht.exclude_global_bans)}> Include Global Bans <span class="muted small" id="h-f2b-global-count"></span>${infoHtml('Also drop clients banned on every host (scanner bans, bans that apply to all hosts). Always on while fail2ban blocking is set to Inherit.')}</label>
               <p class="muted small">Uses the rules on the Threat Blocking fail2ban tab: ${esc(gsThreat.policy ? `${gsThreat.policy.max_retry} failures in ${durText(gsThreat.policy.find_time)} bans for ${gsThreat.policy.ban_time ? durText(gsThreat.policy.ban_time) : 'ever'}` : '')}${gsThreat.engine_enabled === false ? ' (the ban engine is turned off on the fail2ban tab)' : ''}.</p>
               <label class="toggle-label block"><input type="checkbox" id="h-thr-override" ${checked(ht.override_policy)}> Use different rules for this host <span class="src-chip" id="h-thr-src"></span></label>
               <div class="thr-override">${policyFieldsHtml('hp', ht.override_policy ? ht.policy : gsThreat.policy)}</div>
               <div class="form-row">
                 <div class="form-group"><label for="h-thr-ignore">Never Ban These IPs${infoHtml(`One per line. Added to the global whitelist${gsThreat.ignore_lan ? ', which already covers LAN addresses' : ''}.`)}</label>
                   <textarea id="h-thr-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4&#10;10.0.0.0/8">${esc(ht.ignore_ips || '')}</textarea></div>
-                <div class="form-group"><label for="h-fail2ban-file">External fail2ban Ban File${infoHtml('Optional. Also drop IPs listed by a separate fail2ban server (blank = the default from the Threat Blocking fail2ban tab).')}</label>
+                <div class="form-group f2b-on"><label for="h-fail2ban-file">External fail2ban Ban File${infoHtml('Optional. Also drop IPs listed by a separate fail2ban server (blank = the default from the Threat Blocking fail2ban tab).')}</label>
                   <input type="text" id="h-fail2ban-file" value="${esc(h.fail2ban_file || '')}" placeholder="${esc(gsFail2BanFile || 'none')}" data-global="${esc(gsFail2BanFile || 'none')}"></div>
               </div>
             </div>
@@ -5862,7 +5863,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     bindL4Matcher(ov.el, 'h');
     bindCountryPicker(ov.el, 'h-geoip-countries');
     const c0 = (id) => Boolean($(id) && $(id).checked);
-    // Whether an Inherit / Enabled / Disabled choice is on, given the global setting.
+    // Whether an inherit / on / off choice is on, given the global setting.
     const modeOn = (id, global) => {
       const m = $(id) ? $(id).value : '';
       return m === 'on' || (m === '' && Boolean(global));
@@ -5870,7 +5871,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const f2bOn = () => modeOn('#h-fail2ban-mode', gsAll.fail2ban_all_hosts);
     const syncF2B = () => {
       ov.$$('.f2b-on').forEach((el) => el.classList.toggle('hidden', !f2bOn()));
-      // Inherit always includes the bans of every host; only Enabled may leave them out.
+      const monitor = Boolean($('#h-fail2ban-mode')) && $('#h-fail2ban-mode').value === 'monitor';
+      ov.$$('.f2b-mon').forEach((el) => el.classList.toggle('hidden', !f2bOn() && !monitor));
+      // Inherit always includes the bans of every host; only Monitor and Block may leave them out.
       const g = $('#h-f2b-global');
       if (g) {
         const inherit = Boolean($('#h-fail2ban-mode')) && $('#h-fail2ban-mode').value === '';

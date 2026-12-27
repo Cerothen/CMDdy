@@ -74,7 +74,7 @@ test('ban tiles say bans are not enforced when Caddy lacks caddy-fail2ban', asyn
   await expect(tile).not.toContainText('protected');
 });
 
-test('fail2ban blocking is global with per-host Inherit, Enabled and Disabled', async ({ page }) => {
+test('fail2ban blocking is global with per-host Inherit, Off, Monitor Only and Monitor and Block', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   const before = (await api(page, 'GET', '/api/settings')).data.fail2ban_all_hosts;
@@ -95,14 +95,24 @@ test('fail2ban blocking is global with per-host Inherit, Enabled and Disabled', 
   let h = (await api(page, 'GET', `/api/hosts/${r.data.id}`)).data;
   expect([h.fail2ban_mode, h.fail2ban_enabled]).toEqual(['off', false]);
   expect((await api(page, 'PUT', `/api/hosts/${r.data.id}`, { fail2ban_mode: 'maybe' })).status).toBe(400);
+  expect((await api(page, 'PUT', `/api/hosts/${r.data.id}`, { fail2ban_mode: 'monitor' })).status).toBe(200);
+  h = (await api(page, 'GET', `/api/hosts/${r.data.id}`)).data;
+  expect([h.fail2ban_mode, h.fail2ban_enabled]).toEqual(['monitor', false]);
+  await api(page, 'PUT', `/api/hosts/${r.data.id}`, { fail2ban_mode: 'off' });
 
   await page.goto('/#/sites');
   await page.locator(`.site-card[data-id="${r.data.id}"] .btn-edit-host`).click();
   await page.locator('#site-modal-tabs .tab-btn[data-tab="threats"]').click();
   const sel = page.locator('#h-fail2ban-mode');
-  await expect(sel.locator('option')).toHaveText(['Inherit global (enabled)', 'Enabled', 'Disabled']);
+  await expect(sel.locator('option')).toHaveText(['Inherit global (monitor and block)', 'Off', 'Monitor Only', 'Monitor and Block']);
   await expect(sel).toHaveValue('off');
   await expect(page.locator('.host-bans')).toBeHidden();
+  await expect(page.locator('#h-thr-ignore')).toBeHidden();
+  // Monitor Only counts by the rules but blocks nobody, so only the blocking options hide.
+  await sel.selectOption('monitor');
+  await expect(page.locator('#h-thr-ignore')).toBeVisible();
+  await expect(page.locator('.host-bans')).toBeHidden();
+  await expect(page.locator('#h-fail2ban-file')).toBeHidden();
   await sel.selectOption('');
   await expect(page.locator('.host-bans')).toBeVisible();
   await page.keyboard.press('Escape');

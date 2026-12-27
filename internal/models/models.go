@@ -121,7 +121,7 @@ type Host struct {
 	IPMatchValues    string         `json:"ip_match_values"` // IPs/CIDRs or list file path
 	GeoIPMode        string         `json:"geoip_mode"`      // "" = inherit the global filter, "none", "whitelist", "blacklist"
 	GeoIPCountries   string         `json:"geoip_countries"`
-	Fail2BanMode     string         `json:"fail2ban_mode"`      // "" = inherit the global setting, "on", "off"
+	Fail2BanMode     string         `json:"fail2ban_mode"`      // "" = inherit the global setting, "on" (monitor and block), "monitor", "off"
 	Fail2BanEnabled  bool           `json:"fail2ban_enabled"`   // effective: Fail2BanMode resolved against the global setting (set on load)
 	Fail2BanFile     string         `json:"fail2ban_file"`      // "" = global default ban file
 	CrowdSecMode     string         `json:"crowdsec_mode"`      // "" = inherit the global setting, "on", "off"
@@ -334,6 +334,14 @@ func (h *Host) ResolveFail2Ban(allHosts bool) {
 	h.Fail2BanEnabled = modeOn(h.Fail2BanMode, allHosts) && h.Type != "l4"
 }
 
+// Fail2BanCounts reports whether failed requests to the host count towards a ban: when it
+// blocks banned clients, or only monitors.
+func (h *Host) Fail2BanCounts() bool { return h.Fail2BanEnabled || h.Fail2BanMode == "monitor" }
+
+// Fail2BanIgnored reports whether the ban engine skips the host's requests altogether,
+// scanner detection included: fail2ban is off and no route turns it on for itself.
+func (h *Host) Fail2BanIgnored() bool { return h.Fail2BanMode == "off" && !h.Fail2BanEnabled }
+
 // GlobalBans reports whether the host drops clients banned on every host (host_id 0).
 // A host that inherits fail2ban always does; only one set to "on" may leave them out.
 func (h *Host) GlobalBans() bool {
@@ -347,11 +355,12 @@ func (h *Host) ResolveCrowdSec(allHosts bool) {
 }
 
 // modeOn resolves an inherit ("") / "on" / "off" choice against the global setting.
+// fail2ban's "monitor" watches without blocking, so it is not on.
 func modeOn(mode string, global bool) bool {
 	switch mode {
 	case "on":
 		return true
-	case "off":
+	case "off", "monitor":
 		return false
 	}
 	return global
@@ -470,7 +479,7 @@ type GlobalSettings struct {
 	// fail2ban (github.com/Javex/caddy-fail2ban): default ban file for hosts that enable it
 	Fail2BanFile string `json:"fail2ban_file"`
 	// Fail2BanAllHosts turns fail2ban blocking on for every HTTP host that inherits it
-	// (host fail2ban_mode ""); hosts set to "on" or "off" decide for themselves.
+	// (host fail2ban_mode ""); hosts set to "on", "monitor" or "off" decide for themselves.
 	Fail2BanAllHosts bool `json:"fail2ban_all_hosts"`
 	// CrowdSecAllHosts turns the CrowdSec bouncer on for every host that inherits it
 	// (host crowdsec_mode ""); hosts set to "on" or "off" decide for themselves.
