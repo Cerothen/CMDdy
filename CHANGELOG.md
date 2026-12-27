@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.27.0510] - 2026-12-27
+
 ### Added
 
 - GeoIP: choose a **Country** or **City** database from MaxMind GeoLite2 (DB-IP Lite stays countries only). With a City database, country filters can also list provinces and states, such as Ontario, Canada. Existing filters work with both.
@@ -16,7 +18,6 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Changed
 
 - The request history database gets a province column at the first start.
-
 - OPNsense: the **Web Ports** tab says that its firewall rules are basic ones. A block rule of yours that matches the same traffic wins, so you may need your own pass rules above it.
 
 ## [2026.12.24.1652] - 2026-12-24
