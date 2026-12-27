@@ -793,7 +793,7 @@ textarea.lines-input.code-input { font-family: ui-monospace, SFMono-Regular, Con
 .cp-toggle { width: 100%; display: flex; justify-content: space-between; align-items: center; text-align: left; cursor: pointer;
   padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--input-bg); color: inherit; font: inherit; }
 .country-picker.open .cp-toggle { border-color: var(--accent); }
-.cp-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-summary { flex: 1; width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-caret { opacity: .6; margin-left: 8px; }
 .cp-panel { position: static; margin-top: 4px; background: var(--bg-elevated);
   border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 8px; min-width: 260px; }
@@ -804,6 +804,13 @@ textarea.lines-input.code-input { font-family: ui-monospace, SFMono-Regular, Con
 .country-picker .cp-item.hidden { display: none; }
 .country-picker .cp-item:hover { background: var(--accent-soft); }
 .country-picker .cp-item input { margin: 0; width: auto; flex: none; }
+.cp-row { display: flex; align-items: center; }
+.cp-row .cp-item { flex: 1; min-width: 0; }
+.cp-more { min-width: var(--touch); min-height: var(--touch); }
+.cp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cp-note { margin: 6px 2px 0; }
+.chip-open { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.chip-open:hover { text-decoration: underline; }
 .cp-flag { width: 20px; text-align: center; }
 .cp-name { flex: 1; }
 .cp-code { opacity: .6; font-size: 12px; }
@@ -982,6 +989,17 @@ option:disabled { color: var(--text-muted); }
 .rq-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
 .rq-filters .form-group { margin: 0; min-width: 110px; }
 .rq-filters .rf-country .ss-wrap { width: 140px; min-width: 0; }
+.rq-net { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
+/* One of a few choices, applied at once: buttons with aria-pressed. */
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.seg-btn { min-height: var(--touch); padding: 6px 16px; border: 0; background: var(--input-bg); color: var(--text); font: inherit; font-size: 0.88rem; cursor: pointer; }
+.seg-btn + .seg-btn { border-left: 1px solid var(--border); }
+.seg-btn:hover { background: var(--row-hover); }
+.seg-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rq-prov td:nth-child(2) { padding-left: 28px; }
+.rq-expand[aria-expanded="true"] { transform: rotate(90deg); }
+.fill-progress { display: block; width: 100%; height: 8px; accent-color: var(--accent); }
 #rq-summary:empty { min-height: 600px; } /* about the height with numbers, so the table below stays put */
 .rq-filters .rf-q { flex: 1 1 220px; }
 .rq-filters .rf-btns { flex-basis: 100%; }
@@ -1001,6 +1019,12 @@ option:disabled { color: var(--text-muted); }
 .rq-map-svg path { fill: var(--input-bg); stroke: var(--border); stroke-width: 0.4; }
 .rq-map-svg path.has { fill: color-mix(in srgb, var(--map-c) var(--p), var(--input-bg)); cursor: pointer; }
 .rq-map-svg path:hover { stroke: var(--text); stroke-width: 0.8; }
+/* Zoom: lines keep their width; zoomed in, a finger moves the map instead of the page. */
+.rq-map-svg path { vector-effect: non-scaling-stroke; }
+.rq-map-svg { touch-action: pan-x pan-y; }
+.is-zoomed .rq-map-svg { touch-action: none; cursor: grab; }
+.rq-map-zoom { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 4px; }
+.rq-map-zoom .btn { width: var(--touch); height: var(--touch); padding: 0; justify-content: center; }
 .rq-map-dash .rq-map-svg path.has { cursor: default; }
 .rq-map-tip { position: absolute; pointer-events: none; padding: 6px 10px; font-size: 0.8rem; background: var(--surface-popover); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); white-space: nowrap; }
 .rq-map-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-top: 10px; }

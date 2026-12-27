@@ -807,10 +807,11 @@
   // go to its left side. The Save (submit) button is only enabled once something changed.
   let footerSeq = 0;
   function formState(root) {
-    return Array.from(root.querySelectorAll('input, select, textarea'))
-      .filter((el) => el.type !== 'file' && !el.hasAttribute('data-nodirty'))
+    // The rows of a picker come and go while searching; its hidden input holds the choice.
+    const all = Array.from(root.querySelectorAll('input, select, textarea')).filter((el) => !el.closest('.cp-list'));
+    return all.filter((el) => el.type !== 'file' && !el.hasAttribute('data-nodirty'))
       .map((el) => (el.type === 'checkbox' || el.type === 'radio' ? (el.checked ? '1' : '0') : el.value))
-      .join('\u0001') + '|' + root.querySelectorAll('input, select, textarea').length;
+      .join('\u0001') + '|' + all.length;
   }
   function pinFooter(overlay, opts) {
     const none = { reset: () => {}, dirty: () => false };
@@ -5251,7 +5252,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div class="form-group"><label>Client IP</label><input type="text" id="${prefix}-ip" class="mono" placeholder="203.0.113.7"></div>
         <div class="form-group"><label>Path</label><input type="text" id="${prefix}-path" class="mono" placeholder="/" value="/"></div>
         <div class="form-group"><label>Method</label><select id="${prefix}-method">${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => opt(m, m, 'GET')).join('')}</select></div>
-        <div class="form-group"><label>Country <span class="muted small">(blank = look it up)</span></label><input type="text" id="${prefix}-cc" class="mono" maxlength="2" placeholder="CA"></div>
+        <div class="form-group"><label>Country <span class="muted small">(blank = look it up)</span></label><input type="text" id="${prefix}-cc" class="mono" maxlength="6" placeholder="CA or CA-ON"></div>
         <div class="form-group ban-btn"><label>&nbsp;</label><button type="button" id="${prefix}-go" class="btn btn-secondary">Test</button></div>
       </div>
       <div id="${prefix}-out"></div>`;
@@ -8967,6 +8968,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return cur && !REQ_OUTCOMES.some(([k]) => k === cur) ? opts + opt(cur, cur.includes(',') ? `${cur.split(',').length} outcomes` : reqCatLabel(cur), cur) : opts;
   }
 
+  const REQ_NETS = [['', 'All'], ['public', 'Public'], ['lan', 'LAN']];
+  // The country filter in two levels: { cc, prov } with provinces of one country in prov
+  // ("CA-ON, CA-QC"), or everything in cc.
+  function splitCountryFilter(v) {
+    const codes = String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const cc = (codes[0] || '').slice(0, 2);
+    return codes.length && codes.every((c) => isProvince(c) && c.startsWith(cc)) ? { cc, prov: codes.join(', ') } : { cc: v || '', prov: '' };
+  }
+
   function reqQuery(f, extra = {}) {
     const q = new window.URLSearchParams();
     const now = Date.now();
@@ -8978,7 +8988,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (f.outcome === 'blocked') q.set('blocked', '1');
     else if (f.outcome === 'errors') q.set('cat', 'client_error,server_error');
     else if (f.outcome) q.set('cat', f.outcome);
-    for (const k of ['status', 'method', 'ip', 'country', 'path', 'user', 'hostname', 'q', 'min_ms', 'sort']) if (f[k]) q.set(k, f[k]);
+    for (const k of ['status', 'method', 'ip', 'country', 'path', 'user', 'hostname', 'q', 'min_ms', 'sort', 'net']) if (f[k]) q.set(k, f[k]);
     for (const [k, v] of Object.entries(extra)) q.set(k, String(v));
     return q.toString();
   }
@@ -8989,45 +8999,227 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     worldMapP = worldMapP || import('/static/vendor/svg-maps-world/world.js').then((m) => m.default).catch((e) => { worldMapP = null; throw e; });
     return worldMapP;
   };
+  // Province outlines (vendor/provinces): the index has each country's box and sizes, and one
+  // file per country has the outlines. Both load only when the map is zoomed in far enough.
+  const outlineCache = new Map();
+  const loadOutline = (name) => {
+    if (!outlineCache.has(name)) {
+      const p = fetch(`/static/vendor/provinces/${name}.json`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
+      p.catch(() => outlineCache.delete(name));
+      outlineCache.set(name, p);
+    }
+    return outlineCache.get(name);
+  };
   // A country map (Request History popup and dashboard widget): land shaded from the input colour to
   // the accent, or to red when only blocked outcomes are counted, by requests on a log scale.
   const isBlockedOutcome = (outcome) => String(outcome || '').split(',').some((o) => o === 'blocked' || o.startsWith('blocked_'));
   const countryMapHtml = (world) => `<div class="rq-map-wrap">
       <svg class="rq-map-svg" viewBox="${esc(world.viewBox)}" role="img" aria-label="World map of requests by country">
-        ${world.locations.map((l) => `<path d="${esc(l.path)}" data-id="${esc(l.id)}" data-name="${esc(l.name)}"></path>`).join('')}
+        <g class="rq-map-world">${world.locations.map((l) => `<path d="${esc(l.path)}" data-id="${esc(l.id)}" data-name="${esc(l.name)}"></path>`).join('')}</g>
+        <g class="rq-map-provinces"></g>
       </svg>
+      <div class="rq-map-zoom" role="group" aria-label="Map zoom">
+        <button type="button" class="btn btn-secondary btn-icon" data-zoom="in" title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" class="btn btn-secondary btn-icon" data-zoom="out" title="Zoom out" aria-label="Zoom out">&minus;</button>
+        <button type="button" class="btn btn-secondary btn-icon" data-zoom="reset" title="Show the whole world" aria-label="Show the whole world">&#8634;</button>
+      </div>
       <div class="rq-map-tip hidden" role="status"></div></div>`;
-  // shadeCountryMap colours root's map from [{key, count, blocked}] and returns the counts by lower-case code.
-  function shadeCountryMap(root, list, blocked) {
-    const counts = new Map((list || []).map((c) => [String(c.key).toLowerCase(), c]));
-    const max = (list || []).reduce((a, c) => Math.max(a, c.count), 0);
-    root.classList.toggle('rq-map-blocked', Boolean(blocked));
-    root.querySelectorAll('.rq-map-svg path').forEach((p) => {
-      const c = counts.get(p.dataset.id);
-      p.classList.toggle('has', Boolean(c));
-      if (c) p.style.setProperty('--p', `${Math.round(15 + (85 * Math.log1p(c.count)) / Math.log1p(max))}%`);
-      else p.style.removeProperty('--p');
-    });
-    return counts;
-  }
-  // bindCountryMapTip shows a country's requests and blocked requests on hover; note() adds a muted last line.
-  function bindCountryMapTip(root, getCounts, note) {
+  const MAP_ZOOM_MAX = 60;
+  // A country splits into its provinces once it and a typical province are this wide on screen (px).
+  const SPLIT_COUNTRY_PX = 120;
+  const SPLIT_PROVINCE_PX = 14;
+  // bindCountryMap makes root's map (countryMapHtml) zoom, pan and show counts on hover.
+  // opts: ctrlWheel (a plain scroll scrolls the page), pick(code) on click, note() a muted last line.
+  // Returns update(list, blocked), which colours it from [{key, count, blocked, provinces}].
+  function bindCountryMap(root, opts = {}) {
     const wrap = root.querySelector('.rq-map-wrap');
+    const svg = root.querySelector('.rq-map-svg');
     const tip = root.querySelector('.rq-map-tip');
+    const provLayer = root.querySelector('.rq-map-provinces');
+    const world = new Map([...root.querySelectorAll('.rq-map-world path')].map((p) => [p.dataset.id, p]));
+    const { width: W, height: H } = svg.viewBox.baseVal;
+    let counts = new Map();
+    let max = 0;
+    const view = { x: 0, y: 0, k: 1 };
+
+    const shade = (p, c) => {
+      p.classList.toggle('has', Boolean(c && c.count));
+      if (c && c.count) p.style.setProperty('--p', `${Math.round(15 + (85 * Math.log1p(c.count)) / Math.log1p(max))}%`);
+      else p.style.removeProperty('--p');
+    };
+
+    // Countries split into provinces: lower-case code → { g, tips } (tips: path → its counts).
+    const split = new Map();
+    const join = (cc) => {
+      split.get(cc).g.remove();
+      split.delete(cc);
+      world.get(cc).classList.remove('hidden');
+    };
+    const drawSplit = (cc, outline) => {
+      const c = counts.get(cc);
+      const paths = new Map(); // province code, current or older → path
+      const tips = new Map();
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      for (const [code, p] of Object.entries(outline)) {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        el.setAttribute('d', p.d);
+        el.dataset.code = `${cc.toUpperCase()}-${code}`;
+        tips.set(el, { name: provinceNames.get(el.dataset.code) || p.n, count: 0, blocked: 0, codes: [] });
+        [code, ...(p.a || [])].forEach((x) => paths.set(x, el));
+        g.appendChild(el);
+      }
+      let rest = c.count;
+      for (const p of c.provinces) {
+        const t = tips.get(paths.get(p.key));
+        if (!t) continue;
+        t.count += p.count;
+        t.blocked += p.blocked;
+        t.codes.push(`${cc.toUpperCase()}-${p.key}`);
+        rest -= p.count;
+      }
+      tips.forEach((t, el) => { t.rest = rest; t.country = world.get(cc).dataset.name; shade(el, t); });
+      if (split.has(cc)) split.get(cc).g.remove();
+      split.set(cc, { g, tips });
+      tip.classList.add('hidden'); // it may show the whole country
+      provLayer.appendChild(g);
+      world.get(cc).classList.add('hidden');
+    };
+    let run = 0;
+    const applySplit = async (redraw) => {
+      const mine = ++run;
+      const px = (svg.getBoundingClientRect().width * view.k) / W;
+      const some = [...counts.entries()].filter(([cc, c]) => world.has(cc) && (c.provinces || []).length);
+      let want = [];
+      if (view.k >= 1.5 && some.length) {
+        let index;
+        try { index = await loadOutline('index'); } catch { return; } // countries stay whole
+        if (mine !== run) return;
+        want = some.map(([cc]) => cc).filter((cc) => {
+          const o = index[cc.toUpperCase()];
+          return o && o.s * px >= SPLIT_COUNTRY_PX && o.p * px >= SPLIT_PROVINCE_PX
+            && o.b[0] < view.x + W / view.k && o.b[2] > view.x && o.b[1] < view.y + H / view.k && o.b[3] > view.y;
+        });
+      }
+      [...split.keys()].filter((cc) => !want.includes(cc)).forEach(join);
+      want.filter((cc) => redraw || !split.has(cc)).forEach(async (cc) => {
+        try {
+          const outline = await loadOutline(cc.toUpperCase());
+          if (mine === run && root.isConnected) drawSplit(cc, outline);
+        } catch { /* the country stays whole */ }
+      });
+    };
+
+    // ----- Zoom and pan -----
+    let frame = 0;
+    let settle = 0;
+    const draw = () => {
+      frame = 0;
+      svg.setAttribute('viewBox', `${view.x} ${view.y} ${W / view.k} ${H / view.k}`);
+      wrap.classList.toggle('is-zoomed', view.k > 1);
+      wrap.querySelector('[data-zoom="in"]').disabled = view.k >= MAP_ZOOM_MAX;
+      wrap.querySelectorAll('[data-zoom="out"], [data-zoom="reset"]').forEach((b) => { b.disabled = view.k <= 1; });
+      clearTimeout(settle);
+      settle = setTimeout(applySplit, 120);
+    };
+    const move = (x, y, k) => {
+      view.k = Math.max(1, Math.min(MAP_ZOOM_MAX, k));
+      view.x = Math.max(0, Math.min(W - W / view.k, x));
+      view.y = Math.max(0, Math.min(H - H / view.k, y));
+      if (!frame) frame = window.requestAnimationFrame(draw);
+    };
+    // zoomAt keeps the map point under (clientX, clientY) where it is.
+    const zoomAt = (factor, clientX, clientY) => {
+      const r = svg.getBoundingClientRect();
+      const fx = (clientX - r.left) / r.width;
+      const fy = (clientY - r.top) / r.height;
+      const k = Math.max(1, Math.min(MAP_ZOOM_MAX, view.k * factor));
+      move(view.x + fx * (W / view.k - W / k), view.y + fy * (H / view.k - H / k), k);
+    };
+    wrap.querySelector('.rq-map-zoom').onclick = (e) => {
+      const b = e.target.closest('[data-zoom]');
+      if (!b) return;
+      if (b.dataset.zoom === 'reset') { move(0, 0, 1); return; }
+      const r = svg.getBoundingClientRect();
+      zoomAt(b.dataset.zoom === 'in' ? 1.6 : 1 / 1.6, r.left + r.width / 2, r.top + r.height / 2);
+    };
+    // A pinch on a touchpad arrives as a scroll with Ctrl held.
+    svg.addEventListener('wheel', (e) => {
+      if (opts.ctrlWheel && !e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const px = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+      zoomAt(Math.exp(-Math.max(-120, Math.min(120, px)) * (e.ctrlKey ? 0.008 : 0.003)), e.clientX, e.clientY);
+    }, { passive: false });
+    const fingers = new Map();
+    let dragged = false;
+    svg.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (!fingers.size) dragged = false;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+    });
+    svg.addEventListener('pointermove', (e) => {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      const all = [...fingers.values()];
+      const [px, py] = [f.x, f.y];
+      if (all.length === 2) {
+        const o = all.find((x) => x !== f);
+        const before = Math.hypot(px - o.x, py - o.y);
+        const after = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+        dragged = true;
+        if (before > 0) zoomAt(after / before, o.x, o.y);
+      } else if (all.length === 1) {
+        // A click may move a little; only a drag takes the pointer.
+        if (!dragged && Math.hypot(e.clientX - f.x0, e.clientY - f.y0) < 5) return;
+        if (!dragged && view.k > 1) svg.setPointerCapture(e.pointerId);
+        dragged = true;
+        const r = svg.getBoundingClientRect();
+        if (view.k > 1) move(view.x - ((e.clientX - px) * W) / view.k / r.width, view.y - ((e.clientY - py) * H) / view.k / r.height, view.k);
+      }
+      f.x = e.clientX;
+      f.y = e.clientY;
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => svg.addEventListener(ev, (e) => fingers.delete(e.pointerId)));
+
+    // ----- Hover box and click -----
+    // What a path stands for: a country, or a province of a split one.
+    const infoOf = (p) => {
+      if (!p.dataset.code) {
+        const c = counts.get(p.dataset.id);
+        const known = ((c && c.provinces) || []).reduce((a, x) => a + x.count, 0);
+        return { name: p.dataset.name, count: 0, blocked: 0, ...c, codes: c ? [p.dataset.id.toUpperCase()] : [],
+          rest: known ? c.count - known : 0, country: p.dataset.name };
+      }
+      return (split.get(p.dataset.code.slice(0, 2).toLowerCase()) || { tips: new Map() }).tips.get(p);
+    };
     wrap.addEventListener('pointermove', (e) => {
       const p = e.target.closest('path');
-      if (!p) { tip.classList.add('hidden'); return; }
-      const c = getCounts().get(p.dataset.id);
-      const extra = note ? note() : '';
-      tip.innerHTML = `<strong>${esc(p.dataset.name)}</strong>
-        <div>Requests: ${c ? c.count.toLocaleString() : 0}</div>
-        <div>Blocked: ${c ? `${c.blocked.toLocaleString()} (${pct((c.blocked / c.count) * 100)})` : 0}</div>${extra ? `<div class="muted">${esc(extra)}</div>` : ''}`;
+      const c = p && infoOf(p);
+      if (!c || (dragged && fingers.size)) { tip.classList.add('hidden'); return; }
+      const extra = opts.note ? opts.note() : '';
+      tip.innerHTML = `<strong>${esc(c.name)}</strong>
+        <div>Requests: ${c.count.toLocaleString()}</div>
+        <div>Blocked: ${c.count ? `${c.blocked.toLocaleString()} (${pct((c.blocked / c.count) * 100)})` : 0}</div>${c.rest > 0 ? `<div class="muted">${esc(`${c.rest.toLocaleString()} in ${c.country} without a known province`)}</div>` : ''}${extra ? `<div class="muted">${esc(extra)}</div>` : ''}`;
       tip.classList.remove('hidden');
       const r = wrap.getBoundingClientRect();
       tip.style.left = `${Math.max(4, Math.min(e.clientX - r.left + 12, r.width - tip.offsetWidth - 4))}px`;
       tip.style.top = `${Math.max(4, e.clientY - r.top - tip.offsetHeight - 12)}px`;
     });
     wrap.addEventListener('pointerleave', () => tip.classList.add('hidden'));
+    if (opts.pick) svg.addEventListener('click', (e) => {
+      const p = e.target.closest('path');
+      const c = p && !dragged && infoOf(p);
+      if (c && c.count) opts.pick(c.codes);
+    });
+    new window.ResizeObserver(() => { clearTimeout(settle); settle = setTimeout(applySplit, 120); }).observe(svg);
+    draw();
+
+    return (list, blocked) => {
+      counts = new Map((list || []).map((c) => [String(c.key).toLowerCase(), c]));
+      max = (list || []).reduce((a, c) => Math.max(a, c.count), 0);
+      root.classList.toggle('rq-map-blocked', Boolean(blocked));
+      world.forEach((p, cc) => shade(p, counts.get(cc)));
+      applySplit(true);
+    };
   }
 
   async function renderRequests() {
@@ -9035,12 +9227,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const hosts = await API.get('/api/hosts').catch(() => []);
     const httpHosts = (hosts || []).filter((h) => h.type !== 'l4');
     const saved = (() => { try { return JSON.parse(localStorage.getItem('cmddy_req_filter') || '{}'); } catch { return {}; } })();
-    const f = { range: '86400', host: '', outcome: '', status: '', method: '', ip: '', country: '', path: '', user: '', hostname: '', q: '', min_ms: '', sort: '', from: '', to: '', ...saved };
+    const f = { range: '86400', host: '', outcome: '', status: '', method: '', ip: '', country: '', path: '', user: '', hostname: '', q: '', min_ms: '', sort: '', from: '', to: '', net: '', ...saved };
     if (state.subRoute && /^\d+$/.test(state.subRoute)) f.host = state.subRoute;
     let offset = 0;
     const limit = 100;
+    const place = splitCountryFilter(f.country);
     main.innerHTML = `
       <div class="card">
+        <div class="rq-net"><div class="seg" id="rf-net" role="group" aria-label="Client network">${REQ_NETS.map(([k, l]) => `<button type="button" class="seg-btn" data-net="${k}" aria-pressed="${k === f.net}">${l}</button>`).join('')}</div>${infoHtml('LAN is requests from private and loopback addresses. Public is everything else. This applies to the numbers, charts, map and list below.')}</div>
         <form id="rq-filters" class="rq-filters">
           <div class="form-group"><label>Time</label><select id="rf-range">${REQ_RANGES.map(([k, l]) => opt(k, l, f.range)).join('')}</select></div>
           <div class="form-group rf-custom ${f.range === 'custom' ? '' : 'hidden'}"><label>From</label><input type="datetime-local" id="rf-from" value="${esc(f.from)}"></div>
@@ -9051,7 +9245,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Status</label><input type="text" id="rf-status" class="input-xs" value="${esc(f.status)}" placeholder="404, 5xx, 400-499"></div>
           <div class="form-group"><label>Method</label><select id="rf-method">${['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => opt(m, m || 'Any', f.method)).join('')}</select></div>
           <div class="form-group"><label>Client IP</label><input type="text" id="rf-ip" value="${esc(f.ip)}" placeholder="1.2.3.4 or 10.0.0.0/8"></div>
-          <div class="form-group rf-country"><label>Country</label><select id="rf-country" data-search>${opt('', 'Any', f.country)}${[...COUNTRIES].sort((a, b) => a.code.localeCompare(b.code)).map((c) => opt(c.code, countryLabel(c.code), f.country)).join('')}${f.country && !COUNTRIES.some((c) => c.code === f.country) ? opt(f.country, countryLabel(f.country), f.country) : ''}</select></div>
+          <div class="form-group rf-country"><label>Country</label><select id="rf-country" data-search>${opt('', 'Any', place.cc)}${[...COUNTRIES].sort((a, b) => a.code.localeCompare(b.code)).map((c) => opt(c.code, countryLabel(c.code), place.cc)).join('')}${place.cc && !COUNTRIES.some((c) => c.code === place.cc) ? opt(place.cc, countryLabel(place.cc), place.cc) : ''}</select></div>
+          <div class="form-group rf-country rf-province hidden"><label>Province</label><select id="rf-province" data-search>${opt('', 'All', place.prov)}${place.prov ? opt(place.prov, place.prov, place.prov) : ''}</select></div>
           <div class="form-group"><label>Path</label><input type="text" id="rf-path" value="${esc(f.path)}" placeholder="/api/* or part of a path"></div>
           <div class="form-group"><label>User</label><input type="text" id="rf-user" value="${esc(f.user)}"></div>
           <div class="form-group"><label>Slower Than (ms)</label><input type="number" id="rf-minms" class="input-xs" min="0" value="${esc(f.min_ms)}"></div>
@@ -9067,7 +9262,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const $f = (id) => document.getElementById(id);
     const read = () => {
       Object.assign(f, { range: $f('rf-range').value, from: $f('rf-from').value, to: $f('rf-to').value, host: $f('rf-host').value, hostname: $f('rf-hostname').value.trim(), outcome: $f('rf-outcome').value,
-        status: $f('rf-status').value.trim(), method: $f('rf-method').value, ip: $f('rf-ip').value.trim(), country: $f('rf-country').value,
+        status: $f('rf-status').value.trim(), method: $f('rf-method').value, ip: $f('rf-ip').value.trim(), country: $f('rf-province').value || $f('rf-country').value,
         path: $f('rf-path').value.trim(), user: $f('rf-user').value.trim(), min_ms: $f('rf-minms').value, q: $f('rf-q').value.trim(), sort: $f('rf-sort').value });
       localStorage.setItem('cmddy_req_filter', JSON.stringify(f));
     };
@@ -9082,6 +9277,27 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     // applyPick filters on one or more values from a top list (comma-separated: any of them).
     // Searchable selects show the chosen option in their own text box, which follows the change event.
     const setSelect = (id, v) => { const sel = $f(id); sel.value = v; sel.dispatchEvent(new Event('change')); };
+    // The second filter level: the provinces of the chosen country, from the database and the
+    // requests shown. Hidden while there are none to choose from.
+    const syncProvinces = (cur = $f('rf-province').value) => {
+      const cc = $f('rf-country').value;
+      const names = new Map();
+      if (/^[A-Z]{2}$/.test(cc)) {
+        provincesOf(cc).forEach((p) => names.set(`${cc}-${p.code}`, p.name));
+        ((countryMap.find((c) => c.key === cc) || {}).provinces || []).forEach((p) => { const c = `${cc}-${p.key}`; if (!names.has(c)) names.set(c, provinceName(c)); });
+      }
+      if (cur && !names.has(cur)) names.set(cur, cur.split(',').map((c) => provinceName(c.trim())).join('; '));
+      const unknown = `${cc}-${PROVINCE_UNKNOWN}`;
+      names.delete(unknown);
+      const html = opt('', 'All', cur) + [...names].sort((a, b) => a[1].localeCompare(b[1])).map(([c, n]) => opt(c, n, cur)).join('')
+        + (names.size || cur ? opt(unknown, 'Unknown', cur) : '');
+      const sel = $f('rf-province');
+      document.querySelector('.rf-province').classList.toggle('hidden', !names.size && !cur);
+      if (sel.provHtml === html) return;
+      sel.provHtml = html;
+      sel.innerHTML = html;
+      sel.dispatchEvent(new Event('change'));
+    };
     const applyPick = (k, vals) => {
       const v = vals.join(', ');
       if (k === 'outcome') {
@@ -9090,9 +9306,11 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         if (![...sel.options].some((o) => o.value === joined)) sel.insertAdjacentHTML('beforeend', opt(joined, vals.length === 1 ? reqCatLabel(joined) : `${vals.length} outcomes`, joined));
         sel.value = joined;
       } else if (k === 'country') {
+        const { cc, prov } = splitCountryFilter(v);
         const sel = $f('rf-country');
-        if (![...sel.options].some((o) => o.value === v)) sel.insertAdjacentHTML('beforeend', opt(v, countryLabel(v), v));
-        setSelect('rf-country', v);
+        if (![...sel.options].some((o) => o.value === cc)) sel.insertAdjacentHTML('beforeend', opt(cc, countryLabel(cc), cc));
+        setSelect('rf-country', cc);
+        syncProvinces(prov);
       } else if (k === 'hostname') {
         const h = vals.length === 1 ? httpHosts.find((x) => (x.hostnames || '').toLowerCase().split(/[\s,]+/).includes(vals[0])) : null;
         if (h) { setSelect('rf-host', String(h.id)); $f('rf-hostname').value = ''; } else $f('rf-hostname').value = v;
@@ -9113,23 +9331,40 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const openTopPicker = (k, title) => {
       const list = (tops[k] || []).slice(0, 100);
       const picked = currentPick(k);
+      // Countries list their provinces as a second level, with the requests of no known province last.
+      const provs = new Map(k === 'country' ? countryMap.filter((c) => (c.provinces || []).length).map((c) => {
+        const rest = c.count - c.provinces.reduce((a, p) => a + p.count, 0);
+        return [c.key, c.provinces.concat(rest > 0 ? [{ key: PROVINCE_UNKNOWN, count: rest }] : []).map((p) => ({ key: `${c.key}-${p.key}`, count: p.count }))];
+      }) : []);
+      const rowHtml = (c, label, cc) => `<tr${cc ? ` class="rq-prov hidden" data-cc="${esc(cc)}"` : ''} data-text="${esc(searchText(`${label} ${topLabel(k, c.key)}`))}"><td><input type="checkbox" class="rq-picker-cb" value="${esc(c.key)}" ${picked.has(String(c.key)) ? 'checked' : ''} aria-label="${esc(topLabel(k, c.key))}"></td>
+              <td class="${k === 'outcome' || cc ? '' : 'mono'}">${esc(label)}${provs.has(c.key) ? ` <button type="button" class="btn btn-ghost btn-icon btn-sm rq-expand" data-cc="${esc(c.key)}" aria-expanded="false" title="Show provinces" aria-label="Show provinces of ${esc(countryName(c.key))}">&#9656;</button>` : ''}</td><td>${c.count.toLocaleString()}</td></tr>`;
       const ov = openOverlay(`${esc(title)}: Top ${list.length}`, `<div class="rq-picker">
           <input type="search" class="rq-picker-filter" placeholder="Filter..." aria-label="Filter the list">
           <div class="table-wrap rq-picker-list"><table class="data-table compact" data-nofilter><thead><tr><th></th><th>${esc(title)}</th><th>Requests</th></tr></thead><tbody>
-            ${list.map((c) => `<tr data-text="${esc(String(topLabel(k, c.key)).toLowerCase())}"><td><input type="checkbox" class="rq-picker-cb" value="${esc(c.key)}" ${picked.has(String(c.key)) ? 'checked' : ''} aria-label="${esc(topLabel(k, c.key))}"></td>
-              <td class="${k === 'outcome' ? '' : 'mono'}">${esc(topLabel(k, c.key))}</td><td>${c.count.toLocaleString()}</td></tr>`).join('')}
+            ${list.map((c) => rowHtml(c, topLabel(k, c.key)) + (provs.get(c.key) || []).map((p) => rowHtml(p, provinceName(p.key), c.key)).join('')).join('')}
           </tbody></table></div></div>
         <div class="modal-footer"><span class="muted small rq-picker-count"></span>
           <button type="button" class="btn btn-secondary rq-picker-clear">Clear</button>
           <button type="button" class="btn btn-primary rq-picker-apply">Filter</button></div>`, { large: true });
       const cbs = () => [...ov.el.querySelectorAll('.rq-picker-cb')];
       const count = () => { const n = cbs().filter((c) => c.checked).length; ov.el.querySelector('.rq-picker-count').textContent = n ? `${n} selected` : 'None selected'; };
-      cbs().forEach((c) => { c.onchange = count; });
-      count();
-      ov.el.querySelector('.rq-picker-filter').oninput = (e) => {
-        const t = e.target.value.trim().toLowerCase();
-        ov.el.querySelectorAll('.rq-picker-list tbody tr').forEach((tr) => tr.classList.toggle('hidden', Boolean(t) && !tr.dataset.text.includes(t)));
+      const open = new Set([...picked].filter(isProvince).map((c) => c.slice(0, 2)));
+      const show = () => {
+        const t = searchText(ov.el.querySelector('.rq-picker-filter').value.trim());
+        ov.el.querySelectorAll('.rq-picker-list tbody tr').forEach((tr) => tr.classList.toggle('hidden', t ? !tr.dataset.text.includes(t) : Boolean(tr.dataset.cc) && !open.has(tr.dataset.cc)));
+        ov.el.querySelectorAll('.rq-expand').forEach((b) => b.setAttribute('aria-expanded', String(open.has(b.dataset.cc))));
       };
+      ov.el.querySelectorAll('.rq-expand').forEach((b) => { b.onclick = () => { if (!open.delete(b.dataset.cc)) open.add(b.dataset.cc); show(); }; });
+      cbs().forEach((c) => {
+        c.onchange = () => {
+          // A whole country and its provinces replace each other.
+          if (c.checked && k === 'country') cbs().forEach((o) => { if (o !== c && isProvince(o.value) !== isProvince(c.value) && o.value.slice(0, 2) === c.value.slice(0, 2)) o.checked = false; });
+          count();
+        };
+      });
+      count();
+      show();
+      ov.el.querySelector('.rq-picker-filter').oninput = show;
       ov.el.querySelector('.rq-picker-clear').onclick = () => { cbs().forEach((c) => { c.checked = false; }); count(); };
       ov.el.querySelector('.rq-picker-apply').onclick = () => {
         const vals = cbs().filter((c) => c.checked).map((c) => c.value);
@@ -9143,7 +9378,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const parts = [`Time: ${f.range === 'custom' ? `${f.from || 'start'} to ${f.to || 'now'}` : label(REQ_RANGES, f.range)}`];
       if (f.host) parts.push(`Host: ${(httpHosts.find((h) => String(h.id) === String(f.host)) || { name: f.host }).name}`);
       if (f.outcome) parts.push(`Outcome: ${f.outcome.split(',').map((o) => (REQ_OUTCOMES.some(([x]) => x === o) ? label(REQ_OUTCOMES, o) : reqCatLabel(o))).join(', ')}`);
-      for (const [k, l] of [['hostname', 'Hostname'], ['status', 'Status'], ['method', 'Method'], ['ip', 'Client IP'], ['country', 'Country'], ['path', 'Path'], ['user', 'User'], ['q', 'Search']]) if (f[k]) parts.push(`${l}: ${k === 'country' ? countryLabel(f[k]) : f[k]}`);
+      for (const [k, l] of [['hostname', 'Hostname'], ['status', 'Status'], ['method', 'Method'], ['ip', 'Client IP'], ['country', 'Country'], ['path', 'Path'], ['user', 'User'], ['q', 'Search']]) if (f[k]) parts.push(`${l}: ${k === 'country' ? f[k].split(',').map((c) => countryName(c.trim())).join('; ') : f[k]}`);
+      if (f.net) parts.push(`Clients: ${label(REQ_NETS, f.net)}`);
       if (f.min_ms) parts.push(`Slower than ${f.min_ms} ms`);
       return parts.join(' · ');
     };
@@ -9159,15 +9395,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${countryMapHtml(world)}
         <div class="rq-map-foot">
           <div class="rq-map-legend"><span class="muted small">${max ? '1' : '0'}</span><span class="rq-map-scale" aria-hidden="true"></span><span class="muted small">${max.toLocaleString()} requests</span></div>
-          <span class="muted small">Click a country to filter by it.${summaryTotal > known ? ` ${(summaryTotal - known).toLocaleString()} requests have no known country.` : ''}</span></div>`;
-      const counts = shadeCountryMap(box, countryMap, isBlockedOutcome(f.outcome));
-      bindCountryMapTip(box, () => counts);
-      box.querySelector('.rq-map-svg').addEventListener('click', (e) => {
-        const p = e.target.closest('path');
-        if (!p || !counts.has(p.dataset.id)) return;
-        ov.close();
-        applyPick('country', [p.dataset.id.toUpperCase()]);
-      });
+          <span class="muted small">Click a country to filter by it.${countryMap.some((c) => (c.provinces || []).length) ? ' Zoom in to see provinces.' : ''}${summaryTotal > known ? ` ${(summaryTotal - known).toLocaleString()} requests have no known country.` : ''}</span></div>`;
+      const update = bindCountryMap(box, { pick: (codes) => { ov.close(); applyPick('country', codes); } });
+      update(countryMap, isBlockedOutcome(f.outcome));
     };
     // The card stays in place: a new search shows the loading animation over it, the
     // timed refresh (quiet) swaps the numbers without one.
@@ -9201,6 +9431,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         tops = { outcome: s.categories, hostname: s.hosts, ip: s.ips, path: s.paths, status: s.statuses, country: s.countries, user: s.users };
         countryMap = s.country_map || [];
         summaryTotal = Number(s.total) || 0;
+        syncProvinces();
         // Each list shows its top 5; the button beside the title picks one or more of the top 100.
         const topList = (title, list, key) => `<div class="rq-top"><h4>${title}${(list || []).length ? ` <button type="button" class="btn btn-ghost btn-icon btn-sm rq-more" data-k="${key}" data-title="${esc(title)}" title="Choose from the top ${Math.min(list.length, 100)}" aria-label="Choose from the top ${Math.min(list.length, 100)}">&#9776;</button>${key === 'country' ? '<button type="button" class="btn btn-ghost btn-icon btn-sm rq-more rq-map-btn" title="Show on a world map" aria-label="Show on a world map">&#127760;</button>' : ''}` : ''}</h4>${(list || []).length ? `<ul>${list.slice(0, 5).map((c) => `<li><button type="button" class="link-btn rq-pick" data-k="${key}" data-v="${esc(c.key)}" title="${esc(topLabel(key, c.key))}">${esc(topLabel(key, c.key))}</button><span class="muted">${c.count.toLocaleString()}</span></li>`).join('')}</ul>` : '<p class="muted small">None</p>'}</div>`;
         box.innerHTML = `
@@ -9250,7 +9481,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <td class="mono small rq-path"><strong>${esc(e.method)}</strong> ${esc(e.path)}${e.query ? `<span class="muted">?${esc(e.query.length > 40 ? `${e.query.slice(0, 40)}…` : e.query)}</span>` : ''}</td>
             <td>${e.status || '<span class="muted" title="Connection closed">–</span>'}</td>
             <td class="nowrap">${fmtMs(e.duration_ms)}</td>
-            <td class="mono small">${esc(e.ip)}${e.country ? ` <span class="badge badge-muted">${esc(e.country)}</span>` : ''}</td>
+            <td class="mono small">${esc(e.ip)}${e.country ? ` <span class="badge badge-muted" title="${esc(countryName(e.province ? `${e.country}-${e.province}` : e.country))}">${esc(e.province ? `${e.country}-${e.province}` : e.country)}</span>` : ''}</td>
             <td class="small">${esc(e.user || '')}</td>
             <td>${reqCatBadge(e.category)}${e.reason && e.reason !== e.category ? `<div class="muted small">${esc(e.reason)}</div>` : ''}</td></tr>`).join('')}
           </tbody></table></div>
@@ -9264,6 +9495,19 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     const loadAll = (quiet) => { loadSummary(quiet); loadTable(); };
     $f('rf-range').onchange = () => document.querySelectorAll('.rf-custom').forEach((x) => x.classList.toggle('hidden', $f('rf-range').value !== 'custom'));
+    $f('rf-country').addEventListener('change', () => syncProvinces(''));
+    $f('rf-net').onclick = (e) => {
+      const b = e.target.closest('[data-net]');
+      if (!b || b.dataset.net === f.net) return;
+      read(); // with the rest of the form, as Search does
+      f.net = b.dataset.net;
+      localStorage.setItem('cmddy_req_filter', JSON.stringify(f));
+      $f('rf-net').querySelectorAll('[data-net]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      offset = 0;
+      setExport(); loadAll();
+    };
+    syncProvinces();
+    loadProvinces().then(() => { if ($f('rf-province')) syncProvinces(); }).catch(() => { /* codes are shown instead of names */ });
     $f('rq-filters').onsubmit = (e) => { e.preventDefault(); offset = 0; read(); setExport(); loadAll(); };
     $f('rf-reset').onclick = () => { localStorage.removeItem('cmddy_req_filter'); state.subRoute = ''; renderRequests(); };
     setExport();
@@ -9279,7 +9523,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${row('Time', new Date(e.ts).toLocaleString())}${row('Host', e.host)}${row('Method', e.method)}${row('Path', e.path)}${row('Query', e.query)}
         ${row('Protocol', e.proto)}${row('Status', e.status || 'connection closed')}${row('Time taken', fmtMs(e.duration_ms))}
         ${row('Upstream', e.upstream)}${e.upstream ? row('Upstream time', fmtMs(e.upstream_ms)) : ''}${row('Response size', fmtBytes(e.size))}${row('Request body', e.bytes_in ? fmtBytes(e.bytes_in) : '')}
-        ${row('Client IP', e.ip)}${row('Country', e.country)}${row('User', e.user)}${row('User agent', e.user_agent)}${row('Referrer', e.referer)}
+        ${row('Client IP', e.ip)}${row('Country', e.country)}${row('Province', e.province && (provinceNames.get(`${e.country}-${e.province}`) ? `${e.province} - ${provinceNames.get(`${e.country}-${e.province}`)}` : e.province))}${row('User', e.user)}${row('User agent', e.user_agent)}${row('Referrer', e.referer)}
         <tr><th>Outcome</th><td>${reqCatBadge(e.category)} ${esc(e.reason || '')}</td></tr>
       </table></div>
       ${e.host_id ? `<fieldset class="fieldset" id="rd-why-box"><legend>${String(e.category || '').startsWith('blocked_') ? 'Why was this blocked?' : 'Why was this let through?'}</legend>
@@ -9303,7 +9547,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     ov.$('#rd-ip').onclick = () => refilter({ ip: e.ip });
     if (e.host_id) {
-      API.post(`/api/hosts/${e.host_id}/test-request`, { request_id: e.id, ip: e.ip || '', path: e.path || '/', method: e.method || '', country: (e.country || '').toUpperCase() })
+      API.post(`/api/hosts/${e.host_id}/test-request`, { request_id: e.id, ip: e.ip || '', path: e.path || '/', method: e.method || '', country: [e.country, e.province].filter(Boolean).join('-').toUpperCase() })
         .then((r) => { const box = ov.$('#rd-why'); if (box) box.innerHTML = testerResultHtml(r); })
         .catch((err) => { const box = ov.$('#rd-why'); if (box) box.innerHTML = `<p class="form-error">${esc(err.message)}</p>`; });
     }
@@ -9614,15 +9858,31 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   // The missing-database warning sits at the top of the GeoIP tab, like a missing plugin.
   function geoMissingBanner(geo) {
     if (geo && geo.exists) return '';
-    return `<div class="tab-banners"><div class="pending-banner" id="geo-missing">No country database found at <span class="mono">${esc((geo && geo.path) || '')}</span>. Hosts with a country filter can't be applied until you download one below.</div></div>`;
+    return `<div class="tab-banners"><div class="pending-banner" id="geo-missing">No GeoIP database found at <span class="mono">${esc((geo && geo.path) || '')}</span>. Hosts with a country filter can't be applied until you download one below.</div></div>`;
   }
   function geoStatusHtml(geo) {
-    if (!geo || !geo.exists) return '<p class="muted small">No country database yet.</p>';
+    if (!geo || !geo.exists) return '<p class="muted small">No GeoIP database yet.</p>';
     const src = { dbip: 'DB-IP Lite', maxmind: 'MaxMind GeoLite2' }[geo.source];
     // A file CMDdy downloaded can be fetched again from the same source, then Caddy reloads it.
-    const refresh = src ? `<div class="btn-row"><button type="button" id="geo-refresh" class="btn btn-secondary btn-sm" data-source="${esc(geo.source)}" title="Download the latest ${esc(src)} database again and reload Caddy">&#8635; Refresh database</button>
+    const refresh = src ? `<div class="btn-row"><button type="button" id="geo-refresh" class="btn btn-secondary btn-sm" data-source="${esc(geo.source)}" data-edition="${esc(geo.edition || 'country')}" title="Download the latest ${esc(src)} database again and reload Caddy">&#8635; Refresh database</button>
       <span class="muted small">From ${esc(src)}.</span></div>` : '';
-    return `<div class="info-banner">&#10003; Country database ready: <span class="mono">${esc(geo.path)}</span> (${esc(formatBytes(geo.size))}, updated ${esc(relTime(geo.modified))})</div>${refresh}`;
+    return `<div class="info-banner">&#10003; ${geo.edition === 'city' ? 'City' : 'Country'} database ready: <span class="mono">${esc(geo.path)}</span> (${esc(formatBytes(geo.size))}, updated ${esc(relTime(geo.modified))})</div>${refresh}`;
+  }
+  // The button that looks up the province of past requests, and how far it is.
+  function provinceFillHtml(geo, st) {
+    if (st.failed) return `<p class="form-error">${esc(st.failed)}</p>`;
+    if (st.running) {
+      const done = st.total ? Math.floor((st.done / st.total) * 100) : 0;
+      return `<div class="build-progress">
+        <div class="bp-head"><span class="bp-spin" aria-hidden="true"></span><strong role="status">Filling in provinces</strong><span class="muted small">${formatNum(st.done)} of ${formatNum(st.total)} addresses, ${formatNum(st.filled)} requests filled in</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="geo-fill-cancel">Cancel</button></div>
+        <progress class="fill-progress" max="100" value="${done}" aria-label="Provinces filled in"></progress></div>`;
+    }
+    const city = geo && geo.exists && geo.edition === 'city';
+    const last = st.error ? `<p class="form-error">Stopped: ${esc(st.error)}</p>`
+      : st.total || st.done || st.cancelled ? `<p class="muted small">${st.cancelled ? 'Cancelled' : 'Finished'}: ${formatNum(st.filled)} requests filled in.</p>` : '';
+    return `<div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="geo-fill-start" ${city ? '' : 'disabled'}>Fill In Past Requests</button>
+      <span class="muted small">${city ? 'Only requests without a province are looked up, in the background.' : 'Needs a City database: choose City above and download it.'}</span></div>${last}`;
   }
 
   // ========== Global Settings ==========
@@ -10009,13 +10269,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <div id="geo-db-banner">${geoMissingBanner(geo)}</div>
         <div class="card">
           <div class="card-header"><div><h3>GeoIP Database ${needsBadge('geoip', geoOk)}</h3>
-            <p class="muted">Country database used by host GeoIP filters.</p></div></div>
+            <p class="muted">Database used by country and province filters and by the request history.</p></div></div>
           <fieldset class="plain-fieldset" ${geoOk ? '' : `disabled ${needsAttr('geoip', false)}`}>
           ${sectionHtml({ title: 'Database File', body: `<div id="geo-status">${geoStatusHtml(geo)}</div>
           <div class="form-group"><label>Database Path <button type="button" class="info-btn" data-info="Relative paths are inside the data directory. Leave blank to use the database downloaded below." aria-label="More information" aria-expanded="false">&#9432;</button></label>
             <input type="text" id="gs-geoip" class="mono" value="${esc(gs.geoip_db_path)}" placeholder="blank = geoip folder in the data directory"></div>
           <div class="form-group"><label for="ts-geo-update">Automatic Updates${infoHtml('Download a database that CMDdy downloaded (DB-IP Lite or MaxMind GeoLite2) again once it is this old, then reload Caddy so it uses it. Pending edits stay unapplied. A file at your own path is never replaced. DB-IP publishes a new file monthly; MaxMind twice a week.')}</label>
             <select id="ts-geo-update">${[[0, 'Never'], [1, 'Every day'], [4, 'Every 4 days'], [7, 'Every 7 days'], [14, 'Every 14 days'], [30, 'Every 30 days']].map(([d, l]) => opt(String(d), l, String(ts.geoip_update_days || 0))).join('')}</select></div>` })}
+          ${sectionHtml({ title: 'Download', body: `<div class="form-group"><label for="geo-edition">Level of Detail${infoHtml('A Country database is small and knows countries only. A City database is much larger and also knows provinces and states, so filters, the request history and the map can use them. Existing country filters work with both. The choice is used by the download buttons below.')}</label>
+            <select id="geo-edition" data-nodirty>${opt('country', 'Country', geo.edition || 'country')}${opt('city', 'City (adds provinces and states)', geo.edition)}</select></div>` })}
           ${sectionHtml({ title: 'DB-IP Lite', info: 'Free, no account needed (CC BY 4.0, updated monthly).', body: `<div class="btn-row">
             <button type="button" id="geo-dl-dbip" class="btn btn-primary btn-sm">Download DB-IP Lite</button>
             <span class="muted small">No account needed.</span></div>` })}
@@ -10024,8 +10286,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-group"><label>License Key</label><input type="password" id="ts-mm-key" class="mono" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore></div>
           </div>
           <div class="btn-row"><button type="button" id="geo-dl-mm" class="btn btn-secondary btn-sm">Download GeoLite2</button></div>` })}
-          ${sectionHtml({ title: 'Attribution', body: `<p class="muted small geo-attrib"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Country data is approximate.</p>` })}
+          ${sectionHtml({ title: 'Attribution', body: `<p class="muted small geo-attrib"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Location data is approximate.</p>` })}
           </fieldset>
+        </div>
+        <div class="card" id="geo-fill-card">
+          <div class="card-header"><div><h3>Provinces of Past Requests</h3>
+            <p class="muted">New requests get their province by themselves while a City database is in use.</p></div></div>
+          <div id="geo-fill"></div>
         </div>
         <div class="card" id="gs-geo-filter-card">
           <div class="card-header"><div><h3 id="gs-geo-filter">Global Country Filter</h3>
@@ -10121,19 +10388,23 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       maxmind_account_id: document.getElementById('ts-mm-id').value.trim(),
       maxmind_license_key: document.getElementById('ts-mm-key').value.trim(),
     });
-    const geoDownload = async (btn, source, reload = false) => {
+    const geoDownload = async (btn, source, edition, reload = false) => {
       btn.disabled = true;
       const label = btn.textContent;
       btn.textContent = 'Downloading...';
       try {
         if (source === 'maxmind') await API.put('/api/threat/settings', readThreat());
-        const st = await API.post('/api/geoip/download', { source, reload });
+        const st = await API.post('/api/geoip/download', { source, edition, reload });
         document.getElementById('geo-status').innerHTML = geoStatusHtml(st);
         document.getElementById('geo-db-banner').innerHTML = geoMissingBanner(st);
         const gp = document.getElementById('gs-geoip');
         const cur = await API.get('/api/settings').catch(() => null);
         if (cur) gp.value = cur.geoip_db_path || '';
         state.caps.geoip_db = st;
+        forgetProvinces();
+        document.querySelectorAll('.country-picker').forEach((p) => p.dispatchEvent(new Event('provinces')));
+        fillGeo = st;
+        showFill();
         if (st.reload_error) Toast.show(`GeoIP database downloaded, but Caddy did not reload: ${st.reload_error}`, 'warning', 9000);
         else if (st.reloaded) Toast.show('GeoIP database refreshed and Caddy reloaded.', 'success');
         else Toast.show(reload ? 'GeoIP database refreshed. Caddy reads it when it next starts or applies.' : 'GeoIP database downloaded. Apply to use it.', 'success');
@@ -10188,13 +10459,36 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       } catch (err) { Toast.show(err.message, 'error'); }
       btn.disabled = false;
     };
-    document.getElementById('geo-dl-dbip').onclick = (e) => geoDownload(e.target, 'dbip');
+    const fillBox = document.getElementById('geo-fill');
+    let fillGeo = geo;
+    let fillTimer = 0;
+    const showFill = async () => {
+      clearTimeout(fillTimer);
+      const st = await API.get('/api/requests/provinces').catch((err) => ({ failed: err.message }));
+      if (!fillBox.isConnected) return;
+      fillBox.morphHTML = provinceFillHtml(fillGeo, st);
+      if (st.running) fillTimer = setTimeout(showFill, 2000);
+    };
+    fillBox.onclick = async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !['geo-fill-start', 'geo-fill-cancel'].includes(btn.id)) return;
+      btn.disabled = true;
+      try {
+        if (btn.id === 'geo-fill-start') { await API.post('/api/requests/provinces', {}); Toast.show('Filling in provinces of past requests.', 'success'); }
+        else { await API.del('/api/requests/provinces'); Toast.show('Stopped. Provinces already filled in are kept.', 'success'); }
+      } catch (err) { Toast.show(err.message, 'error'); }
+      btn.disabled = false;
+      showFill();
+    };
+    showFill();
+    const wantEdition = () => document.getElementById('geo-edition').value;
+    document.getElementById('geo-dl-dbip').onclick = (e) => geoDownload(e.target, 'dbip', wantEdition());
     document.getElementById('geo-status').onclick = (e) => {
       const btn = e.target.closest('#geo-refresh');
-      if (btn) geoDownload(btn, btn.dataset.source, true);
+      if (btn) geoDownload(btn, btn.dataset.source, btn.dataset.edition, true);
     };
     bindCountryPicker(document, 'gs-geoip-countries');
-    document.getElementById('geo-dl-mm').onclick = (e) => geoDownload(e.target, 'maxmind');
+    document.getElementById('geo-dl-mm').onclick = (e) => geoDownload(e.target, 'maxmind', wantEdition());
     const csTest = document.getElementById('cs-test');
     if (csTest) csTest.onclick = async () => {
       const out = document.getElementById('cs-test-out');
@@ -12238,12 +12532,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!box.querySelector('.rq-map-svg')) {
       box.innerHTML = countryMapHtml(world);
       // The time range and outcome are shown only in the hover box, not on the widget.
-      bindCountryMapTip(box, () => box.cmCounts || new Map(), () => {
+      box.cmUpdate = bindCountryMap(box, { ctrlWheel: true, note: () => {
         const c = dashMapCfg();
         return `Last ${(DASH_MAP_RANGES.find(([k]) => k === c.range) || [])[1]} · ${(REQ_OUTCOMES.find(([k]) => k === c.outcome) || [])[1]}`;
-      });
+      } });
+      box.querySelectorAll('[data-zoom="in"], [data-zoom="out"]').forEach((b) => { b.title += ' (or Ctrl + scroll)'; });
     }
-    box.cmCounts = shadeCountryMap(box, data.countries, isBlockedOutcome(cfg.outcome));
+    box.cmUpdate(data.countries, isBlockedOutcome(cfg.outcome));
   }
   function openDashMapSettings() {
     const cfg = dashMapCfg();
@@ -13532,28 +13827,59 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     try { label = (regionNames && regionNames.of(code)) || name; } catch { /* keep English */ }
     return { code, name: label, en: name };
   }).sort((a, b) => a.name.localeCompare(b.name));
-  const countryName = (code) => (COUNTRIES.find((c) => c.code === code) || { name: code }).name;
+  const countryBase = (code) => (COUNTRIES.find((c) => c.code === code) || { name: code }).name;
+  // Provinces are written CA-ON (ISO 3166-2). Their names come from the City database in use.
+  const PROVINCE_UNKNOWN = 'UNK';
+  let provinceData = { edition: '', provinces: {} };
+  let provinceNames = new Map();
+  let provincesP = null;
+  let provincesRun = 0;
+  // loadProvinces reads the provinces once; the server needs a moment to list those of a new database.
+  function loadProvinces() {
+    if (provincesP) return provincesP;
+    const mine = ++provincesRun;
+    const run = (async () => {
+      for (let tries = 0; tries < 60 && mine === provincesRun; tries++) {
+        const r = await API.get('/api/geoip/provinces');
+        if (r.ready && mine === provincesRun) {
+          provinceData = { edition: r.edition || '', provinces: r.provinces || {} };
+          provinceNames = new Map(Object.entries(provinceData.provinces).flatMap(([cc, list]) => list.map((p) => [`${cc}-${p.code}`, p.name])));
+          return provinceData;
+        }
+        await new Promise((done) => { setTimeout(done, 1000); });
+      }
+      return provinceData;
+    })();
+    provincesP = run;
+    run.catch(() => { if (provincesP === run) provincesP = null; });
+    return run;
+  }
+  const forgetProvinces = () => { provincesP = null; };
+  const provincesOf = (cc) => provinceData.provinces[cc] || [];
+  const provinceName = (code) => (code.endsWith(`-${PROVINCE_UNKNOWN}`) ? 'Unknown' : provinceNames.get(code) || code.split('-')[1]);
+  const isProvince = (code) => /^[A-Z]{2}-[A-Z0-9]{1,3}$/.test(code);
+  // "Canada" for CA and "Ontario, Canada" for CA-ON.
+  const countryName = (code) => (isProvince(code) ? `${provinceName(code)}, ${countryBase(code.slice(0, 2))}` : countryBase(code));
   // "CA - Canada"; codes without a name and lists of codes stay as they are.
   const countryLabel = (code) => { const n = countryName(code); return n === code ? code : `${code} - ${n}`; };
   const flagOf = (code) => (/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map((ch) => 0x1F1E6 + ch.charCodeAt(0) - 65)) : '');
+  // Text for searching: lower case, without accents ("Québec" is found by "quebec").
+  const searchText = (s) => String(s).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
+  // Country filter picker: whole countries (CA) and, with a City database, provinces (CA-ON).
+  // The search finds both; a country's own list opens from its arrow or its chip.
   function countryPickerHtml(id, value) {
     const sel = String(value || '').toUpperCase().split(/[\s,]+/).filter(Boolean);
-    // Keep codes that are not in the list (e.g. typed by hand earlier) so saving doesn't drop them.
-    const list = COUNTRIES.concat(sel.filter((c) => !COUNTRIES.some((x) => x.code === c)).map((c) => ({ code: c, name: c, en: c })));
     return `<div class="country-picker" id="${id}-picker">
       <input type="hidden" id="${id}" value="${esc(sel.join(','))}">
       <div class="cp-anchor">
       <button type="button" class="cp-toggle input-like"><span class="cp-summary"></span><span class="cp-caret">&#9662;</span></button>
       <div class="cp-panel hidden">
-        <input type="search" class="cp-search" placeholder="Search by country name or code (e.g. Canada or CA)" autocomplete="off">
+        <div class="cp-head hidden"><button type="button" class="btn btn-ghost btn-sm cp-back">&#8249; All countries</button><strong class="cp-title"></strong></div>
+        <input type="search" class="cp-search" autocomplete="off" spellcheck="false">
         <div class="cp-tools"><span class="muted small cp-count"></span><button type="button" class="btn btn-ghost btn-xs cp-clear">Clear all</button></div>
-        <div class="cp-list" role="listbox" aria-multiselectable="true">${list.map((c) => `
-          <label class="cp-item" data-code="${c.code}" data-search="${esc(`${c.code} ${c.name} ${c.en}`.toLowerCase())}">
-            <input type="checkbox" value="${c.code}" ${sel.includes(c.code) ? 'checked' : ''}>
-            <span class="cp-flag">${flagOf(c.code)}</span><span class="cp-name">${esc(c.name)}</span><span class="cp-code mono">${c.code}</span>
-          </label>`).join('')}
-        </div>
+        <div class="cp-list" role="listbox" aria-multiselectable="true"></div>
+        <p class="muted small cp-note hidden"></p>
       </div>
       </div>
       <div class="cp-chips"></div>
@@ -13574,47 +13900,113 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   function bindCountryPicker(root, id) {
     const wrap = root.querySelector(`#${id}-picker`);
     if (!wrap) return;
-    const hidden = wrap.querySelector(`#${id}`);
-    const panel = wrap.querySelector('.cp-panel');
-    const search = wrap.querySelector('.cp-search');
-    const boxes = [...wrap.querySelectorAll('.cp-item input')];
+    const $ = (q) => wrap.querySelector(q);
+    const hidden = $(`#${id}`);
+    const panel = $('.cp-panel');
+    const search = $('.cp-search');
+    const list = $('.cp-list');
+    const sel = new Set(hidden.value.split(',').filter(Boolean));
+    // Codes that are not in the list (typed by hand earlier) stay, so saving doesn't drop them.
+    const extra = [...sel].filter((c) => !isProvince(c) && !COUNTRIES.some((x) => x.code === c)).map((c) => ({ code: c, name: c, en: c }));
+    const countries = COUNTRIES.concat(extra);
+    const rank = new Map(countries.map((c, i) => [c.code, i]));
+    const place = (c) => rank.get(c.split('-')[0]) ?? countries.length;
+    let country = ''; // the country whose provinces are listed, '' for the list of countries
+    const partly = (cc) => [...sel].some((c) => c.startsWith(`${cc}-`));
+
+    const row = (code, name, more) => `<div class="cp-row"><label class="cp-item" data-code="${esc(code)}">
+        <input type="checkbox" value="${esc(code)}"><span class="cp-flag">${flagOf(code)}</span><span class="cp-name">${esc(name)}</span><span class="cp-code mono">${esc(code)}</span></label>${more
+  ? `<button type="button" class="btn btn-ghost btn-icon cp-more" data-code="${esc(code)}" title="Choose provinces" aria-label="Choose provinces of ${esc(name)}">&#8250;</button>` : ''}</div>`;
+    const draw = () => {
+      const q = searchText(search.value.trim());
+      const hit = (code, ...names) => !q || names.some((n) => searchText(n).includes(q)) || searchText(code).startsWith(q);
+      let rows;
+      if (country) {
+        const provs = provincesOf(country);
+        // A saved province the database doesn't know can still be seen and removed here.
+        const saved = [...sel].filter((c) => c.startsWith(`${country}-`) && !provs.some((p) => `${country}-${p.code}` === c));
+        rows = (q ? [] : [row(country, `All of ${countryBase(country)}`)])
+          .concat(provs.map((p) => ({ code: `${country}-${p.code}`, name: p.name })).concat(saved.map((c) => ({ code: c, name: provinceName(c) })))
+            .filter((p) => hit(p.code.slice(3), p.name)).map((p) => row(p.code, p.name)));
+      } else {
+        const exact = (code) => code.toLowerCase() === q;
+        const starts = (...names) => names.some((n) => searchText(n).startsWith(q));
+        const found = countries.filter((c) => hit(c.code, c.name, c.en))
+          .map((c) => ({ first: exact(c.code) ? 2 : Number(starts(c.name, c.en)), html: row(c.code, c.name, provincesOf(c.code).length > 0) }));
+        const provs = q.length < 2 ? [] : countries.flatMap((c) => provincesOf(c.code).map((p) => ({ code: `${c.code}-${p.code}`, name: `${p.name}, ${c.name}`, own: p.name })))
+          .filter((p) => exact(p.code) || searchText(p.own).includes(q)).map((p) => ({ ...p, first: Number(exact(p.code) || starts(p.own)) }))
+          .sort((a, b) => b.first - a.first || a.name.localeCompare(b.name)).slice(0, 50).map((p) => ({ first: p.first, html: row(p.code, p.name) }));
+        // Names that start with the search come first, countries before provinces.
+        rows = (q ? found.concat(provs).sort((a, b) => b.first - a.first) : found).map((x) => x.html);
+      }
+      list.innerHTML = rows.join('') || '<p class="muted small">No matches</p>';
+      $('.cp-head').classList.toggle('hidden', !country);
+      $('.cp-title').textContent = country ? countryBase(country) : '';
+      const provs = Object.keys(provinceData.provinces).length > 0;
+      search.placeholder = country ? 'Search provinces' : provs ? 'Search countries and provinces (e.g. Canada, CA or Ontario)' : 'Search by country name or code (e.g. Canada or CA)';
+      const note = provs ? '' : provinceData.edition === 'city' ? 'This City database has no province codes, so only whole countries can be picked.'
+        : provinceData.edition === 'country' ? 'To pick provinces, download a City database in Threat Blocking → GeoIP.' : '';
+      $('.cp-note').textContent = note;
+      $('.cp-note').classList.toggle('hidden', !note);
+      mark();
+    };
+    const mark = () => list.querySelectorAll('.cp-item input').forEach((b) => {
+      b.checked = sel.has(b.value);
+      b.indeterminate = !b.checked && !isProvince(b.value) && partly(b.value);
+    });
     const refresh = () => {
-      const sel = boxes.filter((b) => b.checked).map((b) => b.value);
-      hidden.value = sel.join(',');
-      wrap.querySelector('.cp-summary').textContent = sel.length === 0 ? 'Select countries...'
-        : (sel.length <= 3 ? sel.map(countryName).join(', ') : `${sel.length} countries selected`);
-      wrap.querySelector('.cp-count').textContent = `${sel.length} selected`;
-      wrap.querySelector('.cp-chips').innerHTML = sel.map((c) => `<span class="chip" title="${esc(countryName(c))}">${flagOf(c)} ${esc(c)} <button type="button" class="chip-x" data-code="${esc(c)}" aria-label="Remove ${esc(countryName(c))}">&times;</button></span>`).join('');
-      wrap.querySelectorAll('.chip-x').forEach((x) => {
-        x.onclick = () => { const b = boxes.find((bx) => bx.value === x.dataset.code); if (b) { b.checked = false; refresh(); } };
-      });
+      const codes = [...sel].sort((a, b) => place(a) - place(b) || a.localeCompare(b));
+      hidden.value = codes.join(',');
+      $('.cp-summary').textContent = codes.length === 0 ? 'Select countries...'
+        : (codes.length <= 3 ? codes.map(countryName).join('; ') : `${codes.length} ${codes.some(isProvince) ? 'places' : 'countries'} selected`);
+      $('.cp-count').textContent = `${codes.length} selected`;
+      $('.cp-chips').innerHTML = codes.map((c) => {
+        const cc = c.split('-')[0];
+        const text = `${flagOf(cc)} ${esc(countryName(c))}${!isProvince(c) && provincesOf(c).length ? ': All' : ''}`;
+        return `<span class="chip" title="${esc(c)}">${provincesOf(cc).length ? `<button type="button" class="chip-open" data-code="${esc(cc)}" title="Choose provinces of ${esc(countryBase(cc))}">${text}</button>` : text} <button type="button" class="chip-x" data-code="${esc(c)}" aria-label="Remove ${esc(countryName(c))}">&times;</button></span>`;
+      }).join('');
+      mark();
     };
-    const filter = () => {
-      const q = search.value.trim().toLowerCase();
-      wrap.querySelectorAll('.cp-item').forEach((it) => {
-        const exact = q.length === 2 && it.dataset.code.toLowerCase() === q;
-        it.classList.toggle('hidden', Boolean(q) && !exact && !it.dataset.search.includes(q));
-      });
+    // A whole country and its provinces replace each other.
+    const pick = (code, on) => {
+      if (on && isProvince(code)) sel.delete(code.slice(0, 2));
+      if (on && !isProvince(code)) [...sel].filter((c) => c.startsWith(`${code}-`)).forEach((c) => sel.delete(c));
+      if (on) sel.add(code); else sel.delete(code);
+      refresh();
     };
+    const show = (cc) => { country = cc; search.value = ''; draw(); list.scrollTop = 0; };
     const open = (on) => {
       panel.classList.toggle('hidden', !on);
       wrap.classList.toggle('open', on);
-      if (on) { search.focus(); }
+      if (on) search.focus();
     };
-    wrap.querySelector('.cp-toggle').onclick = () => open(panel.classList.contains('hidden'));
-    search.oninput = filter;
+    $('.cp-toggle').onclick = () => { const on = panel.classList.contains('hidden'); if (on) show(''); open(on); };
+    $('.cp-back').onclick = () => { show(''); search.focus(); };
+    list.onchange = (e) => { if (e.target.matches('.cp-item input')) pick(e.target.value, e.target.checked); };
+    list.onclick = (e) => { const b = e.target.closest('.cp-more'); if (b) { show(b.dataset.code); search.focus(); } };
+    $('.cp-chips').onclick = (e) => {
+      const x = e.target.closest('.chip-x');
+      const o = e.target.closest('.chip-open');
+      if (x) pick(x.dataset.code, false);
+      if (o) { show(o.dataset.code); open(true); }
+    };
+    search.oninput = draw;
     search.onkeydown = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); open(false); }
       if (e.key === 'Enter') {
         e.preventDefault();
-        const first = wrap.querySelector('.cp-item:not(.hidden) input');
-        if (first) { first.checked = !first.checked; refresh(); search.select(); }
+        const first = list.querySelector('.cp-item input');
+        if (first) { pick(first.value, !first.checked); search.select(); }
       }
     };
-    boxes.forEach((b) => { b.onchange = refresh; });
-    wrap.querySelector('.cp-clear').onclick = () => { boxes.forEach((b) => { b.checked = false; }); refresh(); };
+    $('.cp-clear').onclick = () => { sel.clear(); refresh(); };
     document.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target)) open(false); });
+    const redraw = () => { if (wrap.isConnected) { draw(); refresh(); } };
+    draw();
     refresh();
+    loadProvinces().then(redraw).catch(() => { /* whole countries can still be picked */ });
+    // A database downloaded while this page is open changes what can be picked.
+    wrap.addEventListener('provinces', () => loadProvinces().then(redraw).catch(() => {}));
   }
 
   // Searchable multi-select in the country picker's style. items: [{ value, label, sub }].
