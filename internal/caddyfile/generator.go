@@ -2188,7 +2188,7 @@ func (g *Generator) writeGeoIP(buf *strings.Builder, host *models.Host, indent s
 	}
 }
 
-// GeoIPDBPath is the country database host GeoIP filters use.
+// GeoIPDBPath is the database host GeoIP filters use.
 func (g *Generator) GeoIPDBPath() string { return g.geoIPDBPath() }
 
 func (g *Generator) geoIPDBPath() string {
@@ -2203,6 +2203,8 @@ func (g *Generator) geoIPDBPath() string {
 	for _, c := range []string{
 		filepath.Join(g.dataDir, "geoip", "GeoLite2-Country.mmdb"),
 		filepath.Join(g.dataDir, "geoip", "dbip-country-lite.mmdb"),
+		filepath.Join(g.dataDir, "geoip", "GeoLite2-City.mmdb"),
+		filepath.Join(g.dataDir, "geoip", "dbip-city-lite.mmdb"),
 	} {
 		if _, err := os.Stat(c); err == nil {
 			return c
@@ -2212,13 +2214,16 @@ func (g *Generator) geoIPDBPath() string {
 }
 
 func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, indent string) {
-	var codes []string
-	for _, c := range parseCSV(countries) {
-		if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
-			codes = append(codes, c)
+	var codes []string            // countries listed as a whole
+	var partial []models.GeoPlace // countries with only some provinces listed
+	for _, p := range models.GeoPlaces(countries) {
+		if len(p.Provinces) > 0 {
+			partial = append(partial, p)
+		} else {
+			codes = append(codes, p.Country)
 		}
 	}
-	if len(codes) == 0 {
+	if len(codes)+len(partial) == 0 {
 		return
 	}
 	dbPath := quoteIfNeeded(filepath.ToSlash(g.geoIPDBPath()))
@@ -2231,9 +2236,46 @@ func (g *Generator) writeGeoIPBlock(buf *strings.Builder, mode, countries, inden
 	default:
 		return
 	}
+	if len(partial) > 0 {
+		g.writeProvinceBlock(buf, mode, dbPath, codes, partial, indent)
+		return
+	}
 	// LAN / loopback clients have no country, so they are always let through here
 	// (use the client IP restrictions above to block them).
 	buf.WriteString(indent + "import " + snipGeoIP + " @cmddy_geoblock " + dbPath + " " + key + " " + strings.Join(codes, " ") + "\n")
+}
+
+// writeProvinceBlock writes a filter that lists provinces. Their codes repeat between
+// countries (CA-ON, US-CA), so each such country is checked together with its own ones. Every
+// "not" is a way in: a client is blocked when none of them lets it through.
+func (g *Generator) writeProvinceBlock(buf *strings.Builder, mode, dbPath string, codes []string, partial []models.GeoPlace, indent string) {
+	in := indent + "\t"
+	allowed := func(lines ...string) {
+		buf.WriteString(in + "not maxmind_geolocation {\n" + in + "\tdb_path " + dbPath + "\n")
+		for _, l := range lines {
+			buf.WriteString(in + "\t" + l + "\n")
+		}
+		buf.WriteString(in + "}\n")
+	}
+	buf.WriteString(indent + "# GeoIP country and province filter (LAN and loopback clients have no country and pass)\n")
+	buf.WriteString(indent + "@cmddy_geoblock {\n")
+	verb := "allow"
+	if mode == "blacklist" {
+		verb = "deny"
+		for _, p := range partial {
+			codes = append(codes, p.Country)
+		}
+	}
+	if len(codes) > 0 {
+		allowed(verb + "_countries " + strings.Join(codes, " "))
+	}
+	for _, p := range partial {
+		allowed("allow_countries "+p.Country, verb+"_subdivisions "+strings.Join(p.Provinces, " "))
+	}
+	buf.WriteString(in + "not remote_ip private_ranges\n" + indent + "}\n")
+	_, ts := g.threatSettings()
+	buf.WriteString(indent + "log_append @cmddy_geoblock <cmddy_block geoip\n")
+	buf.WriteString(indent + denyDirective(models.BlockResponse(ts.GeoIPResponse, "403"), "@cmddy_geoblock") + "\n")
 }
 
 func (g *Generator) writeBasicAuth(buf *strings.Builder, host *models.Host, indent string) {

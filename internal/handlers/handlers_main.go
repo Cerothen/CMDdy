@@ -94,6 +94,7 @@ type Handler struct {
 	buildJob buildJob
 	autoMu   sync.Mutex // one automatic apply at a time
 	reqlog   *reqlog.Store
+	geo      geoDB         // the GeoIP database in use
 	reqStats reqStatsCache // recent request history totals
 	stopBg   chan struct{}
 	tunnel   *tunnel.Manager
@@ -125,6 +126,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		yamlBin:    sup.CaddyBin(),
 		threat:     threat.NewEngine(db, gen.DataDir()),
 	}
+	h.geo.path = gen.GeoIPDBPath
 	sup.AddLineHook(h.threat.HandleLogLine)
 	gen.AddProtectedPath(db.Path(), db.KeyPath())
 	h.issuance = certs.NewIssuanceLog()
@@ -368,6 +370,9 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("GET /api/requests/settings", authed(h.handleGetRequestSettings))
 	mux.Handle("PUT /api/requests/settings", adminMw(h.handleSaveRequestSettings))
 	mux.Handle("DELETE /api/requests", adminMw(h.handleClearRequests))
+	mux.Handle("GET /api/requests/provinces", authed(h.handleProvinceFill))
+	mux.Handle("POST /api/requests/provinces", adminMw(h.handleStartProvinceFill))
+	mux.Handle("DELETE /api/requests/provinces", adminMw(h.handleCancelProvinceFill))
 	mux.Handle("GET /api/requests/{id}", authed(h.handleGetRequest))
 	mux.Handle("GET /api/access-lists", authed(h.handleListAccessLists))
 	mux.Handle("GET /api/access-usage", authed(h.handleAccessUsage))
@@ -511,6 +516,7 @@ func (h *Handler) RegisterRoutes(realMux *http.ServeMux) {
 	mux.Handle("POST /api/ddns/check", adminMw(h.handleDDNSCheck))
 	mux.Handle("POST /api/ddns/update", adminMw(h.handleDDNSUpdate))
 	mux.Handle("GET /api/geoip/status", authed(h.handleGeoIPStatus))
+	mux.Handle("GET /api/geoip/provinces", authed(h.handleGeoIPProvinces))
 	mux.Handle("POST /api/geoip/download", editorMw(h.handleGeoIPDownload))
 	mux.Handle("POST /api/hosts/import", h.anyEditMw(h.handleHostImport))
 	mux.Handle("POST /api/import/preview", h.anyEditMw(h.handleImportPreview))

@@ -22,6 +22,8 @@ func featureFor(path string) string {
 	switch {
 	case p == "me" || p == "security-tags" || p == "plugins/capabilities" || p == "status":
 		return ""
+	case p == "geoip/provinces": // names only, for the pickers of several pages
+		return ""
 	case strings.HasPrefix(p, "caddy/logs"):
 		return "logs"
 	case strings.HasPrefix(p, "caddy/binar"):

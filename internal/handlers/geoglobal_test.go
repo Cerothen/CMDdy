@@ -24,6 +24,11 @@ func TestSaveGlobalGeoIPFilter(t *testing.T) {
 	if !strings.Contains(string(b), `"geoip_mode":"blacklist"`) || !strings.Contains(string(b), `"geoip_countries":"RU,CN"`) {
 		t.Errorf("settings: %s", b)
 	}
+	gs["geoip_mode"], gs["geoip_countries"] = "whitelist", "us, ca-on"
+	body, _ = json.Marshal(gs)
+	if code, rb := call20(t, mux, c, "PUT", "/api/settings", string(body)); code != http.StatusOK {
+		t.Errorf("province refused: %d %s", code, rb)
+	}
 	gs["geoip_mode"], gs["geoip_countries"] = "sometimes", "RU"
 	body, _ = json.Marshal(gs)
 	if code, _ := call20(t, mux, c, "PUT", "/api/settings", string(body)); code != http.StatusBadRequest {
