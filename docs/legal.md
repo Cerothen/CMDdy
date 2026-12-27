@@ -57,7 +57,7 @@ Center, you must follow the licenses of Caddy and every plugin in it.
 
 ## Data and services
 
-- **DB-IP Lite** country or city database: *IP Geolocation by [DB-IP](https://db-ip.com)*, licensed under
+- **DB-IP Lite** country database: *IP Geolocation by [DB-IP](https://db-ip.com)*, licensed under
   [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The attribution is shown in
   Threat Blocking → GeoIP. Keep it if you show or publish data derived from it.
 - **MaxMind GeoLite2:** *This product can use GeoLite2 data created by MaxMind, available from

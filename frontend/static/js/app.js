@@ -9882,7 +9882,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const last = st.error ? `<p class="form-error">Stopped: ${esc(st.error)}</p>`
       : st.total || st.done || st.cancelled ? `<p class="muted small">${st.cancelled ? 'Cancelled' : 'Finished'}: ${formatNum(st.filled)} requests filled in.</p>` : '';
     return `<div class="btn-row"><button type="button" class="btn btn-secondary btn-sm" id="geo-fill-start" ${city ? '' : 'disabled'}>Fill In Past Requests</button>
-      <span class="muted small">${city ? 'Only requests without a province are looked up, in the background.' : 'Needs a City database: choose City above and download it.'}</span></div>${last}`;
+      <span class="muted small">${city ? 'Only requests without a province are looked up, in the background.' : 'Needs the MaxMind City database: choose City above and download it.'}</span></div>${last}`;
   }
 
   // ========== Global Settings ==========
@@ -10276,15 +10276,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <input type="text" id="gs-geoip" class="mono" value="${esc(gs.geoip_db_path)}" placeholder="blank = geoip folder in the data directory"></div>
           <div class="form-group"><label for="ts-geo-update">Automatic Updates${infoHtml('Download a database that CMDdy downloaded (DB-IP Lite or MaxMind GeoLite2) again once it is this old, then reload Caddy so it uses it. Pending edits stay unapplied. A file at your own path is never replaced. DB-IP publishes a new file monthly; MaxMind twice a week.')}</label>
             <select id="ts-geo-update">${[[0, 'Never'], [1, 'Every day'], [4, 'Every 4 days'], [7, 'Every 7 days'], [14, 'Every 14 days'], [30, 'Every 30 days']].map(([d, l]) => opt(String(d), l, String(ts.geoip_update_days || 0))).join('')}</select></div>` })}
-          ${sectionHtml({ title: 'Download', body: `<div class="form-group"><label for="geo-edition">Level of Detail${infoHtml('A Country database is small and knows countries only. A City database is much larger and also knows provinces and states, so filters, the request history and the map can use them. Existing country filters work with both. The choice is used by the download buttons below.')}</label>
-            <select id="geo-edition" data-nodirty>${opt('country', 'Country', geo.edition || 'country')}${opt('city', 'City (adds provinces and states)', geo.edition)}</select></div>` })}
           ${sectionHtml({ title: 'DB-IP Lite', info: 'Free, no account needed (CC BY 4.0, updated monthly).', body: `<div class="btn-row">
             <button type="button" id="geo-dl-dbip" class="btn btn-primary btn-sm">Download DB-IP Lite</button>
-            <span class="muted small">No account needed.</span></div>` })}
+            <span class="muted small">No account needed. Countries only.</span></div>` })}
           ${sectionHtml({ title: 'MaxMind GeoLite2', info: 'Free account at maxmind.com → GeoIP / GeoLite → Manage license keys.', body: `<div class="form-row">
             <div class="form-group"><label>MaxMind Account ID</label><input type="text" id="ts-mm-id" class="mono" value="${esc(ts.maxmind_account_id || '')}" inputmode="numeric" pattern="[0-9]+" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore></div>
             <div class="form-group"><label>License Key</label><input type="password" id="ts-mm-key" class="mono" value="${esc(ts.maxmind_license_key || '')}" autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore></div>
           </div>
+          <div class="form-group"><label for="geo-edition">Level of Detail${infoHtml('A Country database is small and knows countries only. A City database is much larger and also knows provinces and states, so filters, the request history and the map can use them. Existing country filters work with both.')}</label>
+            <select id="geo-edition" data-nodirty>${opt('country', 'Country', geo.edition || 'country')}${opt('city', 'City (adds provinces and states)', geo.edition)}</select></div>
           <div class="btn-row"><button type="button" id="geo-dl-mm" class="btn btn-secondary btn-sm">Download GeoLite2</button></div>` })}
           ${sectionHtml({ title: 'Attribution', body: `<p class="muted small geo-attrib"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (DB-IP Lite, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>). This product can use GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com" target="_blank" rel="noopener">https://www.maxmind.com</a>, under the GeoLite2 End User License Agreement. Location data is approximate.</p>` })}
           </fieldset>
@@ -10481,14 +10481,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       showFill();
     };
     showFill();
-    const wantEdition = () => document.getElementById('geo-edition').value;
-    document.getElementById('geo-dl-dbip').onclick = (e) => geoDownload(e.target, 'dbip', wantEdition());
+    document.getElementById('geo-dl-dbip').onclick = (e) => geoDownload(e.target, 'dbip', 'country');
     document.getElementById('geo-status').onclick = (e) => {
       const btn = e.target.closest('#geo-refresh');
       if (btn) geoDownload(btn, btn.dataset.source, btn.dataset.edition, true);
     };
     bindCountryPicker(document, 'gs-geoip-countries');
-    document.getElementById('geo-dl-mm').onclick = (e) => geoDownload(e.target, 'maxmind', wantEdition());
+    document.getElementById('geo-dl-mm').onclick = (e) => geoDownload(e.target, 'maxmind', document.getElementById('geo-edition').value);
     const csTest = document.getElementById('cs-test');
     if (csTest) csTest.onclick = async () => {
       const out = document.getElementById('cs-test-out');
@@ -13945,7 +13944,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       const provs = Object.keys(provinceData.provinces).length > 0;
       search.placeholder = country ? 'Search provinces' : provs ? 'Search countries and provinces (e.g. Canada, CA or Ontario)' : 'Search by country name or code (e.g. Canada or CA)';
       const note = provs ? '' : provinceData.edition === 'city' ? 'This City database has no province codes, so only whole countries can be picked.'
-        : provinceData.edition === 'country' ? 'To pick provinces, download a City database in Threat Blocking → GeoIP.' : '';
+        : provinceData.edition === 'country' ? 'To pick provinces, download the MaxMind City database in Threat Blocking → GeoIP.' : '';
       $('.cp-note').textContent = note;
       $('.cp-note').classList.toggle('hidden', !note);
       mark();

@@ -161,7 +161,8 @@ and reloads Caddy so it reads the new file; pending edits stay unapplied. DB-IP 
 **Never**); a failed update keeps the current file, is retried 6 hours later and is recorded in the audit log. A
 database at your own path is never replaced.
 
-**Level of Detail** (Threat Blocking → GeoIP → Download) picks which database the download buttons get:
+**Level of Detail** (Threat Blocking → GeoIP → MaxMind GeoLite2) picks which GeoLite2 database is downloaded. DB-IP
+Lite is always a Country database, because its free City file has no province codes for Caddy to match.
 
 | Level | Knows | Use it for |
 | --- | --- | --- |

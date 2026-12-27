@@ -3,7 +3,7 @@ const { signIn, watchErrors } = require('./helpers');
 
 // Provinces need a City database, so the answers that depend on one are given here.
 const PROVINCES = { edition: 'city', ready: true, provinces: { CA: [{ code: 'AB', name: 'Alberta' }, { code: 'ON', name: 'Ontario' }, { code: 'QC', name: 'Québec' }] } };
-const CITY = { exists: true, path: '/data/geoip/dbip-city-lite.mmdb', size: 4096, modified: new Date().toISOString(), source: 'dbip', edition: 'city' };
+const CITY = { exists: true, path: '/data/geoip/GeoLite2-City.mmdb', size: 4096, modified: new Date().toISOString(), source: 'maxmind', edition: 'city' };
 const MAP = [{ key: 'CA', count: 1000, blocked: 50, provinces: [{ key: 'ON', count: 700, blocked: 35 }, { key: 'QC', count: 200, blocked: 5 }] }, { key: 'BR', count: 20, blocked: 0 }];
 
 async function mockCaps(page, geo) {
@@ -87,8 +87,11 @@ test('GeoIP tab: download a City database and fill in past requests', async ({ p
   await page.goto('/#/threats/geoip');
   await expect(page.locator('#geo-status')).toContainText('City database ready');
   await expect(page.locator('#geo-edition')).toHaveValue('city');
+  await page.locator('#geo-refresh').click();
+  await expect.poll(() => sent).toEqual({ source: 'maxmind', edition: 'city', reload: true });
+  // DB-IP's free City file has no province codes, so it is always the Country one.
   await page.locator('#geo-dl-dbip').click();
-  await expect.poll(() => sent).toEqual({ source: 'dbip', edition: 'city', reload: false });
+  await expect.poll(() => sent).toEqual({ source: 'dbip', edition: 'country', reload: false });
   await page.locator('#geo-fill-start').click();
   await expect(page.locator('#geo-fill')).toContainText('100 of 500 addresses');
   await page.locator('#geo-fill-cancel').click();

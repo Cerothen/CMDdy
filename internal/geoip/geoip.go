@@ -25,13 +25,14 @@ const (
 // Editions of a database: what it knows about an address.
 const (
 	EditionCountry = "country"
-	EditionCity    = "city" // also the province or state; a much larger file
+	// EditionCity also knows the province or state; a much larger file. MaxMind only: DB-IP's
+	// free City file names provinces but has no ISO codes, which the filters match on.
+	EditionCity = "city"
 )
 
 // Base URLs (variables so tests can point them at a local server).
 var (
 	DBIPURL        = "https://download.db-ip.com/free/dbip-country-lite-%s.mmdb.gz"
-	DBIPCityURL    = "https://download.db-ip.com/free/dbip-city-lite-%s.mmdb.gz"
 	MaxMindURL     = "https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz"
 	MaxMindCityURL = "https://download.maxmind.com/geoip/databases/GeoLite2-City/download?suffix=tar.gz"
 	client         = safehttp.Client(5 * time.Minute)
@@ -52,8 +53,6 @@ func FileName(source, edition string) string {
 		return "GeoLite2-City.mmdb"
 	case source == SourceMaxMind:
 		return "GeoLite2-Country.mmdb"
-	case edition == EditionCity:
-		return "dbip-city-lite.mmdb"
 	}
 	return "dbip-country-lite.mmdb"
 }
@@ -61,11 +60,9 @@ func FileName(source, edition string) string {
 // SourceOf names the source and edition a database file was downloaded from, by its file
 // name, or "" for a file CMDdy did not download (which it can't refresh).
 func SourceOf(path string) (source, edition string) {
-	for _, s := range []string{SourceMaxMind, SourceDBIP} {
-		for _, e := range []string{EditionCountry, EditionCity} {
-			if filepath.Base(path) == FileName(s, e) {
-				return s, e
-			}
+	for _, x := range [][2]string{{SourceMaxMind, EditionCountry}, {SourceMaxMind, EditionCity}, {SourceDBIP, EditionCountry}} {
+		if filepath.Base(path) == FileName(x[0], x[1]) {
+			return x[0], x[1]
 		}
 	}
 	return "", ""
@@ -73,11 +70,14 @@ func SourceOf(path string) (source, edition string) {
 
 // Download fetches a source's database (edition "" = country) into dir and returns where it was saved.
 func Download(ctx context.Context, source, edition, dir, accountID, licenseKey string) (Result, error) {
-	dbipURL, maxMindURL := DBIPURL, MaxMindURL
+	maxMindURL := MaxMindURL
 	switch edition {
 	case EditionCountry, "":
 	case EditionCity:
-		dbipURL, maxMindURL = DBIPCityURL, MaxMindCityURL
+		if source != SourceMaxMind {
+			return Result{}, fmt.Errorf("the free DB-IP City database has no province codes; use MaxMind GeoLite2 City")
+		}
+		maxMindURL = MaxMindCityURL
 	default:
 		return Result{}, fmt.Errorf("unknown edition %q", edition)
 	}
@@ -91,7 +91,7 @@ func Download(ctx context.Context, source, edition, dir, accountID, licenseKey s
 		var lastErr error
 		// The file for the new month appears a little after the 1st, so fall back a month.
 		for _, t := range []time.Time{now, now.AddDate(0, -1, 0)} {
-			url := fmt.Sprintf(dbipURL, t.Format("2006-01"))
+			url := fmt.Sprintf(DBIPURL, t.Format("2006-01"))
 			body, err := get(ctx, url, "", "")
 			if err != nil {
 				lastErr = err

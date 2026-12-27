@@ -102,7 +102,7 @@ func TestRejectsNonMMDB(t *testing.T) {
 func TestSourceOf(t *testing.T) {
 	for path, want := range map[string][2]string{
 		filepath.Join("data", "geoip", "dbip-country-lite.mmdb"): {SourceDBIP, EditionCountry},
-		filepath.Join("data", "geoip", "dbip-city-lite.mmdb"):    {SourceDBIP, EditionCity},
+		filepath.Join("data", "geoip", "dbip-city-lite.mmdb"):    {}, // not one CMDdy downloads
 		filepath.Join("geoip", "GeoLite2-Country.mmdb"):          {SourceMaxMind, EditionCountry},
 		filepath.Join("geoip", "GeoLite2-City.mmdb"):             {SourceMaxMind, EditionCity},
 		"/srv/custom/countries.mmdb":                             {},
@@ -114,20 +114,32 @@ func TestSourceOf(t *testing.T) {
 	}
 }
 
-// The City edition comes from its own address and is saved beside the Country one.
+// The City edition comes from its own address and is saved beside the Country one. DB-IP has
+// none that works for filters.
 func TestDownloadCityEdition(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(gz(fakeMMDB())) }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		var tb bytes.Buffer
+		tw := tar.NewWriter(&tb)
+		data := fakeMMDB()
+		_ = tw.WriteHeader(&tar.Header{Name: "GeoLite2-City_20261101/GeoLite2-City.mmdb", Mode: 0o644, Size: int64(len(data))})
+		_, _ = tw.Write(data)
+		_ = tw.Close()
+		_, _ = w.Write(gz(tb.Bytes()))
+	}))
 	defer srv.Close()
-	DBIPURL, DBIPCityURL = "http://127.0.0.1:1/%s", srv.URL+"/city-%s"
+	MaxMindURL, MaxMindCityURL = "http://127.0.0.1:1/", srv.URL
 	dir := t.TempDir()
-	res, err := Download(context.Background(), SourceDBIP, EditionCity, dir, "", "")
+	res, err := Download(context.Background(), SourceMaxMind, EditionCity, dir, "123", "key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Path != filepath.Join(dir, "dbip-city-lite.mmdb") || !strings.HasPrefix(res.URL, srv.URL+"/city-") {
+	if res.Path != filepath.Join(dir, "GeoLite2-City.mmdb") || res.URL != srv.URL {
 		t.Errorf("res = %+v", res)
 	}
-	if _, err := Download(context.Background(), SourceDBIP, "street", dir, "", ""); err == nil {
+	if _, err := Download(context.Background(), SourceDBIP, EditionCity, dir, "", ""); err == nil {
+		t.Error("DB-IP City accepted")
+	}
+	if _, err := Download(context.Background(), SourceMaxMind, "street", dir, "123", "key"); err == nil {
 		t.Error("unknown edition accepted")
 	}
 }

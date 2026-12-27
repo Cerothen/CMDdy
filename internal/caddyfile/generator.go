@@ -2204,7 +2204,6 @@ func (g *Generator) geoIPDBPath() string {
 		filepath.Join(g.dataDir, "geoip", "GeoLite2-Country.mmdb"),
 		filepath.Join(g.dataDir, "geoip", "dbip-country-lite.mmdb"),
 		filepath.Join(g.dataDir, "geoip", "GeoLite2-City.mmdb"),
-		filepath.Join(g.dataDir, "geoip", "dbip-city-lite.mmdb"),
 	} {
 		if _, err := os.Stat(c); err == nil {
 			return c
