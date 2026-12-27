@@ -162,7 +162,7 @@ function flat(n, env, d = 0) {
         o += q.value.cooked;
         if (i >= n.expressions.length) return o;
         const s = f(n.expressions[i]);
-        return o + (s || (o.lastIndexOf('<') > o.lastIndexOf('>') ? '' : HOLE));
+        return o + (s || (o.lastIndexOf('<') > o.lastIndexOf('>') && !/\b(id|for)="[^"]*$/.test(o) ? '' : HOLE));
       }, '');
     case 'BinaryExpression':
       return n.operator === '+' ? f(n.left) + f(n.right) : '';

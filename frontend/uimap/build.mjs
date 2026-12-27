@@ -1,5 +1,5 @@
 // Builds the map of every page, tab, section and setting in the web interface:
-// docs/ui-map.md (the tree) and frontend/uimap/ui-map.json (one entry per item, for search).
+// docs/ui-map.md (the tree) and frontend/static/ui-map.json (one entry per item, for the Ctrl+K search).
 //
 // Run it after the interface changes:
 //
@@ -61,12 +61,17 @@ const cat = (c) =>
     }),
   );
 const wid = {};
-const dw = V('DASH_WIDGETS').elements.map((e) => ({ g: prop(e, 'group'), n: prop(e, 'title') }));
+const dw = V('DASH_WIDGETS').elements.map((e) => ({
+  g: prop(e, 'group'),
+  n: prop(e, 'title'),
+  id: prop(e, 'id'),
+  admin: prop(e, 'admin'),
+}));
 function prop(o, k) {
   const p = o.properties.find((q) => q.key?.name === k);
   return p?.value.value;
 }
-dw.forEach((w) => (wid[w.g || 'Other'] ??= []).push({ t: 'item', name: w.n, kids: [] }));
+dw.forEach((w) => (wid[w.g || 'Other'] ??= []).push({ t: 'item', name: w.n, widget: w.id, admin: w.admin, kids: [] }));
 add('dashboard', [
   ...P('renderDashboard').main.kids.filter((k) => ['Auto-Refresh', 'Customize', 'Reset layout'].includes(k.name)),
   { t: 'card', name: 'Widgets', kids: Object.entries(wid).map(([n, kids]) => ({ t: 'section', name: n, kids })) },
@@ -94,7 +99,7 @@ add('help', P('renderHelp').main.kids);
 const HOME = {
   openDashHealthSettings: ['dashboard'],
   openDashMapSettings: ['dashboard'],
-  openCaddyStats: ['dashboard'],
+  openCaddyStats: ['settings', 'caddy'],
   openSetupWizard: ['dashboard'],
   openSiteModal: ['sites', '', 'Add or Edit Host'],
   openRouteModal: ['sites', '', 'Add or Edit Route'],
@@ -190,6 +195,34 @@ const RENAME = {
 // Groups that are empty in the interface as it is now.
 const EMPTY = new Set(['Other Events']);
 const OPTIONS = { 'ts-scan-group': ['Off', '/8 to /32 (/24 recommended)'] };
+// The button that opens each dialog, where one button always does.
+const OPENER = {
+  'Setup guide': 'btn-setup-guide',
+  'Caddy stats': 'btn-caddy-stats',
+  'Tunnel stats': 'tn-stats-btn',
+  'Add or Edit Host': 'btn-add-site',
+  'Edit Template': 'tpl-new',
+  'Add or Edit Forward Auth Provider': 'btn-add-fa',
+  'Add or Edit Basic Auth Group': 'btn-add-ba',
+  'Add or Edit IP Access List': 'btn-add-acl',
+  'Add or Edit Sign-In Portal': 'sec-add-portal',
+  'Add or Edit Authorization Policy': 'sec-add-policy',
+  'Add or Edit Local Account': 'sec-add-user',
+  'Add or Edit DNS-01 Provider': 'dns-add',
+  'Import a certificate': 'btn-custom-import',
+  'Issue a client certificate': 'cc-issue',
+  'Add or Edit Provider': 'nc-add',
+  'Add or Edit Server': 'lds-add',
+  'Add or Edit Lookup': 'ddl-add',
+  'Add or Edit Updater': 'ddu-add',
+  'Add or Edit Port to Forward': 'tn-add',
+  'CMDdy Agent': 'tn-agent-add',
+  'Restore a backup': 'restore-go',
+  'Reset CMDdy to a fresh install': 'reset-go',
+  'Add or Edit User': 'btn-add-user',
+  'Add or Edit Group': 'btn-add-group',
+  'Two-factor sign-in': 'acc-2fa',
+};
 const PROVIDER_FIELDS = { 'nc-provider': 1, 'lds-provider': 1, 'ddu-method': 1, 'dnsp-type': 1 };
 every(root, (n) => {
   n.kids = n.kids.filter((k) => !EMPTY.has(k.name));
@@ -204,20 +237,35 @@ every(root, (n) => {
     });
 });
 
+// The supervisor card shows its Setup guide button on the dashboard only.
+const settingsPage = pages.find((p) => p.k === 'settings');
+every(settingsPage, (n) => {
+  n.kids = n.kids.filter((k) => k.id !== 'btn-setup-guide');
+});
+
 const items = [];
 (function add(n, path, ctx) {
   if (n.t !== 'root') {
     path = [...path, n.name];
     if (n.t === 'page') ctx = { route: n.route };
     else if (n.t === 'tab' && !ctx.dialog && n.k) ctx = { ...ctx, route: `${ctx.route}/${n.k}` };
-    else if (n.t === 'dialog') ctx = { ...ctx, dialog: n.name };
+    else if (n.t === 'dialog') ctx = { ...ctx, dialog: n.name, opener: OPENER[n.name] };
     if (n.admin) ctx = { ...ctx, admin: true };
     if (n.plugin) ctx = { ...ctx, plugin: n.plugin };
-    items.push({ type: n.t, path, ...ctx, id: n.id || undefined, control: n.kind, info: n.info || undefined, options: n.opts });
+    items.push({
+      type: n.t,
+      path,
+      ...ctx,
+      id: n.id || undefined,
+      widget: n.widget,
+      control: n.kind,
+      info: n.info || undefined,
+      options: n.opts,
+    });
   }
   n.kids.forEach((k) => add(k, path, ctx));
 })(root, [], {});
-writeFileSync(new URL('ui-map.json', import.meta.url), `[\n${items.map((i) => JSON.stringify(i)).join(',\n')}\n]\n`);
+writeFileSync(new URL('../static/ui-map.json', import.meta.url), `[\n${items.map((i) => JSON.stringify(i)).join(',\n')}\n]\n`);
 
 const md = (s) => s.replace(/</g, '&lt;');
 const slug = (s) =>

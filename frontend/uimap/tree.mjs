@@ -1,6 +1,10 @@
 // Turns the HTML of one page into a tree of tabs, cards, sections, settings and actions.
 import { run, p5, HOLE } from './source.mjs';
-const attr = (n, k) => (n.attrs || []).find((a) => a.name === k)?.value.replaceAll(HOLE, '');
+// An id built at run time (one per row) is no use for finding the element: treat it as missing.
+const attr = (n, k) => {
+  const v = (n.attrs || []).find((a) => a.name === k)?.value;
+  return v?.includes(HOLE) && (k === 'id' || k === 'for') ? '' : v?.replaceAll(HOLE, '');
+};
 const cls = (n) => (attr(n, 'class') || '').split(/\s+/);
 const has = (n, c) => cls(n).includes(c);
 const NOUN = new Set(['info', 'svg', 'menu', 'style']);

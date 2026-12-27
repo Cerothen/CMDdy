@@ -175,3 +175,5 @@ until the request ends (automatic, via `API.request`). Don't build your own.
 9. Tests: extend `test/ui/tests/styleguide.spec.js` (or the feature's spec) for new rules.
 10. Vendored libraries (`frontend/static/vendor`) are updated only together with
     `test/ui/package.json`, `THIRD_PARTY_LICENSES.md` and the vendor README.
+11. New or renamed pages, tabs, cards, settings and dialogs: regenerate the search list and
+    the map of the interface with `frontend/uimap/build.mjs`.

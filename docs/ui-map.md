@@ -1,6 +1,6 @@
 # Map of the interface
 
-Every page, tab, card, section and setting in CMDdy: 16 pages, 815 settings and 266 buttons.
+Every page, tab, card, section and setting in CMDdy: 16 pages, 816 settings and 267 buttons.
 Choices are listed after a colon. What you see depends on your permissions, the plugins in your Caddy and the
 other settings on the page.
 
@@ -99,12 +99,6 @@ Address: `#/dashboard`
 - **Map Settings** (dialog)
   - Time Range: 6 hours · 24 hours · 7 days · 30 days
   - Outcome: All outcomes · Permitted · Blocked (any) · Sign-in required · Errors (4xx/5xx) · Backend down page · Maintenance page
-- **Caddy stats** (dialog)
-  - **Caddy Performance**
-    - CPU (10s) (button)
-    - Heap (button)
-    - Goroutines (button)
-    - Allocs (button)
 
 ## Sites & Routes
 
@@ -725,6 +719,10 @@ Address: `#/threats/waf`
   - Anomaly Threshold
   - Turn Off Rules Everywhere
   - Extra Directives
+- **Firewall Events**
+  - Blocked Only
+  - Explain (button)
+  - Remove (button)
 
 ### Threat Blocking: GeoIP
 
@@ -1198,7 +1196,6 @@ Address: `#/settings/caddy`
   - Apply & Reload (button)
   - Stop Caddy (button)
   - Caddy stats (button)
-  - Setup guide (button)
 - **Caddy Process**
   - Upload Caddy... (button)
   - Download official Caddy (button)
@@ -1227,6 +1224,12 @@ Address: `#/settings/caddy`
 - **Applying Changes**
   - *Review*
     - Review Changes Before Applying
+- **Caddy stats** (dialog)
+  - **Caddy Performance**
+    - CPU (10s) (button)
+    - Heap (button)
+    - Goroutines (button)
+    - Allocs (button)
 
 ### Proxy Settings: Tunnels
 

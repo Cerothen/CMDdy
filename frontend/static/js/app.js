@@ -15117,6 +15117,182 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   // ========== Bootstrapping ==========
 
+  // ========== Search (Ctrl+K) ==========
+  // Finds pages, tabs, cards, settings and hosts by name. The list of pages and settings is
+  // static/ui-map.json, generated from this file by frontend/uimap/build.mjs. Choosing a
+  // result only opens its place (or its dialog) and points at it: nothing is changed.
+  const SEARCH_TYPES = { page: 'Page', tab: 'Tab', card: 'Card', section: 'Section', heading: 'Section', dialog: 'Dialog', setting: 'Setting', action: 'Button', item: 'Widget', host: 'Host' };
+  const SEARCH_WEIGHT = { host: 9, page: 8, tab: 7, card: 6, dialog: 5, setting: 4, section: 3, heading: 3, action: 2, item: 1 };
+  const SEARCH_MAX = 50;
+  let uiMap = null;
+  async function loadUIMap() {
+    if (uiMap) return uiMap;
+    const r = await fetch('/static/ui-map.json', { credentials: 'same-origin' });
+    if (!r.ok) throw new Error('The search list could not be loaded');
+    const items = await r.json();
+    const byPath = new Map();
+    items.forEach((x) => {
+      x.name = x.path[x.path.length - 1];
+      byPath.set(`${x.route}|${x.path.join('|')}`, x);
+      x.parent = byPath.get(`${x.route}|${x.path.slice(0, -1).join('|')}`) || null;
+    });
+    // Buttons repeated in table rows or inside dialogs have no single place to go to.
+    uiMap = items.filter((x) => x.type !== 'action' || (x.id && !x.dialog));
+    return uiMap;
+  }
+  // The same rules that show or hide the page and its tab.
+  function searchAllowed(x) {
+    const [page, tab] = x.route.replace(/^#\//, '').split('/');
+    if (state.buildOnly) return page === 'build' || page === 'help';
+    if (x.admin && !isAdmin()) return false;
+    if (page === 'users' && !isAdmin()) return false;
+    if (ROUTE_FEATURE[page] && !routeAllowed(page)) return false;
+    if (!tab) return true;
+    if (CATEGORIES[page]) return categoryTabs(page).some((c) => c.k === tab);
+    if (page === 'logs') return LOG_TABS.some(([k, , feat]) => k === tab && featLevel(feat) !== 'none');
+    if (page === 'access' && featLevel('access') === 'none') return tab === 'basic';
+    return true;
+  }
+  // Every word must appear somewhere; words in the name count most. 0 = no match.
+  function searchScore(x, words) {
+    if (!x.hay) {
+      const lower = (list) => list.filter(Boolean).flatMap((v) => [v, t(v)]).join(' ').toLowerCase();
+      x.hay = { name: lower([x.name]), path: lower(x.path || []), more: lower([x.info, ...(x.options || []), ...(x.words || [])]) };
+    }
+    let score = 0;
+    for (const w of words) {
+      const at = x.hay.name.indexOf(w);
+      if (at === 0) score += 60;
+      else if (at > 0) score += /[\s(/-]/.test(x.hay.name[at - 1]) ? 45 : 25;
+      else if (x.hay.path.includes(w)) score += 12;
+      else if (x.hay.more.includes(w)) score += 5;
+      else return 0;
+    }
+    const q = words.join(' ');
+    if (x.hay.name === q || x.name.toLowerCase() === q) score += 80;
+    else if (x.hay.name.includes(q)) score += 20;
+    return score + SEARCH_WEIGHT[x.type] - (x.path || []).length - (x.dialog && x.type !== 'dialog' ? 5 : 0);
+  }
+
+  // The element a map entry stands for, on the page as it is drawn now.
+  function searchTarget(x) {
+    const main = document.getElementById('main-content');
+    if (!x || x.type === 'page' || x.type === 'tab') return null;
+    if (x.id) return main.querySelector(`#${CSS.escape(x.id)}`);
+    if (x.widget) return main.querySelector(`.dw[data-w="${CSS.escape(x.widget)}"]:not(.dw-hidden)`);
+    const scope = searchTarget(x.parent) || main;
+    const norm = (v) => v.replace(/ⓘ/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const names = [norm(x.name), norm(t(x.name))];
+    const all = Array.from(scope.querySelectorAll('h3,h4,legend,label,summary')).filter((el) => el.offsetParent);
+    const head = all.find((el) => names.includes(norm(el.textContent))) || all.find((el) => names.some((n) => norm(el.textContent).startsWith(n)));
+    if (!head) return null;
+    if (x.type === 'card') return head.closest('.card') || head;
+    return x.type === 'section' ? head.closest('fieldset') || head : head;
+  }
+  function searchPoint(el) {
+    for (let d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true;
+    // A switch or a searchable select hides its native control: point at what is visible.
+    let box = /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) ? el.closest('.form-group, label') || el : el;
+    while (box && !box.offsetParent) box = box.parentElement;
+    if (!box || box.id === 'main-content' || box === document.body) return;
+    box.scrollIntoView({ block: box.offsetHeight > window.innerHeight * 0.7 ? 'start' : 'center' });
+    document.querySelectorAll('.search-hit').forEach((h) => h.classList.remove('search-hit'));
+    box.classList.add('search-hit');
+    setTimeout(() => box.classList.remove('search-hit'), 4000);
+    if (el.offsetParent && !el.disabled && el.matches('input,select,textarea,button')) el.focus({ preventScroll: true });
+  }
+  // Pages fill in as their data arrives, so wait for the element, then settle for its card.
+  let searchRun = 0;
+  async function searchWait(find, ms) {
+    const run = searchRun;
+    for (const end = Date.now() + ms; run === searchRun; await new Promise((r) => { setTimeout(r, 100); })) {
+      const el = find();
+      if (el || Date.now() > end) return el || null;
+    }
+    return null;
+  }
+  async function searchGo(x) {
+    if (!(await leaveDirty())) return;
+    searchRun++;
+    const page = x.route.replace(/^#\//, '').split('/')[0];
+    const here = window.location.hash === x.route || (x.route === `#/${page}` && state.currentRoute === page);
+    if (!here) window.location.hash = x.route;
+    if (x.type === 'host') { openSiteModal(x.host); return; }
+    if (x.type === 'page' || x.type === 'tab') return;
+    if (!here) await searchWait(() => state.currentRoute === page && window.location.hash === x.route, 3000);
+    if (x.dialog) {
+      const btn = x.opener && await searchWait(() => { const b = document.getElementById(x.opener); return b && b.offsetParent && !b.disabled ? b : null; }, 4000);
+      if (btn && x.type === 'dialog') { btn.click(); return; }
+      if (btn) searchPoint(btn);
+      const from = x.path.indexOf(x.dialog);
+      Toast.show(`${t(x.name)}: ${x.path.slice(from, x.type === 'dialog' ? undefined : -1).map(t).join(' > ')}`, 'info', 7000);
+      return;
+    }
+    if (x.widget) {
+      await searchWait(() => document.querySelector('.dw'), 4000);
+      if (!searchTarget(x)) {
+        searchPoint(document.getElementById('dash-edit'));
+        Toast.show(`${t(x.name)}: ${t('not on your dashboard. Add it with Customize.')}`, 'info', 7000);
+        return;
+      }
+    }
+    let el = await searchWait(() => searchTarget(x), 4000);
+    for (let p = x.parent; !el && p; p = p.parent) el = searchTarget(p);
+    if (el) searchPoint(el);
+  }
+
+  async function openSearch() {
+    if (!state.user || overlayStack.length) return;
+    const ov = openOverlay('Search', `<input type="search" id="search-q" data-nodirty role="combobox" aria-expanded="true" aria-controls="search-list" aria-autocomplete="list"
+        aria-label="Search pages, settings and hosts" placeholder="Search pages, settings and hosts..." autocomplete="off" spellcheck="false" maxlength="100">
+      <div id="search-list" class="search-list" role="listbox" aria-label="Results"></div>`);
+    ov.el.classList.add('search-overlay');
+    const input = ov.$('#search-q');
+    const list = ov.$('#search-list');
+    input.focus();
+    let items = [];
+    let shown = [];
+    let active = 0;
+    const mark = () => {
+      ov.$$('.search-row').forEach((r, i) => r.setAttribute('aria-selected', String(i === active)));
+      const row = ov.$(`#search-r${active}`);
+      if (row) { row.scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', row.id); } else input.removeAttribute('aria-activedescendant');
+    };
+    const draw = () => {
+      const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      shown = words.length
+        ? items.map((x) => [searchScore(x, words), x]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0]).slice(0, SEARCH_MAX).map(([, x]) => x)
+        : items.filter((x) => x.type === 'page');
+      active = 0;
+      list.innerHTML = shown.map((x, i) => `<div class="search-row" role="option" id="search-r${i}" data-i="${i}">
+          <span class="search-text"><span class="search-name${x.type === 'host' ? ' no-i18n' : ''}">${esc(x.name)}</span>${x.sub ? `<span class="muted small mono no-i18n">${esc(x.sub)}</span>`
+    : x.path.length > 1 ? `<span class="muted small">${x.path.slice(0, -1).map((v) => `<span>${esc(v)}</span>`).join(' &rsaquo; ')}</span>` : ''}</span>
+          <span class="badge">${SEARCH_TYPES[x.type]}</span></div>`).join('') || emptyHtml('Nothing found. Try fewer or shorter words.');
+      mark();
+    };
+    const go = (i) => { const x = shown[i]; if (x) { ov.close(); searchGo(x); } };
+    input.oninput = draw;
+    input.onkeydown = (e) => {
+      const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 }[e.key];
+      if (step && shown.length) {
+        e.preventDefault();
+        active = Math.abs(step) === 1 ? (active + step + shown.length) % shown.length : Math.max(0, Math.min(shown.length - 1, active + step));
+        mark();
+      } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(active); }
+    };
+    list.onclick = (e) => { const r = e.target.closest('.search-row'); if (r) go(Number(r.dataset.i)); };
+    const [map, hosts] = await Promise.all([
+      loadUIMap().catch((e) => { Toast.show(e.message, 'error'); return []; }),
+      !state.buildOnly && routeAllowed('sites') ? API.get('/api/hosts').catch(() => []) : [],
+    ]);
+    if (!ov.el.isConnected) return;
+    items = map.filter(searchAllowed).concat((hosts || []).map((h) => {
+      const names = String(h.hostnames || '').split(/[\s,]+/).filter(Boolean);
+      return { type: 'host', name: h.name || names[0] || `#${h.id}`, sub: names.slice(0, 3).join(', '), words: names, route: '#/sites', host: h };
+    }));
+    draw();
+  }
+
   // ========== Help: markdown viewer ==========
   // Documents come from /help-files/ (README.md, CHANGELOG.md and docs/). Links between
   // them stay inside the viewer, so every document has its own address:
@@ -15496,6 +15672,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       if (!document.hidden && state.user) refreshTopbarStatus();
       if (document.hidden) closeLiveSocket();
       else if (state.currentRoute === 'dashboard' && !live.ws) openLiveSocket();
+    });
+
+    document.getElementById('topbar-search').onclick = openSearch;
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) document.getElementById('topbar-search-key').textContent = '\u2318K';
+    document.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k' || !state.user) return;
+      e.preventDefault();
+      openSearch();
     });
 
     const pend = document.getElementById('topbar-pending');

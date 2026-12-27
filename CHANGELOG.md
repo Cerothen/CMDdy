@@ -8,6 +8,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ### Added
 
+- **Search** (Ctrl+K, or the button at the top right): finds any page, tab, setting or host by name, opens it and marks the setting. Only what your account may open is listed.
 - Scanner detection: **Ban Known Scanner Agents** bans clients whose user agent names a known scanner, from a list you can edit. On by default.
 - Scanner detection: **Group Addresses By** counts neighbouring addresses together, so a scan spread over a network is noticed. Off, or /8 to /32 (default /24).
 - Scanner detection: missing `.php` pages count as probe requests, so PHP sweeps are banned after a few tries. On by default.
