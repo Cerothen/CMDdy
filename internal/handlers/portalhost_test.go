@@ -42,6 +42,9 @@ func TestPortalLinkedHost(t *testing.T) {
 	if !strings.Contains(string(b), `"hostname":"login.example.com"`) {
 		t.Fatalf("portal hostname not synced: %s", b)
 	}
+	if !strings.Contains(string(b), `"portal_reach":{"1":{"cookie_domain":"","unreachable":[]}}`) {
+		t.Fatalf("portal reach missing: %s", b)
+	}
 	if code, _ := call20(t, mux, c, "DELETE", fmt.Sprintf("/api/hosts/%d", id), ""); code != http.StatusBadRequest {
 		t.Fatalf("deleting a portal host: %d", code)
 	}

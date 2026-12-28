@@ -7452,6 +7452,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!wrap.isConnected) return; // the page was left while this loaded
     const cfg = data.config || { portals: [], policies: [] };
     const used = data.policy_hosts || {};
+    const reach = data.portal_reach || {};
+    const cookieCell = (p) => {
+      const auto = !p.cookie_domain && (reach[p.id] || {}).cookie_domain;
+      return auto ? `${esc(auto)} <span class="badge badge-muted">Automatic</span>` : esc(p.cookie_domain || '(portal host only)');
+    };
+    const outside = cfg.portals.filter((p) => ((reach[p.id] || {}).unreachable || []).length);
     const admin = isAdmin();
     const ok = state.caps.security;
     const save = async (next, msg) => {
@@ -7473,9 +7479,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${cfg.portals.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Hostname</th><th>Sign-in with</th><th>Cookie domain</th><th>Session</th><th></th></tr></thead><tbody>
           ${cfg.portals.map((p) => `<tr><td><strong>${esc(p.name)}</strong></td><td class="mono">${esc(p.hostname)}</td>
             <td>${p.local_store ? '<span class="badge badge-muted">Local accounts</span> ' : ''}${(p.providers || []).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ')}</td>
-            <td class="mono">${esc(p.cookie_domain || '(portal host only)')}</td><td>${esc(durWords(p.token_lifetime_sec || 3600))}</td>
+            <td class="mono">${cookieCell(p)}</td><td>${esc(durWords(p.token_lifetime_sec || 3600))}</td>
             <td class="nowrap">${admin ? `<button class="btn btn-secondary btn-sm sec-ep" data-id="${p.id}">Edit</button> <button class="btn btn-danger btn-sm sec-dp" data-id="${p.id}">Delete</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="muted">No portals yet.</p>'}
+        ${outside.map((p) => `<div class="info-banner warn-banner sec-unreachable">Visitors can't get past the sign-in on ${reach[p.id].unreachable.map((n) => `<span class="mono">${esc(n)}</span>`).join(', ')}: the cookie of portal <strong>${esc(p.name)}</strong> (<span class="mono">${esc(p.hostname)}</span>) doesn't reach ${reach[p.id].unreachable.length === 1 ? 'it' : 'them'}. Correct the portal's Cookie Domain, or use a portal on the same domain.</div>`).join('')}
       </div>
       <div class="card" ${needsAttr('security', ok)}>
         <div class="card-header"><div><h3>Authorization Policies ${ok ? '' : needsBadge('security', false)}</h3>
@@ -7609,7 +7616,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Portal Hostname</label><input type="text" id="sp-host" value="${esc(p.hostname)}" required placeholder="auth.example.com"></div>
         </div>
         <div class="form-row">
-          <div class="form-group"><label>Cookie Domain <button type="button" class="info-btn" data-info="Share the sign-in with subdomains" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="sp-cookie" value="${esc(p.cookie_domain || '')}" placeholder="example.com"></div>
+          <div class="form-group"><label>Cookie Domain <button type="button" class="info-btn" data-info="The domain whose hosts share the sign-in. Leave blank to use the domain the portal and its protected hosts have in common. Hosts on another domain need their own portal." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="sp-cookie" value="${esc(p.cookie_domain || '')}" placeholder="example.com"></div>
           <div class="form-group"><label>Stay Signed in For</label>${durField('sp-life', p.token_lifetime_sec || 3600, { unit: 's', min: 60 })}</div>
         </div>
         <label class="toggle-label block"><input type="checkbox" id="sp-local" ${checked(p.local_store)}> Local Accounts <button type="button" class="info-btn" data-info="User name and password sign-in, managed below on this page." aria-label="More information" aria-expanded="false">&#9432;</button></label>

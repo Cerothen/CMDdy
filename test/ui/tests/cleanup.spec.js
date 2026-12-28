@@ -319,3 +319,15 @@ test('sites: a selected host the filter would hide stays as a slim name-only row
     await api(page, 'DELETE', `/api/hosts/${b}`);
   }
 });
+
+test('sign-in portals show the automatic cookie domain and hosts the sign-in cannot reach', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/api/security', async (route) => {
+    const res = await route.fetch();
+    const portal = { id: 1, name: 'Main', hostname: 'auth.example.com', cookie_domain: '', local_store: true, providers: [] };
+    await route.fulfill({ response: res, json: { ...(await res.json()), config: { portals: [portal], policies: [] }, portal_reach: { 1: { cookie_domain: 'example.com', unreachable: ['app.example.org'] } } } });
+  });
+  await page.goto('/#/access/security');
+  await expect(page.locator('#acc-sec tbody tr').first()).toContainText('example.com Automatic');
+  await expect(page.locator('#acc-sec .sec-unreachable')).toContainText('app.example.org');
+});
