@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.28.1711] - 2026-12-28
+
 ### Breaking
 
 - **Log files moved and changed format.** Files on disk are now in `logs/caddy/` and `logs/cmddy/` in the data folder:
