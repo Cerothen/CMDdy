@@ -1,6 +1,6 @@
 # Map of the interface
 
-Every page, tab, card, section and setting in CMDdy: 16 pages, 818 settings and 267 buttons.
+Every page, tab, card, section and setting in CMDdy: 16 pages, 822 settings and 267 buttons.
 Choices are listed after a colon. What you see depends on your permissions, the plugins in your Caddy and the
 other settings on the page.
 
@@ -252,6 +252,7 @@ Address: `#/sites`
       - Unban (button)
     - *CrowdSec*
       - CrowdSec Blocking: Inherit global (enabled) · Enabled · Disabled
+      - AppSec: Inherit global (enabled) · Enabled · Disabled
       - Never Block These IPs
     - *Web application firewall*
       - Firewall: Global default · Off · Detect only (log, never block) · Block attacks
@@ -708,6 +709,11 @@ Address: `#/threats/crowdsec`
   - Default Ban Length: 1 hour · 4 hours · 1 day · 7 days · 30 days
   - Blocked Clients Get: 403 Forbidden · Connection closed
   - Never Block These IPs
+  - *AppSec (WAF)*
+    - Use AppSec on Every Host
+    - AppSec URL
+    - If AppSec Is Unreachable: Fail Closed (block requests) · Fail Open (allow requests)
+  - *Access Log*
 
 ### Threat Blocking: Web Firewall (WAF)
 
