@@ -18,6 +18,11 @@ if [ "$(id -u)" = 0 ]; then
 		chown -R cmddy:cmddy "$DATA"
 	fi
 	chown cmddy:cmddy "$DATA/home"
+	# /data/logs may be a volume of its own, shared with a log reader such as CrowdSec.
+	mkdir -p "$DATA/logs"
+	if [ "$(stat -c %u "$DATA/logs")" != "$(id -u cmddy)" ]; then
+		chown -R cmddy:cmddy "$DATA/logs"
+	fi
 	chmod 0700 "$DATA"
 	exec su-exec cmddy:cmddy "$0" "$@"
 fi

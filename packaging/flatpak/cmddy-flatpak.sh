@@ -23,7 +23,8 @@ running() {
 case "$1" in
 --open)
 	if ! running; then
-		nohup /app/bin/cmddy --config "$CONF" --datadir "$DATA" >>"$DATA/cmddy.log" 2>&1 &
+		mkdir -p "$DATA/logs/cmddy"
+		nohup /app/bin/cmddy --config "$CONF" --datadir "$DATA" >>"$DATA/logs/cmddy/service.log" 2>&1 &
 		i=0
 		while ! running && [ $i -lt 30 ]; do sleep 0.5; i=$((i + 1)); done
 	fi

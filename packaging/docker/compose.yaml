@@ -27,8 +27,13 @@ services:
       # CMDDY_ADMIN_PASSWORD: change-me
     volumes:
       - cmddy-data:/data
+      # Log files (off by default; Settings > Caddy > Logging). A volume of their own, so a
+      # CrowdSec container can read them without seeing CMDdy's database and keys:
+      #   - cmddy-logs:/var/log/cmddy:ro
+      - cmddy-logs:/data/logs
     # Optional: to manage Caddy's real client IPs behind another proxy, or to reach
     # backends on the host network, use network_mode: host instead of the ports above.
 
 volumes:
+  cmddy-logs:
   cmddy-data:
