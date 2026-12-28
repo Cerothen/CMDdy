@@ -1096,7 +1096,7 @@
 {"type":"setting","path":["Proxy Settings","Tunnels","Tunnels","Connection","User Name"],"route":"#/settings/tunnel","id":"tn-user"},
 {"type":"setting","path":["Proxy Settings","Tunnels","Tunnels","Connection","WireGuard UDP Port"],"route":"#/settings/tunnel","id":"tn-wg-port","info":"Used when the SSH port number cannot be opened for UDP on the remote host."},
 {"type":"setting","path":["Proxy Settings","Tunnels","Tunnels","Connection","Pass Visitor IPs to Caddy"],"route":"#/settings/tunnel","id":"tn-passip","control":"toggle"},
-{"type":"setting","path":["Proxy Settings","Tunnels","Tunnels","Connection","Tunnel Log File"],"route":"#/settings/tunnel","id":"tn-log","info":"Also keeps the tunnel's log in logs/cmddy/tunnel.log in the data folder, so it survives a restart. Rotated at 20 MB and compressed; the last 5 files are kept for up to 30 days.","options":["Off","Standard (text)","JSON"]},
+{"type":"setting","path":["Proxy Settings","Tunnels","Tunnels","Connection","Tunnel Log File"],"route":"#/settings/tunnel","id":"tn-log-format","info":"Also keeps the tunnel's log in logs/cmddy/tunnel.log in the data folder, so it survives a restart. Rotated at 20 MB and compressed; the last 5 files are kept for up to 30 days.","options":["Off","Standard (text)","JSON"]},
 {"type":"section","path":["Proxy Settings","Tunnels","Tunnels","WireGuard Interface"],"route":"#/settings/tunnel"},
 {"type":"action","path":["Proxy Settings","Tunnels","Tunnels","WireGuard Interface","Show"],"route":"#/settings/tunnel","id":"tn-wg-show"},
 {"type":"action","path":["Proxy Settings","Tunnels","Tunnels","WireGuard Interface","Regenerate"],"route":"#/settings/tunnel","id":"tn-wg-regen"},

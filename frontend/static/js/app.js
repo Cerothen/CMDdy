@@ -8696,8 +8696,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass Visitor IPs to Caddy</label>
         <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>
-        <div class="form-row"><div class="form-group"><label for="tn-log">Tunnel Log File${infoHtml('Also keeps the tunnel\'s log in logs/cmddy/tunnel.log in the data folder, so it survives a restart. Rotated at 20 MB and compressed; the last 5 files are kept for up to 30 days.')}</label>
-          ${logFormatSelect('tn-log', s.log_format)}</div></div>
+        <div class="form-row"><div class="form-group"><label for="tn-log-format">Tunnel Log File${infoHtml('Also keeps the tunnel\'s log in logs/cmddy/tunnel.log in the data folder, so it survives a restart. Rotated at 20 MB and compressed; the last 5 files are kept for up to 30 days.')}</label>
+          ${logFormatSelect('tn-log-format', s.log_format)}</div></div>
         </fieldset>
         <fieldset class="fieldset tn-wg-only"><legend>WireGuard Interface</legend>
         <div class="form-row" id="tn-wg-iface">${tunnelIfaceHtml(wgd.interface || {})}</div>
@@ -8830,7 +8830,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         try {
           await API.put('/api/settings/tunnel', {
             enabled: wrap.querySelector('#tn-enabled').checked, host: v('#tn-host').trim(), port: Number(v('#tn-port')) || 22, user: v('#tn-user').trim(),
-            client: v('#tn-client') || 'builtin', wg_port: Number(v('#tn-wg-port')) || 51820, agent_upx: wrap.querySelector('#tn-upx').checked, pass_client_ip: wrap.querySelector('#tn-passip').checked, log_format: v('#tn-log'),
+            client: v('#tn-client') || 'builtin', wg_port: Number(v('#tn-wg-port')) || 51820, agent_upx: wrap.querySelector('#tn-upx').checked, pass_client_ip: wrap.querySelector('#tn-passip').checked, log_format: v('#tn-log-format'),
             auth: (wrap.querySelector('input[name="tn-auth"]:checked') || {}).value || 'key', key_file: v('#tn-keyfile').trim(), key_text: v('#tn-keytext'),
             password: v('#tn-password'), host_key: s.host_key || '', forwards, keepalive_sec: Number(v('#tn-ka')) || 15, cipher: v('#tn-cipher') || 'auto', latency_alert_ms: Math.max(0, Number(v('#tn-lat-alert')) || 0), retry_sec: Number(v('#tn-retry')) || 5,
             probe: wrap.querySelector('#tn-probe').checked, probe_sec: Number(v('#tn-probe-sec')) || 30, check_port: Number(v('#tn-check-port')) || 37583, probe_failures: Number(v('#tn-probe-fail')) || 3,

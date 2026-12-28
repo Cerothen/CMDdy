@@ -185,6 +185,6 @@ test('log files: each stream has its own format, off by default, and it is saved
   expect([body.caddy_app_log, body.caddy_access_log, body.cmddy_log]).toEqual(['off', 'json', 'off']);
   await api(page, 'PUT', '/api/settings', { caddy_access_log: 'off' });
   await page.goto('/#/settings/tunnel');
-  await expect(page.locator('#tn-log')).toHaveValue('off');
+  await expect(page.locator('#tn-log-format')).toHaveValue('off');
   expect(errors, errors.join('\n')).toEqual([]);
 });
