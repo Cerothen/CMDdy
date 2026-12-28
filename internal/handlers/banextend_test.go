@@ -88,3 +88,28 @@ func TestBansRefusedWithoutFail2BanPlugin(t *testing.T) {
 		t.Fatalf("summary = %+v", sum)
 	}
 }
+
+func TestListBansByIP(t *testing.T) {
+	h, mux := routeTestServer(t)
+	ck := login(t, mux, "superadmin", "secret123")
+	for _, ip := range []string{"203.0.113.9", "203.0.113.0/24", "198.51.100.4"} {
+		if _, err := h.threat.Ban(ip, 0, "test", "manual", time.Hour, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(ip string) (int, []models.Ban) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, wafReq(http.MethodGet, "/api/threat/bans?ip="+ip, "", ck))
+		var list []models.Ban
+		_ = json.Unmarshal(rec.Body.Bytes(), &list)
+		return rec.Code, list
+	}
+	for ip, want := range map[string]int{"203.0.113.9": 2, "203.0.113.10": 1, "198.51.100.4": 1, "192.0.2.1": 0} {
+		if code, list := get(ip); code != http.StatusOK || len(list) != want {
+			t.Errorf("bans covering %s: %d %+v, want %d", ip, code, list, want)
+		}
+	}
+	if code, _ := get("nonsense"); code != http.StatusBadRequest {
+		t.Errorf("invalid ip: %d", code)
+	}
+}
