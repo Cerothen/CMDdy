@@ -22,6 +22,7 @@ type Features struct {
 	Fail2Ban   bool // github.com/Javex/caddy-fail2ban
 	CrowdSec   bool // github.com/hslatman/caddy-crowdsec-bouncer/http
 	CrowdSecL4 bool // github.com/hslatman/caddy-crowdsec-bouncer/layer4
+	AppSec     bool // github.com/hslatman/caddy-crowdsec-bouncer/appsec
 	GeoIP      bool // github.com/porech/caddy-maxmind-geolocation
 	L4         bool // github.com/mholt/caddy-l4
 	WAF        bool // github.com/corazawaf/coraza-caddy/v2
@@ -33,7 +34,7 @@ type Features struct {
 
 // AllFeatures is used when the Caddy binary could not be inspected.
 func AllFeatures() Features {
-	return Features{Security: true, RateLimit: true, RemoteHost: true, Fail2Ban: true, CrowdSec: true, CrowdSecL4: true, GeoIP: true, L4: true, WAF: true, ClientRevocation: true}
+	return Features{Security: true, RateLimit: true, RemoteHost: true, Fail2Ban: true, CrowdSec: true, CrowdSecL4: true, AppSec: true, GeoIP: true, L4: true, WAF: true, ClientRevocation: true}
 }
 
 func (f Features) hasDNS(provider string) bool {

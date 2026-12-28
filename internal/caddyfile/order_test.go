@@ -174,7 +174,7 @@ func TestCheckOrder(t *testing.T) {
 		t.Fatal("no Guarded host")
 	}
 	got := strings.Join(gen.CheckOrder(host), " ")
-	if want := "geoip acl fail2ban crowdsec lan ip waf ratelimit"; got != want {
+	if want := "geoip acl fail2ban crowdsec lan ip appsec waf ratelimit"; got != want {
 		t.Errorf("CheckOrder = %q, want %q", got, want)
 	}
 }

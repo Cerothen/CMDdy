@@ -15,7 +15,7 @@ import (
 const catchAllName = "Unknown hostnames"
 
 // catchAllHost is the stand-in host whose checks the catch-all sites run: fail2ban with
-// the global bans, CrowdSec when an API key is set, and the global GeoIP filter, web
+// the global bans, CrowdSec when an API key is set, AppSec when it is on for every host, and the global GeoIP filter, web
 // application firewall and rate limits (the zones applied to all hosts).
 func (g *Generator) catchAllHost(gs *models.GlobalSettings) *models.Host {
 	_, ts := g.threatSettings()
@@ -24,6 +24,7 @@ func (g *Generator) catchAllHost(gs *models.GlobalSettings) *models.Host {
 		Name:            catchAllName,
 		Fail2BanEnabled: f.Fail2Ban && (ts.EngineEnabled || (gs != nil && strings.TrimSpace(gs.Fail2BanFile) != "")),
 		CrowdSecEnabled: f.CrowdSec && crowdSecConfigured(gs),
+		AppSecEnabled:   f.AppSec && appSecConfigured(gs) && gs.AppSecAllHosts,
 	}
 }
 
@@ -55,6 +56,8 @@ func (g *Generator) catchAllChecks(acc *models.Host, in string) string {
 			g.writeCrowdSec(&b, acc, in)
 		case CheckGeoIP:
 			g.writeGeoIP(&b, acc, in)
+		case CheckAppSec:
+			g.writeAppSec(&b, acc, in)
 		case CheckWAF:
 			b.WriteString(g.wafText(g.effectiveWAF(acc, nil), 0, catchAllName, in))
 		case CheckRateLimit:
@@ -85,7 +88,7 @@ func (g *Generator) writeCatchAllBody(buf *strings.Builder, gs *models.GlobalSet
 	if checks != "" {
 		buf.WriteString("\t}\n")
 	}
-	if acc.CrowdSecEnabled && crowdSecAbort(gs) {
+	if g.crowdSecAborts(acc, gs) {
 		buf.WriteString("\thandle_errors {\n")
 		writeCrowdSecAbort(buf, "\t\t")
 		buf.WriteString("\t}\n")

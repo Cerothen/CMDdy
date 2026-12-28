@@ -42,6 +42,21 @@ func addCrowdSecModeColumns(tx *sql.Tx) error {
 	return addColumnIfMissing(tx, "global_settings", "crowdsec_all_hosts", "INTEGER NOT NULL DEFAULT 0")
 }
 
+// v30: CrowdSec AppSec, with the same global setting and per-host mode as the bouncer.
+// It starts off everywhere.
+func migrateAppSec(_ context.Context, tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "hosts", "appsec_mode", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	for _, c := range [][2]string{{"appsec_all_hosts", "INTEGER NOT NULL DEFAULT 0"}, {"appsec_url", "TEXT NOT NULL DEFAULT ''"},
+		{"appsec_fail_open", "INTEGER NOT NULL DEFAULT 0"}} {
+		if err := addColumnIfMissing(tx, "global_settings", c[0], c[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // v22: a route's threat blocking (fail2ban, CrowdSec, country filter) gets its own
 // inherit / own choice (routes.threat_override). Routes that had their own access control
 // also had their own threat blocking, so they keep it.

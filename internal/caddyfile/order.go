@@ -14,6 +14,7 @@ const (
 	CheckLAN       = "lan"
 	CheckIP        = "ip"
 	CheckACL       = "acl"
+	CheckAppSec    = "appsec"
 	CheckWAF       = "waf"
 	CheckRateLimit = "ratelimit"
 )
@@ -85,7 +86,9 @@ func (g *Generator) checkTiers(acc *models.Host) []check {
 		}
 		checks = append(checks, check{CheckACL, tier})
 	}
-	checks = append(checks, check{CheckWAF, tierDeny}, check{CheckRateLimit, tierLimit})
+	// AppSec sends the request to CrowdSec, so it runs after every address check, also when
+	// its blocks close the connection.
+	checks = append(checks, check{CheckAppSec, tierDeny}, check{CheckWAF, tierDeny}, check{CheckRateLimit, tierLimit})
 	sort.SliceStable(checks, func(i, j int) bool { return checks[i].tier < checks[j].tier })
 	return checks
 }

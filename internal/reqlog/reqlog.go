@@ -143,12 +143,13 @@ type logLine struct {
 	RawEvent    any `json:"cmddy_event"`
 	RawAuth     any `json:"cmddy_auth"`
 	RawCrowdSec any `json:"cmddy_crowdsec"`
+	RawAppSec   any `json:"cmddy_appsec"` // "appsec" when AppSec blocked the request
 	RawUp       any `json:"cmddy_up"`
 	LogUpMs     any `json:"cmddy_upms"`
 	RawUser     any `json:"cmddy_user"`
 	RawRoute    any `json:"cmddy_route"`
 
-	LogBlock, LogRule, LogEvent, LogAuth, LogCrowdSec, LogUp, LogUser, LogRoute string `json:"-"`
+	LogBlock, LogRule, LogEvent, LogAuth, LogCrowdSec, LogAppSec, LogUp, LogUser, LogRoute string `json:"-"`
 }
 
 func loose(v any) string {
@@ -178,6 +179,9 @@ var blockCats = map[string]string{"fail2ban": "blocked_fail2ban", "crowdsec": "b
 
 // classify decides the category and a short reason for a request.
 func classify(l *logLine, crowdsec bool) (string, string) {
+	if l.LogAppSec == "appsec" {
+		return "blocked_crowdsec", "crowdsec appsec rule"
+	}
 	if l.LogBlock != "" {
 		cat, ok := blockCats[l.LogBlock]
 		if !ok {
@@ -289,6 +293,7 @@ func (s *Store) HandleLogLine(line string) {
 		return
 	}
 	l.LogBlock, l.LogRule, l.LogEvent, l.LogAuth = loose(l.RawBlock), loose(l.RawRule), loose(l.RawEvent), loose(l.RawAuth)
+	l.LogAppSec = loose(l.RawAppSec)
 	l.LogCrowdSec, l.LogUp, l.LogUser, l.LogRoute = loose(l.RawCrowdSec), loose(l.RawUp), loose(l.RawUser), loose(l.RawRoute)
 	set := models.DefaultRequestLogSettings()
 	if s.Settings != nil {

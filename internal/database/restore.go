@@ -51,7 +51,7 @@ var RestoreParts = map[string]RestorePart{
 	PartThreats: {
 		Tables: []string{"bans", "waf_exclusions"},
 		Settings: []string{"threat_settings", "fail2ban_file", "fail2ban_all_hosts", "crowdsec_all_hosts", "crowdsec_api_url", "crowdsec_api_key",
-			"crowdsec_ticker_interval", "geoip_mode", "geoip_countries", "waf_settings", "ratelimit_settings"},
+			"crowdsec_ticker_interval", "appsec_all_hosts", "appsec_url", "appsec_fail_open", "geoip_mode", "geoip_countries", "waf_settings", "ratelimit_settings"},
 	},
 	PartCertificates: {
 		Tables:   []string{"tls_config", "tls_resolvers", "wildcard_certs", "custom_certs", "dns_providers", "client_cas", "client_certs"},

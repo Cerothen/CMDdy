@@ -126,6 +126,8 @@ type Host struct {
 	Fail2BanFile     string         `json:"fail2ban_file"`      // "" = global default ban file
 	CrowdSecMode     string         `json:"crowdsec_mode"`      // "" = inherit the global setting, "on", "off"
 	CrowdSecEnabled  bool           `json:"crowdsec_enabled"`   // effective CrowdSec bouncer (HTTP handler or L4 matcher), set on load
+	AppSecMode       string         `json:"appsec_mode"`        // CrowdSec AppSec: "" = inherit the global setting, "on", "off"
+	AppSecEnabled    bool           `json:"appsec_enabled"`     // effective: AppSecMode resolved against the global setting (set on load)
 	Threat           HostThreat     `json:"threat"`             // ban policy override and whitelists
 	Health           HostHealth     `json:"health"`             // backend health check override
 	AccessListID     *int64         `json:"access_list_id"`     // reusable IP access list
@@ -354,6 +356,12 @@ func (h *Host) ResolveCrowdSec(allHosts bool) {
 	h.CrowdSecEnabled = modeOn(h.CrowdSecMode, allHosts)
 }
 
+// ResolveAppSec sets AppSecEnabled from the host's AppSec mode and the global "every
+// host" setting. L4 hosts have no HTTP requests to inspect.
+func (h *Host) ResolveAppSec(allHosts bool) {
+	h.AppSecEnabled = modeOn(h.AppSecMode, allHosts) && h.Type != "l4"
+}
+
 // modeOn resolves an inherit ("") / "on" / "off" choice against the global setting.
 // fail2ban's "monitor" watches without blocking, so it is not on.
 func modeOn(mode string, global bool) bool {
@@ -488,6 +496,12 @@ type GlobalSettings struct {
 	CrowdSecAPIURL         string `json:"crowdsec_api_url"`
 	CrowdSecAPIKey         string `json:"crowdsec_api_key"`
 	CrowdSecTickerInterval string `json:"crowdsec_ticker_interval"`
+	// CrowdSec AppSec, CrowdSec's web application firewall. AppSecAllHosts turns it on for
+	// every HTTP host that inherits it (host appsec_mode "") and for unknown hostnames.
+	// AppSecFailOpen lets requests through while AppSec can't be reached.
+	AppSecAllHosts bool   `json:"appsec_all_hosts"`
+	AppSecURL      string `json:"appsec_url"`
+	AppSecFailOpen bool   `json:"appsec_fail_open"`
 	// StorageDir overrides Caddy's certificate storage folder ("" = Caddy's default)
 	StorageDir string `json:"storage_dir"`
 	// Threat holds the ban engine, whitelists, CrowdSec management and GeoIP download options.

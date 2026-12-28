@@ -972,8 +972,8 @@ func (g *Generator) writeGlobalOptions(buf *strings.Builder, tc *models.TLSConfi
 		}
 	}
 
-	if cs := writeCrowdSecGlobal(gs, g.withRouteAccess(httpHosts), l4Hosts, g.catchAllHosts(gs)); cs != "" {
-		if f.CrowdSec || f.CrowdSecL4 {
+	if cs := writeCrowdSecGlobal(gs, f.AppSec, g.withRouteAccess(httpHosts), l4Hosts, g.catchAllHosts(gs)); cs != "" {
+		if f.CrowdSec || f.CrowdSecL4 || f.AppSec {
 			opts = append(opts, cs)
 		} else {
 			g.noteMissing("crowdsec", "")
@@ -1395,6 +1395,8 @@ func (g *Generator) accessPre(host, acc *models.Host, route *models.Route, hl, a
 				name = al.Name
 			}
 			section(ac+" > IP access list, from Access Control > IP access lists > "+name, func() { g.writeAccessList(&pre, acc, ri) })
+		case CheckAppSec:
+			section(hl+" > CrowdSec AppSec (Threat Blocking tab)", func() { g.writeAppSec(&pre, host, ri) })
 		case CheckWAF:
 			section(ac+" > Web application firewall (Threat Blocking tab)", func() { pre.WriteString(g.wafText(g.effectiveWAF(host, wr), host.ID, where, ri)) })
 		case CheckRateLimit:
@@ -1981,10 +1983,13 @@ func crowdSecConfigured(gs *models.GlobalSettings) bool {
 }
 
 // writeCrowdSecGlobal emits the global `crowdsec { }` app block when any enabled host uses CrowdSec.
-func writeCrowdSecGlobal(gs *models.GlobalSettings, hosts ...[]models.Host) string {
-	used := false
+func writeCrowdSecGlobal(gs *models.GlobalSettings, hasAppSec bool, hosts ...[]models.Host) string {
+	used, appSec := false, false
 	for _, list := range hosts {
 		for i := range list {
+			if list[i].AppSecEnabled && hasAppSec && appSecConfigured(gs) {
+				used, appSec = true, true
+			}
 			if list[i].CrowdSecEnabled {
 				used = true
 			}
@@ -2007,12 +2012,35 @@ func writeCrowdSecGlobal(gs *models.GlobalSettings, hosts ...[]models.Host) stri
 	if t := strings.TrimSpace(gs.CrowdSecTickerInterval); t != "" {
 		b.WriteString("\t\tticker_interval " + quoteIfNeeded(t) + "\n")
 	}
+	if appSec {
+		b.WriteString("\t\tappsec_url " + quoteIfNeeded(strings.TrimSpace(gs.AppSecURL)) + "\n")
+		b.WriteString(fmt.Sprintf("\t\tappsec_max_body_bytes %d\n", appSecMaxBody))
+		if gs.AppSecFailOpen {
+			b.WriteString("\t\tappsec_fail_open\n")
+		}
+	}
 	if crowdSecAbort(gs) {
 		// Blocks become Caddy errors so each host's handle_errors can close the connection.
 		b.WriteString("\t\tenable_caddy_error\n")
 	}
 	b.WriteString("\t}")
 	return b.String()
+}
+
+// appSecMaxBody is how much of a request body AppSec inspects; the rest passes unchecked.
+// Without a limit the plugin holds whole uploads in memory.
+const appSecMaxBody = 10 << 20
+
+// appSecConfigured reports whether AppSec has what it needs: its URL and the bouncer key.
+func appSecConfigured(gs *models.GlobalSettings) bool {
+	return crowdSecConfigured(gs) && strings.TrimSpace(gs.AppSecURL) != ""
+}
+
+// crowdSecAborts reports whether the bouncer or AppSec closes connections on host.
+func (g *Generator) crowdSecAborts(host *models.Host, gs *models.GlobalSettings) bool {
+	f := g.feat()
+	return crowdSecConfigured(gs) && crowdSecAbort(gs) &&
+		((host.CrowdSecEnabled && f.CrowdSec) || (host.AppSecEnabled && f.AppSec && appSecConfigured(gs)))
 }
 
 // crowdSecAbort reports whether CrowdSec blocks close the connection instead of answering 403.
@@ -2117,6 +2145,28 @@ func (g *Generator) writeCrowdSec(buf *strings.Builder, host *models.Host, inden
 		buf.WriteString(indent + "import " + snipCrowdSecWL + " @cmddy_crowdsec " + strings.Join(wl, " ") + "\n")
 	} else {
 		buf.WriteString(indent + "import " + snipCrowdSec + "\n")
+	}
+}
+
+// writeAppSec emits CrowdSec AppSec for the host. Routes always follow their host.
+func (g *Generator) writeAppSec(buf *strings.Builder, host *models.Host, indent string) {
+	if !host.AppSecEnabled {
+		return
+	}
+	if !g.feat().AppSec {
+		g.noteMissing("appsec", hostLabel(host))
+		buf.WriteString(indent + "# WARNING: CrowdSec AppSec skipped: this Caddy build lacks its module\n")
+		return
+	}
+	gs, ts := g.threatSettings()
+	if !appSecConfigured(gs) {
+		buf.WriteString(indent + "# WARNING: AppSec enabled but its URL or the bouncer API key is missing in Threat Blocking > CrowdSec; skipped\n")
+		return
+	}
+	if wl := whitelistTokens(false, ts.CrowdSecIgnoreIPs, host.Threat.CrowdSecIgnoreIPs); len(wl) > 0 {
+		buf.WriteString(indent + "import " + snipAppSecWL + " @cmddy_appsec " + strings.Join(wl, " ") + "\n")
+	} else {
+		buf.WriteString(indent + "import " + snipAppSec + "\n")
 	}
 }
 

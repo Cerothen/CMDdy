@@ -163,7 +163,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		}
 		c := plugins.DetectCapabilitiesFromModules(mods)
 		f := caddyfile.Features{Security: c.Security, RateLimit: c.RateLimit, RemoteHost: c.RemoteHost, Fail2Ban: c.Fail2Ban,
-			CrowdSec: c.CrowdSec, CrowdSecL4: c.CrowdSecL4, GeoIP: c.GeoIP, L4: c.L4, DNS: map[string]bool{}, WAF: c.WAF, ClientRevocation: c.ClientRevocation}
+			CrowdSec: c.CrowdSec, CrowdSecL4: c.CrowdSecL4, AppSec: c.AppSec, GeoIP: c.GeoIP, L4: c.L4, DNS: map[string]bool{}, WAF: c.WAF, ClientRevocation: c.ClientRevocation}
 		for _, m := range mods {
 			if strings.HasPrefix(m, "dns.providers.") {
 				f.DNS[strings.TrimPrefix(m, "dns.providers.")] = true
@@ -1441,6 +1441,12 @@ func normalizeHost(host *models.Host) error {
 	}
 	if !slices.Contains([]string{"", "on", "off"}, host.CrowdSecMode) {
 		return fmt.Errorf("invalid CrowdSec setting %q (inherit, on or off)", host.CrowdSecMode)
+	}
+	if host.Type == "l4" {
+		host.AppSecMode = "" // AppSec inspects HTTP requests
+	}
+	if !slices.Contains([]string{"", "on", "off"}, host.AppSecMode) {
+		return fmt.Errorf("invalid AppSec setting %q (inherit, on or off)", host.AppSecMode)
 	}
 	if !slices.Contains([]string{"", "on", "monitor", "off"}, host.Fail2BanMode) {
 		return fmt.Errorf("invalid fail2ban setting %q (inherit, on, monitor or off)", host.Fail2BanMode)

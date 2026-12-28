@@ -1131,7 +1131,7 @@ func TestCrowdSecModeMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, cs := db.threatAllHosts(); cs {
+	if _, cs, _ := db.threatAllHosts(); cs {
 		t.Error("global CrowdSec setting starts on")
 	}
 	for name, w := range map[string]string{"On": "on", "Off": "", "L4": "on"} {
@@ -1282,5 +1282,53 @@ func TestLogFormatsMigration(t *testing.T) {
 	}
 	if s := db.GetTunnelSettings(); s.LogFormat != "standard" || s.LogToFile {
 		t.Fatalf("tunnel log %q %v", s.LogFormat, s.LogToFile)
+	}
+}
+
+// v30: AppSec starts off for upgraded hosts, and each host can choose for itself.
+func TestAppSecMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "as29.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := db.CreateHost(&models.Host{Name: "Web", Hostnames: "web.example.com", Type: "reverse_proxy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{`ALTER TABLE hosts DROP COLUMN appsec_mode`, `ALTER TABLE global_settings DROP COLUMN appsec_url`, `PRAGMA user_version = 29`} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h, err := db.GetHost(id)
+	if err != nil || h.AppSecMode != "" || h.AppSecEnabled {
+		t.Fatalf("after upgrade: %q %v %v", h.AppSecMode, h.AppSecEnabled, err)
+	}
+	gs, err := db.GetGlobalSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs.AppSecAllHosts, gs.AppSecURL, gs.AppSecFailOpen = true, "http://127.0.0.1:7422", true
+	if err := db.SaveGlobalSettings(gs); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ = db.GetHost(id); !h.AppSecEnabled {
+		t.Error("an inheriting host must follow the global setting")
+	}
+	h.AppSecMode = "off"
+	if err := db.UpdateHost(h); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ = db.GetHost(id); h.AppSecMode != "off" || h.AppSecEnabled {
+		t.Errorf("host set to off: %q %v", h.AppSecMode, h.AppSecEnabled)
+	}
+	if gs, _ = db.GetGlobalSettings(); gs.AppSecURL != "http://127.0.0.1:7422" || !gs.AppSecFailOpen {
+		t.Errorf("settings not saved: %+v", gs)
 	}
 }

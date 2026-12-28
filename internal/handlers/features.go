@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -441,6 +442,12 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	gs.Fail2BanFile = strings.TrimSpace(gs.Fail2BanFile)
 	gs.StorageDir = strings.TrimSpace(gs.StorageDir)
+	if gs.AppSecURL = strings.TrimSpace(gs.AppSecURL); gs.AppSecURL != "" {
+		if u, err := url.Parse(gs.AppSecURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			middleware.ErrorResponse(w, http.StatusBadRequest, "the AppSec URL must be an http:// or https:// address such as http://127.0.0.1:7422")
+			return
+		}
+	}
 	gs.GeoIPDBPath = strings.TrimSpace(gs.GeoIPDBPath)
 	switch m := strings.ToLower(strings.TrimSpace(gs.GeoIPMode)); m {
 	case "", "none":
@@ -459,7 +466,7 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, f := range []struct{ name, v string }{{"Redirect URL", gs.UnknownHostRedirectURL}, {"CrowdSec API URL", gs.CrowdSecAPIURL},
-		{"CrowdSec API key", gs.CrowdSecAPIKey}, {"CrowdSec ticker interval", gs.CrowdSecTickerInterval}} {
+		{"CrowdSec API key", gs.CrowdSecAPIKey}, {"CrowdSec ticker interval", gs.CrowdSecTickerInterval}, {"AppSec URL", gs.AppSecURL}} {
 		if err := singleToken(f.name, f.v); err != nil {
 			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 			return
@@ -512,7 +519,8 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		gs.UnknownHostRedirectURL != prev.UnknownHostRedirectURL || gs.UnknownHostHTML != prev.UnknownHostHTML ||
 		gs.GeoIPDBPath != prev.GeoIPDBPath || gs.GeoIPMode != prev.GeoIPMode || gs.GeoIPCountries != prev.GeoIPCountries || gs.Fail2BanFile != prev.Fail2BanFile || gs.Fail2BanAllHosts != prev.Fail2BanAllHosts || gs.CrowdSecAllHosts != prev.CrowdSecAllHosts ||
 		gs.CrowdSecAPIURL != prev.CrowdSecAPIURL || gs.CrowdSecAPIKey != prev.CrowdSecAPIKey ||
-		gs.CrowdSecTickerInterval != prev.CrowdSecTickerInterval || gs.StorageDir != prev.StorageDir ||
+		gs.CrowdSecTickerInterval != prev.CrowdSecTickerInterval || gs.AppSecAllHosts != prev.AppSecAllHosts ||
+		gs.AppSecURL != prev.AppSecURL || gs.AppSecFailOpen != prev.AppSecFailOpen || gs.StorageDir != prev.StorageDir ||
 		gs.HTTPPort != prev.HTTPPort || gs.HTTPSPort != prev.HTTPSPort || gs.TrustedProxies != prev.TrustedProxies
 	for _, p := range []int{gs.HTTPPort, gs.HTTPSPort} {
 		if p < 0 || p > 65535 {
@@ -552,6 +560,7 @@ func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"fail2ban":          caps.Fail2Ban,
 		"crowdsec":          caps.CrowdSec,
 		"crowdsec_l4":       caps.CrowdSecL4,
+		"appsec":            caps.AppSec,
 		"security":          caps.Security,
 		"ratelimit":         caps.RateLimit,
 		"remote_host":       caps.RemoteHost,
@@ -588,6 +597,7 @@ var pluginHints = map[string]string{
 	"fail2ban":          "github.com/Javex/caddy-fail2ban",
 	"crowdsec":          "github.com/hslatman/caddy-crowdsec-bouncer/http",
 	"crowdsec_l4":       "github.com/hslatman/caddy-crowdsec-bouncer/layer4",
+	"appsec":            "github.com/hslatman/caddy-crowdsec-bouncer/appsec",
 	"dns":               "github.com/caddy-dns/<provider> (for example github.com/caddy-dns/cloudflare)",
 	"security":          "github.com/greenpau/caddy-security",
 	"ratelimit":         "github.com/mholt/caddy-ratelimit",
