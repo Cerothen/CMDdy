@@ -6,6 +6,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.28.0201] - 2026-12-28
+
+Full release of everything since 2026.12.24.1652, listed under the 2026.12.27 pre-releases below.
+
 ## [2026.12.27.1409] - 2026-12-27
 
 ### Added
