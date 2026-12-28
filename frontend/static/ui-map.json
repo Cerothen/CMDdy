@@ -1511,6 +1511,7 @@
 {"type":"section","path":["Request History","Request details","Why was this blocked?"],"route":"#/requests","dialog":"Request details"},
 {"type":"action","path":["Request History","Request details","Same host"],"route":"#/requests","dialog":"Request details","id":"rd-host"},
 {"type":"action","path":["Request History","Request details","Same client IP"],"route":"#/requests","dialog":"Request details","id":"rd-ip"},
+{"type":"action","path":["Request History","Request details","Unban"],"route":"#/requests","dialog":"Request details","id":"rd-unban"},
 {"type":"action","path":["Request History","Request details","Ban IP"],"route":"#/requests","dialog":"Request details","id":"rd-ban"},
 {"type":"page","path":["Logs"],"route":"#/logs"},
 {"type":"tab","path":["Logs","Audit Log"],"route":"#/logs/audit"},

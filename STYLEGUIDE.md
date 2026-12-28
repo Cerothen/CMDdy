@@ -84,7 +84,7 @@ colour in `app.css`.
 | `copyHtml(value)` / `input[readonly][data-copyable]` | Copy-to-clipboard button. Use on read-only paths, IPs, endpoints, tokens, fingerprints. |
 | `timeHtml(ts, text)` | Timestamp: local time shown, full local and ISO date-time on hover. |
 | `badgeList(items, {max: 4})` | Up to 4 badges and a `+ N More` badge listing everything. |
-| `menuHtml(id, items)` | Row overflow menu (`⋯`). Group with `{ sep: true }`; items with `danger: true` always go last, red, after a divider. The menu floats above scrolling tables. |
+| `menuHtml(id, items, label, text)` | Row overflow menu (`⋯`), or a labelled menu button in a dialog footer when `text` is given. Group with `{ sep: true }`; items with `danger: true` always go last, red, after a divider. The menu floats above scrolling tables. |
 | `confirmAction(message, {target, danger, ok})` | The one confirmation dialog. Every destructive action uses it and names the item with `target`. |
 | `skeletonHtml('table'|'card'|'form', rows)` | Layout-shaped loading placeholder instead of a spinner or "Loading...". |
 | `loadingCoverHtml()` | Last child of a `.loading-box`: CMDdy's animation over the box while it has `is-loading`. For cards that can load slowly; the card and its old content stay in place. |

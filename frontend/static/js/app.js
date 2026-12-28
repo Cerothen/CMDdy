@@ -4310,8 +4310,9 @@
   }
 
   // A "⋯" button that opens a small menu. items: {id|cls, label, title, danger, disabled,
-  // href} or {sep: true}; false entries are skipped. Bind with bindMenus(container).
-  function menuHtml(id, items, label = 'More') {
+  // href} or {sep: true}; false entries are skipped. text replaces the "⋯" (dialog footers).
+  // Bind with bindMenus(container).
+  function menuHtml(id, items, label = 'More', text = '') {
     // Destructive items always go last, red, after a divider.
     const plain = items.filter((x) => x && !x.danger);
     const danger = items.filter((x) => x && x.danger);
@@ -4320,7 +4321,7 @@
     while (list.length && list[list.length - 1].sep) list.pop();
     const rows = list.filter((x, i) => !(x.sep && list[i - 1] && list[i - 1].sep));
     if (!rows.length) return '';
-    return `<div class="menu-wrap"><button type="button" class="btn btn-secondary btn-sm menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="${esc(id)}" title="${esc(label)}">&#8943;</button>
+    return `<div class="menu-wrap"><button type="button" class="btn btn-secondary ${text ? 'menu-btn-text' : 'btn-sm'} menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="${esc(id)}" title="${esc(label)}">${text ? `<span>${esc(text)}</span> &#9662;` : '&#8943;'}</button>
       <div class="menu-pop hidden" role="menu" id="${esc(id)}">${rows.map((x) => {
         if (x.sep) return '<div class="menu-sep" role="separator"></div>';
         if (x.href) return `<a class="menu-item" role="menuitem" href="${esc(x.href)}">${x.label}</a>`;
@@ -4369,7 +4370,7 @@
       pop.addEventListener('keydown', (e) => {
         const items = [...pop.querySelectorAll('.menu-item:not([disabled])')];
         const i = items.indexOf(document.activeElement);
-        if (e.key === 'Escape') { closeMenus(); btn.focus(); }
+        if (e.key === 'Escape') { e.stopPropagation(); closeMenus(); btn.focus(); } // keep the dialog around it open
         if (e.key === 'ArrowDown') { e.preventDefault(); (items[i + 1] || items[0]).focus(); }
         if (e.key === 'ArrowUp') { e.preventDefault(); (items[i - 1] || items[items.length - 1]).focus(); }
       });
@@ -9553,18 +9554,23 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${row('Upstream', e.upstream)}${e.upstream ? row('Upstream time', fmtMs(e.upstream_ms)) : ''}${row('Response size', fmtBytes(e.size))}${row('Request body', e.bytes_in ? fmtBytes(e.bytes_in) : '')}
         ${row('Client IP', e.ip)}${row('Country', e.country)}${row('Province', e.province && (provinceNames.get(`${e.country}-${e.province}`) ? `${e.province} - ${provinceNames.get(`${e.country}-${e.province}`)}` : e.province))}${row('User', e.user)}${row('User agent', e.user_agent)}${row('Referrer', e.referer)}
         <tr><th>Outcome</th><td>${reqCatBadge(e.category)} ${esc(e.reason || '')}</td></tr>
+        <tr class="hidden" id="rd-ban-row"><th>Ban status</th><td id="rd-ban-state"></td></tr>
       </table></div>
       ${e.host_id ? `<fieldset class="fieldset" id="rd-why-box"><legend>${String(e.category || '').startsWith('blocked_') ? 'Why was this blocked?' : 'Why was this let through?'}</legend>
         <p class="muted small">Each rule checked in Caddy's order against this request (IP, path, method, country and recorded status), using the current settings, ban lists and GeoIP database.</p>
         <div id="rd-why"><p class="muted">Checking the rules...</p></div></fieldset>` : ''}
       <div class="modal-footer">
-        ${e.host_id ? '<button type="button" class="btn btn-secondary" id="rd-host">Same host</button>' : ''}
-        <button type="button" class="btn btn-secondary" id="rd-ip">Same client IP</button>
-        ${state.caps.fail2ban && e.ip && canEditAnyHost() ? '<span class="muted small" id="rd-ban-state"></span><button type="button" class="btn btn-danger hidden" id="rd-ban">Ban IP</button>' : ''}
-        <button type="button" class="btn btn-primary" id="rd-close">Close</button>
+        <div class="btn-row" data-footer-left>
+          ${e.host_id ? '<button type="button" class="btn btn-secondary" id="rd-host" title="List the requests to this host">Same host</button>' : ''}
+          <button type="button" class="btn btn-secondary" id="rd-ip" title="List the requests from this address">Same client IP</button>
+        </div>
+        <span id="rd-exempt"></span>
+        <button type="button" class="btn btn-primary hidden" id="rd-unban">Unban</button>
+        <button type="button" class="btn btn-danger hidden" id="rd-ban">Ban IP</button>
+        <button type="button" class="btn btn-secondary" id="rd-close">Close</button>
       </div>`, { large: true });
     ov.$('#rd-close').onclick = ov.close;
-    bindRequestBan(ov, e);
+    if (e.ip) bindRequestThreats(ov, e);
     const refilter = (patch) => {
       let f = {};
       try { f = JSON.parse(localStorage.getItem('cmddy_req_filter') || '{}'); } catch { /* none */ }
@@ -9582,35 +9588,122 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (ov.$('#rd-host')) ov.$('#rd-host').onclick = () => refilter({ host: String(e.host_id) });
   }
 
-  // fail2ban quick action in the request popup: "Ban IP" when the client isn't banned,
-  // "Extend ban" (by the policy's ban time) when it is.
-  function bindRequestBan(ov, e) {
-    const btn = ov.$('#rd-ban');
-    if (!btn) return;
-    const label = ov.$('#rd-ban-state');
-    let banTime = 3600;
-    let banned = null;
-    const refresh = async () => {
-      const [bans, ts] = await Promise.all([API.get('/api/threat/bans').catch(() => []), API.get('/api/threat/settings').catch(() => ({}))]);
+  // Threat actions in the request popup for its client IP: ban or extend the ban, unban
+  // (fail2ban bans and CrowdSec decisions), and exemptions (the fail2ban and CrowdSec whitelists).
+  function bindRequestThreats(ov, e) {
+    const f2b = Boolean(state.caps.fail2ban);
+    const cs = Boolean(state.caps.crowdsec);
+    if (!f2b && !cs) return;
+    const banBtn = ov.$('#rd-ban');
+    const unbanBtn = ov.$('#rd-unban');
+    const FIELD = { fail2ban: 'ignore_ips', crowdsec: 'crowdsec_ignore_ips' };
+    const editAll = canEditFeature('threats');
+    let ts = {};
+    let host = null;
+    let bans = []; // every active ban covering the address, on any host
+    let decisions = [];
+    const lines = (list) => String(list || '').split(/\s+/).filter(Boolean);
+    const isRange = (b) => b.ip.includes('/');
+    const here = () => bans.filter((b) => !b.host_id || b.host_id === e.host_id);
+    const own = () => here().find((b) => !isRange(b));
+    const banTime = () => (ts.policy && Number.isFinite(ts.policy.ban_time) ? ts.policy.ban_time : 3600);
+
+    const draw = () => {
       if (!ov.el.isConnected) return;
-      const pol = (ts && (ts.policy || (ts.settings && ts.settings.policy))) || {};
-      if (Number.isFinite(pol.ban_time)) banTime = pol.ban_time;
-      banned = (bans || []).find((b) => b.ip === e.ip && (!b.host_id || b.host_id === e.host_id)) || null;
-      btn.textContent = banned ? 'Extend ban' : 'Ban IP';
-      btn.disabled = Boolean(banned && !banned.expires_at);
-      btn.title = banned ? (banned.expires_at ? `Adds ${durText(banTime)} to the ban` : 'Banned permanently') : `Ban ${e.ip} for ${banTime ? durText(banTime) : 'ever'}`;
-      label.textContent = banned ? (banned.expires_at ? `Banned until ${formatTime(banned.expires_at)}` : 'Banned permanently') : 'Not banned';
-      btn.classList.remove('hidden');
+      const status = here().map((b) => `${isRange(b) ? `Range ${b.ip} banned` : 'Banned'} ${b.expires_at ? `until ${formatTime(b.expires_at)}` : 'permanently'} ${b.host_id ? 'on this host' : 'on every host'}`)
+        .concat(decisions.map((d) => `CrowdSec: ${d.scenario || d.origin} (${d.duration} left)`));
+      ov.$('#rd-ban-state').innerHTML = status.map(esc).join('<br>') || 'Not banned';
+      ov.$('#rd-ban-row').classList.remove('hidden');
+      const cur = own();
+      if (f2b && canEditAnyHost()) {
+        banBtn.textContent = cur ? 'Extend ban' : 'Ban IP';
+        banBtn.disabled = Boolean(cur && !cur.expires_at);
+        banBtn.title = cur ? (cur.expires_at ? `Adds ${durText(banTime())} to the ban` : 'Banned permanently') : `Ban ${e.ip} for ${banTime() ? durText(banTime()) : 'ever'}`;
+        banBtn.classList.remove('hidden');
+      }
+      unbanBtn.classList.toggle('hidden', !canUnban() || !status.length);
+      const hostOK = host && host.can_edit && hostSec(host, 'access');
+      const item = (kind, scope, label) => {
+        const listed = lines(scope === 'all' ? ts[FIELD[kind]] : (host.threat || {})[FIELD[kind]]).includes(e.ip);
+        return { cls: 'rd-exempt-item', part: `${kind}:${scope}`, label: `${label}${listed ? ' (added)' : ''}`, disabled: listed };
+      };
+      ov.$('#rd-exempt').innerHTML = menuHtml('rd-exempt-menu', [
+        f2b && editAll && item('fail2ban', 'all', 'fail2ban: every host'),
+        f2b && hostOK && (host.fail2ban_enabled || host.fail2ban_mode === 'monitor') && item('fail2ban', 'host', 'fail2ban: this host'),
+        { sep: true },
+        cs && editAll && item('crowdsec', 'all', 'CrowdSec: every host'),
+        cs && hostOK && (host.crowdsec_enabled || host.appsec_enabled) && item('crowdsec', 'host', 'CrowdSec: this host'),
+      ], `Never block ${e.ip}`, 'Add exemption');
+      bindMenus(ov.$('#rd-exempt'));
+      ov.$$('.rd-exempt-item').forEach((b) => { b.onclick = () => exempt(...b.dataset.part.split(':')); });
     };
-    btn.onclick = async () => {
-      btn.disabled = true;
+    const loadBans = async () => { if (f2b) bans = (await API.get(`/api/threat/bans?ip=${encodeURIComponent(e.ip)}`).catch(() => [])) || []; };
+    // Asks the CrowdSec Local API, which can be slow or not set up: never holds up the rest.
+    const loadDecisions = async () => {
+      if (!cs) return;
+      const r = await API.get(`/api/threat/crowdsec/lookup?ip=${encodeURIComponent(e.ip)}`).catch(() => null);
+      decisions = (r && r.decisions) || [];
+      draw();
+    };
+    const lift = async (list) => {
+      for (const b of list) await API.post('/api/threat/unban', { ip: b.ip, host_id: b.host_id || 0 });
+    };
+
+    banBtn.onclick = async () => {
+      const cur = own();
+      banBtn.disabled = true;
       try {
-        await API.post('/api/threat/bans', { ip: e.ip, host_id: e.host_id || 0, duration: banTime, extend: Boolean(banned), reason: `from request history (${e.method || ''} ${e.path || ''})`.trim() });
-        Toast.show(banned ? `Extended the ban of ${e.ip}` : `Banned ${e.ip}`, 'success');
+        await API.post('/api/threat/bans', { ip: e.ip, host_id: e.host_id || 0, duration: banTime(), extend: Boolean(cur), reason: `from request history (${e.method || ''} ${e.path || ''})`.trim() });
+        Toast.show(cur ? `Extended the ban of ${e.ip}` : `Banned ${e.ip}`, 'success');
       } catch (err) { Toast.show(err.message, 'error'); }
-      await refresh();
+      await loadBans();
+      draw();
     };
-    refresh();
+    unbanBtn.onclick = async () => {
+      const list = here();
+      const ranges = list.filter(isRange).map((b) => b.ip);
+      if (ranges.length && !await confirmAction('This address is banned as part of a range. Unbanning lifts the ban on the whole range.', { target: ranges.join(', '), ok: 'Unban' })) return;
+      unbanBtn.disabled = true;
+      try {
+        await lift(list);
+        if (decisions.length) await API.post('/api/threat/crowdsec/unban', { ip: e.ip });
+        Toast.show(`Unbanned ${e.ip}`, 'success');
+      } catch (err) { Toast.show(err.message, 'error'); }
+      await Promise.all([loadBans(), loadDecisions()]);
+      unbanBtn.disabled = false;
+      draw();
+    };
+    // Adds the address to a whitelist, read again first so other changes to it are kept.
+    // A fail2ban exemption also lifts the address's own bans it covers.
+    const exempt = async (kind, scope) => {
+      const all = scope === 'all';
+      const field = FIELD[kind];
+      try {
+        const cur = all ? await API.get('/api/threat/settings') : (await API.get(`/api/hosts/${e.host_id}`)).threat || {};
+        const list = lines(cur[field]);
+        if (!list.includes(e.ip)) {
+          const patch = { [field]: list.concat(e.ip).join('\n') };
+          if (all) await API.put('/api/threat/settings', patch);
+          else await API.put(`/api/hosts/${e.host_id}`, { threat: patch });
+        }
+        if (kind === 'fail2ban' && canUnban()) await lift(bans.filter((b) => !isRange(b) && (all || b.host_id === e.host_id)));
+        Toast.show(`${e.ip} is exempt from ${kind === 'crowdsec' ? 'CrowdSec' : 'fail2ban'} on ${all ? 'every host' : (host.name || 'this host')}. Apply to use it.`, 'success');
+        refreshTopbarStatus();
+      } catch (err) { Toast.show(err.message, 'error'); }
+      await load();
+    };
+    const load = async () => {
+      const [t, h] = await Promise.all([
+        API.get('/api/threat/settings').catch(() => null),
+        e.host_id && canEditAnyHost() ? API.get(`/api/hosts/${e.host_id}`).catch(() => null) : null,
+        loadBans(),
+      ]);
+      ts = t || {};
+      host = h;
+      draw();
+    };
+    load();
+    loadDecisions();
   }
 
   // ---------- Build Center: plugins CMDdy supports ----------

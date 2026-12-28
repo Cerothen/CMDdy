@@ -23,9 +23,11 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 - **CrowdSec AppSec:** CrowdSec's web application firewall can inspect requests (Threat Blocking › CrowdSec). Set its URL, turn it on for every host or per host (**Inherit**, **Enabled**, **Disabled**), and choose whether requests are blocked or allowed while it is unreachable. The Build Center has a new **CrowdSec AppSec** module.
 - The CrowdSec tab shows whether CrowdSec can read the access log.
 - `central_logs: true` in config.yaml keeps CMDdy's own log in the data folder with the others, instead of the system service log.
+- **Request details** popup: **Unban** lifts the client's fail2ban bans and CrowdSec decisions, and **Add exemption** puts its address on the fail2ban or CrowdSec whitelist, for every host or only this one.
 
 ### Improved
 
+- **Request details** popup: the ban status is in the details, filters are on the left and actions on the right, with matching colours.
 - Log files are rotated at 20 MB and compressed. The last 5 are kept, for up to 30 days.
 - Docker: the example compose file keeps `/data/logs` in a volume of its own, so another container can read the logs without seeing CMDdy's database and keys.
 

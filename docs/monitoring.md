@@ -168,6 +168,15 @@ world again. Zoomed in, a country with recorded provinces splits into them once 
 Canada does so sooner than Germany. The dashboard's country map widget works the same, but there a plain scroll moves the
 page: hold Ctrl to zoom.
 
+Click a request for its details and the rules that blocked it or let it through. **Ban status** shows the fail2ban bans and
+CrowdSec decisions on the client's address, and the buttons below act on it:
+
+- **Same host** and **Same client IP** filter the list.
+- **Add exemption** puts the address on the fail2ban or CrowdSec whitelist, for every host or only this one. A fail2ban
+  exemption also lifts the address's bans there. Apply to use the new whitelist.
+- **Unban** lifts the bans and removes the CrowdSec decisions. A ban on a whole range is only lifted after you confirm it.
+- **Ban IP** or **Extend ban** uses the ban length of the fail2ban settings.
+
 ![Request history](screenshots/request-history.png)
 
 ## Logs

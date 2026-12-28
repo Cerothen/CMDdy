@@ -1,6 +1,6 @@
 # Map of the interface
 
-Every page, tab, card, section and setting in CMDdy: 16 pages, 822 settings and 267 buttons.
+Every page, tab, card, section and setting in CMDdy: 16 pages, 822 settings and 268 buttons.
 Choices are listed after a colon. What you see depends on your permissions, the plugins in your Caddy and the
 other settings on the page.
 
@@ -1703,6 +1703,7 @@ Address: `#/requests`
   - *Why was this blocked?*
   - Same host (button)
   - Same client IP (button)
+  - Unban (button)
   - Ban IP (button)
 
 ## Logs
