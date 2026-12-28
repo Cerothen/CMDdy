@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Cerothen/CMDdy/internal/logfile"
+	"github.com/Cerothen/CMDdy/internal/testlog"
 )
 
 const (
@@ -26,6 +27,8 @@ func logged(t *testing.T, p string) []string {
 func TestCaddyLogFiles(t *testing.T) {
 	dir := t.TempDir()
 	s := NewSupervisor("caddy", "localhost:2019", dir, nil)
+	testlog.WaitCompressed(t, logfile.CaddyPath(dir))
+	testlog.WaitCompressed(t, logfile.AccessPath(dir))
 	defer s.SetLogFormats(logfile.Off, logfile.Off)
 	add := func() {
 		s.logBuffer.Add("stderr", accessLine)

@@ -2,6 +2,7 @@ package logfile
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Cerothen/CMDdy/internal/testlog"
 )
 
 func read(t *testing.T, p string) string {
@@ -33,6 +36,7 @@ func TestOffByDefault(t *testing.T) {
 
 func TestFormats(t *testing.T) {
 	w := New(filepath.Join(t.TempDir(), "x", "a.log"))
+	testlog.WaitCompressed(t, w.Path)
 	defer w.SetFormat(Off)
 	w.SetFormat(Standard)
 	w.Event(time.Now(), "warn", "tls", "one\ntwo\x1b[31m")
@@ -90,6 +94,7 @@ func TestApp(t *testing.T) {
 	line := []byte("2026/12/28 13:00:00 WARNING: careful\n")
 	var con bytes.Buffer
 	a := NewApp(t.TempDir(), &con)
+	testlog.WaitCompressed(t, a.File.Path)
 	defer a.File.SetFormat(Off)
 	a.Apply("")
 	_, _ = a.Write(line)
@@ -121,5 +126,25 @@ func TestApp(t *testing.T) {
 	var none *App
 	if none.Effective("") != Off || none.Effective(JSON) != JSON {
 		t.Fatal("nil app")
+	}
+}
+
+// A rotated file that is compressed and removed between listing and reading is still read.
+func TestReadEntriesFallsBackToCompressed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x-2026.log")
+	f, err := os.Create(path + ".gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := gzip.NewWriter(f)
+	_, _ = z.Write([]byte(StandardLine(time.Now(), "info", "", "one") + "\n"))
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readEntries(path, 5); len(got) != 1 || got[0].Text != "one" {
+		t.Fatalf("readEntries = %+v", got)
 	}
 }

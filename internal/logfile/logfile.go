@@ -224,6 +224,11 @@ func (w *Writer) backups() []string {
 
 func readEntries(path string, n int) []Entry {
 	f, err := os.Open(path)
+	if err != nil && !strings.HasSuffix(path, ".gz") {
+		// A rotated file may have been compressed and removed since it was listed.
+		path += ".gz"
+		f, err = os.Open(path)
+	}
 	if err != nil {
 		return nil
 	}

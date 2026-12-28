@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Cerothen/CMDdy/internal/logfile"
+	"github.com/Cerothen/CMDdy/internal/testlog"
 )
 
 func TestLogFileOffByDefault(t *testing.T) {
@@ -21,6 +22,7 @@ func TestLogFileOffByDefault(t *testing.T) {
 // The log viewer reads both formats back, also across a change of format.
 func TestLogWrittenToFile(t *testing.T) {
 	m := New(t.TempDir())
+	testlog.WaitCompressed(t, m.LogPath())
 	defer m.SetLogFormat(logfile.Off)
 	m.SetLogFormat(logfile.Standard)
 	m.logf("[tunnel] one")
