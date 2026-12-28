@@ -20,6 +20,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 - **Log files:** Caddy's messages, its access log, CMDdy's own log and the tunnel log can each be written to disk as **Standard** (text) or **JSON**, or be **Off** (Settings › Caddy › Logging, and the tunnel settings).
 - **CrowdSec can read the access log:** as JSON, `logs/caddy/access.log` holds Caddy's own lines unchanged, so CrowdSec's Caddy parser can detect attacks on your hosts. Setup is in the Threat Blocking help, including Docker.
+- **CrowdSec AppSec:** CrowdSec's web application firewall can inspect requests (Threat Blocking › CrowdSec). Set its URL, turn it on for every host or per host (**Inherit**, **Enabled**, **Disabled**), and choose whether requests are blocked or allowed while it is unreachable. The Build Center has a new **CrowdSec AppSec** module.
+- The CrowdSec tab shows whether CrowdSec can read the access log.
 - `central_logs: true` in config.yaml keeps CMDdy's own log in the data folder with the others, instead of the system service log.
 
 ### Improved

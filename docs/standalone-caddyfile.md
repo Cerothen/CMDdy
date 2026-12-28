@@ -36,6 +36,7 @@ switched on. Your Caddy needs the same plugins, or it will refuse the file. To s
 | `layer4` in the global options | `github.com/mholt/caddy-l4` |
 | `fail2ban` matchers | `github.com/Javex/caddy-fail2ban` |
 | `crowdsec` | `github.com/hslatman/caddy-crowdsec-bouncer/http` (and `/layer4` for L4 hosts) |
+| `appsec` | `github.com/hslatman/caddy-crowdsec-bouncer/appsec` |
 | `coraza_waf` | `github.com/corazawaf/coraza-caddy/v2` |
 | `maxmind_geolocation` | `github.com/porech/caddy-maxmind-geolocation` |
 | `security`, `authenticate`, `authorize` | `github.com/greenpau/caddy-security` |
