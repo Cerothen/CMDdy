@@ -31,6 +31,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 - Log files are rotated at 20 MB and compressed. The last 5 are kept, for up to 30 days.
 - Docker: the example compose file keeps `/data/logs` in a volume of its own, so another container can read the logs without seeing CMDdy's database and keys.
 
+### Fixed
+
+- **Sign-in portals:** visitors return to the page they came from after signing in, instead of staying on the portal. With **Cookie Domain** blank, the sign-in is now shared with the portal's protected hosts, and the **Sign-In Portals** card warns about hosts on a domain the sign-in can't reach. Apply the configuration once after updating (issue 33).
+
 ## [2026.12.28.0201] - 2026-12-28
 
 Full release of everything since 2026.12.24.1652, listed under the 2026.12.27 pre-releases below.
