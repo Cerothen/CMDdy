@@ -77,6 +77,7 @@ Lookup order: `--config`, then `<datadir>/config.yaml`, then `config.yaml` next 
 | `db_path` | `<datadir>/cmddy.db` | Main SQLite database. A database from an earlier build is renamed to this on the first start. |
 | `requests_db_path` | `<datadir>/requests.db` | Request history database. |
 | `go_bin`, `xcaddy_bin` | `go`, `xcaddy` | Build tools (searched, or downloaded if missing). |
+| `central_logs` | `false` | `true`: CMDdy's own log goes to `<datadir>/logs/cmddy/cmddy.log` with the [other log files](monitoring.md#log-files), instead of the system service log or console. Problems that stop CMDdy before its database is open, crash output and the first-start password still go to the service log. Restart CMDdy after changing it. |
 | `ssh_bin`, `plink_bin` | empty (search) | System SSH clients for the tunnel. |
 
 Everything else is set in the web interface and stored in the database. `config.yaml.example` is an annotated
@@ -91,6 +92,7 @@ copy.
 | `Caddyfile` | Bootstrap only (opens Caddy's admin API). The real configuration is kept encrypted in the database and loaded through the admin API, so its secrets are never on disk. |
 | `caddy/` | Caddy's working folder, config and certificate storage. |
 | `bin/`, `build/` | Caddy builds; Go, xcaddy and build caches. |
+| `logs/` | [Log files](monitoring.md#log-files): `caddy/` and `cmddy/`. Off by default. |
 | `history/` | Saved configurations (last 30 applies). |
 | `cert-backups/` | Certificates moved aside by Re-issue. |
 | `restore-backups/` | The database and files from before the last three restores of a backup. |

@@ -6,6 +6,27 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Breaking
+
+- **Log files moved and changed format.** Files on disk are now in `logs/caddy/` and `logs/cmddy/` in the data folder:
+  - `logs/caddy.log` is split into `logs/caddy/caddy.log` (messages) and `logs/caddy/access.log` (requests).
+  - `tunnel/tunnel.log` is now `logs/cmddy/tunnel.log`.
+  - The Windows service's `cmddy.log` is now `logs/cmddy/cmddy.log`.
+  - Lines no longer start with a time and `stderr` or `stdout`: JSON files hold plain JSON, Standard files a new text layout.
+  - Files that were on stay on, as Standard. The old files are not deleted. Update any tool that reads them.
+  - API: `caddy_log_file` is replaced by `caddy_app_log`, `caddy_access_log` and `cmddy_log`, and the tunnel's `log_to_file` by `log_format` (`off`, `standard` or `json`).
+
+### New
+
+- **Log files:** Caddy's messages, its access log, CMDdy's own log and the tunnel log can each be written to disk as **Standard** (text) or **JSON**, or be **Off** (Settings › Caddy › Logging, and the tunnel settings).
+- **CrowdSec can read the access log:** as JSON, `logs/caddy/access.log` holds Caddy's own lines unchanged, so CrowdSec's Caddy parser can detect attacks on your hosts. Setup is in the Threat Blocking help, including Docker.
+- `central_logs: true` in config.yaml keeps CMDdy's own log in the data folder with the others, instead of the system service log.
+
+### Improved
+
+- Log files are rotated at 20 MB and compressed. The last 5 are kept, for up to 30 days.
+- Docker: the example compose file keeps `/data/logs` in a volume of its own, so another container can read the logs without seeing CMDdy's database and keys.
+
 ## [2026.12.28.0201] - 2026-12-28
 
 Full release of everything since 2026.12.24.1652, listed under the 2026.12.27 pre-releases below.

@@ -117,6 +117,51 @@ and whitelists. **Blocked Clients Get** chooses **403 Forbidden** (default) or *
 hosts; closing the connection needs caddy-crowdsec-bouncer v0.13 or later (CMDdy turns on its
 `enable_caddy_error` option and closes the connection in each host's `handle_errors`).
 
+### Let CrowdSec read the access log
+
+The connection above only enforces decisions CrowdSec already has: blocklists, manual bans and what it detected
+elsewhere. To let CrowdSec detect attacks on your hosts, it must read Caddy's access log:
+
+1. In **Settings › Caddy › Logging**, set **Access Log File** to **JSON**. CMDdy writes `logs/caddy/access.log` in
+   the data folder. CrowdSec can't read the Standard format.
+2. On the CrowdSec machine, install the Caddy parser and scenarios: `cscli collections install crowdsecurity/caddy`.
+3. Add the file to CrowdSec, for example as `/etc/crowdsec/acquis.d/cmddy.yaml`, and restart CrowdSec:
+
+   ```yaml
+   filenames:
+     - /var/lib/cmddy/logs/caddy/access.log
+   labels:
+     type: caddy
+   ```
+
+   Name the file exactly. A pattern such as `*.log` can also match a file that was just rotated and count its
+   requests twice.
+4. Check it: `cscli metrics show acquisition parsers` lists the file with parsed lines after a few requests.
+
+The files are readable only by CMDdy's account and root, so CrowdSec must run as root (its packages and image do).
+
+**Docker:** give CrowdSec the logs folder only, read-only, and use the path inside its container:
+
+```yaml
+services:
+  cmddy:
+    volumes:
+      - cmddy-data:/data
+      - cmddy-logs:/data/logs
+  crowdsec:
+    image: crowdsecurity/crowdsec
+    environment:
+      COLLECTIONS: crowdsecurity/caddy
+    volumes:
+      - cmddy-logs:/var/log/cmddy:ro      # access log: /var/log/cmddy/caddy/access.log
+      - ./acquis.yaml:/etc/crowdsec/acquis.d/cmddy.yaml:ro
+```
+
+Requests to hostnames you don't serve are logged only while fail2ban's scanner detection is on.
+
+If Caddy is behind another proxy, set **Trusted Proxies** first. Otherwise CrowdSec sees, and may ban, the proxy's
+address.
+
 **Official documentation:** [CrowdSec documentation](https://docs.crowdsec.net/) (installing the agent and Local
 API, creating a bouncer key with `cscli bouncers add`, scenarios and blocklists) and
 [caddy-crowdsec-bouncer](https://github.com/hslatman/caddy-crowdsec-bouncer) (the Caddy HTTP, Layer 4 and AppSec
