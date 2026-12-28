@@ -466,8 +466,14 @@ func (g *Generator) writeSecurityGlobal(sc models.SecurityConfig) string {
 				b.WriteString("\t\t\tenable identity provider " + idpName(p.ID, idp) + "\n")
 			}
 		}
+		reach := g.PortalReach(sc, p)
 		if cd := strings.TrimSpace(p.CookieDomain); cd != "" {
 			b.WriteString("\t\t\tcookie domain " + cd + "\n")
+		} else if reach.CookieDomain != "" && explicitCookieDomain(p) == "" {
+			b.WriteString("\t\t\tcookie domain " + reach.CookieDomain + "\n")
+		}
+		for _, m := range reach.trusted {
+			b.WriteString("\t\t\ttrust login redirect uri domain " + m + " path prefix /\n")
 		}
 		role := strings.TrimSpace(p.UserRole)
 		if role == "" {
