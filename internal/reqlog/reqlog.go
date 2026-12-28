@@ -37,6 +37,7 @@ type Entry struct {
 	BytesIn    int64   `json:"bytes_in"`
 	IP         string  `json:"ip"`
 	Country    string  `json:"country"`
+	Province   string  `json:"province"` // region part of ISO 3166-2, "" when unknown
 	User       string  `json:"user"`
 	UserAgent  string  `json:"user_agent"`
 	Referer    string  `json:"referer"`
@@ -54,6 +55,10 @@ type Store struct {
 	mu  sync.Mutex
 	buf []Entry
 
+	fillMu             sync.Mutex
+	fill               BackfillStatus
+	fillStop, fillDone chan struct{}
+
 	// Settings returns the global request history settings.
 	Settings func() models.RequestLogSettings
 	// HostConfig returns the host's request history choice and whether CrowdSec is on for it.
@@ -62,8 +67,8 @@ type Store struct {
 	RouteConfig func(id int64) models.HostRequestLog
 	// HostID maps a request hostname to a host id (0 = not a configured host).
 	HostID func(host string) int64
-	// Country looks up an IP's ISO country code ("" when unknown).
-	Country func(ip string) string
+	// Locate looks up an IP's ISO country code and province code ("" when unknown).
+	Locate func(ip string) (country, province string)
 	// UserHeaders are request headers that carry the signed-in user (forward auth).
 	UserHeaders func() []string
 }
@@ -96,6 +101,10 @@ func Open(path string) (*Store, error) {
 		conn.Close()
 		return nil, fmt.Errorf("create request history tables: %w", err)
 	}
+	if err := s.migrate(); err != nil {
+		conn.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -104,6 +113,7 @@ func (s *Store) Path() string { return s.path }
 
 // Close writes buffered rows and closes the database.
 func (s *Store) Close() error {
+	s.CancelBackfill()
 	_ = s.Flush()
 	return s.db.Close()
 }
@@ -364,8 +374,8 @@ func (s *Store) HandleLogLine(line string) {
 		e.UserAgent = first(l.Request.Headers, "User-Agent")
 		e.Referer = first(l.Request.Headers, "Referer")
 	}
-	if s.Country != nil && e.IP != "" {
-		e.Country = s.Country(e.IP)
+	if s.Locate != nil && e.IP != "" {
+		e.Country, e.Province = s.Locate(e.IP)
 	}
 	s.mu.Lock()
 	s.buf = append(s.buf, e)
@@ -406,15 +416,15 @@ func (s *Store) write(rows []Entry) error {
 	if err != nil {
 		return err
 	}
-	st, err := tx.Prepare(`INSERT INTO requests (ts,host_id,host,method,path,query,proto,status,duration_ms,size,bytes_in,ip,country,user,user_agent,referer,category,reason,upstream,upstream_ms)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	st, err := tx.Prepare(`INSERT INTO requests (ts,host_id,host,method,path,query,proto,status,duration_ms,size,bytes_in,ip,country,province,user,user_agent,referer,category,reason,upstream,upstream_ms)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	for _, e := range rows {
 		if _, err := st.Exec(e.TS, e.HostID, e.Host, e.Method, e.Path, e.Query, e.Proto, e.Status, e.DurationMs, e.Size, e.BytesIn,
-			e.IP, e.Country, e.User, e.UserAgent, e.Referer, e.Category, e.Reason, e.Upstream, e.UpstreamMs); err != nil {
+			e.IP, e.Country, e.Province, e.User, e.UserAgent, e.Referer, e.Category, e.Reason, e.Upstream, e.UpstreamMs); err != nil {
 			_ = st.Close()
 			_ = tx.Rollback()
 			return err
@@ -487,13 +497,14 @@ type Filter struct {
 	Status   string // "404", "4xx", "500-599"
 	Method   string
 	IP       string // exact IP or CIDR
-	Country  string
+	Country  string // "CA", or one province: "CA-ON" ("CA-UNK" = province unknown)
 	Path     string // substring, or prefix with trailing *
 	User     string
 	Hostname string // exact requested hostname
 	Text     string // anywhere: path, query, user agent, referer, reason, upstream
 	MinMs    float64
-	Blocked  bool // only blocked categories
+	Blocked  bool   // only blocked categories
+	Net      string // "" = every address, NetPublic or NetLAN
 	Limit    int
 	Offset   int
 	Sort     string // ts, -ts, duration, -duration, status
@@ -555,7 +566,22 @@ func (f Filter) where() (string, []interface{}) {
 		}
 		return "ip = ?", []interface{}{ip}
 	})
-	w, a = anyOf(w, a, f.Country, func(c string) (string, []interface{}) { return "country = ?", []interface{}{strings.ToUpper(c)} })
+	switch f.Net {
+	case NetLAN:
+		w = append(w, lanCond)
+	case NetPublic:
+		w = append(w, "NOT "+lanCond)
+	}
+	w, a = anyOf(w, a, f.Country, func(c string) (string, []interface{}) {
+		cc, prov, one := strings.Cut(strings.ToUpper(c), "-")
+		if !one {
+			return "country = ?", []interface{}{cc}
+		}
+		if prov == UnknownProvince {
+			prov = ""
+		}
+		return "(country = ? AND province = ?)", []interface{}{cc, prov}
+	})
 	w, a = anyOf(w, a, f.Path, func(p string) (string, []interface{}) {
 		if strings.HasSuffix(p, "*") {
 			return "path LIKE ? ESCAPE '\\'", []interface{}{likeEscape(strings.TrimSuffix(p, "*")) + "%"}
@@ -618,12 +644,12 @@ func commonPrefix(n *net.IPNet) string {
 	return ""
 }
 
-const cols = `id,ts,host_id,host,method,path,query,proto,status,duration_ms,size,bytes_in,ip,country,user,user_agent,referer,category,reason,upstream,upstream_ms`
+const cols = `id,ts,host_id,host,method,path,query,proto,status,duration_ms,size,bytes_in,ip,country,province,user,user_agent,referer,category,reason,upstream,upstream_ms`
 
 func scan(rows *sql.Rows) (Entry, error) {
 	var e Entry
 	err := rows.Scan(&e.ID, &e.TS, &e.HostID, &e.Host, &e.Method, &e.Path, &e.Query, &e.Proto, &e.Status, &e.DurationMs, &e.Size,
-		&e.BytesIn, &e.IP, &e.Country, &e.User, &e.UserAgent, &e.Referer, &e.Category, &e.Reason, &e.Upstream, &e.UpstreamMs)
+		&e.BytesIn, &e.IP, &e.Country, &e.Province, &e.User, &e.UserAgent, &e.Referer, &e.Category, &e.Reason, &e.Upstream, &e.UpstreamMs)
 	return e, err
 }
 
@@ -774,6 +800,8 @@ type CountryCount struct {
 	Key     string `json:"key"`
 	Count   int64  `json:"count"`
 	Blocked int64  `json:"blocked"`
+	// Provinces are the known ones; the rest of Count has no province.
+	Provinces []ProvinceCount `json:"provinces,omitempty"`
 }
 
 // Bucket is one time slice of the summary chart.
@@ -840,24 +868,43 @@ func (s *Store) top(where string, args []interface{}, col string, n int) []Count
 	return out
 }
 
-// countryMap counts the matching rows of every known country, with the blocked ones.
+// countryMap counts the matching rows of every known country and its provinces, with the blocked ones.
 func (s *Store) countryMap(where string, args []interface{}) []CountryCount {
 	out := []CountryCount{}
 	cond := " WHERE country <> ''"
 	if where != "" {
 		cond = where + " AND country <> ''"
 	}
-	rows, err := s.db.Query(`SELECT country, COUNT(*), COALESCE(SUM(category LIKE 'blocked_%'),0) FROM requests`+cond+` GROUP BY 1 ORDER BY 2 DESC, 1`, args...)
+	rows, err := s.db.Query(`SELECT country, province, COUNT(*), COALESCE(SUM(category LIKE 'blocked_%'),0) FROM requests`+cond+` GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2`, args...)
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
+	at := map[string]int{}
 	for rows.Next() {
-		var c CountryCount
-		if rows.Scan(&c.Key, &c.Count, &c.Blocked) == nil {
-			out = append(out, c)
+		var cc string
+		var p ProvinceCount
+		if rows.Scan(&cc, &p.Key, &p.Count, &p.Blocked) != nil {
+			continue
+		}
+		i, ok := at[cc]
+		if !ok {
+			i = len(out)
+			at[cc] = i
+			out = append(out, CountryCount{Key: cc})
+		}
+		out[i].Count += p.Count
+		out[i].Blocked += p.Blocked
+		if p.Key != "" {
+			out[i].Provinces = append(out[i].Provinces, p)
 		}
 	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Key < out[j].Key
+	})
 	return out
 }
 

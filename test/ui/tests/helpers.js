@@ -39,6 +39,9 @@ async function signIn(page, user = ADMIN.user, pass = ADMIN.pass) {
   await page.fill('#login-password', pass);
   await page.locator('#login-form button[type=submit]').click();
   await expect(page.locator('#app-shell')).toBeVisible();
+  // The first page is drawn a moment after the shell shows; going elsewhere before that draws
+  // the next page twice.
+  await expect(page.locator('.nav-link.active')).toHaveCount(1);
 }
 
 // api calls the JSON API with the page's session (same origin, so CSRF checks pass).

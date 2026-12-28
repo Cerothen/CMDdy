@@ -176,6 +176,14 @@ test('country map widget shades countries and keeps its settings', async ({ page
   await expect(tip).toContainText('Requests: 50');
   await expect(tip).toContainText('Blocked: 5 (10.0%)');
   await expect(tip).toContainText('Last 24 hours · All outcomes');
+  // A plain scroll is left to the page; with Ctrl it zooms the map.
+  const svg = box.locator('.rq-map-svg');
+  await svg.dispatchEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+  await expect(svg).toHaveAttribute('viewBox', '0 0 1010 666');
+  await svg.dispatchEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true });
+  await expect(svg).not.toHaveAttribute('viewBox', '0 0 1010 666');
+  await box.locator('[data-zoom="reset"]').click();
+  await expect(svg).toHaveAttribute('viewBox', '0 0 1010 666');
   // Clicking a country stays on the dashboard.
   await box.locator('path[data-id="br"]').dispatchEvent('click');
   await expect(page).toHaveURL(/#\/dashboard/);

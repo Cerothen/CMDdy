@@ -58,6 +58,7 @@ official download page, or a Docker image), as long as that Caddy has the plugin
 | [Users and permissions](users-permissions.md) | Roles, groups, two-factor sign-in, passkeys, single sign-on and API tokens |
 | [Using the Caddyfile without CMDdy](standalone-caddyfile.md) | Exporting the Caddyfile and running it on any Caddy |
 | [Host JSON format](host-json-format.md) | The portable `.host.json` format for exporting and importing hosts |
+| [Map of the interface](ui-map.md) | Every page, tab, section and setting in one tree |
 | [Using the Help page](help-viewer.md) | How this viewer works, linking to a page, and adding your own documents |
 
 ## Security

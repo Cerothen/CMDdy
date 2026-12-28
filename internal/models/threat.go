@@ -64,7 +64,69 @@ type ScannerPolicy struct {
 	NotFound     int    `json:"not_found"`     // distinct paths answered 404 before a ban
 	UnknownHosts int    `json:"unknown_hosts"` // requests to hostnames, IPs or ports no host serves
 	BanTime      int    `json:"ban_time"`      // seconds; 0 = permanent
+	// MissingPHP counts a .php path answered 404 as a request to a probe path.
+	MissingPHP bool `json:"missing_php"`
+	// SpareActive leaves the missing paths of a client uncounted while it has at least
+	// ActiveRequests successful requests within the window.
+	SpareActive bool `json:"spare_active"`
+	// BanAgents bans a client on its first request when its user agent contains an entry of
+	// Agents (one per line, * wildcard, any case).
+	BanAgents bool   `json:"ban_agents"`
+	Agents    string `json:"agents"`
+	// GroupPrefix counts the IPv4 addresses of one network of this prefix length together
+	// (8-32; 0 = every address on its own). IPv6 addresses are then grouped by /64.
+	GroupPrefix int `json:"group_prefix"`
 }
+
+// ActiveRequests is how many successful requests make a client an active visitor (see
+// ScannerPolicy.SpareActive).
+const ActiveRequests = 20
+
+// Group is the network whose addresses are counted together with ip, or ip itself when
+// grouping is off.
+func (sc ScannerPolicy) Group(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil || sc.GroupPrefix <= 0 {
+		return ip
+	}
+	a = a.Unmap()
+	bits := 64
+	if a.Is4() {
+		bits = sc.GroupPrefix
+	}
+	p, err := a.Prefix(bits)
+	if err != nil || bits == a.BitLen() {
+		return ip
+	}
+	return p.String()
+}
+
+// DefaultScannerAgents name themselves in the user agent of internet-wide scanners and
+// attack tools. General HTTP clients (curl, python-requests, Go) are left out: normal
+// programs use them too.
+const DefaultScannerAgents = `ModatScanner
+CensysInspect
+zgrab
+Palo Alto Networks
+Expanse
+InternetMeasurement
+l9explore
+l9tcpid
+l9scan
+LeakIX
+masscan
+Nmap Scripting Engine
+Nuclei
+Nikto
+sqlmap
+WPScan
+gobuster
+feroxbuster
+DirBuster
+Fuzz Faster U Fool
+CauriScan
+dragonmisconfig
+bissa-nemesiis`
 
 // DefaultProbePaths are paths no real visitor asks for: secrets, VCS folders and debug pages.
 const DefaultProbePaths = `*/.env*
@@ -87,10 +149,11 @@ const DefaultProbePaths = `*/.env*
 */firebase-adminsdk*.json
 */etc/passwd`
 
-// DefaultScannerPolicy: 3 probe requests, 30 missing paths or 5 unknown-host requests in
-// 5 minutes ban for a day.
+// DefaultScannerPolicy: 3 probe requests, 30 missing paths or 5 unknown-host requests from
+// one /24 network in 5 minutes, or a known scanner's user agent, ban for a day.
 func DefaultScannerPolicy() ScannerPolicy {
-	return ScannerPolicy{Enabled: true, Window: 300, ProbeHits: 3, ProbePaths: DefaultProbePaths, NotFound: 30, UnknownHosts: 5, BanTime: 86400}
+	return ScannerPolicy{Enabled: true, Window: 300, ProbeHits: 3, ProbePaths: DefaultProbePaths, NotFound: 30, UnknownHosts: 5, BanTime: 86400,
+		MissingPHP: true, BanAgents: true, Agents: DefaultScannerAgents, GroupPrefix: 24}
 }
 
 // DefaultThreatSettings is used when nothing has been saved yet.

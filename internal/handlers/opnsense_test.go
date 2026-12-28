@@ -46,7 +46,7 @@ func TestOPNsenseStatsKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(path)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) { // Windows has no such modes
 		t.Fatalf("key file: %v %v", fi, err)
 	}
 	b, _ := os.ReadFile(path)

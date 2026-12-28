@@ -214,6 +214,7 @@
 "Notes": "备注",
 "Notes \u0026 Security": "备注与安全",
 "Notes \u0026 Tags": "备注与标签",
+"Nothing found. Try fewer or shorter words.": "未找到结果。请尝试更少或更短的词。",
 "Notifications": "通知",
 "OK": "确定",
 "Off": "关闭",
@@ -284,6 +285,8 @@
 "Saved": "已保存",
 "Saved in this browser. Text that has no translation yet stays in English.": "保存在此浏览器中。尚未翻译的文本保持英文。",
 "Search": "搜索",
+"Search pages, settings and hosts": "搜索页面、设置和主机",
+"Search pages, settings and hosts...": "搜索页面、设置和主机...",
 "Select hosts for bulk actions": "选择主机进行批量操作",
 "Sent to clients": "发送给客户端",
 "Server": "服务器",
@@ -386,7 +389,6 @@
 "Write the Tunnel Log to a File": "将隧道日志写入文件",
 "Yes": "是",
 "fail2ban Bans": "fail2ban 封禁",
-"fail2ban Rules": "fail2ban 规则",
 "never": "从不",
 "· Apply": "· 应用"
 }

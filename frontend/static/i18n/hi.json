@@ -215,6 +215,7 @@
 "Notes": "नोट्स",
 "Notes \u0026 Security": "नोट्स और सुरक्षा",
 "Notes \u0026 Tags": "नोट्स और टैग",
+"Nothing found. Try fewer or shorter words.": "कुछ नहीं मिला। कम या छोटे शब्द आज़माएँ।",
 "Notifications": "सूचनाएँ",
 "OK": "ठीक है",
 "Off": "बंद",
@@ -285,6 +286,8 @@
 "Saved": "सहेजा गया",
 "Saved in this browser. Text that has no translation yet stays in English.": "इस ब्राउज़र में सहेजा गया। जिस पाठ का अनुवाद नहीं है वह अंग्रेज़ी में रहता है।",
 "Search": "खोजें",
+"Search pages, settings and hosts": "पेज, सेटिंग और होस्ट खोजें",
+"Search pages, settings and hosts...": "पेज, सेटिंग और होस्ट खोजें...",
 "Select hosts for bulk actions": "बल्क कार्रवाई के लिए होस्ट चुनें",
 "Sent to clients": "क्लाइंट को भेजा गया",
 "Server": "सर्वर",
@@ -387,7 +390,6 @@
 "Write the Tunnel Log to a File": "टनल लॉग को फ़ाइल में लिखें",
 "Yes": "हाँ",
 "fail2ban Bans": "fail2ban प्रतिबंध",
-"fail2ban Rules": "fail2ban नियम",
 "never": "कभी नहीं",
 "· Apply": "· लागू करें"
 }

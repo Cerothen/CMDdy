@@ -242,8 +242,8 @@ func TestSummaryCountryMap(t *testing.T) {
 	defer st.Close()
 	st.Settings = models.DefaultRequestLogSettings
 	st.HostID = func(string) int64 { return 7 }
-	st.Country = func(ip string) string {
-		return map[string]string{"203.0.113.1": "CA", "203.0.113.2": "DE"}[ip]
+	st.Locate = func(ip string) (string, string) {
+		return map[string]string{"203.0.113.1": "CA", "203.0.113.2": "DE"}[ip], ""
 	}
 	st.HandleLogLine(line(200, "/a", "203.0.113.1", ``))
 	st.HandleLogLine(line(403, "/b", "203.0.113.1", `,"cmddy_block":"acl"`))
@@ -255,7 +255,7 @@ func TestSummaryCountryMap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []CountryCount{{"CA", 3, 1}, {"DE", 1, 1}}
+	want := []CountryCount{{Key: "CA", Count: 3, Blocked: 1}, {Key: "DE", Count: 1, Blocked: 1}}
 	if fmt.Sprint(sum.CountryMap) != fmt.Sprint(want) {
 		t.Errorf("country map %v, want %v", sum.CountryMap, want)
 	}
@@ -263,7 +263,7 @@ func TestSummaryCountryMap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = []CountryCount{{"CA", 1, 0}, {"DE", 1, 1}}
+	want = []CountryCount{{Key: "CA", Count: 1}, {Key: "DE", Count: 1, Blocked: 1}}
 	if fmt.Sprint(sum.CountryMap) != fmt.Sprint(want) {
 		t.Errorf("filtered country map %v, want %v", sum.CountryMap, want)
 	}
@@ -271,7 +271,7 @@ func TestSummaryCountryMap(t *testing.T) {
 	if got := st.CountryCounts(Filter{Path: "/a,/d,/e"}); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("country counts %v, want %v", got, want)
 	}
-	if got := st.CountryCounts(Filter{Blocked: true}); fmt.Sprint(got) != fmt.Sprint([]CountryCount{{"CA", 1, 1}, {"DE", 1, 1}}) {
+	if got := st.CountryCounts(Filter{Blocked: true}); fmt.Sprint(got) != fmt.Sprint([]CountryCount{{Key: "CA", Count: 1, Blocked: 1}, {Key: "DE", Count: 1, Blocked: 1}}) {
 		t.Errorf("blocked country counts %v", got)
 	}
 }

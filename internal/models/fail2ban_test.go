@@ -14,6 +14,7 @@ func TestResolveFail2Ban(t *testing.T) {
 		{"", "reverse_proxy", true, true},
 		{"on", "reverse_proxy", false, true},
 		{"off", "reverse_proxy", true, false},
+		{"monitor", "reverse_proxy", true, false},
 		{"on", "l4", true, false},
 		{"", "l4", true, false},
 	} {

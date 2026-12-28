@@ -1,4 +1,4 @@
-// Package geoip downloads country databases for the caddy-maxmind-geolocation plugin.
+// Package geoip downloads and reads the GeoIP databases of the caddy-maxmind-geolocation plugin.
 package geoip
 
 import (
@@ -16,17 +16,26 @@ import (
 	"github.com/Cerothen/CMDdy/internal/safehttp"
 )
 
-// Sources of country databases in MaxMind's MMDB format.
+// Sources of databases in MaxMind's MMDB format.
 const (
-	SourceDBIP    = "dbip"    // DB-IP Country Lite: free, no account, CC BY 4.0, updated monthly
-	SourceMaxMind = "maxmind" // MaxMind GeoLite2 Country: free account + license key
+	SourceDBIP    = "dbip"    // DB-IP Lite: free, no account, CC BY 4.0, updated monthly
+	SourceMaxMind = "maxmind" // MaxMind GeoLite2: free account + license key
+)
+
+// Editions of a database: what it knows about an address.
+const (
+	EditionCountry = "country"
+	// EditionCity also knows the province or state; a much larger file. MaxMind only: DB-IP's
+	// free City file names provinces but has no ISO codes, which the filters match on.
+	EditionCity = "city"
 )
 
 // Base URLs (variables so tests can point them at a local server).
 var (
-	DBIPURL    = "https://download.db-ip.com/free/dbip-country-lite-%s.mmdb.gz"
-	MaxMindURL = "https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz"
-	client     = safehttp.Client(5 * time.Minute)
+	DBIPURL        = "https://download.db-ip.com/free/dbip-country-lite-%s.mmdb.gz"
+	MaxMindURL     = "https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz"
+	MaxMindCityURL = "https://download.maxmind.com/geoip/databases/GeoLite2-City/download?suffix=tar.gz"
+	client         = safehttp.Client(5 * time.Minute)
 )
 
 // Result describes a downloaded database.
@@ -37,32 +46,45 @@ type Result struct {
 	URL    string `json:"url"`
 }
 
-// FileName is the file a source is saved as inside <data>/geoip.
-func FileName(source string) string {
-	if source == SourceMaxMind {
+// FileName is the file a source's edition is saved as inside <data>/geoip.
+func FileName(source, edition string) string {
+	switch {
+	case source == SourceMaxMind && edition == EditionCity:
+		return "GeoLite2-City.mmdb"
+	case source == SourceMaxMind:
 		return "GeoLite2-Country.mmdb"
 	}
 	return "dbip-country-lite.mmdb"
 }
 
-// SourceOf names the source a database file was downloaded from, by its file name, or ""
-// for a file CMDdy did not download (which it can't refresh).
-func SourceOf(path string) string {
-	switch filepath.Base(path) {
-	case FileName(SourceMaxMind):
-		return SourceMaxMind
-	case FileName(SourceDBIP):
-		return SourceDBIP
+// SourceOf names the source and edition a database file was downloaded from, by its file
+// name, or "" for a file CMDdy did not download (which it can't refresh).
+func SourceOf(path string) (source, edition string) {
+	for _, x := range [][2]string{{SourceMaxMind, EditionCountry}, {SourceMaxMind, EditionCity}, {SourceDBIP, EditionCountry}} {
+		if filepath.Base(path) == FileName(x[0], x[1]) {
+			return x[0], x[1]
+		}
 	}
-	return ""
+	return "", ""
 }
 
-// Download fetches a country database into dir and returns where it was saved.
-func Download(ctx context.Context, source, dir, accountID, licenseKey string) (Result, error) {
+// Download fetches a source's database (edition "" = country) into dir and returns where it was saved.
+func Download(ctx context.Context, source, edition, dir, accountID, licenseKey string) (Result, error) {
+	maxMindURL := MaxMindURL
+	switch edition {
+	case EditionCountry, "":
+	case EditionCity:
+		if source != SourceMaxMind {
+			return Result{}, fmt.Errorf("the free DB-IP City database has no province codes; use MaxMind GeoLite2 City")
+		}
+		maxMindURL = MaxMindCityURL
+	default:
+		return Result{}, fmt.Errorf("unknown edition %q", edition)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Result{}, err
 	}
-	dest := filepath.Join(dir, FileName(source))
+	dest := filepath.Join(dir, FileName(source, edition))
 	switch source {
 	case SourceDBIP, "":
 		now := time.Now().UTC()
@@ -88,7 +110,7 @@ func Download(ctx context.Context, source, dir, accountID, licenseKey string) (R
 			return Result{}, fmt.Errorf("a MaxMind account ID and license key are needed (free at maxmind.com)")
 		}
 		id, key := strings.TrimSpace(accountID), strings.TrimSpace(licenseKey)
-		body, err := get(ctx, MaxMindURL, id, key)
+		body, err := get(ctx, maxMindURL, id, key)
 		if err != nil {
 			if strings.Contains(err.Error(), "HTTP 401") {
 				// Show what was sent (never the whole key) so a wrong or autofilled value is easy to spot.
@@ -101,7 +123,7 @@ func Download(ctx context.Context, source, dir, accountID, licenseKey string) (R
 		if err != nil {
 			return Result{}, err
 		}
-		return Result{Path: dest, Source: SourceMaxMind, Size: n, URL: MaxMindURL}, nil
+		return Result{Path: dest, Source: SourceMaxMind, Size: n, URL: maxMindURL}, nil
 	}
 	return Result{}, fmt.Errorf("unknown source %q", source)
 }

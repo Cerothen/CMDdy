@@ -140,15 +140,21 @@ Per-host requests, error rate, bandwidth, response time, uptime and outages, kep
 
 ## Request history
 
-Every request with host, client IP, country, method, path, status, size, time, upstream, signed-in user and
+Every request with host, client IP, country (and province, with a
+[City database](threat-blocking.md#geoip-country-filters)), method, path, status, size, time, upstream, signed-in user and
 outcome (permitted, or blocked and by what). Blocked requests also record how they were rejected, for example
 `fail2ban · connection closed` or `access list default · 403 Forbidden`; a closed connection is shown as a block,
 not a server error. Search it, chart it, and export CSV or JSONL. It is kept in its own database with a retention
 period you choose. Hosts and routes can choose what they record.
 
+**All | Public | LAN** at the top limits everything on the page to requests from the internet or from private and
+loopback addresses. It works on past requests too.
+
 The summary above the list shows the top 5 outcomes, hosts, client IPs, paths, statuses, countries and users.
 Click one to filter on it, or click &#9776; beside a list's title to pick one or more of its top 100. Countries are
-shown by code and name (`CA - Canada`); the Country filter is a searchable list, or takes several from that button. The
+shown by code and name (`CA - Canada`); the Country filter is a searchable list, or takes several from that button. When the
+chosen country has provinces, a **Province** filter appears beside it (with **Unknown** for requests without one), and the
+arrow beside a country in the &#9776; list shows its provinces. The
 Status, Client IP, Path, User and Hostname filters take comma-separated lists: a request matches any entry.
 
 Click &#127760; beside **Countries** for a world map of the requests that match the current filters. Countries
@@ -156,6 +162,11 @@ are shaded from light to the theme's accent colour by request count (log scale);
 and how many were blocked, and click it to filter on that country. A note above the map lists the filters it
 reflects; when the Outcome filter includes a blocked outcome, the map is shaded red instead. Requests from addresses with no known
 country (private ranges, or no GeoIP database) are counted below the map instead.
+
+Zoom the map by scrolling, pinching or with its **+** and **−** buttons, drag to move it, and use &#8634; to see the whole
+world again. Zoomed in, a country with recorded provinces splits into them once they are large enough on screen, so
+Canada does so sooner than Germany. The dashboard's country map widget works the same, but there a plain scroll moves the
+page: hold Ctrl to zoom.
 
 ![Request history](screenshots/request-history.png)
 

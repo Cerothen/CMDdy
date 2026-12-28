@@ -8,8 +8,9 @@ unchanged from their npm packages and embedded in the CMDdy binary.
 | [validator.js](https://github.com/validatorjs/validator.js) | 13.15.35 | `validator/validator.min.js` | MIT |
 | [GridStack.js](https://github.com/gridstack/gridstack.js) | 14.1.1 | `gridstack/gridstack-all.js`, `gridstack/gridstack.min.css` | MIT |
 | [@svg-maps/world](https://github.com/VictorCazanave/svg-maps/tree/master/packages/world) (based on [MapSVG](https://mapsvg.com/maps/world)) | 2.0.0 | `svg-maps-world/world.js` (the package's `index.js`, loaded only when the Request History country map opens) | CC BY 4.0 |
+| Province outlines from [Natural Earth](https://www.naturalearthdata.com) 1:10m Admin 1 | 5.1.1 | `provinces/index.json` and one `provinces/<CC>.json` per country, loaded when the country map is zoomed in. Not from npm: made with `frontend/provinces/build.mjs`, which says how to refresh them | Public domain |
 
-The same versions are pinned in `test/ui/package.json`, which Dependabot watches. CI
+The npm versions are pinned in `test/ui/package.json`, which Dependabot watches. CI
 (`Vendored libraries match npm` in the UI job) fails when a file here differs from the
 installed npm package, so a Dependabot bump is merged together with a refreshed copy:
 

@@ -215,6 +215,7 @@
 "Notes": "メモ",
 "Notes \u0026 Security": "メモとセキュリティ",
 "Notes \u0026 Tags": "メモとタグ",
+"Nothing found. Try fewer or shorter words.": "見つかりません。単語を減らすか短くしてください。",
 "Notifications": "通知",
 "Off": "オフ",
 "On": "オン",
@@ -284,6 +285,8 @@
 "Saved": "保存しました",
 "Saved in this browser. Text that has no translation yet stays in English.": "このブラウザーに保存されます。未翻訳のテキストは英語のままです。",
 "Search": "検索",
+"Search pages, settings and hosts": "ページ、設定、ホストを検索",
+"Search pages, settings and hosts...": "ページ、設定、ホストを検索...",
 "Select hosts for bulk actions": "一括操作するホストを選択",
 "Sent to clients": "クライアントへ送信",
 "Server": "サーバー",
@@ -385,7 +388,6 @@
 "Write the Tunnel Log to a File": "トンネルのログをファイルに書き込む",
 "Yes": "はい",
 "fail2ban Bans": "fail2ban の禁止",
-"fail2ban Rules": "fail2ban ルール",
 "never": "なし",
 "· Apply": "· 適用"
 }

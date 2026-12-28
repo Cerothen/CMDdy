@@ -4,15 +4,11 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/oschwald/maxminddb-golang"
 
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
@@ -25,10 +21,6 @@ type reqHostCache struct {
 	at     time.Time
 	byID   map[int64]models.Host
 	routes map[int64]models.HostRequestLog // routes with their own request history choice
-	geo    *maxminddb.Reader
-	geoMod time.Time
-	geoAt  time.Time
-	geoP   string
 }
 
 // SetRequestsDB opens the request history database (config.yaml requests_db_path).
@@ -68,38 +60,7 @@ func (h *Handler) SetRequestsDB(path string) error {
 		defer c.mu.Unlock()
 		return c.routes[id]
 	}
-	st.Country = func(ip string) string {
-		p := net.ParseIP(ip)
-		if p == nil || p.IsPrivate() || p.IsLoopback() {
-			return ""
-		}
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if time.Since(c.geoAt) > time.Minute {
-			c.geoAt = time.Now()
-			path := h.generator.GeoIPDBPath()
-			if fi, err := os.Stat(path); err == nil && (path != c.geoP || !fi.ModTime().Equal(c.geoMod)) {
-				if r, err := maxminddb.Open(path); err == nil {
-					if c.geo != nil {
-						_ = c.geo.Close()
-					}
-					c.geo, c.geoP, c.geoMod = r, path, fi.ModTime()
-				}
-			}
-		}
-		if c.geo == nil {
-			return ""
-		}
-		var rec struct {
-			Country struct {
-				ISOCode string `maxminddb:"iso_code"`
-			} `maxminddb:"country"`
-		}
-		if c.geo.Lookup(p, &rec) != nil {
-			return ""
-		}
-		return rec.Country.ISOCode
-	}
+	st.Locate = h.geo.locate
 	h.reqlog = st
 	h.supervisor.AddLineHook(st.HandleLogLine)
 	return nil
@@ -108,7 +69,7 @@ func (h *Handler) SetRequestsDB(path string) error {
 func (h *Handler) requestFilter(r *http.Request) (reqlog.Filter, bool) {
 	q := r.URL.Query()
 	f := reqlog.Filter{Status: q.Get("status"), Method: q.Get("method"), IP: q.Get("ip"), Country: q.Get("country"),
-		Path: q.Get("path"), User: q.Get("user"), Hostname: q.Get("hostname"), Text: q.Get("q"), Sort: q.Get("sort"), Blocked: q.Get("blocked") == "1"}
+		Path: q.Get("path"), User: q.Get("user"), Net: q.Get("net"), Hostname: q.Get("hostname"), Text: q.Get("q"), Sort: q.Get("sort"), Blocked: q.Get("blocked") == "1"}
 	f.From, _ = strconv.ParseInt(q.Get("from"), 10, 64)
 	f.To, _ = strconv.ParseInt(q.Get("to"), 10, 64)
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))
@@ -251,12 +212,12 @@ func (h *Handler) handleExportRequests(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"requests-%s.csv\"", stamp))
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"time", "host", "method", "path", "query", "status", "duration_ms", "size", "ip", "country", "user",
+	_ = cw.Write([]string{"time", "host", "method", "path", "query", "status", "duration_ms", "size", "ip", "country", "province", "user",
 		"category", "reason", "upstream", "upstream_ms", "user_agent", "referer"})
 	if ok {
 		_ = h.reqlog.Each(f, func(e reqlog.Entry) error {
 			return cw.Write([]string{time.UnixMilli(e.TS).Format(time.RFC3339), e.Host, e.Method, e.Path, e.Query, strconv.Itoa(e.Status),
-				strconv.FormatFloat(e.DurationMs, 'f', 1, 64), strconv.FormatInt(e.Size, 10), e.IP, e.Country, e.User,
+				strconv.FormatFloat(e.DurationMs, 'f', 1, 64), strconv.FormatInt(e.Size, 10), e.IP, e.Country, e.Province, e.User,
 				e.Category, e.Reason, e.Upstream, strconv.FormatFloat(e.UpstreamMs, 'f', 1, 64), e.UserAgent, e.Referer})
 		})
 	}

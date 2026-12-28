@@ -31,9 +31,17 @@ reload**.
 
 Where bans are enforced: **Block Banned IPs on Every Host** on the fail2ban tab (off by default) turns fail2ban
 blocking on for every HTTP host set to **Inherit global**, the default. On a host's Threat Blocking tab,
-**fail2ban Blocking** can instead be **Enabled** or **Disabled** for that host whatever the global setting says.
-Hosts that had fail2ban turned on before this setting existed were set to **Enabled**; the rest inherit.
-A host set to **Enabled** can turn off **Include Global Bans** (on by default, with the current number of global
+**fail2ban Blocking** can instead be set for that host, whatever the global setting says:
+
+- **Off**: requests to the host are ignored. They never lead to a ban, not even by scanner detection, and banned
+  clients can reach it.
+- **Monitor Only**: failed requests and scanners count towards a ban, but banned clients can still reach the host.
+- **Monitor and Block**: banned clients are dropped too.
+
+With **Inherit global** and the global setting off, the host is only watched for scanners. A route that turns on
+fail2ban for itself keeps its host watched, also when the host is **Off**.
+
+A host set to **Monitor and Block** can turn off **Include Global Bans** (on by default, with the current number of global
 bans beside it) to drop only its own bans; with **Inherit global** the global bans always apply. The host's
 **Bans on This Host** table lists only that host's own bans, five per page, with a search box.
 
@@ -54,7 +62,8 @@ You set:
 - what banned clients get: the **connection closed** (default) or **403 Forbidden**.
 
 Hosts can override the rules. An **external ban file** written by the classic fail2ban daemon can be used too.
-The fail2ban tab holds the rules and **Scanner Detection**. The **Overview** tab lists bans with the time left,
+The fail2ban tab has three cards: **Banning** (settings for every ban, such as the whitelist and what banned
+clients get), **Failed Requests** (the rules above) and **Scanner Detection**. The **Overview** tab lists bans with the time left,
 unban and manual ban buttons, an **extend** menu (by 15 minutes up to 30 days, or permanent), filters for status
 (active, lifted or expired), host, source, ban length and a search box, and the addresses close to a ban. The
 bans table does not redraw by itself: when bans change, its **Refresh** button turns on.
@@ -65,21 +74,32 @@ It starts again on its own once Caddy is built with the plugin.
 
 ### Scanner detection
 
-The same engine also bans **scanners**, on every HTTP host (with or without fail2ban turned on) and on requests
-to unknown hostnames. A scanner ban covers every fail2ban host, uses the fail2ban whitelist and response, and
+The same engine also bans **scanners**, on every HTTP host whose **fail2ban Blocking** is not **Off** and on
+requests to unknown hostnames. A scanner ban covers every fail2ban host, uses the fail2ban whitelist and response, and
 shows a **scanner** badge in the ban list. Within the **counting window** (default 5 minutes) a client is banned
 (default 1 day, doubled for repeat offenders) after:
 
 - **Probe requests** (default 3): requests for paths no visitor asks for, such as `/.env`, `/.git/config`,
   `phpinfo.php` or cloud key files. They count whatever the response, so apps that answer 200 for every path are
-  covered. The list is editable (`*` is a wildcard; case and query strings are ignored).
+  covered. The list is editable (`*` is a wildcard; case and query strings are ignored). **Count Missing .php Pages** (on by
+  default) also counts every `.php` path a host answers with 404.
 - **Missing paths** (default 30): different paths answered 404; browser filler requests (favicon, manifest)
-  don't count.
+  don't count. With **Go Easier on Active Visitors** (off by default) neither do those of an address with 20 or
+  more successful requests within the counting window.
 - **Unknown host requests** (default 5): requests to hostnames, bare IPs or ports that no host serves. These only
   reach Caddy's log when **Unknown Hosts** is set to something other than Caddy Default. Raw TCP port scans never
   reach Caddy; block those with a firewall.
 
 Set a threshold to 0 to turn that check off.
+
+**Ban Known Scanner Agents** (on by default) bans a client on its first request when its user agent contains an
+entry of **Scanner Agents**, such as ModatScanner, CensysInspect or zgrab. That first request is still answered. The
+list is editable, one per line (`*` is a wildcard, case is ignored); entries that also match normal browsers are refused.
+
+**Group Addresses By** counts the requests of neighbouring IPv4 addresses together: a network size from /8 to /32
+(default /24, 256 addresses) or Off. Once a network reaches a threshold, the address that reached it is banned, and
+so is each further address of it that adds to the count. Its other addresses are not banned. IPv6 addresses are
+grouped by /64. Grouping only applies to scanner detection, not to failed requests.
 
 **Official documentation:** [caddy-fail2ban](https://github.com/Javex/caddy-fail2ban) (the Caddy matcher that
 reads the ban file) and [fail2ban](https://github.com/fail2ban/fail2ban) (the classic daemon, for an external
@@ -153,20 +173,40 @@ request, so events can name the host: Coraza's own lines only carry the server a
 
 ## GeoIP country filters
 
-Allow or block countries per host or route, using the free **DB-IP** country database or **MaxMind GeoLite2**
-(needs a free licence key). The database is downloaded into `data/geoip`.
+Allow or block countries, and provinces or states, per host or route, using the free **DB-IP Lite** database or
+**MaxMind GeoLite2** (needs a free licence key). The database is downloaded into `data/geoip`.
 **Refresh database** (Threat Blocking → GeoIP → Database File) downloads the latest copy from the same source
 and reloads Caddy so it reads the new file; pending edits stay unapplied. DB-IP publishes a new file monthly.
 **Automatic Updates** (same section) does this by itself once the file is 1, 4, 7, 14 or 30 days old (default
 **Never**); a failed update keeps the current file, is retried 6 hours later and is recorded in the audit log. A
 database at your own path is never replaced.
 
+**Level of Detail** (Threat Blocking → GeoIP → MaxMind GeoLite2) picks which GeoLite2 database is downloaded. DB-IP
+Lite is always a Country database, because its free City file has no province codes for Caddy to match.
+
+| Level | Knows | Use it for |
+| --- | --- | --- |
+| **Country** (default) | Countries | A small file; whole-country filters |
+| **City** | Countries, provinces and states | Province filters, provinces in the request history and on the map |
+
+Country filters work the same with both, so you can switch at any time. There are no filters for single cities.
+
+With a City database the country list also finds provinces: type `ont` and pick **Ontario, Canada**. Adding a country
+adds all of it (**Canada: All**); click its chip, or the arrow beside it in the list, to choose provinces instead.
+Provinces are stored as ISO 3166-2 codes such as `CA-ON`. An address whose province isn't known matches no province:
+an allow list turns it away and a block list lets it through. CMDdy refuses to apply province filters while the
+database in use has no provinces, because Caddy couldn't check them.
+
+**Provinces of Past Requests** (same tab) looks up the province of requests recorded before you had a City database.
+It fills in blanks only, in the background, and can be cancelled. An address that has moved to another country since
+is left alone.
+
 A **global country filter** (Threat Blocking → GeoIP) applies to every host. Each host or route picks one of:
 **Inherit global** (the default), **None** (no country filter), **Only allow listed** or **Block listed** with its own
 countries. **Blocked Clients Get** (on the same card) chooses **403 Forbidden** (default) or **connection closed** for
 every country filter.
 
-> **Note:** Country data is approximate and VPNs move people around. Use country filters to cut noise, not as
+> **Note:** Location data is approximate, provinces more so than countries, and VPNs move people around. Use country filters to cut noise, not as
 > the only protection for something sensitive.
 
 **Official documentation:** [caddy-maxmind-geolocation](https://github.com/porech/caddy-maxmind-geolocation),

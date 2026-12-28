@@ -18,6 +18,7 @@ import (
 	"github.com/oschwald/maxminddb-golang"
 
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/geoip"
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
@@ -126,22 +127,14 @@ func fileHasIP(path string, ip net.IP) bool {
 	return false
 }
 
-// lookupCountry reads the client's country from the GeoIP database.
-func lookupCountry(dbPath string, ip net.IP) (string, error) {
+// lookupPlace reads the client's country and province from the GeoIP database.
+func lookupPlace(dbPath string, ip net.IP) (country, province string, err error) {
 	r, err := maxminddb.Open(dbPath)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer r.Close()
-	var rec struct {
-		Country struct {
-			ISOCode string `maxminddb:"iso_code"`
-		} `maxminddb:"country"`
-	}
-	if err := r.Lookup(ip, &rec); err != nil {
-		return "", err
-	}
-	return rec.Country.ISOCode, nil
+	return geoip.Lookup(r, ip)
 }
 
 // simInput is the request the decision tree explains: typed in (live), or one recorded
@@ -151,6 +144,7 @@ type simInput struct {
 	Path       string
 	Method     string
 	Country    string
+	Province   string
 	Historical bool
 	Status     int
 	At         time.Time
@@ -162,7 +156,7 @@ func (h *Handler) handleTestRequest(w http.ResponseWriter, r *http.Request) {
 		IP        string `json:"ip"`
 		Path      string `json:"path"`
 		Method    string `json:"method"`
-		Country   string `json:"country"`
+		Country   string `json:"country"`    // "CA", or with a province "CA-ON"
 		Host      string `json:"host"`       // hostname, when the URL names no host id
 		RequestID int64  `json:"request_id"` // a request history row to explain
 	}
@@ -170,7 +164,8 @@ func (h *Handler) handleTestRequest(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	in := simInput{Method: strings.ToUpper(strings.TrimSpace(req.Method)), Country: strings.ToUpper(strings.TrimSpace(req.Country))}
+	in := simInput{Method: strings.ToUpper(strings.TrimSpace(req.Method))}
+	in.Country, in.Province, _ = strings.Cut(strings.ToUpper(strings.TrimSpace(req.Country)), "-")
 	var hostID int64
 	if req.RequestID > 0 {
 		if h.reqlog == nil {
@@ -187,7 +182,7 @@ func (h *Handler) handleTestRequest(w http.ResponseWriter, r *http.Request) {
 		in.Method, in.Status, in.Category, in.Historical = e.Method, e.Status, e.Category, true
 		in.At = time.UnixMilli(e.TS)
 		if in.Country == "" {
-			in.Country = strings.ToUpper(e.Country)
+			in.Country, in.Province = strings.ToUpper(e.Country), e.Province
 		}
 	} else if r.PathValue("id") != "" {
 		id, err := h.parseID(r)
@@ -510,25 +505,28 @@ func (h *Handler) simulate(host *models.Host, in simInput) ([]testStep, string) 
 				if isPrivate(ip) {
 					add("GeoIP country filter", "pass", "LAN addresses always pass the country filter.", "")
 				} else {
-					c := country
+					c, prov := country, in.Province
 					src := "as entered"
 					if in.Historical && c != "" {
 						src = "as recorded"
 					}
 					if c == "" {
 						var err error
-						c, err = lookupCountry(h.generator.GeoIPDBPath(), ip)
+						c, prov, err = lookupPlace(h.generator.GeoIPDBPath(), ip)
 						if err != nil {
 							add("GeoIP country filter", "info", "Couldn't look up the country ("+err.Error()+"). Enter a country code to test.", "Threat Blocking → GeoIP")
 						}
 						src = "from the GeoIP database"
+					} else if prov == "" && models.GeoHasProvinces(geoCountries) {
+						// Only the country was entered or recorded: the rule may need the province, too.
+						if cc, p, err := lookupPlace(h.generator.GeoIPDBPath(), ip); err == nil && cc == c {
+							prov = p
+						}
 					}
 					if c != "" {
-						listed := false
-						for _, x := range models.SplitList(strings.ToUpper(geoCountries)) {
-							if x == c {
-								listed = true
-							}
+						listed := models.GeoListed(geoCountries, c, prov)
+						if prov != "" {
+							c += "-" + prov
 						}
 						allow := geoMode == "whitelist"
 						if allow != listed {

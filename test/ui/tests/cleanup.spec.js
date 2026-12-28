@@ -129,7 +129,7 @@ test('GeoIP tab: a downloaded database can be refreshed from its source, reloadi
   await expect(btn).toBeVisible();
   await btn.click();
   await expect(page.locator('.toast', { hasText: 'refreshed and Caddy reloaded' })).toBeVisible();
-  expect(sent).toEqual({ source: 'dbip', reload: true });
+  expect(sent).toEqual({ source: 'dbip', edition: 'country', reload: true });
   // A database CMDdy didn't download has nothing to refresh from.
   geo.source = '';
   geo.path = '/srv/custom.mmdb';

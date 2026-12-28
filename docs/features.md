@@ -145,7 +145,7 @@ More: [Access control](access-control.md).
 - **Firewall events and false-positive tuning:** each request the firewall scored, with the rules that matched,
   the matched part of the request and why it was blocked. **This was a false positive** adds the narrowest
   exclusion (host, path prefix, variable).
-- **GeoIP country filters** per host and route, with the DB-IP or MaxMind country database.
+- **GeoIP country and province filters** per host and route, with the DB-IP or MaxMind database.
 - **Threat Blocking page:** tabs for Overview (request tester), fail2ban (bans and rules), CrowdSec
   (decisions and connection), Web firewall and GeoIP. Active bans show time left, unban, manual bans, ban
   history and addresses close to a ban.

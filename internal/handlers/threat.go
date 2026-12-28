@@ -140,9 +140,20 @@ func validScanner(sc *models.ScannerPolicy) error {
 	if sc.BanTime < 0 {
 		sc.BanTime = 0
 	}
+	if sc.GroupPrefix != 0 && (sc.GroupPrefix < 8 || sc.GroupPrefix > 32) {
+		return fmt.Errorf("scanner address grouping must be off (0) or a prefix length from 8 to 32")
+	}
 	sc.ProbePaths = strings.Join(models.SplitList(sc.ProbePaths), "\n")
-	if sc.Enabled && (sc.ProbeHits == 0 || sc.ProbePaths == "") && sc.NotFound == 0 && sc.UnknownHosts == 0 {
-		return fmt.Errorf("scanner detection is on but every check is off: set at least one threshold")
+	agents := threat.AgentList(sc.Agents)
+	for _, a := range agents {
+		if threat.MatchesBrowser(a) {
+			return fmt.Errorf("scanner agent %q also matches normal browsers: use a more specific name", a)
+		}
+	}
+	sc.Agents = strings.Join(agents, "\n")
+	probes := sc.ProbeHits > 0 && (sc.ProbePaths != "" || sc.MissingPHP)
+	if sc.Enabled && !probes && sc.NotFound == 0 && sc.UnknownHosts == 0 && (!sc.BanAgents || sc.Agents == "") {
+		return fmt.Errorf("scanner detection is on but every check is off: set at least one threshold or ban known scanner agents")
 	}
 	return nil
 }
@@ -696,7 +707,8 @@ func (h *Handler) geoipStatus() map[string]interface{} {
 	st := map[string]interface{}{"path": p, "exists": false}
 	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 		st["exists"], st["size"], st["modified"] = true, fi.Size(), fi.ModTime()
-		st["source"] = geoip.SourceOf(p)
+		st["source"], _ = geoip.SourceOf(p)
+		st["edition"] = h.geo.edition()
 	}
 	return st
 }
@@ -707,13 +719,14 @@ func (h *Handler) handleGeoIPStatus(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleGeoIPDownload(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Source string `json:"source"`
-		Reload bool   `json:"reload"` // reload Caddy afterwards so it reads the new file
+		Source  string `json:"source"`
+		Edition string `json:"edition"` // country (default) or city
+		Reload  bool   `json:"reload"`  // reload Caddy afterwards so it reads the new file
 	}
 	_ = decodeJSON(r, &req)
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
-	res, reloaded, reloadErr, err := h.downloadGeoIP(ctx, req.Source, req.Reload)
+	res, reloaded, reloadErr, err := h.downloadGeoIP(ctx, req.Source, req.Edition, req.Reload)
 	if err != nil {
 		middleware.ErrorResponse(w, http.StatusBadGateway, "GeoIP download failed: "+err.Error())
 		return
@@ -729,12 +742,12 @@ func (h *Handler) handleGeoIPDownload(w http.ResponseWriter, r *http.Request) {
 	middleware.JSONResponse(w, http.StatusOK, st)
 }
 
-// downloadGeoIP fetches a country database, points the GeoIP filters at it when no other
+// downloadGeoIP fetches a database, points the GeoIP filters at it when no other
 // file was chosen, and with reload loads the applied configuration again so a running
 // Caddy reads the new file (pending edits stay pending).
-func (h *Handler) downloadGeoIP(ctx context.Context, source string, reload bool) (res geoip.Result, reloaded bool, reloadErr, err error) {
+func (h *Handler) downloadGeoIP(ctx context.Context, source, edition string, reload bool) (res geoip.Result, reloaded bool, reloadErr, err error) {
 	ts, gs := h.threatSettings()
-	res, err = geoip.Download(ctx, source, filepath.Join(h.dataDir, "geoip"), ts.MaxMindAccountID, ts.MaxMindLicenseKey)
+	res, err = geoip.Download(ctx, source, edition, filepath.Join(h.dataDir, "geoip"), ts.MaxMindAccountID, ts.MaxMindLicenseKey)
 	if err != nil {
 		return res, false, nil, err
 	}
@@ -758,7 +771,7 @@ func (h *Handler) downloadGeoIP(ctx context.Context, source string, reload bool)
 // now ("" = not due): automatic updates are on, CMDdy downloaded the file, it is older than
 // the interval and the last attempt was over 6 hours ago.
 func geoipUpdateDue(days int, path string, modified, lastTry, now time.Time) string {
-	src := geoip.SourceOf(path)
+	src, _ := geoip.SourceOf(path)
 	if days <= 0 || src == "" || modified.IsZero() || now.Sub(modified) < time.Duration(days)*24*time.Hour || now.Sub(lastTry) < 6*time.Hour {
 		return ""
 	}
@@ -789,8 +802,9 @@ func (h *Handler) runGeoIPUpdates(stop <-chan struct{}) {
 			continue
 		}
 		lastTry = now
+		_, edition := geoip.SourceOf(p)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		res, _, reloadErr, err := h.downloadGeoIP(ctx, src, true)
+		res, _, reloadErr, err := h.downloadGeoIP(ctx, src, edition, true)
 		cancel()
 		switch {
 		case err != nil:
@@ -810,24 +824,28 @@ func fileExists(p string) bool {
 }
 
 // geoIPProblem returns an error when an enabled host filters by country but the
-// database file is missing (Caddy would refuse the whole config).
+// database file is missing (Caddy would refuse the whole config), or by province but the
+// database only knows countries (the filter would block or allow the wrong visitors).
 func (h *Handler) geoIPProblem() error {
 	hosts, err := h.db.ListHosts()
 	if err != nil {
 		return nil
 	}
 	gs, _ := h.db.GetGlobalSettings()
-	var names []string
+	var names, byProvince []string
 	for _, host := range hosts {
-		m, _ := models.EffectiveGeoIP(host.GeoIPMode, host.GeoIPCountries, gs)
-		uses := m != ""
+		m, places := models.EffectiveGeoIP(host.GeoIPMode, host.GeoIPCountries, gs)
+		uses, provinces := m != "", models.GeoHasProvinces(places)
 		for _, rt := range h.db.RoutesOverriding(host.ID) {
 			ra := rt.EffectiveAccess(&host)
-			rm, _ := models.EffectiveGeoIP(ra.GeoIPMode, ra.GeoIPCountries, gs)
-			uses = uses || rm != ""
+			rm, rp := models.EffectiveGeoIP(ra.GeoIPMode, ra.GeoIPCountries, gs)
+			uses, provinces = uses || rm != "", provinces || models.GeoHasProvinces(rp)
 		}
 		if host.Enabled && host.Type != "l4" && uses {
 			names = append(names, host.Name)
+			if provinces {
+				byProvince = append(byProvince, host.Name)
+			}
 		}
 	}
 	if len(names) == 0 {
@@ -835,7 +853,14 @@ func (h *Handler) geoIPProblem() error {
 	}
 	p := h.generator.GeoIPDBPath()
 	if fileExists(p) {
-		return nil
+		if len(byProvince) == 0 {
+			return nil
+		}
+		if list, ready := h.geo.provinces(); h.geo.edition() == geoip.EditionCity && (!ready || len(list) > 0) {
+			return nil
+		}
+		return fmt.Errorf("the GeoIP database in use has no provinces, but %s filters by province. Download a City database in Threat Blocking → GeoIP, or pick whole countries",
+			strings.Join(byProvince, ", "))
 	}
 	return fmt.Errorf("the GeoIP country database was not found at %s (used by %s). Download it in Threat Blocking → GeoIP, or turn the country filter off",
 		p, strings.Join(names, ", "))

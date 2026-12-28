@@ -210,6 +210,7 @@
 "Notes": "Notas",
 "Notes \u0026 Security": "Notas y seguridad",
 "Notes \u0026 Tags": "Notas y etiquetas",
+"Nothing found. Try fewer or shorter words.": "Sin resultados. Prueba con menos palabras o más cortas.",
 "Notifications": "Notificaciones",
 "OK": "Aceptar",
 "Off": "Desactivado",
@@ -279,6 +280,8 @@
 "Saved": "Guardado",
 "Saved in this browser. Text that has no translation yet stays in English.": "Se guarda en este navegador. El texto sin traducción se queda en inglés.",
 "Search": "Buscar",
+"Search pages, settings and hosts": "Buscar páginas, ajustes y hosts",
+"Search pages, settings and hosts...": "Buscar páginas, ajustes y hosts...",
 "Select hosts for bulk actions": "Seleccionar hosts para acciones masivas",
 "Sent to clients": "Enviado a clientes",
 "Server": "Servidor",
@@ -380,7 +383,6 @@
 "Write the Tunnel Log to a File": "Escribir el registro del túnel en un archivo",
 "Yes": "Sí",
 "fail2ban Bans": "Bloqueos de fail2ban",
-"fail2ban Rules": "Reglas de fail2ban",
 "never": "nunca",
 "· Apply": "· Aplicar"
 }

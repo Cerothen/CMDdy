@@ -35,7 +35,7 @@
         <id>webports.firewall</id>
         <label>Add Firewall Rules for Ports 80 and 443 Only</label>
         <type>checkbox</type>
-        <help>Allows TCP 80 and 443 and UDP 443 (HTTP/3) to this firewall on the internal and public interfaces. No other port is opened: add your own rules for those, such as 10440 (CMDdy), the web GUI's port or TCP and UDP ports that Caddy forwards. The rules are listed with the automatically generated ones. Your own block rules still come first.</help>
+        <help>Allows TCP 80 and 443 and UDP 443 (HTTP/3) to this firewall on the internal and public interfaces. No other port is opened: add your own rules for those, such as 10440 (CMDdy), the web GUI's port or TCP and UDP ports that Caddy forwards. The rules are listed with the automatically generated ones. These are basic rules: any block rule of yours that matches the same traffic wins, wherever it is in the list. If a site stays unreachable, add your own pass rules for ports 80 and 443 above that block rule, for example on the WAN interface.</help>
     </field>
     <field>
         <id>webports.wan_interfaces</id>

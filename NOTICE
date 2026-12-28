@@ -9,5 +9,6 @@ any redistribution of the executables.
 
 The web UI embeds validator.js (MIT, Chris O'Hara and contributors), GridStack.js
 (MIT, Alain Dumesny and contributors) and the @svg-maps/world map (CC BY 4.0, Victor
-Cazanave, based on the MapSVG world map, https://mapsvg.com/maps/world; unmodified);
+Cazanave, based on the MapSVG world map, https://mapsvg.com/maps/world; unmodified),
+and province outlines made from Natural Earth data (public domain);
 see frontend/static/vendor/README.md.

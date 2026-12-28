@@ -443,7 +443,7 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gs.GeoIPCountries = strings.Join(models.SplitList(strings.ToUpper(gs.GeoIPCountries)), ",")
-	if err := validCountryCodes(gs.GeoIPCountries); err != nil {
+	if err := models.CheckGeoPlaces(gs.GeoIPCountries); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -583,16 +583,3 @@ func l4MatcherList() []string {
 }
 
 var _ = plugins.Capabilities{}
-
-// validCountryCodes checks a comma-separated list of two-letter ISO country codes.
-func validCountryCodes(csv string) error {
-	for _, c := range strings.Split(csv, ",") {
-		if c == "" {
-			continue
-		}
-		if len(c) != 2 || c[0] < 'A' || c[0] > 'Z' || c[1] < 'A' || c[1] > 'Z' {
-			return fmt.Errorf("invalid country code %q (use two-letter ISO codes such as US or DE)", c)
-		}
-	}
-	return nil
-}

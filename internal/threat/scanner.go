@@ -11,13 +11,11 @@ import (
 // maxScanTracked caps the IPs tracked for scanner detection; past it the oldest are dropped.
 const maxScanTracked = 50000
 
-// scanTrack is what one client did recently, for scanner detection.
+// scanTrack is what one client (or network) did recently, for scanner detection.
 type scanTrack struct {
 	probes   []time.Time
-	probe    string               // last probe path, for the ban reason
 	notFound map[string]time.Time // distinct paths answered 404
 	unknown  []time.Time          // requests to hostnames, IPs or ports no host serves
-	target   string               // last unknown target, for the ban reason
 	last     time.Time
 }
 
@@ -46,42 +44,101 @@ func scannerWindow(sc models.ScannerPolicy) time.Duration {
 	return time.Duration(sc.Window) * time.Second
 }
 
+// AgentList splits the scanner agent list: one entry per line. Commas are kept, user agents
+// may contain them.
+func AgentList(s string) []string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// browserAgents are user agents of normal browsers, which no scanner agent entry may match.
+var browserAgents = []string{
+	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0",
+	"Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+	"Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+	"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+}
+
+// agentMatches reports whether a user agent contains a scanner agent entry.
+func agentMatches(entry, agent string) bool { return wildMatch("*"+entry+"*", agent) }
+
+// MatchesBrowser reports whether a scanner agent entry would also ban normal browsers.
+func MatchesBrowser(entry string) bool {
+	for _, ua := range browserAgents {
+		if agentMatches(entry, ua) {
+			return true
+		}
+	}
+	return false
+}
+
+// scanRequest is what scanner detection looks at in one request.
+type scanRequest struct {
+	ip     string
+	known  bool   // a host serves the requested hostname
+	target string // the requested host, with its port
+	uri    string
+	agent  string
+	status int
+}
+
 // scanLocked records one request for scanner detection and returns why the client should be
-// banned ("" = not yet). known is false when no host serves the requested hostname.
-func (e *Engine) scanLocked(ip string, known bool, target, uri string, status int, now time.Time) string {
+// banned ("" = not yet).
+func (e *Engine) scanLocked(r scanRequest, now time.Time) string {
 	sc := e.settings.Scanner
 	if !sc.Enabled {
 		return ""
 	}
+	if sc.BanAgents && r.agent != "" {
+		for _, a := range AgentList(sc.Agents) {
+			if agentMatches(a, r.agent) {
+				return fmt.Sprintf("known scanner agent %q", a)
+			}
+		}
+	}
 	since := now.Add(-scannerWindow(sc))
-	t := e.scans[ip]
+	key := sc.Group(r.ip)
+	t := e.scans[key]
 	if t == nil {
 		if len(e.scans) >= maxScanTracked {
 			e.pruneScansLocked(now, true)
 		}
 		t = &scanTrack{notFound: map[string]time.Time{}}
-		e.scans[ip] = t
+		e.scans[key] = t
 	}
 	t.last = now
-	path := cleanPath(uri)
-	if sc.ProbeHits > 0 && sc.ProbePaths != "" && pathMatches(sc.ProbePaths, path) {
+	from := ""
+	if key != r.ip {
+		from = " from " + key
+	}
+	path := cleanPath(r.uri)
+	missing := r.known && r.status == 404
+	probe := sc.ProbePaths != "" && pathMatches(sc.ProbePaths, path)
+	if sc.ProbeHits > 0 && (probe || (sc.MissingPHP && missing && strings.HasSuffix(strings.ToLower(path), ".php"))) {
 		t.probes = append(trimTimes(t.probes, since), now)
-		t.probe = path
 		if len(t.probes) >= sc.ProbeHits {
-			return fmt.Sprintf("%d probe requests (last: %s)", len(t.probes), t.probe)
+			return fmt.Sprintf("%d probe requests%s (last: %s)", len(t.probes), from, path)
 		}
 	}
-	if !known {
+	if !r.known {
 		if sc.UnknownHosts > 0 {
 			t.unknown = append(trimTimes(t.unknown, since), now)
-			t.target = target
 			if len(t.unknown) >= sc.UnknownHosts {
-				return fmt.Sprintf("%d requests to hostnames or ports with no host (last: %s)", len(t.unknown), t.target)
+				return fmt.Sprintf("%d requests to hostnames or ports with no host%s (last: %s)", len(t.unknown), from, r.target)
 			}
 		}
 		return ""
 	}
-	if sc.NotFound > 0 && status == 404 && !models.IsFillerPath(path) {
+	if sc.SpareActive && !probe && r.status >= 200 && r.status < 300 {
+		e.goodLocked(r.ip, now)
+	}
+	if sc.NotFound > 0 && missing && !models.IsFillerPath(path) && !(sc.SpareActive && e.activeLocked(r.ip, since)) {
 		for p, at := range t.notFound {
 			if !at.After(since) {
 				delete(t.notFound, p)
@@ -89,10 +146,28 @@ func (e *Engine) scanLocked(ip string, known bool, target, uri string, status in
 		}
 		t.notFound[strings.ToLower(path)] = now
 		if len(t.notFound) >= sc.NotFound {
-			return fmt.Sprintf("%d different missing paths (last: %s)", len(t.notFound), path)
+			return fmt.Sprintf("%d different missing paths%s (last: %s)", len(t.notFound), from, path)
 		}
 	}
 	return ""
+}
+
+// goodLocked remembers a successful request of ip, keeping the newest ActiveRequests.
+func (e *Engine) goodLocked(ip string, now time.Time) {
+	list, ok := e.good[ip]
+	if !ok && len(e.good) >= maxScanTracked {
+		return
+	}
+	if len(list) >= models.ActiveRequests {
+		list = append(list[:0], list[1:]...)
+	}
+	e.good[ip] = append(list, now)
+}
+
+// activeLocked reports whether ip had ActiveRequests successful requests after since.
+func (e *Engine) activeLocked(ip string, since time.Time) bool {
+	list := e.good[ip]
+	return len(list) >= models.ActiveRequests && list[0].After(since)
 }
 
 // pruneScansLocked forgets clients idle for longer than the window (all but the newest
@@ -102,6 +177,11 @@ func (e *Engine) pruneScansLocked(now time.Time, full bool) {
 	for ip, t := range e.scans {
 		if !t.last.After(since) {
 			delete(e.scans, ip)
+		}
+	}
+	for ip, list := range e.good {
+		if !list[len(list)-1].After(since) {
+			delete(e.good, ip)
 		}
 	}
 	if !full || len(e.scans) < maxScanTracked {

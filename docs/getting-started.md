@@ -103,6 +103,11 @@ provider, fail2ban, CrowdSec, the web firewall or a country filter. See [Access 
 
 ## Finding your way around
 
+Press **Ctrl+K** (**⌘K** on a Mac), or click **Search** at the top right, to find any page, tab, setting or host
+by name. Choosing a result opens its place and marks the setting; it never changes anything. Settings in a dialog,
+such as the host editor, open the page the dialog belongs to and tell you where to look. The full list is in the
+[map of the interface](ui-map.md).
+
 The sidebar groups everything by what it is about. Each page has a few tabs, and the host and route editors use
 the same categories, so a setting is in the same place globally and per host.
 

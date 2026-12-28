@@ -207,6 +207,7 @@
 "Notes": "Notities",
 "Notes \u0026 Security": "Notities \u0026 beveiliging",
 "Notes \u0026 Tags": "Notities \u0026 tags",
+"Nothing found. Try fewer or shorter words.": "Niets gevonden. Probeer minder of kortere woorden.",
 "Notifications": "Meldingen",
 "Off": "Uit",
 "On": "Aan",
@@ -272,6 +273,8 @@
 "Saved": "Opgeslagen",
 "Saved in this browser. Text that has no translation yet stays in English.": "Opgeslagen in deze browser. Tekst zonder vertaling blijft Engels.",
 "Search": "Zoeken",
+"Search pages, settings and hosts": "Pagina's, instellingen en hosts zoeken",
+"Search pages, settings and hosts...": "Pagina's, instellingen en hosts zoeken...",
 "Select hosts for bulk actions": "Hosts selecteren voor bulkacties",
 "Sent to clients": "Verzonden naar clients",
 "Services Shown": "Getoonde diensten",
@@ -365,7 +368,6 @@
 "Write the Tunnel Log to a File": "Tunnellogboek naar een bestand schrijven",
 "Yes": "Ja",
 "fail2ban Bans": "fail2ban-blokkades",
-"fail2ban Rules": "fail2ban-regels",
 "never": "nooit",
 "· Apply": "· Toepassen"
 }

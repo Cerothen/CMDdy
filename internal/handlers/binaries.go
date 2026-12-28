@@ -80,7 +80,7 @@ func executableProblem(p string) string {
 			dir = filepath.Dir(dir)
 		}
 		return fmt.Sprintf("%s has no access to the folder %s, so it can't run %s", who, dir, p)
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, exec.ErrNotFound) && filepath.Base(p) != p: // Windows says "not found" for a full path too
 		return p + " doesn't exist"
 	case errors.Is(err, exec.ErrNotFound):
 		return p + " was not found on the PATH"

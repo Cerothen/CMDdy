@@ -6,6 +6,52 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.28.0201] - 2026-12-28
+
+Full release of everything since 2026.12.24.1652, listed under the 2026.12.27 pre-releases below.
+
+## [2026.12.27.1409] - 2026-12-27
+
+### Added
+
+- **Search** (Ctrl+K, or the button at the top right): finds any page, tab, setting or host by name, opens it and marks the setting. Only what your account may open is listed.
+- Scanner detection: **Ban Known Scanner Agents** bans clients whose user agent names a known scanner, from a list you can edit. On by default.
+- Scanner detection: **Group Addresses By** counts neighbouring addresses together, so a scan spread over a network is noticed. Off, or /8 to /32 (default /24).
+- Scanner detection: missing `.php` pages count as probe requests, so PHP sweeps are banned after a few tries. On by default.
+- Scanner detection: **Go Easier on Active Visitors** ignores the missing pages of clients with plenty of successful requests. Off by default.
+- fail2ban: a host can be set to **Monitor Only**, which counts towards bans but blocks nobody.
+- Help: a **Map of the interface** lists every page, tab, section and setting.
+
+### Changed
+
+- **Threat Blocking → fail2ban** is regrouped into three cards: **Banning** (settings for every ban), **Failed Requests** and **Scanner Detection**.
+- fail2ban: a host's choices are now **Off**, **Monitor Only** and **Monitor and Block**. **Off** (before: Disabled) also stops scanner detection on that host.
+
+### Fixed
+
+- **Threat Blocking → Web Firewall**: the **Firewall Events** card is shown again. It was always hidden.
+
+## [2026.12.27.1010] - 2026-12-27
+
+### Fixed
+
+- Leaving a settings, access control or threat blocking page while it was still loading no longer causes an error in the browser.
+- Windows: a Caddy path that doesn't exist is reported as missing instead of "not found on the PATH".
+
+## [2026.12.27.0510] - 2026-12-27
+
+### Added
+
+- GeoIP: choose a **Country** or **City** database from MaxMind GeoLite2 (DB-IP Lite stays countries only). With a City database, country filters can also list provinces and states, such as Ontario, Canada. Existing filters work with both.
+- Request history: the province of each request, with a **Province** filter under the country, when a City database is in use. **Provinces of Past Requests** (**Threat Blocking → GeoIP**) fills it in for earlier requests.
+- Request history: **All | Public | LAN** limits the list, numbers, charts and map to requests from the internet or from your own network.
+- The country map zooms and moves, on the Requests page and on the dashboard. Zoomed in, countries split into provinces, large ones first.
+
+### Changed
+
+- The request history database gets a province column at the first start.
+- OPNsense: the **Web Ports** tab says that its firewall rules are basic ones. A block rule of yours that matches the same traffic wins, so you may need your own pass rules above it.
+
 ## [2026.12.24.1652] - 2026-12-24
 
 ### Changed
