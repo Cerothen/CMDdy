@@ -27,8 +27,6 @@ func logged(t *testing.T, p string) []string {
 func TestCaddyLogFiles(t *testing.T) {
 	dir := t.TempDir()
 	s := NewSupervisor("caddy", "localhost:2019", dir, nil)
-	testlog.WaitCompressed(t, logfile.CaddyPath(dir))
-	testlog.WaitCompressed(t, logfile.AccessPath(dir))
 	defer s.SetLogFormats(logfile.Off, logfile.Off)
 	add := func() {
 		s.logBuffer.Add("stderr", accessLine)
@@ -61,6 +59,8 @@ func TestCaddyLogFiles(t *testing.T) {
 	}
 
 	s.SetLogFormats(logfile.Standard, logfile.Standard)
+	testlog.WaitCompressed(t, logfile.CaddyPath(dir))
+	testlog.WaitCompressed(t, logfile.AccessPath(dir))
 	add()
 	if got := logged(t, logfile.AccessPath(dir)); len(got) != 1 || !strings.HasSuffix(got[0], ` INFO 203.0.113.5 GET a.example.com/x?y=1 HTTP/2.0 404 42B 12.5ms "curl/8"`) {
 		t.Fatalf("access text %q", got)

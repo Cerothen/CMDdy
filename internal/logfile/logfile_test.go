@@ -36,7 +36,6 @@ func TestOffByDefault(t *testing.T) {
 
 func TestFormats(t *testing.T) {
 	w := New(filepath.Join(t.TempDir(), "x", "a.log"))
-	testlog.WaitCompressed(t, w.Path)
 	defer w.SetFormat(Off)
 	w.SetFormat(Standard)
 	w.Event(time.Now(), "warn", "tls", "one\ntwo\x1b[31m")
@@ -51,6 +50,7 @@ func TestFormats(t *testing.T) {
 	}
 	// Another format starts a new file.
 	w.SetFormat(JSON)
+	testlog.WaitCompressed(t, w.Path)
 	raw := `{"level":"info","msg":"as is"}`
 	w.Line(raw)
 	w.Event(time.Now(), "info", "", "made")
@@ -94,7 +94,6 @@ func TestApp(t *testing.T) {
 	line := []byte("2026/12/28 13:00:00 WARNING: careful\n")
 	var con bytes.Buffer
 	a := NewApp(t.TempDir(), &con)
-	testlog.WaitCompressed(t, a.File.Path)
 	defer a.File.SetFormat(Off)
 	a.Apply("")
 	_, _ = a.Write(line)
@@ -113,6 +112,7 @@ func TestApp(t *testing.T) {
 	con.Reset()
 	a.Centralize()
 	a.Apply(Off)
+	testlog.WaitCompressed(t, a.File.Path)
 	_, _ = a.Write(line)
 	if con.Len() != 0 || a.File.Format() != Standard || !strings.HasSuffix(read(t, a.File.Path), " WARN WARNING: careful\n") {
 		t.Fatalf("central: console %q, format %s", con.String(), a.File.Format())
