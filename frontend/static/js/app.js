@@ -240,6 +240,10 @@
   // Hosts can be edited by editors or by users with an "edit" permission on some tag.
   const canEditAnyHost = () => state.user && Boolean(state.user.can_edit_any) && featLevel('hosts') === 'edit';
 
+  // logFormatSelect picks what a log file holds: nothing, readable text or JSON lines.
+  function logFormatSelect(id, value) {
+    return `<select id="${id}">${opt('off', 'Off', value || 'off')}${opt('standard', 'Standard (text)', value)}${opt('json', 'JSON', value)}</select>`;
+  }
   function opt(value, label, current) {
     return `<option value="${esc(value)}" ${String(current ?? '') === String(value) ? 'selected' : ''}>${esc(label)}</option>`;
   }
@@ -8679,8 +8683,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass Visitor IPs to Caddy</label>
         <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>
-        <label class="toggle-label block"><input type="checkbox" id="tn-logfile" ${checked(s.log_to_file)}> Write the Tunnel Log to a File</label>
-        <p class="muted small indent">Also keeps the tunnel's log in tunnel/tunnel.log in the data folder (rotated at 5 MB), so it survives a restart.</p>
+        <div class="form-row"><div class="form-group"><label for="tn-log">Tunnel Log File${infoHtml('Also keeps the tunnel\'s log in logs/cmddy/tunnel.log in the data folder, so it survives a restart. Rotated at 20 MB and compressed; the last 5 files are kept for up to 30 days.')}</label>
+          ${logFormatSelect('tn-log', s.log_format)}</div></div>
         </fieldset>
         <fieldset class="fieldset tn-wg-only"><legend>WireGuard Interface</legend>
         <div class="form-row" id="tn-wg-iface">${tunnelIfaceHtml(wgd.interface || {})}</div>
@@ -8813,7 +8817,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         try {
           await API.put('/api/settings/tunnel', {
             enabled: wrap.querySelector('#tn-enabled').checked, host: v('#tn-host').trim(), port: Number(v('#tn-port')) || 22, user: v('#tn-user').trim(),
-            client: v('#tn-client') || 'builtin', wg_port: Number(v('#tn-wg-port')) || 51820, agent_upx: wrap.querySelector('#tn-upx').checked, pass_client_ip: wrap.querySelector('#tn-passip').checked, log_to_file: wrap.querySelector('#tn-logfile').checked,
+            client: v('#tn-client') || 'builtin', wg_port: Number(v('#tn-wg-port')) || 51820, agent_upx: wrap.querySelector('#tn-upx').checked, pass_client_ip: wrap.querySelector('#tn-passip').checked, log_format: v('#tn-log'),
             auth: (wrap.querySelector('input[name="tn-auth"]:checked') || {}).value || 'key', key_file: v('#tn-keyfile').trim(), key_text: v('#tn-keytext'),
             password: v('#tn-password'), host_key: s.host_key || '', forwards, keepalive_sec: Number(v('#tn-ka')) || 15, cipher: v('#tn-cipher') || 'auto', latency_alert_ms: Math.max(0, Number(v('#tn-lat-alert')) || 0), retry_sec: Number(v('#tn-retry')) || 5,
             probe: wrap.querySelector('#tn-probe').checked, probe_sec: Number(v('#tn-probe-sec')) || 30, check_port: Number(v('#tn-check-port')) || 37583, probe_failures: Number(v('#tn-probe-fail')) || 3,
@@ -10079,7 +10083,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-row"><div class="form-group"><label for="gs-mem-limit">Memory Limit${infoHtml('Caddy\'s soft memory limit (GOMEMLIMIT): a size such as 512MB, or a percentage of the system\'s memory such as 50%, turned into whole MB when Caddy starts. Blank = no limit. Takes effect the next time Caddy starts.')}</label>
               <input type="text" id="gs-mem-limit" class="mono" maxlength="12" placeholder="No limit" pattern="\\s*\\d{1,8}\\s*([Mm][Ii]?[Bb]|[Mm]|%)?\\s*" value="${esc(gs.caddy_mem_limit || '')}"></div></div>` })}
           ${sectionHtml({ title: 'Logging', body: `
-            <label class="toggle-label block"><input type="checkbox" id="gs-logfile" ${checked(gs.caddy_log_file)}> Write Caddy's Log to a File${infoHtml('Also keeps Caddy\'s log in logs/caddy.log in the data folder (rotated at 5 MB), so it survives a restart. Read it on the Logs page.')}</label>` })}
+            <div class="form-row">
+              <div class="form-group"><label for="gs-log-caddy">Caddy Log File${infoHtml('Startup, reloads, certificates and errors, in logs/caddy/caddy.log in the data folder.')}</label>
+                ${logFormatSelect('gs-log-caddy', gs.caddy_app_log)}</div>
+              <div class="form-group"><label for="gs-log-access">Access Log File${infoHtml('Every HTTP request, in logs/caddy/access.log in the data folder. JSON is Caddy\'s own format, unchanged: choose it for CrowdSec.')}</label>
+                ${logFormatSelect('gs-log-access', gs.caddy_access_log)}</div>
+              <div class="form-group"><label for="gs-log-cmddy">CMDdy Log File${infoHtml('CMDdy\'s own messages, in logs/cmddy/cmddy.log in the data folder. With central_logs: true in config.yaml this file replaces the system service log, so Off counts as Standard.')}</label>
+                ${logFormatSelect('gs-log-cmddy', gs.cmddy_log)}</div>
+            </div>
+            <p class="muted small">Files are rotated at 20 MB and compressed; the last 5 are kept for up to 30 days. Read the logs live on the <a href="#/logs">Logs</a> page.</p>` })}
         </div>
         <div class="card">
           <div class="card-header"><div><h3>Listening Ports</h3>
@@ -10566,7 +10578,9 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         https_port: opnsensePorts() ? gs.https_port : Number(document.getElementById('gs-https-port').value) || 0,
         trusted_proxies: document.getElementById('gs-trusted-proxies').value.trim(),
         auto_restart_caddy: document.getElementById('gs-autorestart').checked,
-        caddy_log_file: document.getElementById('gs-logfile').checked,
+        caddy_app_log: document.getElementById('gs-log-caddy').value,
+        caddy_access_log: document.getElementById('gs-log-access').value,
+        cmddy_log: document.getElementById('gs-log-cmddy').value,
         caddy_mem_limit: document.getElementById('gs-mem-limit').value.trim(),
         restart_max_attempts: Number(document.getElementById('gs-restart-max').value) || 0,
         restart_delay_seconds: 5,
@@ -12010,7 +12024,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     logViewer(pane, {
       title: 'Tunnel Logs',
-      desc: 'The SSH tunnel\'s log, live. Turn on Write the Tunnel Log to a File in the tunnel settings to keep more than the last 300 lines across restarts.',
+      desc: 'The SSH tunnel\'s log, live. Turn on the Tunnel Log File in the tunnel settings to keep more than the last 300 lines across restarts.',
       kinds: [['', 'All'], ['manager', 'Tunnel manager'], ['ssh', 'SSH client']],
       kind: '',
       file: 'tunnel-logs',

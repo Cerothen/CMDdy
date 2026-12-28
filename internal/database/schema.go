@@ -27,7 +27,7 @@ import (
 )
 
 // SchemaVersion is the schema version this build creates and upgrades to.
-const SchemaVersion = 28
+const SchemaVersion = 29
 
 // BackupsKept is how many pre-migration backups are kept next to the database.
 const BackupsKept = 5
@@ -77,6 +77,7 @@ var migrations = []migration{
 	{26, "agent connection type", migrateAgentTransport, false},
 	{27, "local DNS wildcards", migrateLocalDNSWildcards, false},
 	{28, "wildcards keep their DNS-01 provider", pinWildcardsToDefault, false},
+	{29, "log files per stream", migrateLogFormats, false},
 }
 
 // schemaState reports whether the database already had tables and its stored version.
@@ -582,4 +583,17 @@ func migrateBypassPaths(ctx context.Context, tx *sql.Tx) error {
 // migrateCaddyMemLimit adds Caddy's memory limit (GOMEMLIMIT) to the supervision settings.
 func migrateCaddyMemLimit(_ context.Context, tx *sql.Tx) error {
 	return addColumnIfMissing(tx, "global_settings", "caddy_mem_limit", "TEXT NOT NULL DEFAULT ''")
+}
+
+// v29: one switch for Caddy's log file becomes a format for its messages and one for its
+// requests. Both were in the file, so both stay on where it was on. (The tunnel's switch is
+// part of its JSON settings: see TunnelSettings.Normalized.)
+func migrateLogFormats(ctx context.Context, tx *sql.Tx) error {
+	for col, def := range map[string]string{"caddy_app_log": "off", "caddy_access_log": "off", "cmddy_log": ""} {
+		if err := addColumnIfMissing(tx, "global_settings", col, "TEXT NOT NULL DEFAULT '"+def+"'"); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE global_settings SET caddy_app_log = 'standard', caddy_access_log = 'standard' WHERE caddy_log_file = 1`)
+	return err
 }

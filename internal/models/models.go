@@ -497,7 +497,11 @@ type GlobalSettings struct {
 	AutoRestartCaddy    bool `json:"auto_restart_caddy"`
 	RestartMaxAttempts  int  `json:"restart_max_attempts"` // consecutive attempts before giving up (0 = unlimited)
 	RestartDelaySeconds int  `json:"restart_delay_seconds"`
-	CaddyLogFile        bool `json:"caddy_log_file"` // also write Caddy's log to logs/caddy.log in the data folder
+	// Log files under <data>/logs, each "off", "standard" (text) or "json": Caddy's messages,
+	// its requests (what CrowdSec reads, as json) and CMDdy's own log ("" = not chosen yet).
+	CaddyAppLog    string `json:"caddy_app_log"`
+	CaddyAccessLog string `json:"caddy_access_log"`
+	CMDdyLog       string `json:"cmddy_log"`
 	// CaddyMemLimit is Caddy's GOMEMLIMIT: "<n>MB", "<n>%" of the system's memory, or "" (none).
 	CaddyMemLimit string `json:"caddy_mem_limit"`
 	CaddyBinary   string `json:"caddy_binary"` // build in <data>/bin to use; "" = caddy_bin from config.yaml

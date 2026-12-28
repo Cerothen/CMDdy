@@ -78,7 +78,7 @@ var RestoreParts = map[string]RestorePart{
 	},
 	PartCaddy: {
 		Settings: []string{"global_force_https", "trusted_proxies", "auto_start_caddy", "auto_restart_caddy", "restart_max_attempts",
-			"restart_delay_seconds", "caddy_mem_limit", "caddy_log_file", "site_list_settings"},
+			"restart_delay_seconds", "caddy_mem_limit", "caddy_log_file", "caddy_app_log", "caddy_access_log", "cmddy_log", "site_list_settings"},
 	},
 	PartPorts: {Settings: []string{"http_port", "https_port"}},
 	PartUsers: {

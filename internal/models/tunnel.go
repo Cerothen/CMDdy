@@ -1,5 +1,7 @@
 package models
 
+import "github.com/Cerothen/CMDdy/internal/logfile"
+
 // TunnelForward is one port the remote SSH server listens on and sends down the tunnel.
 type TunnelForward struct {
 	// RemoteBind is the address on the remote host ("0.0.0.0" = every interface, which needs
@@ -101,8 +103,11 @@ type TunnelSettings struct {
 	// PassClientIP sends Caddy a PROXY protocol header with the visitor's address (built-in
 	// client only), so Caddy sees the real client IP instead of 127.0.0.1.
 	PassClientIP bool `json:"pass_client_ip"`
-	// LogToFile also writes the tunnel's log to tunnel/tunnel.log in the data folder.
-	LogToFile bool `json:"log_to_file"`
+	// LogFormat also writes the tunnel's log to logs/cmddy/tunnel.log in the data folder:
+	// "off", "standard" or "json".
+	LogFormat string `json:"log_format"`
+	// LogToFile is the on/off setting from before LogFormat, read from old settings only.
+	LogToFile bool `json:"log_to_file,omitempty"`
 	// WGPort is the UDP port the SSH-controlled WireGuard agent listens on when the
 	// SSH port number can't be used for UDP on the remote host.
 	WGPort int `json:"wg_port"`
@@ -181,6 +186,13 @@ func (s TunnelSettings) Normalized() TunnelSettings {
 	if s.RetrySec <= 0 {
 		s.RetrySec = d.RetrySec
 	}
+	if !logfile.ValidFormat(s.LogFormat) {
+		s.LogFormat = logfile.Off
+		if s.LogToFile {
+			s.LogFormat = logfile.Standard
+		}
+	}
+	s.LogToFile = false
 	if s.Forwards == nil {
 		s.Forwards = []TunnelForward{}
 	}

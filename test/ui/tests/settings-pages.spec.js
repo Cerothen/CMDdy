@@ -169,3 +169,22 @@ test('Settings > SSH tunnel: a password login offers to set up key login', async
   await expect.poll(() => posted).toBe(true);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('log files: each stream has its own format, off by default, and it is saved', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.goto('/#/settings/caddy');
+  for (const id of ['#gs-log-caddy', '#gs-log-access', '#gs-log-cmddy']) {
+    await expect(page.locator(id)).toHaveValue('off');
+    expect(await page.locator(`${id} option`).evaluateAll((o) => o.map((x) => x.value))).toEqual(['off', 'standard', 'json']);
+  }
+  await page.selectOption('#gs-log-access', 'json');
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/settings') && r.request().method() === 'PUT');
+  await page.locator('#settings-save-row button[type=submit]').click();
+  const body = await (await saved).json();
+  expect([body.caddy_app_log, body.caddy_access_log, body.cmddy_log]).toEqual(['off', 'json', 'off']);
+  await api(page, 'PUT', '/api/settings', { caddy_access_log: 'off' });
+  await page.goto('/#/settings/tunnel');
+  await expect(page.locator('#tn-log')).toHaveValue('off');
+  expect(errors, errors.join('\n')).toEqual([]);
+});

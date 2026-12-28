@@ -7,6 +7,8 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
+
+	"github.com/Cerothen/CMDdy/internal/logfile"
 )
 
 func isWindows() bool { return true }
@@ -87,7 +89,7 @@ func Install(o Options) error {
 		return fmt.Errorf("the service was installed but did not start: %v", err)
 	}
 	o.printf("Installed and started the %s Windows service (%s). It starts with Windows.\n", Name, DisplayName)
-	o.printf("Log: %s\\%s.log\n", o.DataDir, Name)
+	o.printf("Log: %s\n", logfile.CMDdyPath(o.DataDir))
 	return nil
 }
 

@@ -1,6 +1,6 @@
 # Map of the interface
 
-Every page, tab, card, section and setting in CMDdy: 16 pages, 816 settings and 267 buttons.
+Every page, tab, card, section and setting in CMDdy: 16 pages, 818 settings and 267 buttons.
 Choices are listed after a colon. What you see depends on your permissions, the plugins in your Caddy and the
 other settings on the page.
 
@@ -1211,7 +1211,9 @@ Address: `#/settings/caddy`
   - *Resources*
     - Memory Limit
   - *Logging*
-    - Write Caddy's Log to a File
+    - Caddy Log File: Off · Standard (text) · JSON
+    - Access Log File: Off · Standard (text) · JSON
+    - CMDdy Log File: Off · Standard (text) · JSON
 - **Listening Ports**
   - *Ports*
     - HTTP Port
@@ -1245,7 +1247,7 @@ Address: `#/settings/tunnel`
     - User Name
     - WireGuard UDP Port
     - Pass Visitor IPs to Caddy
-    - Write the Tunnel Log to a File
+    - Tunnel Log File: Off · Standard (text) · JSON
   - *WireGuard Interface*
     - Show (button)
     - Regenerate (button)

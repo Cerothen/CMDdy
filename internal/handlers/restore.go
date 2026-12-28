@@ -749,7 +749,8 @@ func (h *Handler) afterRestore(parts []string) []string {
 	}
 	if has(database.PartCaddy) {
 		if gs, err := h.db.GetGlobalSettings(); err == nil {
-			h.supervisor.SetFileLog(gs.CaddyLogFile)
+			h.supervisor.SetLogFormats(gs.CaddyAppLog, gs.CaddyAccessLog)
+			h.appLog.Apply(gs.CMDdyLog)
 		}
 	}
 	if has(database.PartTunnels) {
@@ -759,7 +760,7 @@ func (h *Handler) afterRestore(parts []string) []string {
 				warnings = append(warnings, "The SSH tunnel's key file "+s.KeyFile+" is not on this system.")
 			}
 		}
-		h.tunnel.SetFileLog(s.LogToFile)
+		h.tunnel.SetLogFormat(s.LogFormat)
 		h.tunnel.Restart()
 	}
 	h.history.InvalidateHosts()

@@ -25,6 +25,9 @@ func TestCreateFirstRun(t *testing.T) {
 	if cfg.Username != "admin" || bcrypt.CompareHashAndPassword([]byte(cfg.PasswordHash), []byte(pw)) != nil {
 		t.Fatalf("user %q, hash doesn't match", cfg.Username)
 	}
+	if cfg.CentralLogs {
+		t.Fatal("central_logs must be off by default")
+	}
 	if cfg.CaddyBin != "caddy" || cfg.ListenAddr != ":8443" {
 		t.Fatalf("defaults: %+v", cfg)
 	}

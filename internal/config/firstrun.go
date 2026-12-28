@@ -64,6 +64,10 @@ xcaddy_bin: xcaddy
 
 # Default main ports Caddy serves hosts on (Settings > Caddy can change them).
 %s
+# Keep CMDdy's own log in <datadir>/logs/cmddy with the other logs, instead of the system
+# service log (journal, /var/log/cmddy or the container's output). Needs a restart.
+# central_logs: true
+
 # Web UI listen address
 listen_addr: "%s"
 

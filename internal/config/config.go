@@ -43,6 +43,9 @@ type Config struct {
 	// (config.yaml is not always writable). An old "installed: true" is still read once
 	// to carry the state over.
 	Installed *bool `yaml:"installed"`
+	// CentralLogs sends CMDdy's own log to <datadir>/logs/cmddy/cmddy.log instead of the
+	// console or system service log, so every log is under <datadir>/logs.
+	CentralLogs bool `yaml:"central_logs"`
 }
 
 // GetExecutableDir returns the directory of the running executable.

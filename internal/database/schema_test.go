@@ -1252,3 +1252,35 @@ func TestRedirectMigration(t *testing.T) {
 		t.Errorf("route redirect not saved: %+v %v", r, err)
 	}
 }
+
+// v29: a Caddy log file that was on keeps both its messages and its requests, as text.
+func TestLogFormatsMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "logs28.db")
+	db, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs, err := db.GetGlobalSettings()
+	if err != nil || gs.CaddyAppLog != "off" || gs.CaddyAccessLog != "off" || gs.CMDdyLog != "" {
+		t.Fatalf("defaults %+v %v", gs, err)
+	}
+	for _, s := range []string{
+		`UPDATE global_settings SET caddy_log_file = 1, tunnel_settings = '{"log_to_file":true}'`,
+		`PRAGMA user_version = 28`,
+	} {
+		if _, err := db.conn.Exec(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = New(path); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if gs, err = db.GetGlobalSettings(); err != nil || gs.CaddyAppLog != "standard" || gs.CaddyAccessLog != "standard" {
+		t.Fatalf("migrated %+v %v", gs, err)
+	}
+	if s := db.GetTunnelSettings(); s.LogFormat != "standard" || s.LogToFile {
+		t.Fatalf("tunnel log %q %v", s.LogFormat, s.LogToFile)
+	}
+}

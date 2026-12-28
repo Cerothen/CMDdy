@@ -29,6 +29,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/hoststats"
 	"github.com/Cerothen/CMDdy/internal/localdns"
+	"github.com/Cerothen/CMDdy/internal/logfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/notify"
@@ -51,6 +52,7 @@ type Handler struct {
 	pendingVer  uint64
 	certw       certWatch          // certificate reload and expiry watcher
 	blocklists  *blocklist.Cache   // downloaded IP lists used by access lists
+	appLog      *logfile.App       // CMDdy's own log (nil in tests)
 	issuance    *certs.IssuanceLog // Caddy's certificate errors per name (from its log)
 	waf         *waflog.Log        // recent firewall events (from Coraza's log lines)
 	uiTLS       *webtls.Manager    // web UI certificate (nil = plain HTTP)
@@ -150,7 +152,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	_ = db.RecordAppliedHosts(true)
 	h.setupTunnel()
 	if gs, err := db.GetGlobalSettings(); err == nil {
-		sup.SetFileLog(gs.CaddyLogFile)
+		sup.SetLogFormats(gs.CaddyAppLog, gs.CaddyAccessLog)
 	}
 	h.setupUpdater()
 	h.setupDDNS()
@@ -204,6 +206,14 @@ func (h *Handler) StartThreatEngine() {
 }
 
 // SetListenAddr records CMDdy's own listen address (the default UDP port of new agents).
+// SetAppLog hands over CMDdy's own log output and applies its saved format.
+func (h *Handler) SetAppLog(a *logfile.App) {
+	h.appLog = a
+	if gs, err := h.db.GetGlobalSettings(); err == nil {
+		a.Apply(gs.CMDdyLog)
+	}
+}
+
 func (h *Handler) SetListenAddr(addr string) { h.listenAddr = addr }
 
 // SetConfigFile records which config.yaml is in use (included in full backups).

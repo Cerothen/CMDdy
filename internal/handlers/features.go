@@ -12,6 +12,7 @@ import (
 
 	"github.com/Cerothen/CMDdy/internal/caddy"
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/logfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/plugins"
@@ -369,7 +370,7 @@ func (h *Handler) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	middleware.JSONResponse(w, http.StatusOK, maskSettings(gs))
+	middleware.JSONResponse(w, http.StatusOK, h.shownSettings(gs))
 }
 
 // secretMask stands in for a stored secret in API responses; saving it back keeps the secret.
@@ -385,6 +386,16 @@ func maskSettings(gs *models.GlobalSettings) *models.GlobalSettings {
 	}
 	out.Threat = maskThreat(out.Threat)
 	return &out
+}
+
+// shownSettings are the settings as the API returns them: secrets masked, and the format
+// CMDdy's log really uses.
+func (h *Handler) shownSettings(gs *models.GlobalSettings) *models.GlobalSettings {
+	out := maskSettings(gs)
+	if out != nil {
+		out.CMDdyLog = h.appLog.Effective(out.CMDdyLog)
+	}
+	return out
 }
 
 func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
@@ -479,6 +490,13 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "restart delay must be between 1 and 600 seconds")
 		return
 	}
+	gs.CMDdyLog = h.appLog.Effective(gs.CMDdyLog)
+	for _, f := range []string{gs.CaddyAppLog, gs.CaddyAccessLog, gs.CMDdyLog} {
+		if !logfile.ValidFormat(f) {
+			middleware.ErrorResponse(w, http.StatusBadRequest, "log files must be off, standard or json")
+			return
+		}
+	}
 	if gs.CaddyMemLimit, err = caddy.NormalizeMemLimit(gs.CaddyMemLimit); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
@@ -516,11 +534,12 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	h.supervisor.SetFileLog(gs.CaddyLogFile)
-	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds log_file=%v mem_limit=%q",
-		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyLogFile, gs.CaddyMemLimit))
+	h.supervisor.SetLogFormats(gs.CaddyAppLog, gs.CaddyAccessLog)
+	h.appLog.Apply(gs.CMDdyLog)
+	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds logs=%s/%s/%s mem_limit=%q",
+		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyAppLog, gs.CaddyAccessLog, gs.CMDdyLog, gs.CaddyMemLimit))
 	saved, _ := h.db.GetGlobalSettings()
-	middleware.JSONResponse(w, http.StatusOK, maskSettings(saved))
+	middleware.JSONResponse(w, http.StatusOK, h.shownSettings(saved))
 }
 
 // ========== Plugins / capabilities ==========
