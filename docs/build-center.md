@@ -52,7 +52,7 @@ and CPU.
 | [caddy-l4](https://github.com/mholt/caddy-l4) | [Layer 4](layer4.md) TCP/UDP hosts and protocol matchers |
 | [caddy-maxmind-geolocation](https://github.com/porech/caddy-maxmind-geolocation) | Country filters ([GeoIP](threat-blocking.md#geoip-country-filters)) |
 | [caddy-fail2ban](https://github.com/Javex/caddy-fail2ban) | [fail2ban](threat-blocking.md#fail2ban) ban files |
-| [caddy-crowdsec-bouncer](https://github.com/hslatman/caddy-crowdsec-bouncer) (HTTP, Layer 4) | [CrowdSec](threat-blocking.md#crowdsec) |
+| [caddy-crowdsec-bouncer](https://github.com/hslatman/caddy-crowdsec-bouncer) (HTTP, Layer 4, AppSec) | [CrowdSec](threat-blocking.md#crowdsec) |
 | [coraza-caddy](https://github.com/corazawaf/coraza-caddy) | The [web application firewall](threat-blocking.md#web-firewall-coraza-waf) |
 | [caddy-security](https://github.com/greenpau/caddy-security) | Sign-in portals and policies ([caddy-security](access-control.md#caddy-security)) |
 | [caddy-ratelimit](https://github.com/mholt/caddy-ratelimit) | [Rate limits](access-control.md#rate-limits) |

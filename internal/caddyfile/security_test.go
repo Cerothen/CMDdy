@@ -182,6 +182,14 @@ func TestSecurityCaddyValidate(t *testing.T) {
 				ts.Fail2BanResponse, ts.CrowdSecResponse = "403", "abort"
 			}
 		})
+		gs, err := gen.db.GetGlobalSettings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		gs.AppSecAllHosts, gs.AppSecURL, gs.AppSecFailOpen = true, "http://127.0.0.1:7422", alt
+		if err := gen.db.SaveGlobalSettings(gs); err != nil {
+			t.Fatal(err)
+		}
 		out, err := gen.Generate()
 		if err != nil {
 			t.Fatal(err)

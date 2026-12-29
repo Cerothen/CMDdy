@@ -27,18 +27,21 @@ func TestTunnelLogsEndpoint(t *testing.T) {
 	}
 }
 
-// Both log-file settings are off by default and saved when turned on.
-func TestLogFileSettingsDefaultOff(t *testing.T) {
+// Every log file is off by default; a format is saved and anything else refused.
+func TestLogFileSettings(t *testing.T) {
 	mux, c := round20Server(t)
 	_, b := call20(t, mux, c, "GET", "/api/settings", "")
-	if !strings.Contains(string(b), `"caddy_log_file":false`) {
+	if !strings.Contains(string(b), `"caddy_app_log":"off","caddy_access_log":"off","cmddy_log":"off"`) {
 		t.Fatalf("settings: %s", b)
 	}
-	if code, b := call20(t, mux, c, "PUT", "/api/settings", `{"caddy_log_file":true}`); code != http.StatusOK || !strings.Contains(string(b), `"caddy_log_file":true`) {
+	if code, b := call20(t, mux, c, "PUT", "/api/settings", `{"caddy_access_log":"json"}`); code != http.StatusOK || !strings.Contains(string(b), `"caddy_app_log":"off","caddy_access_log":"json"`) {
 		t.Fatalf("save: %d %s", code, b)
 	}
+	if code, _ := call20(t, mux, c, "PUT", "/api/settings", `{"cmddy_log":"xml"}`); code != http.StatusBadRequest {
+		t.Fatalf("unknown format: %d", code)
+	}
 	_, b = call20(t, mux, c, "GET", "/api/settings/tunnel", "")
-	if !strings.Contains(string(b), `"log_to_file":false`) {
+	if !strings.Contains(string(b), `"log_format":"off"`) || strings.Contains(string(b), "log_to_file") {
 		t.Fatalf("tunnel: %s", b)
 	}
 }

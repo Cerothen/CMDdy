@@ -446,6 +446,11 @@ func (h *Handler) handleGetSecurity(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	resp["policy_hosts"] = usage
+	reach := map[int64]caddyfile.PortalReach{}
+	for _, p := range c.Portals {
+		reach[p.ID] = h.generator.PortalReach(c, p)
+	}
+	resp["portal_reach"] = reach
 	middleware.JSONResponse(w, http.StatusOK, resp)
 }
 

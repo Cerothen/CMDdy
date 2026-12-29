@@ -101,6 +101,16 @@ like any other host. Changing its first hostname changes the portal's hostname (
 It can't be deleted or duplicated there; removing the portal removes the host. If another host already uses
 the portal's hostname, no linked host is made: add `authenticate with cmddy_portal_<id>` to that host instead.
 
+After signing in, visitors go back to the page they came from. This works for every hostname that uses one of the
+portal's policies, on the host or on a route, as long as the portal's cookie reaches it:
+
+- **Cookie Domain** blank: CMDdy uses the narrowest domain the portal and its protected hosts have in common, for
+  example `example.com` for `auth.example.com` and `app.example.com`. The **Sign-In Portals** table shows it as
+  **Automatic**. Every hostname under that domain receives the sign-in cookie.
+- **Cookie Domain** set: only hosts on that domain or below it can use the portal, and the portal must be on it too.
+- Browsers don't share cookies between unrelated domains, so a host on another domain needs its own portal. The
+  **Sign-In Portals** card lists hosts the cookie doesn't reach.
+
 **Official documentation:** [AuthCrunch / caddy-security documentation](https://docs.authcrunch.com/)
 (portals, identity stores, OAuth/OIDC providers and authorization policies) and the
 [caddy-security repository](https://github.com/greenpau/caddy-security).

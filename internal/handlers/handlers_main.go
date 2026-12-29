@@ -29,6 +29,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/health"
 	"github.com/Cerothen/CMDdy/internal/hoststats"
 	"github.com/Cerothen/CMDdy/internal/localdns"
+	"github.com/Cerothen/CMDdy/internal/logfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/notify"
@@ -51,6 +52,7 @@ type Handler struct {
 	pendingVer  uint64
 	certw       certWatch          // certificate reload and expiry watcher
 	blocklists  *blocklist.Cache   // downloaded IP lists used by access lists
+	appLog      *logfile.App       // CMDdy's own log (nil in tests)
 	issuance    *certs.IssuanceLog // Caddy's certificate errors per name (from its log)
 	waf         *waflog.Log        // recent firewall events (from Coraza's log lines)
 	uiTLS       *webtls.Manager    // web UI certificate (nil = plain HTTP)
@@ -150,7 +152,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 	_ = db.RecordAppliedHosts(true)
 	h.setupTunnel()
 	if gs, err := db.GetGlobalSettings(); err == nil {
-		sup.SetFileLog(gs.CaddyLogFile)
+		sup.SetLogFormats(gs.CaddyAppLog, gs.CaddyAccessLog)
 	}
 	h.setupUpdater()
 	h.setupDDNS()
@@ -161,7 +163,7 @@ func New(db *database.DB, authSvc *auth.AuthService, sup *caddy.Supervisor,
 		}
 		c := plugins.DetectCapabilitiesFromModules(mods)
 		f := caddyfile.Features{Security: c.Security, RateLimit: c.RateLimit, RemoteHost: c.RemoteHost, Fail2Ban: c.Fail2Ban,
-			CrowdSec: c.CrowdSec, CrowdSecL4: c.CrowdSecL4, GeoIP: c.GeoIP, L4: c.L4, DNS: map[string]bool{}, WAF: c.WAF, ClientRevocation: c.ClientRevocation}
+			CrowdSec: c.CrowdSec, CrowdSecL4: c.CrowdSecL4, AppSec: c.AppSec, GeoIP: c.GeoIP, L4: c.L4, DNS: map[string]bool{}, WAF: c.WAF, ClientRevocation: c.ClientRevocation}
 		for _, m := range mods {
 			if strings.HasPrefix(m, "dns.providers.") {
 				f.DNS[strings.TrimPrefix(m, "dns.providers.")] = true
@@ -204,6 +206,14 @@ func (h *Handler) StartThreatEngine() {
 }
 
 // SetListenAddr records CMDdy's own listen address (the default UDP port of new agents).
+// SetAppLog hands over CMDdy's own log output and applies its saved format.
+func (h *Handler) SetAppLog(a *logfile.App) {
+	h.appLog = a
+	if gs, err := h.db.GetGlobalSettings(); err == nil {
+		a.Apply(gs.CMDdyLog)
+	}
+}
+
 func (h *Handler) SetListenAddr(addr string) { h.listenAddr = addr }
 
 // SetConfigFile records which config.yaml is in use (included in full backups).
@@ -1431,6 +1441,12 @@ func normalizeHost(host *models.Host) error {
 	}
 	if !slices.Contains([]string{"", "on", "off"}, host.CrowdSecMode) {
 		return fmt.Errorf("invalid CrowdSec setting %q (inherit, on or off)", host.CrowdSecMode)
+	}
+	if host.Type == "l4" {
+		host.AppSecMode = "" // AppSec inspects HTTP requests
+	}
+	if !slices.Contains([]string{"", "on", "off"}, host.AppSecMode) {
+		return fmt.Errorf("invalid AppSec setting %q (inherit, on or off)", host.AppSecMode)
 	}
 	if !slices.Contains([]string{"", "on", "monitor", "off"}, host.Fail2BanMode) {
 		return fmt.Errorf("invalid fail2ban setting %q (inherit, on, monitor or off)", host.Fail2BanMode)

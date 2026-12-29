@@ -241,3 +241,39 @@ test('host Threat Blocking tab: GeoIP first, separate fail2ban and CrowdSec, own
   await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('CrowdSec tab: AppSec is off without its module, and the access log state links to Settings', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.route('**/api/plugins/capabilities', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), crowdsec: true, appsec: false } });
+  });
+  await page.goto('/#/threats/crowdsec');
+  await page.reload();
+  const sec = page.locator('#gs-cs-card fieldset.fieldset', { has: page.locator('legend', { hasText: 'AppSec (WAF)' }) });
+  await expect(sec.locator('.plugin-missing')).toBeVisible();
+  await expect(page.locator('#gs-as-url')).toBeDisabled();
+  await expect(page.locator('#gs-as-fail')).toHaveValue('closed');
+  const log = page.locator('#gs-cs-card fieldset.fieldset', { has: page.locator('legend', { hasText: 'Access Log' }) });
+  await expect(log.locator('legend .badge')).toHaveText('Off');
+  await expect(log.locator('a[href="#/settings/caddy"]')).toBeVisible();
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('AppSec is global with per-host Inherit, Enabled and Disabled', async ({ page }) => {
+  await signIn(page);
+  const r = await api(page, 'POST', '/api/hosts', { name: 'AppSec Mode', hostnames: 'appsec-mode.example.com', type: 'reverse_proxy', enabled: true, port_443: true, dest_host: '127.0.0.1', dest_port: '3000' });
+  expect(r.data.appsec_mode).toBe('');
+  try {
+    expect((await api(page, 'PUT', '/api/settings', { appsec_url: 'ftp://x' })).status).toBe(400);
+    expect((await api(page, 'PUT', '/api/settings', { appsec_all_hosts: true, appsec_url: 'http://127.0.0.1:7422' })).status).toBe(200);
+    expect((await api(page, 'GET', `/api/hosts/${r.data.id}`)).data.appsec_enabled).toBe(true);
+    expect((await api(page, 'PUT', `/api/hosts/${r.data.id}`, { appsec_mode: 'off' })).status).toBe(200);
+    expect((await api(page, 'GET', `/api/hosts/${r.data.id}`)).data.appsec_enabled).toBe(false);
+    expect((await api(page, 'PUT', `/api/hosts/${r.data.id}`, { appsec_mode: 'maybe' })).status).toBe(400);
+  } finally {
+    await api(page, 'DELETE', `/api/hosts/${r.data.id}`);
+    await api(page, 'PUT', '/api/settings', { appsec_all_hosts: false, appsec_url: '' });
+  }
+});

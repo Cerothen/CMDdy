@@ -32,6 +32,10 @@ xcaddy_bin: xcaddy
 # ssh_bin: /usr/bin/ssh
 # plink_bin: C:\Tools\PuTTY\plink.exe
 
+# Keep CMDdy's own log in <datadir>/logs/cmddy with the other logs, instead of the system
+# service log (journal, /var/log/cmddy or the container's output). Needs a restart.
+# central_logs: true
+
 # Web UI listen address
 listen_addr: ":8443"
 

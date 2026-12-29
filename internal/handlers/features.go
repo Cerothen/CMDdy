@@ -3,6 +3,7 @@ package handlers
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Cerothen/CMDdy/internal/caddy"
 	"github.com/Cerothen/CMDdy/internal/caddyfile"
+	"github.com/Cerothen/CMDdy/internal/logfile"
 	"github.com/Cerothen/CMDdy/internal/middleware"
 	"github.com/Cerothen/CMDdy/internal/models"
 	"github.com/Cerothen/CMDdy/internal/plugins"
@@ -369,7 +371,7 @@ func (h *Handler) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	middleware.JSONResponse(w, http.StatusOK, maskSettings(gs))
+	middleware.JSONResponse(w, http.StatusOK, h.shownSettings(gs))
 }
 
 // secretMask stands in for a stored secret in API responses; saving it back keeps the secret.
@@ -385,6 +387,16 @@ func maskSettings(gs *models.GlobalSettings) *models.GlobalSettings {
 	}
 	out.Threat = maskThreat(out.Threat)
 	return &out
+}
+
+// shownSettings are the settings as the API returns them: secrets masked, and the format
+// CMDdy's log really uses.
+func (h *Handler) shownSettings(gs *models.GlobalSettings) *models.GlobalSettings {
+	out := maskSettings(gs)
+	if out != nil {
+		out.CMDdyLog = h.appLog.Effective(out.CMDdyLog)
+	}
+	return out
 }
 
 func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
@@ -430,6 +442,12 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	gs.Fail2BanFile = strings.TrimSpace(gs.Fail2BanFile)
 	gs.StorageDir = strings.TrimSpace(gs.StorageDir)
+	if gs.AppSecURL = strings.TrimSpace(gs.AppSecURL); gs.AppSecURL != "" {
+		if u, err := url.Parse(gs.AppSecURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			middleware.ErrorResponse(w, http.StatusBadRequest, "the AppSec URL must be an http:// or https:// address such as http://127.0.0.1:7422")
+			return
+		}
+	}
 	gs.GeoIPDBPath = strings.TrimSpace(gs.GeoIPDBPath)
 	switch m := strings.ToLower(strings.TrimSpace(gs.GeoIPMode)); m {
 	case "", "none":
@@ -448,7 +466,7 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, f := range []struct{ name, v string }{{"Redirect URL", gs.UnknownHostRedirectURL}, {"CrowdSec API URL", gs.CrowdSecAPIURL},
-		{"CrowdSec API key", gs.CrowdSecAPIKey}, {"CrowdSec ticker interval", gs.CrowdSecTickerInterval}} {
+		{"CrowdSec API key", gs.CrowdSecAPIKey}, {"CrowdSec ticker interval", gs.CrowdSecTickerInterval}, {"AppSec URL", gs.AppSecURL}} {
 		if err := singleToken(f.name, f.v); err != nil {
 			middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 			return
@@ -479,6 +497,13 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusBadRequest, "restart delay must be between 1 and 600 seconds")
 		return
 	}
+	gs.CMDdyLog = h.appLog.Effective(gs.CMDdyLog)
+	for _, f := range []string{gs.CaddyAppLog, gs.CaddyAccessLog, gs.CMDdyLog} {
+		if !logfile.ValidFormat(f) {
+			middleware.ErrorResponse(w, http.StatusBadRequest, "log files must be off, standard or json")
+			return
+		}
+	}
 	if gs.CaddyMemLimit, err = caddy.NormalizeMemLimit(gs.CaddyMemLimit); err != nil {
 		middleware.ErrorResponse(w, http.StatusBadRequest, err.Error())
 		return
@@ -494,7 +519,8 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		gs.UnknownHostRedirectURL != prev.UnknownHostRedirectURL || gs.UnknownHostHTML != prev.UnknownHostHTML ||
 		gs.GeoIPDBPath != prev.GeoIPDBPath || gs.GeoIPMode != prev.GeoIPMode || gs.GeoIPCountries != prev.GeoIPCountries || gs.Fail2BanFile != prev.Fail2BanFile || gs.Fail2BanAllHosts != prev.Fail2BanAllHosts || gs.CrowdSecAllHosts != prev.CrowdSecAllHosts ||
 		gs.CrowdSecAPIURL != prev.CrowdSecAPIURL || gs.CrowdSecAPIKey != prev.CrowdSecAPIKey ||
-		gs.CrowdSecTickerInterval != prev.CrowdSecTickerInterval || gs.StorageDir != prev.StorageDir ||
+		gs.CrowdSecTickerInterval != prev.CrowdSecTickerInterval || gs.AppSecAllHosts != prev.AppSecAllHosts ||
+		gs.AppSecURL != prev.AppSecURL || gs.AppSecFailOpen != prev.AppSecFailOpen || gs.StorageDir != prev.StorageDir ||
 		gs.HTTPPort != prev.HTTPPort || gs.HTTPSPort != prev.HTTPSPort || gs.TrustedProxies != prev.TrustedProxies
 	for _, p := range []int{gs.HTTPPort, gs.HTTPSPort} {
 		if p < 0 || p > 65535 {
@@ -516,11 +542,12 @@ func (h *Handler) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		middleware.ErrorResponse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	h.supervisor.SetFileLog(gs.CaddyLogFile)
-	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds log_file=%v mem_limit=%q",
-		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyLogFile, gs.CaddyMemLimit))
+	h.supervisor.SetLogFormats(gs.CaddyAppLog, gs.CaddyAccessLog)
+	h.appLog.Apply(gs.CMDdyLog)
+	h.auditLog(r, "settings_update", fmt.Sprintf("Updated global settings: force_https=%v unknown_hosts=%s auto_start=%v auto_restart=%v max_attempts=%d delay=%ds logs=%s/%s/%s mem_limit=%q",
+		gs.GlobalForceHTTPS, gs.UnknownHostAction, gs.AutoStartCaddy, gs.AutoRestartCaddy, gs.RestartMaxAttempts, gs.RestartDelaySeconds, gs.CaddyAppLog, gs.CaddyAccessLog, gs.CMDdyLog, gs.CaddyMemLimit))
 	saved, _ := h.db.GetGlobalSettings()
-	middleware.JSONResponse(w, http.StatusOK, maskSettings(saved))
+	middleware.JSONResponse(w, http.StatusOK, h.shownSettings(saved))
 }
 
 // ========== Plugins / capabilities ==========
@@ -533,6 +560,7 @@ func (h *Handler) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"fail2ban":          caps.Fail2Ban,
 		"crowdsec":          caps.CrowdSec,
 		"crowdsec_l4":       caps.CrowdSecL4,
+		"appsec":            caps.AppSec,
 		"security":          caps.Security,
 		"ratelimit":         caps.RateLimit,
 		"remote_host":       caps.RemoteHost,
@@ -569,6 +597,7 @@ var pluginHints = map[string]string{
 	"fail2ban":          "github.com/Javex/caddy-fail2ban",
 	"crowdsec":          "github.com/hslatman/caddy-crowdsec-bouncer/http",
 	"crowdsec_l4":       "github.com/hslatman/caddy-crowdsec-bouncer/layer4",
+	"appsec":            "github.com/hslatman/caddy-crowdsec-bouncer/appsec",
 	"dns":               "github.com/caddy-dns/<provider> (for example github.com/caddy-dns/cloudflare)",
 	"security":          "github.com/greenpau/caddy-security",
 	"ratelimit":         "github.com/mholt/caddy-ratelimit",

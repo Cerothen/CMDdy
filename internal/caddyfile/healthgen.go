@@ -179,7 +179,7 @@ func (g *Generator) authPageProvider(host *models.Host, routes []models.Route) *
 // writeCrowdSecAbort closes the connection of a client with a CrowdSec ban decision
 // (inside handle_errors; the bouncer reports blocks as errors in abort mode).
 func writeCrowdSecAbort(buf *strings.Builder, in string) {
-	buf.WriteString(in + "# CrowdSec ban decision: close the connection (Threat Blocking > CrowdSec response)\n")
+	buf.WriteString(in + "# CrowdSec ban decision or AppSec rule: close the connection (Threat Blocking > CrowdSec response)\n")
 	buf.WriteString(in + "@cmddy_crowdsec_abort vars crowdsec.remediation ban captcha\n")
 	buf.WriteString(in + "log_append @cmddy_crowdsec_abort <cmddy_block crowdsec\n")
 	buf.WriteString(in + "abort @cmddy_crowdsec_abort\n")
@@ -193,7 +193,7 @@ func (g *Generator) writeErrorHandling(buf *strings.Builder, host *models.Host, 
 	auth := usesForwardAuth(host, routes)
 	backend := health.CaddyPageFor(host, gs)
 	glob, _ := g.db.GetGlobalSettings()
-	csAbort := host.CrowdSecEnabled && g.feat().CrowdSec && crowdSecConfigured(glob) && crowdSecAbort(glob)
+	csAbort := g.crowdSecAborts(host, glob)
 	pages := g.activeErrorPages()
 	if !auth && !backend && !csAbort && len(pages) == 0 {
 		return

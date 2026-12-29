@@ -26,6 +26,8 @@ const (
 	snipFail2BanRanges  = "cmddy_fail2ban_ranges"   // args: matcher, banned CIDR ranges
 	snipCrowdSec        = "cmddy_crowdsec"          // no args: the CrowdSec bouncer for every client
 	snipCrowdSecWL      = "cmddy_crowdsec_wl"       // args: matcher, whitelisted addresses
+	snipAppSec          = "cmddy_appsec"            // no args: CrowdSec AppSec for every client
+	snipAppSecWL        = "cmddy_appsec_wl"         // args: matcher, whitelisted addresses
 )
 
 // hostRulesSnippet names the snippet holding a host's access rules when several of its
@@ -142,7 +144,7 @@ func (g *Generator) fail2banDefs() map[string]string {
 	}
 }
 
-// crowdSecDefs define the CrowdSec bouncer, for every client or all but the whitelisted ones.
+// crowdSecDefs define the CrowdSec bouncer and AppSec, for every client or all but the whitelisted ones.
 func crowdSecDefs() map[string]string {
 	return map[string]string{
 		snipCrowdSec: "(" + snipCrowdSec + ") {\n" +
@@ -151,11 +153,17 @@ func crowdSecDefs() map[string]string {
 		snipCrowdSecWL: "(" + snipCrowdSecWL + ") {\n" +
 			"\t# CrowdSec bouncer: block clients with a CrowdSec ban decision (whitelisted addresses pass)\n" +
 			"\t{args[0]} not remote_ip {args[1:]}\n\tlog_append {args[0]} cmddy_crowdsec on\n\tcrowdsec {args[0]}\n}\n",
+		snipAppSec: "(" + snipAppSec + ") {\n" +
+			"\t# CrowdSec AppSec: CrowdSec's web firewall inspects the request\n" +
+			"\tlog_append cmddy_appsec {http.vars.crowdsec.module}\n\tappsec\n}\n",
+		snipAppSecWL: "(" + snipAppSecWL + ") {\n" +
+			"\t# CrowdSec AppSec: CrowdSec's web firewall inspects the request (whitelisted addresses pass)\n" +
+			"\t{args[0]} not remote_ip {args[1:]}\n\tlog_append {args[0]} cmddy_appsec {http.vars.crowdsec.module}\n\tappsec {args[0]}\n}\n",
 	}
 }
 
 // threatSnippetOrder is the order the fail2ban and CrowdSec snippets are defined in.
-var threatSnippetOrder = []string{snipFail2Ban, snipFail2BanWL, snipFail2BanRanges, snipCrowdSec, snipCrowdSecWL}
+var threatSnippetOrder = []string{snipFail2Ban, snipFail2BanWL, snipFail2BanRanges, snipCrowdSec, snipCrowdSecWL, snipAppSec, snipAppSecWL}
 
 func wafDef() string {
 	return "(" + snipWAF + ") {\n" + wafRoute("\t", "{args[0]}", "{args[1]}", "{args[2]}", "{args[3]}", nil, nil, nil) + "}\n"
@@ -186,7 +194,7 @@ func (g *Generator) hostSnippetDefs(host *models.Host, block string) string {
 	return g.hostRulesDef(host) + "\n"
 }
 
-var sharedImportRe = regexp.MustCompile(`(?m)^\s*import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|fail2ban|fail2ban_wl|fail2ban_ranges|crowdsec|crowdsec_wl))(?:\s|$)`)
+var sharedImportRe = regexp.MustCompile(`(?m)^\s*import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|fail2ban|fail2ban_wl|fail2ban_ranges|crowdsec|crowdsec_wl|appsec|appsec_wl))(?:\s|$)`)
 
 func importRe(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^\s*import ` + regexp.QuoteMeta(name) + `(?:\s|$)`)

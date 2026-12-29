@@ -265,12 +265,20 @@ func (h *Handler) handleListBans(w http.ResponseWriter, r *http.Request) {
 	}
 	vis := h.visibleHostIDs(r)
 	hostFilter, _ := strconv.ParseInt(r.URL.Query().Get("host_id"), 10, 64)
+	ip := strings.TrimSpace(r.URL.Query().Get("ip"))
+	if ip != "" && net.ParseIP(ip) == nil {
+		middleware.ErrorResponse(w, http.StatusBadRequest, "enter a valid IP address")
+		return
+	}
 	out := []models.Ban{}
 	for _, b := range list {
 		if !h.banVisible(r, b, vis) {
 			continue
 		}
 		if hostFilter > 0 && b.HostID != 0 && b.HostID != hostFilter {
+			continue
+		}
+		if ip != "" && !threat.Ignored(ip, false, b.IP) { // b.IP is an address or a range
 			continue
 		}
 		out = append(out, b)

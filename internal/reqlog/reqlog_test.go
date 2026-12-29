@@ -189,12 +189,15 @@ func TestEarlyBlockFields(t *testing.T) {
 	st.HandleLogLine(line(0, "/f2b", "192.0.2.9", `,"<cmddy_block":"fail2ban"`))
 	st.HandleLogLine(line(0, "/cs", "192.0.2.10", `,"cmddy_block":"crowdsec"`))
 	st.HandleLogLine(line(0, "/gone", "192.0.2.11", ``))
+	st.HandleLogLine(line(403, "/as", "192.0.2.12", `,"cmddy_crowdsec":"on","cmddy_appsec":"appsec"`))
+	st.HandleLogLine(line(200, "/ok", "192.0.2.13", `,"cmddy_appsec":""`))
 	rows, _, err := st.Search(Filter{Sort: "ts"})
-	if err != nil || len(rows) != 3 {
+	if err != nil || len(rows) != 5 {
 		t.Fatalf("rows %d, %v", len(rows), err)
 	}
 	want := []struct{ cat, reason string }{{"blocked_fail2ban", "fail2ban · connection closed"},
-		{"blocked_crowdsec", "crowdsec · connection closed"}, {"server_error", ""}}
+		{"blocked_crowdsec", "crowdsec · connection closed"}, {"server_error", ""},
+		{"blocked_crowdsec", "crowdsec appsec rule · 403 Forbidden"}, {"permitted", ""}}
 	for i, w := range want {
 		if rows[i].Category != w.cat || rows[i].Reason != w.reason {
 			t.Errorf("row %d: %s/%q, want %s/%q", i, rows[i].Category, rows[i].Reason, w.cat, w.reason)

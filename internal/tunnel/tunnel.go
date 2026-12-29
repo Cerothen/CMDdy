@@ -172,7 +172,7 @@ func (m *Manager) logf(format string, a ...any) {
 func (m *Manager) addLogLocked(text string) {
 	l := LogLine{Time: time.Now(), Text: text}
 	m.st.Logs = append(m.st.Logs, l)
-	m.file.Write(l.Time, l.Text)
+	m.file.Event(l.Time, "info", "", l.Text)
 	if len(m.st.Logs) > 300 {
 		m.st.Logs = m.st.Logs[len(m.st.Logs)-300:]
 	}

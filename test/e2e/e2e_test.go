@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -43,13 +44,26 @@ type env struct {
 	stop      func() // stops CMDdy and its Caddy
 }
 
+// usedPorts are the ports freePort has handed out.
+var usedPorts sync.Map
+
+// freePort picks a TCP port that is free on every address. It stays below the range
+// that systems take outgoing ports from (32768 and up on Linux): any connection made
+// before Caddy listens could otherwise take the port.
 func freePort(t *testing.T) int {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	t.Helper()
+	for range 100 {
+		port := 20000 + rand.IntN(12000)
+		if _, used := usedPorts.LoadOrStore(port, true); used {
+			continue
+		}
+		if l, err := net.Listen("tcp", fmt.Sprintf(":%d", port)); err == nil {
+			l.Close()
+			return port
+		}
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free TCP port found")
+	return 0
 }
 
 // install is a CMDdy program with its config file and data folder.

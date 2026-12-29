@@ -1,56 +1,32 @@
 package tunnel
 
 import (
-	"bufio"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
-
 	"github.com/Cerothen/CMDdy/internal/logfile"
 )
 
-// LogPath is the file tunnel log lines are appended to when the tunnel's "write log to
-// file" setting is on.
-func (m *Manager) LogPath() string { return filepath.Join(m.Dir(), "tunnel.log") }
+// LogPath is the file tunnel log lines are appended to when the tunnel's log file is on.
+func (m *Manager) LogPath() string { return logfile.TunnelPath(m.DataDir) }
 
-// SetFileLog turns writing the log to LogPath on or off.
-func (m *Manager) SetFileLog(on bool) {
+// SetLogFormat sets the format of the log file: off, standard or json.
+func (m *Manager) SetLogFormat(format string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.file == nil {
 		m.file = logfile.New(m.LogPath())
 	}
-	m.file.SetEnabled(on)
-	m.mu.Unlock()
+	m.file.SetFormat(format)
 }
 
-// ReadLog returns up to the last n lines: from the log file when writing it is on,
+// ReadLog returns up to the last n lines: from the log files when writing them is on,
 // otherwise from memory (the last 300 lines).
 func (m *Manager) ReadLog(n int) []LogLine {
 	m.mu.Lock()
-	on := m.file.Enabled()
+	file := m.file
 	m.mu.Unlock()
 	var out []LogLine
-	if on {
-		for _, p := range []string{m.LogPath() + ".1", m.LogPath()} {
-			f, err := os.Open(p)
-			if err != nil {
-				continue
-			}
-			sc := bufio.NewScanner(f)
-			sc.Buffer(make([]byte, 64<<10), 1<<20)
-			for sc.Scan() {
-				ts, text, ok := strings.Cut(sc.Text(), " ")
-				t, err := time.Parse(time.RFC3339Nano, ts)
-				if !ok || err != nil {
-					continue
-				}
-				out = append(out, LogLine{Time: t, Text: text})
-				if len(out) > 2*n {
-					out = append(out[:0], out[len(out)-n:]...)
-				}
-			}
-			_ = f.Close()
+	if file.Enabled() {
+		for _, e := range file.Tail(n) {
+			out = append(out, LogLine{Time: e.Time, Text: e.Text})
 		}
 	}
 	if out == nil {

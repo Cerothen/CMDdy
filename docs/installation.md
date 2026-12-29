@@ -57,7 +57,7 @@ the program's folder:
 
 If there is no `config.yaml` yet, `--install-service` creates one and prints the admin password in the
 terminal, because a service has no window. The service is named `cmddy` (shown as "CMDdy" in Services), runs as
-LocalSystem and writes its log to `data\cmddy.log`. Stop or start it with `sc stop cmddy` / `sc start cmddy`.
+LocalSystem and writes its log to `data\logs\cmddy\cmddy.log`. Stop or start it with `sc stop cmddy` / `sc start cmddy`.
 
 **SSH tunnel on Windows:** the built-in client needs nothing extra. To use PuTTY instead, put `plink.exe` in the
 data folder (or set `plink_bin`). The Windows OpenSSH client also works.
@@ -177,7 +177,9 @@ services:
       # CMDDY_ADMIN_PASSWORD: change-me        # otherwise a random password is printed in the log
     volumes:
       - cmddy-data:/data
+      - cmddy-logs:/data/logs                    # log files, for other containers to read
 volumes:
+  cmddy-logs:
   cmddy-data:
 ```
 
@@ -191,6 +193,11 @@ The entrypoint starts as root only to give `/data` to the `cmddy` account, then 
 with plugins, build with `--build-arg CADDY_IMAGE=<your caddy image>`, or build one in the Build Center (it is
 saved in `/data`). Add `network_mode: host` instead of `ports:` if Caddy must see the real client addresses of
 other containers or reach services on the host. A health check calls the web interface every 30 seconds.
+
+`/data/logs` is a volume of its own so that another container can mount the [log files](monitoring.md#log-files)
+read-only (`cmddy-logs:/var/log/cmddy:ro`) without seeing CMDdy's database and keys. With a folder instead of a
+volume (`./data:/data`), mount `./data/logs` in the other container; no second volume is needed. See
+[CrowdSec](threat-blocking.md#let-crowdsec-read-the-access-log).
 
 ## Flatpak
 

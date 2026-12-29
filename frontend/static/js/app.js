@@ -240,6 +240,16 @@
   // Hosts can be edited by editors or by users with an "edit" permission on some tag.
   const canEditAnyHost = () => state.user && Boolean(state.user.can_edit_any) && featLevel('hosts') === 'edit';
 
+  // logFormatSelect picks what a log file holds: nothing, readable text or JSON lines.
+  function logFormatSelect(id, value) {
+    return `<select id="${id}">${opt('off', 'Off', value || 'off')}${opt('standard', 'Standard (text)', value)}${opt('json', 'JSON', value)}</select>`;
+  }
+  // accessLogBadge says whether CrowdSec can read Caddy's access log file.
+  function accessLogBadge(format) {
+    if (format === 'json') return '<span class="badge badge-accent">On</span>';
+    if (format === 'standard') return '<span class="badge badge-warning">On, but not JSON</span>';
+    return '<span class="badge badge-muted">Off</span>';
+  }
   function opt(value, label, current) {
     return `<option value="${esc(value)}" ${String(current ?? '') === String(value) ? 'selected' : ''}>${esc(label)}</option>`;
   }
@@ -2406,6 +2416,7 @@
         fail2ban: Boolean(caps.fail2ban),
         crowdsec: Boolean(caps.crowdsec),
         crowdsec_l4: Boolean(caps.crowdsec_l4),
+        appsec: Boolean(caps.appsec),
         security: Boolean(caps.security),
         ratelimit: Boolean(caps.ratelimit),
         remote_host: Boolean(caps.remote_host),
@@ -4299,8 +4310,9 @@
   }
 
   // A "⋯" button that opens a small menu. items: {id|cls, label, title, danger, disabled,
-  // href} or {sep: true}; false entries are skipped. Bind with bindMenus(container).
-  function menuHtml(id, items, label = 'More') {
+  // href} or {sep: true}; false entries are skipped. text replaces the "⋯" (dialog footers).
+  // Bind with bindMenus(container).
+  function menuHtml(id, items, label = 'More', text = '') {
     // Destructive items always go last, red, after a divider.
     const plain = items.filter((x) => x && !x.danger);
     const danger = items.filter((x) => x && x.danger);
@@ -4309,7 +4321,7 @@
     while (list.length && list[list.length - 1].sep) list.pop();
     const rows = list.filter((x, i) => !(x.sep && list[i - 1] && list[i - 1].sep));
     if (!rows.length) return '';
-    return `<div class="menu-wrap"><button type="button" class="btn btn-secondary btn-sm menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="${esc(id)}" title="${esc(label)}">&#8943;</button>
+    return `<div class="menu-wrap"><button type="button" class="btn btn-secondary ${text ? 'menu-btn-text' : 'btn-sm'} menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="${esc(id)}" title="${esc(label)}">${text ? `<span>${esc(text)}</span> &#9662;` : '&#8943;'}</button>
       <div class="menu-pop hidden" role="menu" id="${esc(id)}">${rows.map((x) => {
         if (x.sep) return '<div class="menu-sep" role="separator"></div>';
         if (x.href) return `<a class="menu-item" role="menuitem" href="${esc(x.href)}">${x.label}</a>`;
@@ -4358,7 +4370,7 @@
       pop.addEventListener('keydown', (e) => {
         const items = [...pop.querySelectorAll('.menu-item:not([disabled])')];
         const i = items.indexOf(document.activeElement);
-        if (e.key === 'Escape') { closeMenus(); btn.focus(); }
+        if (e.key === 'Escape') { e.stopPropagation(); closeMenus(); btn.focus(); } // keep the dialog around it open
         if (e.key === 'ArrowDown') { e.preventDefault(); (items[i + 1] || items[0]).focus(); }
         if (e.key === 'ArrowUp') { e.preventDefault(); (items[i - 1] || items[items.length - 1]).focus(); }
       });
@@ -5654,6 +5666,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
                 ${opt('on', 'Enabled', h.crowdsec_mode || '')}
                 ${opt('off', 'Disabled', h.crowdsec_mode || '')}
               </select></div>
+            <div class="form-group http-only"><label for="h-appsec-mode">AppSec${needsInline('appsec')}${infoHtml('CrowdSec\'s web firewall inspects each request to this host, its routes included. Inherit follows "Use AppSec on Every Host" on the Threat Blocking CrowdSec tab.')}</label>
+              <select id="h-appsec-mode" ${pluginGate('appsec', h.appsec_mode)}>
+                ${opt('', `Inherit global (${gsAll.appsec_all_hosts ? 'enabled' : 'disabled'})`, h.appsec_mode || '')}
+                ${opt('on', 'Enabled', h.appsec_mode || '')}
+                ${opt('off', 'Disabled', h.appsec_mode || '')}
+              </select></div>
             <div class="cs-on indent-block">
               <div class="form-group"><label for="h-cs-ignore">Never Block These IPs${infoHtml('One per line. Added to the CrowdSec whitelist on the Threat Blocking CrowdSec tab.')}</label>
                 <textarea id="h-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ht.crowdsec_ignore_ips || '')}</textarea></div>
@@ -5880,10 +5898,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         if (inherit) g.checked = true;
         g.disabled = inherit;
       }
-      ov.$$('.cs-on').forEach((el) => el.classList.toggle('hidden', !modeOn('#h-crowdsec-mode', gsAll.crowdsec_all_hosts)));
+      ov.$$('.cs-on').forEach((el) => el.classList.toggle('hidden', !modeOn('#h-crowdsec-mode', gsAll.crowdsec_all_hosts) && !modeOn('#h-appsec-mode', gsAll.appsec_all_hosts)));
       ov.$$('.thr-override').forEach((el) => el.classList.toggle('hidden', !c0('#h-thr-override')));
     };
-    ['#h-fail2ban-mode', '#h-crowdsec-mode', '#h-thr-override'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncF2B); });
+    ['#h-fail2ban-mode', '#h-crowdsec-mode', '#h-appsec-mode', '#h-thr-override'].forEach((id) => { if ($(id)) $(id).addEventListener('change', syncF2B); });
     const syncHealth = () => syncHealthFields(ov.el, 'hh', healthKind($('#h-type').value, $('#h-l4-transport') ? $('#h-l4-transport').value : h.l4_protocol), gsHealth);
     $('#hh-mode').addEventListener('change', syncHealth);
     $('#h-type').addEventListener('change', syncHealth);
@@ -6026,7 +6044,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         color: v('#h-color'), notes: $('#h-notes').value.trim(), import_notes: $('#h-import-notes') ? $('#h-import-notes').value.trim() : (h.import_notes || ''), security_tag: tagsOf(v('#h-tag')).join('\n'),
         stats_api: { mode: v('#h-sapi-mode'), types: [...ov.$$('.h-sapi-t')].filter((x) => x.checked).map((x) => x.value) },
         status_page: { include: v('#h-sp-include'), name: v('#h-sp-name'), description: v('#h-sp-desc') },
-        crowdsec_mode: v('#h-crowdsec-mode'), fail2ban_mode: type !== 'l4' ? v('#h-fail2ban-mode') : '', fail2ban_file: v('#h-fail2ban-file'),
+        crowdsec_mode: v('#h-crowdsec-mode'), appsec_mode: type !== 'l4' ? v('#h-appsec-mode') : '', fail2ban_mode: type !== 'l4' ? v('#h-fail2ban-mode') : '', fail2ban_file: v('#h-fail2ban-file'),
         health: healthIn,
         maintenance: $('#h-maint-box') ? {
           on: c('#h-maint-on'), start: fromLocalInput(v('#h-maint-start')), end: fromLocalInput(v('#h-maint-end')),
@@ -7434,6 +7452,12 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (!wrap.isConnected) return; // the page was left while this loaded
     const cfg = data.config || { portals: [], policies: [] };
     const used = data.policy_hosts || {};
+    const reach = data.portal_reach || {};
+    const cookieCell = (p) => {
+      const auto = !p.cookie_domain && (reach[p.id] || {}).cookie_domain;
+      return auto ? `${esc(auto)} <span class="badge badge-muted">Automatic</span>` : esc(p.cookie_domain || '(portal host only)');
+    };
+    const outside = cfg.portals.filter((p) => ((reach[p.id] || {}).unreachable || []).length);
     const admin = isAdmin();
     const ok = state.caps.security;
     const save = async (next, msg) => {
@@ -7455,9 +7479,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${cfg.portals.length ? `<div class="table-wrap"><table><thead><tr><th>Name</th><th>Hostname</th><th>Sign-in with</th><th>Cookie domain</th><th>Session</th><th></th></tr></thead><tbody>
           ${cfg.portals.map((p) => `<tr><td><strong>${esc(p.name)}</strong></td><td class="mono">${esc(p.hostname)}</td>
             <td>${p.local_store ? '<span class="badge badge-muted">Local accounts</span> ' : ''}${(p.providers || []).map((x) => `<span class="badge badge-muted">${esc(x.name)}</span>`).join(' ')}</td>
-            <td class="mono">${esc(p.cookie_domain || '(portal host only)')}</td><td>${esc(durWords(p.token_lifetime_sec || 3600))}</td>
+            <td class="mono">${cookieCell(p)}</td><td>${esc(durWords(p.token_lifetime_sec || 3600))}</td>
             <td class="nowrap">${admin ? `<button class="btn btn-secondary btn-sm sec-ep" data-id="${p.id}">Edit</button> <button class="btn btn-danger btn-sm sec-dp" data-id="${p.id}">Delete</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : '<p class="muted">No portals yet.</p>'}
+        ${outside.map((p) => `<div class="info-banner warn-banner sec-unreachable">Visitors can't get past the sign-in on ${reach[p.id].unreachable.map((n) => `<span class="mono">${esc(n)}</span>`).join(', ')}: the cookie of portal <strong>${esc(p.name)}</strong> (<span class="mono">${esc(p.hostname)}</span>) doesn't reach ${reach[p.id].unreachable.length === 1 ? 'it' : 'them'}. Correct the portal's Cookie Domain, or use a portal on the same domain.</div>`).join('')}
       </div>
       <div class="card" ${needsAttr('security', ok)}>
         <div class="card-header"><div><h3>Authorization Policies ${ok ? '' : needsBadge('security', false)}</h3>
@@ -7591,7 +7616,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>Portal Hostname</label><input type="text" id="sp-host" value="${esc(p.hostname)}" required placeholder="auth.example.com"></div>
         </div>
         <div class="form-row">
-          <div class="form-group"><label>Cookie Domain <button type="button" class="info-btn" data-info="Share the sign-in with subdomains" aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="sp-cookie" value="${esc(p.cookie_domain || '')}" placeholder="example.com"></div>
+          <div class="form-group"><label>Cookie Domain <button type="button" class="info-btn" data-info="The domain whose hosts share the sign-in. Leave blank to use the domain the portal and its protected hosts have in common. Hosts on another domain need their own portal." aria-label="More information" aria-expanded="false">&#9432;</button></label><input type="text" id="sp-cookie" value="${esc(p.cookie_domain || '')}" placeholder="example.com"></div>
           <div class="form-group"><label>Stay Signed in For</label>${durField('sp-life', p.token_lifetime_sec || 3600, { unit: 's', min: 60 })}</div>
         </div>
         <label class="toggle-label block"><input type="checkbox" id="sp-local" ${checked(p.local_store)}> Local Accounts <button type="button" class="info-btn" data-info="User name and password sign-in, managed below on this page." aria-label="More information" aria-expanded="false">&#9432;</button></label>
@@ -8679,8 +8704,8 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         </div>
         <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass Visitor IPs to Caddy</label>
         <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>
-        <label class="toggle-label block"><input type="checkbox" id="tn-logfile" ${checked(s.log_to_file)}> Write the Tunnel Log to a File</label>
-        <p class="muted small indent">Also keeps the tunnel's log in tunnel/tunnel.log in the data folder (rotated at 5 MB), so it survives a restart.</p>
+        <div class="form-row"><div class="form-group"><label for="tn-log-format">Tunnel Log File${infoHtml('Also keeps the tunnel\'s log in logs/cmddy/tunnel.log in the data folder, so it survives a restart. Rotated at 20 MB and compressed; the last 5 files are kept for up to 30 days.')}</label>
+          ${logFormatSelect('tn-log-format', s.log_format)}</div></div>
         </fieldset>
         <fieldset class="fieldset tn-wg-only"><legend>WireGuard Interface</legend>
         <div class="form-row" id="tn-wg-iface">${tunnelIfaceHtml(wgd.interface || {})}</div>
@@ -8813,7 +8838,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         try {
           await API.put('/api/settings/tunnel', {
             enabled: wrap.querySelector('#tn-enabled').checked, host: v('#tn-host').trim(), port: Number(v('#tn-port')) || 22, user: v('#tn-user').trim(),
-            client: v('#tn-client') || 'builtin', wg_port: Number(v('#tn-wg-port')) || 51820, agent_upx: wrap.querySelector('#tn-upx').checked, pass_client_ip: wrap.querySelector('#tn-passip').checked, log_to_file: wrap.querySelector('#tn-logfile').checked,
+            client: v('#tn-client') || 'builtin', wg_port: Number(v('#tn-wg-port')) || 51820, agent_upx: wrap.querySelector('#tn-upx').checked, pass_client_ip: wrap.querySelector('#tn-passip').checked, log_format: v('#tn-log-format'),
             auth: (wrap.querySelector('input[name="tn-auth"]:checked') || {}).value || 'key', key_file: v('#tn-keyfile').trim(), key_text: v('#tn-keytext'),
             password: v('#tn-password'), host_key: s.host_key || '', forwards, keepalive_sec: Number(v('#tn-ka')) || 15, cipher: v('#tn-cipher') || 'auto', latency_alert_ms: Math.max(0, Number(v('#tn-lat-alert')) || 0), retry_sec: Number(v('#tn-retry')) || 5,
             probe: wrap.querySelector('#tn-probe').checked, probe_sec: Number(v('#tn-probe-sec')) || 30, check_port: Number(v('#tn-check-port')) || 37583, probe_failures: Number(v('#tn-probe-fail')) || 3,
@@ -9536,18 +9561,23 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         ${row('Upstream', e.upstream)}${e.upstream ? row('Upstream time', fmtMs(e.upstream_ms)) : ''}${row('Response size', fmtBytes(e.size))}${row('Request body', e.bytes_in ? fmtBytes(e.bytes_in) : '')}
         ${row('Client IP', e.ip)}${row('Country', e.country)}${row('Province', e.province && (provinceNames.get(`${e.country}-${e.province}`) ? `${e.province} - ${provinceNames.get(`${e.country}-${e.province}`)}` : e.province))}${row('User', e.user)}${row('User agent', e.user_agent)}${row('Referrer', e.referer)}
         <tr><th>Outcome</th><td>${reqCatBadge(e.category)} ${esc(e.reason || '')}</td></tr>
+        <tr class="hidden" id="rd-ban-row"><th>Ban status</th><td id="rd-ban-state"></td></tr>
       </table></div>
       ${e.host_id ? `<fieldset class="fieldset" id="rd-why-box"><legend>${String(e.category || '').startsWith('blocked_') ? 'Why was this blocked?' : 'Why was this let through?'}</legend>
         <p class="muted small">Each rule checked in Caddy's order against this request (IP, path, method, country and recorded status), using the current settings, ban lists and GeoIP database.</p>
         <div id="rd-why"><p class="muted">Checking the rules...</p></div></fieldset>` : ''}
       <div class="modal-footer">
-        ${e.host_id ? '<button type="button" class="btn btn-secondary" id="rd-host">Same host</button>' : ''}
-        <button type="button" class="btn btn-secondary" id="rd-ip">Same client IP</button>
-        ${state.caps.fail2ban && e.ip && canEditAnyHost() ? '<span class="muted small" id="rd-ban-state"></span><button type="button" class="btn btn-danger hidden" id="rd-ban">Ban IP</button>' : ''}
-        <button type="button" class="btn btn-primary" id="rd-close">Close</button>
+        <div class="btn-row" data-footer-left>
+          ${e.host_id ? '<button type="button" class="btn btn-secondary" id="rd-host" title="List the requests to this host">Same host</button>' : ''}
+          <button type="button" class="btn btn-secondary" id="rd-ip" title="List the requests from this address">Same client IP</button>
+        </div>
+        <span id="rd-exempt"></span>
+        <button type="button" class="btn btn-primary hidden" id="rd-unban">Unban</button>
+        <button type="button" class="btn btn-danger hidden" id="rd-ban">Ban IP</button>
+        <button type="button" class="btn btn-secondary" id="rd-close">Close</button>
       </div>`, { large: true });
     ov.$('#rd-close').onclick = ov.close;
-    bindRequestBan(ov, e);
+    if (e.ip) bindRequestThreats(ov, e);
     const refilter = (patch) => {
       let f = {};
       try { f = JSON.parse(localStorage.getItem('cmddy_req_filter') || '{}'); } catch { /* none */ }
@@ -9565,35 +9595,122 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (ov.$('#rd-host')) ov.$('#rd-host').onclick = () => refilter({ host: String(e.host_id) });
   }
 
-  // fail2ban quick action in the request popup: "Ban IP" when the client isn't banned,
-  // "Extend ban" (by the policy's ban time) when it is.
-  function bindRequestBan(ov, e) {
-    const btn = ov.$('#rd-ban');
-    if (!btn) return;
-    const label = ov.$('#rd-ban-state');
-    let banTime = 3600;
-    let banned = null;
-    const refresh = async () => {
-      const [bans, ts] = await Promise.all([API.get('/api/threat/bans').catch(() => []), API.get('/api/threat/settings').catch(() => ({}))]);
+  // Threat actions in the request popup for its client IP: ban or extend the ban, unban
+  // (fail2ban bans and CrowdSec decisions), and exemptions (the fail2ban and CrowdSec whitelists).
+  function bindRequestThreats(ov, e) {
+    const f2b = Boolean(state.caps.fail2ban);
+    const cs = Boolean(state.caps.crowdsec);
+    if (!f2b && !cs) return;
+    const banBtn = ov.$('#rd-ban');
+    const unbanBtn = ov.$('#rd-unban');
+    const FIELD = { fail2ban: 'ignore_ips', crowdsec: 'crowdsec_ignore_ips' };
+    const editAll = canEditFeature('threats');
+    let ts = {};
+    let host = null;
+    let bans = []; // every active ban covering the address, on any host
+    let decisions = [];
+    const lines = (list) => String(list || '').split(/\s+/).filter(Boolean);
+    const isRange = (b) => b.ip.includes('/');
+    const here = () => bans.filter((b) => !b.host_id || b.host_id === e.host_id);
+    const own = () => here().find((b) => !isRange(b));
+    const banTime = () => (ts.policy && Number.isFinite(ts.policy.ban_time) ? ts.policy.ban_time : 3600);
+
+    const draw = () => {
       if (!ov.el.isConnected) return;
-      const pol = (ts && (ts.policy || (ts.settings && ts.settings.policy))) || {};
-      if (Number.isFinite(pol.ban_time)) banTime = pol.ban_time;
-      banned = (bans || []).find((b) => b.ip === e.ip && (!b.host_id || b.host_id === e.host_id)) || null;
-      btn.textContent = banned ? 'Extend ban' : 'Ban IP';
-      btn.disabled = Boolean(banned && !banned.expires_at);
-      btn.title = banned ? (banned.expires_at ? `Adds ${durText(banTime)} to the ban` : 'Banned permanently') : `Ban ${e.ip} for ${banTime ? durText(banTime) : 'ever'}`;
-      label.textContent = banned ? (banned.expires_at ? `Banned until ${formatTime(banned.expires_at)}` : 'Banned permanently') : 'Not banned';
-      btn.classList.remove('hidden');
+      const status = here().map((b) => `${isRange(b) ? `Range ${b.ip} banned` : 'Banned'} ${b.expires_at ? `until ${formatTime(b.expires_at)}` : 'permanently'} ${b.host_id ? 'on this host' : 'on every host'}`)
+        .concat(decisions.map((d) => `CrowdSec: ${d.scenario || d.origin} (${d.duration} left)`));
+      ov.$('#rd-ban-state').innerHTML = status.map(esc).join('<br>') || 'Not banned';
+      ov.$('#rd-ban-row').classList.remove('hidden');
+      const cur = own();
+      if (f2b && canEditAnyHost()) {
+        banBtn.textContent = cur ? 'Extend ban' : 'Ban IP';
+        banBtn.disabled = Boolean(cur && !cur.expires_at);
+        banBtn.title = cur ? (cur.expires_at ? `Adds ${durText(banTime())} to the ban` : 'Banned permanently') : `Ban ${e.ip} for ${banTime() ? durText(banTime()) : 'ever'}`;
+        banBtn.classList.remove('hidden');
+      }
+      unbanBtn.classList.toggle('hidden', !canUnban() || !status.length);
+      const hostOK = host && host.can_edit && hostSec(host, 'access');
+      const item = (kind, scope, label) => {
+        const listed = lines(scope === 'all' ? ts[FIELD[kind]] : (host.threat || {})[FIELD[kind]]).includes(e.ip);
+        return { cls: 'rd-exempt-item', part: `${kind}:${scope}`, label: `${label}${listed ? ' (added)' : ''}`, disabled: listed };
+      };
+      ov.$('#rd-exempt').innerHTML = menuHtml('rd-exempt-menu', [
+        f2b && editAll && item('fail2ban', 'all', 'fail2ban: every host'),
+        f2b && hostOK && (host.fail2ban_enabled || host.fail2ban_mode === 'monitor') && item('fail2ban', 'host', 'fail2ban: this host'),
+        { sep: true },
+        cs && editAll && item('crowdsec', 'all', 'CrowdSec: every host'),
+        cs && hostOK && (host.crowdsec_enabled || host.appsec_enabled) && item('crowdsec', 'host', 'CrowdSec: this host'),
+      ], `Never block ${e.ip}`, 'Add exemption');
+      bindMenus(ov.$('#rd-exempt'));
+      ov.$$('.rd-exempt-item').forEach((b) => { b.onclick = () => exempt(...b.dataset.part.split(':')); });
     };
-    btn.onclick = async () => {
-      btn.disabled = true;
+    const loadBans = async () => { if (f2b) bans = (await API.get(`/api/threat/bans?ip=${encodeURIComponent(e.ip)}`).catch(() => [])) || []; };
+    // Asks the CrowdSec Local API, which can be slow or not set up: never holds up the rest.
+    const loadDecisions = async () => {
+      if (!cs) return;
+      const r = await API.get(`/api/threat/crowdsec/lookup?ip=${encodeURIComponent(e.ip)}`).catch(() => null);
+      decisions = (r && r.decisions) || [];
+      draw();
+    };
+    const lift = async (list) => {
+      for (const b of list) await API.post('/api/threat/unban', { ip: b.ip, host_id: b.host_id || 0 });
+    };
+
+    banBtn.onclick = async () => {
+      const cur = own();
+      banBtn.disabled = true;
       try {
-        await API.post('/api/threat/bans', { ip: e.ip, host_id: e.host_id || 0, duration: banTime, extend: Boolean(banned), reason: `from request history (${e.method || ''} ${e.path || ''})`.trim() });
-        Toast.show(banned ? `Extended the ban of ${e.ip}` : `Banned ${e.ip}`, 'success');
+        await API.post('/api/threat/bans', { ip: e.ip, host_id: e.host_id || 0, duration: banTime(), extend: Boolean(cur), reason: `from request history (${e.method || ''} ${e.path || ''})`.trim() });
+        Toast.show(cur ? `Extended the ban of ${e.ip}` : `Banned ${e.ip}`, 'success');
       } catch (err) { Toast.show(err.message, 'error'); }
-      await refresh();
+      await loadBans();
+      draw();
     };
-    refresh();
+    unbanBtn.onclick = async () => {
+      const list = here();
+      const ranges = list.filter(isRange).map((b) => b.ip);
+      if (ranges.length && !await confirmAction('This address is banned as part of a range. Unbanning lifts the ban on the whole range.', { target: ranges.join(', '), ok: 'Unban' })) return;
+      unbanBtn.disabled = true;
+      try {
+        await lift(list);
+        if (decisions.length) await API.post('/api/threat/crowdsec/unban', { ip: e.ip });
+        Toast.show(`Unbanned ${e.ip}`, 'success');
+      } catch (err) { Toast.show(err.message, 'error'); }
+      await Promise.all([loadBans(), loadDecisions()]);
+      unbanBtn.disabled = false;
+      draw();
+    };
+    // Adds the address to a whitelist, read again first so other changes to it are kept.
+    // A fail2ban exemption also lifts the address's own bans it covers.
+    const exempt = async (kind, scope) => {
+      const all = scope === 'all';
+      const field = FIELD[kind];
+      try {
+        const cur = all ? await API.get('/api/threat/settings') : (await API.get(`/api/hosts/${e.host_id}`)).threat || {};
+        const list = lines(cur[field]);
+        if (!list.includes(e.ip)) {
+          const patch = { [field]: list.concat(e.ip).join('\n') };
+          if (all) await API.put('/api/threat/settings', patch);
+          else await API.put(`/api/hosts/${e.host_id}`, { threat: patch });
+        }
+        if (kind === 'fail2ban' && canUnban()) await lift(bans.filter((b) => !isRange(b) && (all || b.host_id === e.host_id)));
+        Toast.show(`${e.ip} is exempt from ${kind === 'crowdsec' ? 'CrowdSec' : 'fail2ban'} on ${all ? 'every host' : (host.name || 'this host')}. Apply to use it.`, 'success');
+        refreshTopbarStatus();
+      } catch (err) { Toast.show(err.message, 'error'); }
+      await load();
+    };
+    const load = async () => {
+      const [t, h] = await Promise.all([
+        API.get('/api/threat/settings').catch(() => null),
+        e.host_id && canEditAnyHost() ? API.get(`/api/hosts/${e.host_id}`).catch(() => null) : null,
+        loadBans(),
+      ]);
+      ts = t || {};
+      host = h;
+      draw();
+    };
+    load();
+    loadDecisions();
   }
 
   // ---------- Build Center: plugins CMDdy supports ----------
@@ -9603,6 +9720,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     { key: 'fail2ban', cat: 'threats', path: 'github.com/Javex/caddy-fail2ban@main', label: 'fail2ban', desc: 'Ban IPs that keep failing (built-in ban engine or your own fail2ban)' },
     { key: 'crowdsec', cat: 'threats', path: 'github.com/hslatman/caddy-crowdsec-bouncer/http', label: 'CrowdSec (HTTP)', desc: 'Block HTTP clients with CrowdSec decisions' },
     { key: 'crowdsec_l4', cat: 'threats', path: 'github.com/hslatman/caddy-crowdsec-bouncer/layer4', label: 'CrowdSec (Layer 4)', desc: 'Block TCP/UDP clients on L4 hosts (needs caddy-l4)' },
+    { key: 'appsec', cat: 'threats', path: 'github.com/hslatman/caddy-crowdsec-bouncer/appsec', label: 'CrowdSec AppSec', desc: 'CrowdSec\'s web application firewall inspects requests' },
     { key: 'security', cat: 'access', path: 'github.com/greenpau/caddy-security', label: 'caddy-security', desc: 'Sign-in portals (local accounts, OIDC/OAuth) and authorization policies' },
     { key: 'ratelimit', cat: 'traffic', path: 'github.com/mholt/caddy-ratelimit', label: 'caddy-ratelimit', desc: 'Global and per-host rate limits (429 Too Many Requests)' },
     { key: 'waf', cat: 'threats', path: 'github.com/corazawaf/coraza-caddy/v2', label: 'Coraza WAF', desc: 'Web application firewall with the OWASP Core Rule Set' },
@@ -10079,7 +10197,15 @@ A snapshot of the current settings is kept in Settings → History & backup afte
             <div class="form-row"><div class="form-group"><label for="gs-mem-limit">Memory Limit${infoHtml('Caddy\'s soft memory limit (GOMEMLIMIT): a size such as 512MB, or a percentage of the system\'s memory such as 50%, turned into whole MB when Caddy starts. Blank = no limit. Takes effect the next time Caddy starts.')}</label>
               <input type="text" id="gs-mem-limit" class="mono" maxlength="12" placeholder="No limit" pattern="\\s*\\d{1,8}\\s*([Mm][Ii]?[Bb]|[Mm]|%)?\\s*" value="${esc(gs.caddy_mem_limit || '')}"></div></div>` })}
           ${sectionHtml({ title: 'Logging', body: `
-            <label class="toggle-label block"><input type="checkbox" id="gs-logfile" ${checked(gs.caddy_log_file)}> Write Caddy's Log to a File${infoHtml('Also keeps Caddy\'s log in logs/caddy.log in the data folder (rotated at 5 MB), so it survives a restart. Read it on the Logs page.')}</label>` })}
+            <div class="form-row">
+              <div class="form-group"><label for="gs-log-caddy">Caddy Log File${infoHtml('Startup, reloads, certificates and errors, in logs/caddy/caddy.log in the data folder.')}</label>
+                ${logFormatSelect('gs-log-caddy', gs.caddy_app_log)}</div>
+              <div class="form-group"><label for="gs-log-access">Access Log File${infoHtml('Every HTTP request, in logs/caddy/access.log in the data folder. JSON is Caddy\'s own format, unchanged: choose it for CrowdSec.')}</label>
+                ${logFormatSelect('gs-log-access', gs.caddy_access_log)}</div>
+              <div class="form-group"><label for="gs-log-cmddy">CMDdy Log File${infoHtml('CMDdy\'s own messages, in logs/cmddy/cmddy.log in the data folder. With central_logs: true in config.yaml this file replaces the system service log, so Off counts as Standard.')}</label>
+                ${logFormatSelect('gs-log-cmddy', gs.cmddy_log)}</div>
+            </div>
+            <p class="muted small">Files are rotated at 20 MB and compressed; the last 5 are kept for up to 30 days. Read the logs live on the <a href="#/logs">Logs</a> page.</p>` })}
         </div>
         <div class="card">
           <div class="card-header"><div><h3>Listening Ports</h3>
@@ -10205,28 +10331,38 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <fieldset class="plain-fieldset" ${csOk ? '' : `disabled ${needsAttr('crowdsec', false)}`}>
           <label class="toggle-label block"><input type="checkbox" id="gs-cs-all" ${checked(gs.crowdsec_all_hosts)}> Use CrowdSec on Every Host${infoHtml('Hosts set to Inherit (the default) block clients with a CrowdSec ban decision. A host can still turn CrowdSec blocking on or off for itself on its Threat Blocking tab. Needs the Local API URL and bouncer API key.')}</label>
           <div class="form-row">
-            <div class="form-group"><label>Local API URL</label>
+            <div class="form-group"><label for="gs-cs-url">Local API URL</label>
               <input type="text" id="gs-cs-url" value="${esc(gs.crowdsec_api_url || '')}" placeholder="http://127.0.0.1:8080"></div>
-            <div class="form-group"><label>Bouncer API Key <button type="button" class="info-btn" data-info="cscli bouncers add caddy" aria-label="More information" aria-expanded="false">&#9432;</button></label>
+            <div class="form-group"><label for="gs-cs-key">Bouncer API Key <button type="button" class="info-btn" data-info="cscli bouncers add caddy" aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <input type="password" id="gs-cs-key" value="${esc(gs.crowdsec_api_key || '')}" autocomplete="new-password" placeholder="required to enable CrowdSec"></div>
-            <div class="form-group"><label>Decision Pull Interval</label>
+            <div class="form-group"><label for="gs-cs-ticker">Decision Pull Interval</label>
               <input type="text" id="gs-cs-ticker" value="${esc(gs.crowdsec_ticker_interval || '')}" placeholder="60s"></div>
           </div>
-          <p class="muted small">To list, add and remove decisions from here, also add a machine login: <span class="mono">cscli machines add cmddy --password &lt;password&gt;</span> (the bouncer key can only read).</p>
           <div class="form-row">
-            <div class="form-group"><label>Machine ID</label>
+            <div class="form-group"><label for="ts-cs-machine">Machine ID${infoHtml('Needed to list, add and remove decisions from here, because the bouncer key can only read. Make a login with: cscli machines add cmddy --password <password>')}</label>
               <input type="text" id="ts-cs-machine" value="${esc(ts.crowdsec_machine_id || '')}" placeholder="cmddy" autocomplete="off"></div>
-            <div class="form-group"><label>Machine Password</label>
+            <div class="form-group"><label for="ts-cs-pass">Machine Password</label>
               <input type="password" id="ts-cs-pass" value="${esc(ts.crowdsec_machine_password || '')}" autocomplete="new-password"></div>
-            <div class="form-group"><label>Default Ban Length <button type="button" class="info-btn" data-info="For bans made in CMDdy." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+            <div class="form-group"><label for="ts-cs-dur">Default Ban Length <button type="button" class="info-btn" data-info="For bans made in CMDdy." aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <select id="ts-cs-dur">${CS_DURATIONS.map(([v, l]) => opt(v, l, ts.crowdsec_ban_duration || '4h')).join('')}</select></div>
-            <div class="form-group"><label>Blocked Clients Get <button type="button" class="info-btn" data-info="Closing the connection needs CrowdSec bouncer v0.13 or later." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+            <div class="form-group"><label for="ts-cs-resp">Blocked Clients Get <button type="button" class="info-btn" data-info="Applies to ban decisions and AppSec blocks. Closing the connection needs CrowdSec bouncer v0.13 or later." aria-label="More information" aria-expanded="false">&#9432;</button></label>
               <select id="ts-cs-resp">${opt('403', '403 Forbidden', ts.crowdsec_response || '403')}${opt('abort', 'Connection closed', ts.crowdsec_response)}</select></div>
           </div>
-          <div class="form-group"><label>Never Block These IPs <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges CrowdSec never blocks, one per line." aria-label="More information" aria-expanded="false">&#9432;</button></label>
-            <textarea id="ts-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ts.crowdsec_ignore_ips || '')}</textarea>
-            <p class="muted small">Applies to every CrowdSec host. Hosts can add more.</p></div>
+          <div class="form-group"><label for="ts-cs-ignore">Never Block These IPs <button type="button" class="info-btn" data-info="IP addresses or CIDR ranges that CrowdSec and AppSec never block, one per line. Applies to every CrowdSec host; hosts can add more." aria-label="More information" aria-expanded="false">&#9432;</button></label>
+            <textarea id="ts-cs-ignore" rows="2" class="lines-input code-input" placeholder="198.51.100.4">${esc(ts.crowdsec_ignore_ips || '')}</textarea></div>
           <div id="cs-test-out"></div>
+          ${sectionHtml({ title: 'AppSec (WAF)', badge: state.caps.appsec ? '' : needsBadge('appsec', false), info: 'CrowdSec\'s web application firewall. Caddy sends each request to the AppSec component of your CrowdSec server and blocks what it rejects. Uses the bouncer API key above.', body: `
+            <fieldset class="plain-fieldset" ${pluginGate('appsec', gs.appsec_all_hosts)}>
+              <label class="toggle-label block"><input type="checkbox" id="gs-as-all" ${checked(gs.appsec_all_hosts)}> Use AppSec on Every Host${infoHtml('Covers HTTP hosts set to Inherit (the default) and unknown hostnames. A host can turn AppSec on or off for itself on its Threat Blocking tab. Needs the AppSec URL.')}</label>
+              <div class="form-row">
+                <div class="form-group"><label for="gs-as-url">AppSec URL${infoHtml('The listen address of the appsec data source in CrowdSec, port 7422 by default. A wrong path answers 404, which lets every request through.')}</label>
+                  <input type="text" id="gs-as-url" class="mono" value="${esc(gs.appsec_url || '')}" placeholder="http://127.0.0.1:7422"></div>
+                <div class="form-group"><label for="gs-as-fail">If AppSec Is Unreachable${infoHtml('Fail Closed is the plugin\'s default: requests get an error until AppSec answers again. Fail Open needs CrowdSec bouncer v0.11 or later.')}</label>
+                  <select id="gs-as-fail">${opt('closed', 'Fail Closed (block requests)', gs.appsec_fail_open ? 'open' : 'closed')}${opt('open', 'Fail Open (allow requests)', gs.appsec_fail_open ? 'open' : 'closed')}</select></div>
+              </div>
+            </fieldset>` })}
+          ${sectionHtml({ title: 'Access Log', badge: accessLogBadge(gs.caddy_access_log), info: 'CrowdSec detects attacks on your hosts by reading Caddy\'s access log, which must be JSON. Without it, CrowdSec only enforces decisions it already has.', body: `
+            <p class="muted small">File: <span class="mono">logs/caddy/access.log</span> in the data folder. Turn it on in <a href="#/settings/caddy">Settings › Caddy</a>; see <a href="#/help/docs/threat-blocking.md#let-crowdsec-read-the-access-log">how to connect CrowdSec</a>.</p>` })}
           </fieldset>
         </div>
 
@@ -10561,12 +10697,17 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         crowdsec_api_url: document.getElementById('gs-cs-url').value.trim(),
         crowdsec_api_key: document.getElementById('gs-cs-key').value.trim(),
         crowdsec_ticker_interval: document.getElementById('gs-cs-ticker').value.trim(),
+        appsec_all_hosts: document.getElementById('gs-as-all').checked,
+        appsec_url: document.getElementById('gs-as-url').value.trim(),
+        appsec_fail_open: document.getElementById('gs-as-fail').value === 'open',
         auto_start_caddy: document.getElementById('gs-autostart').checked,
         http_port: opnsensePorts() ? gs.http_port : Number(document.getElementById('gs-http-port').value) || 0,
         https_port: opnsensePorts() ? gs.https_port : Number(document.getElementById('gs-https-port').value) || 0,
         trusted_proxies: document.getElementById('gs-trusted-proxies').value.trim(),
         auto_restart_caddy: document.getElementById('gs-autorestart').checked,
-        caddy_log_file: document.getElementById('gs-logfile').checked,
+        caddy_app_log: document.getElementById('gs-log-caddy').value,
+        caddy_access_log: document.getElementById('gs-log-access').value,
+        cmddy_log: document.getElementById('gs-log-cmddy').value,
         caddy_mem_limit: document.getElementById('gs-mem-limit').value.trim(),
         restart_max_attempts: Number(document.getElementById('gs-restart-max').value) || 0,
         restart_delay_seconds: 5,
@@ -12010,7 +12151,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     };
     logViewer(pane, {
       title: 'Tunnel Logs',
-      desc: 'The SSH tunnel\'s log, live. Turn on Write the Tunnel Log to a File in the tunnel settings to keep more than the last 300 lines across restarts.',
+      desc: 'The SSH tunnel\'s log, live. Turn on the Tunnel Log File in the tunnel settings to keep more than the last 300 lines across restarts.',
       kinds: [['', 'All'], ['manager', 'Tunnel manager'], ['ssh', 'SSH client']],
       kind: '',
       file: 'tunnel-logs',
@@ -12129,6 +12270,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     fail2ban: 'github.com/Javex/caddy-fail2ban',
     crowdsec: 'github.com/hslatman/caddy-crowdsec-bouncer/http',
     crowdsec_l4: 'github.com/hslatman/caddy-crowdsec-bouncer/layer4',
+    appsec: 'github.com/hslatman/caddy-crowdsec-bouncer/appsec',
     security: 'github.com/greenpau/caddy-security',
     ratelimit: 'github.com/mholt/caddy-ratelimit',
     remote_host: 'github.com/muety/caddy-remote-host',

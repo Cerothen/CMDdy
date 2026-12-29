@@ -9,7 +9,7 @@ tab whose plugin is missing shows a marker, and its sections are disabled with a
 | Feature | Plugin | Works on |
 | --- | --- | --- |
 | fail2ban | [caddy-fail2ban](https://github.com/Javex/caddy-fail2ban) | HTTP hosts and routes |
-| CrowdSec | [caddy-crowdsec-bouncer](https://github.com/hslatman/caddy-crowdsec-bouncer) (`http`, `layer4`) | HTTP and Layer 4 hosts |
+| CrowdSec | [caddy-crowdsec-bouncer](https://github.com/hslatman/caddy-crowdsec-bouncer) (`http`, `layer4`, `appsec`) | HTTP and Layer 4 hosts (AppSec: HTTP only) |
 | Web firewall | [coraza-caddy](https://github.com/corazawaf/coraza-caddy) | HTTP hosts and routes |
 | GeoIP | [caddy-maxmind-geolocation](https://github.com/porech/caddy-maxmind-geolocation) | HTTP hosts and routes |
 
@@ -116,6 +116,73 @@ the L4 matcher. The tab has a connection test, the decision list, an IP lookup, 
 and whitelists. **Blocked Clients Get** chooses **403 Forbidden** (default) or **connection closed** for HTTP
 hosts; closing the connection needs caddy-crowdsec-bouncer v0.13 or later (CMDdy turns on its
 `enable_caddy_error` option and closes the connection in each host's `handle_errors`).
+
+### AppSec
+
+**AppSec** is CrowdSec's own web application firewall. Caddy sends each request to the AppSec component of your
+CrowdSec server before it reaches the backend, and blocks the ones it rejects. It needs the **CrowdSec AppSec** module
+([Build Center](build-center.md)) and an AppSec data source in CrowdSec
+([AppSec quickstart](https://docs.crowdsec.net/docs/appsec/intro)).
+
+| Setting (CrowdSec tab › **AppSec (WAF)**) | Meaning |
+| --- | --- |
+| Use AppSec on Every Host | Covers HTTP hosts set to **Inherit global** and unknown hostnames. Off by default. A host's **AppSec** setting can be **Enabled** or **Disabled** instead; its routes follow it. |
+| AppSec URL | Where AppSec listens, such as `http://127.0.0.1:7422`. AppSec uses the bouncer API key above. |
+| If AppSec Is Unreachable | **Fail Closed** (default, as in the plugin): visitors get an error while AppSec can't be reached, refuses the key or fails. **Fail Open**: requests pass unchecked. Needs caddy-crowdsec-bouncer v0.11 or later. |
+
+- The CrowdSec whitelists and **Blocked Clients Get** apply to AppSec too. Blocks show in Request History as CrowdSec,
+  with the reason `crowdsec appsec rule`.
+- AppSec inspects the first 10 MB of a request body. The rest of a larger upload passes unchecked.
+- If the URL has a wrong path, AppSec answers 404 and the plugin lets every request through. Test with a request that
+  AppSec should block, such as `/.env`.
+- AppSec comes from the same plugin as the bouncer, so it can't currently be built together with Coraza either.
+  Choose one of the two firewalls.
+- AppSec looks at single requests. To detect scans and password guessing, CrowdSec also needs the access log.
+
+### Let CrowdSec read the access log
+
+The connection above only enforces decisions CrowdSec already has: blocklists, manual bans and what it detected
+elsewhere. To let CrowdSec detect attacks on your hosts, it must read Caddy's access log:
+
+1. In **Settings › Caddy › Logging**, set **Access Log File** to **JSON**. CMDdy writes `logs/caddy/access.log` in
+   the data folder. CrowdSec can't read the Standard format.
+2. On the CrowdSec machine, install the Caddy parser and scenarios: `cscli collections install crowdsecurity/caddy`.
+3. Add the file to CrowdSec, for example as `/etc/crowdsec/acquis.d/cmddy.yaml`, and restart CrowdSec:
+
+   ```yaml
+   filenames:
+     - /var/lib/cmddy/logs/caddy/access.log
+   labels:
+     type: caddy
+   ```
+
+   Name the file exactly. A pattern such as `*.log` can also match a file that was just rotated and count its
+   requests twice.
+4. Check it: `cscli metrics show acquisition parsers` lists the file with parsed lines after a few requests.
+
+The files are readable only by CMDdy's account and root, so CrowdSec must run as root (its packages and image do).
+
+**Docker:** give CrowdSec the logs folder only, read-only, and use the path inside its container:
+
+```yaml
+services:
+  cmddy:
+    volumes:
+      - cmddy-data:/data
+      - cmddy-logs:/data/logs
+  crowdsec:
+    image: crowdsecurity/crowdsec
+    environment:
+      COLLECTIONS: crowdsecurity/caddy
+    volumes:
+      - cmddy-logs:/var/log/cmddy:ro      # access log: /var/log/cmddy/caddy/access.log
+      - ./acquis.yaml:/etc/crowdsec/acquis.d/cmddy.yaml:ro
+```
+
+Requests to hostnames you don't serve are logged only while fail2ban's scanner detection is on.
+
+If Caddy is behind another proxy, set **Trusted Proxies** first. Otherwise CrowdSec sees, and may ban, the proxy's
+address.
 
 **Official documentation:** [CrowdSec documentation](https://docs.crowdsec.net/) (installing the agent and Local
 API, creating a bouncer key with `cscli bouncers add`, scenarios and blocklists) and

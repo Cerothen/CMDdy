@@ -570,6 +570,16 @@ func (h *Handler) simulate(host *models.Host, in simInput) ([]testStep, string) 
 			}
 			return false
 		},
+		caddyfile.CheckAppSec: func() bool {
+			if host.AppSecEnabled {
+				if m, why := ipMatches(ip, splitTokens(ts.CrowdSecIgnoreIPs, host.Threat.CrowdSecIgnoreIPs)); m {
+					add("CrowdSec AppSec", "pass", "On the CrowdSec whitelist ("+why+").", "Threat Blocking → CrowdSec")
+				} else {
+					add("CrowdSec AppSec", "info", "CrowdSec's web firewall inspects the live request, so a test can't repeat it.", "Threat Blocking → CrowdSec")
+				}
+			}
+			return false
+		},
 		caddyfile.CheckWAF: func() bool {
 			done, v := h.wafStep(host, rt, in, add)
 			verdict = v

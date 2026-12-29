@@ -6,6 +6,45 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.29.0039] - 2026-12-29
+
+Full release of everything since 2026.12.28.0201, listed under the 2026.12.28.1711 pre-release below, plus:
+
+### Improved
+
+- Updated libraries, including those for SQLite, OpenID Connect and SAML sign-in, WebSockets, Matrix notifications and cryptography, and the dashboard grid (GridStack.js 14.1.2).
+
+## [2026.12.28.1711] - 2026-12-28
+
+### Breaking
+
+- **Log files moved and changed format.** Files on disk are now in `logs/caddy/` and `logs/cmddy/` in the data folder:
+  - `logs/caddy.log` is split into `logs/caddy/caddy.log` (messages) and `logs/caddy/access.log` (requests).
+  - `tunnel/tunnel.log` is now `logs/cmddy/tunnel.log`.
+  - The Windows service's `cmddy.log` is now `logs/cmddy/cmddy.log`.
+  - Lines no longer start with a time and `stderr` or `stdout`: JSON files hold plain JSON, Standard files a new text layout.
+  - Files that were on stay on, as Standard. The old files are not deleted. Update any tool that reads them.
+  - API: `caddy_log_file` is replaced by `caddy_app_log`, `caddy_access_log` and `cmddy_log`, and the tunnel's `log_to_file` by `log_format` (`off`, `standard` or `json`).
+
+### New
+
+- **Log files:** Caddy's messages, its access log, CMDdy's own log and the tunnel log can each be written to disk as **Standard** (text) or **JSON**, or be **Off** (Settings › Caddy › Logging, and the tunnel settings).
+- **CrowdSec can read the access log:** as JSON, `logs/caddy/access.log` holds Caddy's own lines unchanged, so CrowdSec's Caddy parser can detect attacks on your hosts. Setup is in the Threat Blocking help, including Docker.
+- **CrowdSec AppSec:** CrowdSec's web application firewall can inspect requests (Threat Blocking › CrowdSec). Set its URL, turn it on for every host or per host (**Inherit**, **Enabled**, **Disabled**), and choose whether requests are blocked or allowed while it is unreachable. The Build Center has a new **CrowdSec AppSec** module.
+- The CrowdSec tab shows whether CrowdSec can read the access log.
+- `central_logs: true` in config.yaml keeps CMDdy's own log in the data folder with the others, instead of the system service log.
+- **Request details** popup: **Unban** lifts the client's fail2ban bans and CrowdSec decisions, and **Add exemption** puts its address on the fail2ban or CrowdSec whitelist, for every host or only this one.
+
+### Improved
+
+- **Request details** popup: the ban status is in the details, filters are on the left and actions on the right, with matching colours.
+- Log files are rotated at 20 MB and compressed. The last 5 are kept, for up to 30 days.
+- Docker: the example compose file keeps `/data/logs` in a volume of its own, so another container can read the logs without seeing CMDdy's database and keys.
+
+### Fixed
+
+- **Sign-in portals:** visitors return to the page they came from after signing in, instead of staying on the portal. With **Cookie Domain** blank, the sign-in is now shared with the portal's protected hosts, and the **Sign-In Portals** card warns about hosts on a domain the sign-in can't reach. Apply the configuration once after updating (issue 33).
+
 ## [2026.12.28.0201] - 2026-12-28
 
 Full release of everything since 2026.12.24.1652, listed under the 2026.12.27 pre-releases below.

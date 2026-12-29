@@ -168,6 +168,15 @@ world again. Zoomed in, a country with recorded provinces splits into them once 
 Canada does so sooner than Germany. The dashboard's country map widget works the same, but there a plain scroll moves the
 page: hold Ctrl to zoom.
 
+Click a request for its details and the rules that blocked it or let it through. **Ban status** shows the fail2ban bans and
+CrowdSec decisions on the client's address, and the buttons below act on it:
+
+- **Same host** and **Same client IP** filter the list.
+- **Add exemption** puts the address on the fail2ban or CrowdSec whitelist, for every host or only this one. A fail2ban
+  exemption also lifts the address's bans there. Apply to use the new whitelist.
+- **Unban** lifts the bans and removes the CrowdSec decisions. A ban on a whole range is only lifted after you confirm it.
+- **Ban IP** or **Extend ban** uses the ban length of the fail2ban settings.
+
 ![Request history](screenshots/request-history.png)
 
 ## Logs
@@ -178,12 +187,38 @@ The **Logs** page has three tabs:
 - **Caddy Logs**: the last 5,000 lines from Caddy and the supervisor, live.
 - **Tunnel Logs**: the SSH tunnel's own messages and the SSH client's output, live.
 
-Both logs are kept in memory only by default. To keep them in files in the data folder (rotated to `.1` at 5 MB,
-so they survive a restart), turn on **Write Caddy's Log to a File** (Settings › Caddy, file `logs/caddy.log`) or
-**Write the Tunnel Log to a File** (tunnel settings, file `tunnel/tunnel.log`). Both are off by default.
-
 Caddy and tunnel logs share the same view: filter by lowest level, type or text (`/regex/` works), pause
-**Live**, and **Download** what is shown.
+**Live**, and **Download** what is shown. Set **Type** to **Access log (requests)** to see only requests.
+
+### Log files
+
+The Logs page reads from memory. To keep logs on disk, choose a format for each one:
+
+| File in the data folder | Contents | Setting |
+| --- | --- | --- |
+| `logs/caddy/caddy.log` | Caddy's messages: startup, reloads, certificates, errors, and CMDdy's supervisor | Settings › Caddy › **Caddy Log File** |
+| `logs/caddy/access.log` | HTTP requests only | Settings › Caddy › **Access Log File** |
+| `logs/cmddy/cmddy.log` | CMDdy's own messages | Settings › Caddy › **CMDdy Log File** |
+| `logs/cmddy/tunnel.log` | Tunnel messages | Proxy Settings › Tunnels › **Tunnel Log File** |
+
+- **Off** (the default) writes no file. The Windows service writes `cmddy.log` as **Standard** unless you choose
+  otherwise, because it has no other log.
+- **Standard** is one readable line per message or request.
+- **JSON** is one JSON object per line. Caddy's lines are written exactly as Caddy produced them, which is what log
+  readers such as [CrowdSec](threat-blocking.md#let-crowdsec-read-the-access-log) expect. CMDdy's, the
+  supervisor's and the tunnel's messages have the fields `level`, `ts`, `logger` and `msg`.
+
+A file is rotated when it reaches 20 MB: it is renamed with the time (`access-2026-12-28T13-00-00.000.log`) and
+compressed to `.gz`. The last 5 rotated files are kept, for up to 30 days. Changing between Standard and JSON also
+starts a new file. Files are readable only by CMDdy's account (and root), and are not part of backups.
+
+On Linux and OPNsense, CMDdy's own messages also go to the system service log (the journal or
+`/var/log/cmddy/cmddy.log`). Set `central_logs: true` in [config.yaml](configuration.md#configyaml) to keep them in
+`logs/cmddy/cmddy.log` instead, so every log is in one place.
+
+**Upgrading:** earlier versions wrote `logs/caddy.log`, `tunnel/tunnel.log` and, for the Windows service,
+`cmddy.log` in the data folder. They are no longer written and can be deleted. If they were on, the new files start
+as Standard.
 
 ## Statistics API
 

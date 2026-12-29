@@ -5,6 +5,7 @@ import (
 	"embed"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"mime"
@@ -25,6 +26,7 @@ import (
 	"github.com/Cerothen/CMDdy/internal/config"
 	"github.com/Cerothen/CMDdy/internal/database"
 	"github.com/Cerothen/CMDdy/internal/handlers"
+	"github.com/Cerothen/CMDdy/internal/logfile"
 	"github.com/Cerothen/CMDdy/internal/ondemand"
 	"github.com/Cerothen/CMDdy/internal/plugins"
 	"github.com/Cerothen/CMDdy/internal/service"
@@ -148,10 +150,9 @@ func main() {
 	}
 
 	if service.RunningAsService() {
-		// Under the Windows service manager there is no console: log to a file in the
-		// data directory and stop when the service is stopped.
-		closeLog := serviceLog(opts)
-		defer closeLog()
+		// Under the Windows service manager there is no console: the log goes to
+		// <datadir>/logs/cmddy/cmddy.log. Stop when the service is stopped.
+		opts.service = true
 		// After an update serve returns by itself; the service then reports a failure and
 		// the recovery actions start the new executable.
 		if err := service.Run(func(stop <-chan struct{}) { serve(opts, stop) }); err != nil {
@@ -172,6 +173,7 @@ type serveOptions struct {
 	configPath string
 	dataDir    string
 	listen     string
+	service    bool // running under the Windows service manager (no console)
 }
 
 // resolveDataDir returns the absolute data directory (default ./data next to the program).
@@ -183,24 +185,6 @@ func resolveDataDir(d string) string {
 		d = abs
 	}
 	return d
-}
-
-// serviceLog sends log output to <datadir>/cmddy.log (the previous log is kept as
-// cmddy.log.1 once it passes 10 MB).
-func serviceLog(o serveOptions) func() {
-	dir := resolveDataDir(o.dataDir)
-	_ = os.MkdirAll(dir, 0o700)
-	p := filepath.Join(dir, "cmddy.log")
-	if st, err := os.Stat(p); err == nil && st.Size() > 10<<20 {
-		_ = os.Rename(p, p+".1")
-	}
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return func() {}
-	}
-	log.SetOutput(f)
-	os.Stdout, os.Stderr = f, f
-	return func() { _ = f.Close() }
 }
 
 // serviceCommand installs or removes the system service.
@@ -276,6 +260,13 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		log.Fatalf("failed to create data directory %s: %v", dataDir, err)
 	}
 
+	var console io.Writer = os.Stderr
+	if o.service {
+		console = nil
+	}
+	appLog := logfile.NewApp(dataDir, console)
+	log.SetOutput(appLog)
+
 	cfg, err := config.Load(*configFlag, dataDir)
 	if err != nil {
 		log.Fatalf("failed to load configuration: %v", err)
@@ -286,6 +277,12 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 		path, pw, err := config.CreateFirstRun(dataDir)
 		if err != nil {
 			log.Fatalf("no config.yaml was found and one could not be created: %v", err)
+		}
+		if o.service {
+			// Nobody sees the console, and the log may be shared with other programs.
+			if err := os.WriteFile(filepath.Join(dataDir, "first-start.txt"), []byte("Sign in with  user: admin   password: "+pw+"\r\n"), 0o600); err != nil {
+				log.Printf("first-start.txt: %v", err)
+			}
 		}
 		fmt.Printf("\n================================================================\n"+
 			" First start: created %s\n"+
@@ -377,6 +374,12 @@ func serve(o serveOptions, stop <-chan struct{}) (restartExe string) {
 	h.RegisterRoutes(mux)
 	h.SetConfigFile(cfg.LoadedFrom)
 	h.SetListenAddr(cfg.ListenAddr)
+	if cfg.CentralLogs {
+		// From here on: problems that stop CMDdy earlier still show in the service log.
+		log.Printf("central_logs is on: the log continues in %s", appLog.File.Path)
+		appLog.Centralize()
+	}
+	h.SetAppLog(appLog)
 	installedState(cfg, db)
 	if fi, err := os.Stat("/usr/local/opnsense"); err == nil && fi.IsDir() {
 		if err := h.WriteOPNsenseStatsKey(filepath.Join(dataDir, handlers.OPNsenseStatsKeyFile)); err != nil {

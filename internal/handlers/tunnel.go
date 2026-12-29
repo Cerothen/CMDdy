@@ -55,7 +55,7 @@ func (h *Handler) setupTunnel() {
 		}
 		h.notifier.Notify(notify.Event{Kind: models.NotifyTunnel, Key: "tunnel:" + key, Title: title, Message: msg})
 	}
-	m.SetFileLog(h.db.GetTunnelSettings().LogToFile)
+	m.SetLogFormat(h.db.GetTunnelSettings().LogFormat)
 	m.AdminPort = adminPortOf(h.supervisor.AdminAPI())
 	// Ports the running Caddy accepts the PROXY header on: read from the applied
 	// Caddyfile, re-read when it changes.
@@ -412,11 +412,11 @@ func (h *Handler) handleSaveTunnel(w http.ResponseWriter, r *http.Request) {
 	if s.Enabled {
 		state = "on"
 	}
-	h.auditLog(r, "tunnel_settings", fmt.Sprintf("SSH tunnel settings saved (%s, %s@%s:%d, %d forwards, log file %v)", state, s.User, s.Host, s.Port, len(s.Forwards), s.LogToFile))
-	h.tunnel.SetFileLog(s.LogToFile)
-	// Turning the log file on or off alone doesn't need a reconnect.
+	h.auditLog(r, "tunnel_settings", fmt.Sprintf("SSH tunnel settings saved (%s, %s@%s:%d, %d forwards, log file %s)", state, s.User, s.Host, s.Port, len(s.Forwards), s.LogFormat))
+	h.tunnel.SetLogFormat(s.LogFormat)
+	// Changing the log file's format alone doesn't need a reconnect.
 	same := old.Normalized()
-	same.LogToFile = s.LogToFile
+	same.LogFormat = s.LogFormat
 	if !reflect.DeepEqual(same, s) {
 		h.tunnel.Restart()
 	}

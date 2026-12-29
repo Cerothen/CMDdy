@@ -95,6 +95,7 @@ func TestAccessScenarioContent(t *testing.T) {
 		"local identity store cmddy_local {",
 		"authentication portal cmddy_portal_1 {",
 		"match email admin@example.com",
+		"\t\t\tcookie domain example.com\n\t\t\ttrust login redirect uri domain exact app.example.com path prefix /\n",
 		"authorization policy cmddy_policy_1 {",
 		"set auth url https://auth.example.com/\n",
 		"# policy \"Broken\" skipped: its portal was deleted",

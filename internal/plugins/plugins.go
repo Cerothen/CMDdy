@@ -27,6 +27,8 @@ type Capabilities struct {
 	CrowdSec bool `json:"crowdsec"`
 	// CrowdSecL4 is the layer4.matchers.crowdsec matcher (.../caddy-crowdsec-bouncer/layer4).
 	CrowdSecL4 bool `json:"crowdsec_l4"`
+	// AppSec is the CrowdSec AppSec handler (.../caddy-crowdsec-bouncer/appsec).
+	AppSec bool `json:"appsec"`
 	// Security is github.com/greenpau/caddy-security (security app, authenticate/authorize).
 	Security bool `json:"security"`
 	// RateLimit is github.com/mholt/caddy-ratelimit (http.handlers.rate_limit).
@@ -167,6 +169,8 @@ func DetectCapabilitiesFromModules(modules []string) Capabilities {
 			caps.CrowdSec = true
 		case "layer4.matchers.crowdsec":
 			caps.CrowdSecL4 = true
+		case "http.handlers.appsec":
+			caps.AppSec = true
 		case "http.handlers.authenticator", "http.authentication.providers.authorizer":
 			caps.Security = true
 		case "http.handlers.rate_limit":

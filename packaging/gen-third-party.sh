@@ -2,7 +2,7 @@
 # Writes THIRD_PARTY_LICENSES.md: every Go module linked into the CMDdy binaries
 # (all release targets), plus the Go standard library, with each module's LICENSE, NOTICE
 # and third-party notice files reproduced in full from the module cache.
-# Run from the source folder: ./gen-third-party.sh > THIRD_PARTY_LICENSES.md
+# Run from the source folder: packaging/gen-third-party.sh > THIRD_PARTY_LICENSES.md
 set -eu
 cd "$(dirname "$0")"
 MC="$(go env GOMODCACHE)"
@@ -10,7 +10,7 @@ GOROOT_DIR="$(go env GOROOT)"
 GOVER="$(go env GOVERSION)"
 
 mods="$(for t in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/arm64 freebsd/amd64; do
-  GOOS="${t%/*}" GOARCH="${t#*/}" go list -deps -f '{{if .Module}}{{.Module.Path}}@{{.Module.Version}}{{end}}' . 2>/dev/null
+  GOOS="${t%/*}" GOARCH="${t#*/}" go list -deps -f '{{if .Module}}{{.Module.Path}}@{{.Module.Version}}{{end}}' .. 2>/dev/null
 done | grep -v '^github.com/Cerothen/CMDdy@' | sort -u)"
 
 cat <<EOF
