@@ -6,6 +6,14 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.29.0039] - 2026-12-29
+
+Full release of everything since 2026.12.28.0201, listed under the 2026.12.28.1711 pre-release below, plus:
+
+### Improved
+
+- Updated libraries, including those for SQLite, OpenID Connect and SAML sign-in, WebSockets, Matrix notifications and cryptography, and the dashboard grid (GridStack.js 14.1.2).
+
 ## [2026.12.28.1711] - 2026-12-28
 
 ### Breaking
