@@ -16,14 +16,14 @@ runs:
       uses: actions/cache@v4
       with:
         path: ~/.cache/cmddy-tools/bin
-        key: go-tools-${{ runner.os }}-${{ steps.key.outputs.go }}-golangci2.15.0-${{ steps.key.outputs.week }}
+        key: go-tools-${{ runner.os }}-${{ steps.key.outputs.go }}-golangci2.16.0-${{ steps.key.outputs.week }}
     - name: Build tools
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         GOBIN: ${{ runner.temp }}/cmddy-tools
       run: |
-        go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+        go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
         go install golang.org/x/vuln/cmd/govulncheck@latest
         go install github.com/securego/gosec/v2/cmd/gosec@latest
         mkdir -p "$HOME/.cache/cmddy-tools/bin"
