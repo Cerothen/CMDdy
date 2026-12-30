@@ -90,7 +90,7 @@ test('Tunnels: the switch keeps port changes that are not saved yet', async ({ p
   await page.goto('/#/settings/tunnel');
   await page.locator('.tn-fwd-edit').first().click();
   await page.locator('#tf-rport').fill('8443');
-  await page.locator('#tf-form button[type="submit"]').click();
+  await page.locator('.modal-card', { hasText: 'Edit Port to Forward' }).locator('button[type="submit"]').click();
   await expect(page.locator('.tn-fwd').first()).toContainText('0.0.0.0:8443');
   // Turning the tunnel on saves the changed ports with it.
   await page.locator('#tn-enabled').evaluate((el) => el.click());
