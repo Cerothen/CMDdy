@@ -81,6 +81,24 @@ test('Tunnels: ports are added in a dialog and saved with the settings', async (
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('Tunnels: the switch keeps port changes that are not saved yet', async ({ page }) => {
+  const errors = watchErrors(page);
+  const saved = {};
+  await signIn(page);
+  await mock(page, saved);
+  await page.route('**/api/settings/tunnel/enabled', (r) => r.fulfill({ json: {} }));
+  await page.goto('/#/settings/tunnel');
+  await page.locator('.tn-fwd-edit').first().click();
+  await page.locator('#tf-rport').fill('8443');
+  await page.locator('#tf-form button[type="submit"]').click();
+  await expect(page.locator('.tn-fwd').first()).toContainText('0.0.0.0:8443');
+  // Turning the tunnel on saves the changed ports with it.
+  await page.locator('#tn-enabled').evaluate((el) => el.click());
+  await expect.poll(() => saved.body && saved.body.enabled).toBe(true);
+  expect(saved.body.forwards[0].remote_port).toBe(8443);
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
 test('Tunnels: regenerating the interface needs the word REGENERATE and warns about agents', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);

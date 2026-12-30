@@ -8669,6 +8669,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     const clients = d.clients || {};
     if (s.client === 'system') s.client = clients.openssh || !clients.plink ? 'openssh' : 'plink';
     const fwds = (s.forwards || []).map((f) => ({ ...f }));
+    const savedFwds = JSON.stringify(fwds);
     const agents = wgd.agents || [];
     wgd.agents = agents;
     wgd.forwards = s.forwards || []; // as saved: the agents report on these
@@ -8832,7 +8833,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         add.forEach((p) => addFwd({ remote_bind: '0.0.0.0', remote_port: p, local_port: local(p), note: p === 80 ? 'HTTP' : p === 443 ? 'HTTPS' : '' }));
         Toast.show(add.length ? `Added ${add.length} port${add.length === 1 ? '' : 's'}` : 'Every port your hosts use is already listed', 'success');
       };
-      wrap.querySelector('#tn-save').onclick = async () => {
+      const save = async () => {
         const forwards = fwds.filter((f) => f.remote_port || f.local_port);
         const v = (id) => wrap.querySelector(id).value;
         try {
@@ -8846,15 +8847,20 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           Toast.show('Tunnel settings saved', 'success');
           refreshTopbarStatus();
           loadTunnelPane();
-        } catch (err) { Toast.show(err.message, 'error'); }
+          return true;
+        } catch (err) { Toast.show(err.message, 'error'); return false; }
       };
+      wrap.querySelector('#tn-save').onclick = save;
       wrap.querySelector('#tn-enabled').onchange = async (e) => {
         const on = e.target.checked;
+        // Ports changed but not saved yet: turning the tunnel on saves them, turning it off keeps them in the form.
+        const portsChanged = JSON.stringify(fwds) !== savedFwds;
+        if (on && portsChanged) { if (!await save()) e.target.checked = false; return; }
         try {
           await API.post('/api/settings/tunnel/enabled', { enabled: on });
           Toast.show(on ? 'Tunnel on: it connects once Caddy is ready' : 'Tunnel off', 'success');
           refreshTopbarStatus();
-          loadTunnelPane();
+          if (!portsChanged) loadTunnelPane();
         } catch (err) { e.target.checked = !on; Toast.show(err.message, 'error'); }
       };
       wrap.querySelector('#tn-restart').onclick = async () => {

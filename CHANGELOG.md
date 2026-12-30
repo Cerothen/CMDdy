@@ -9,6 +9,7 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 ### Fixed
 
 - **OPNsense:** when Web Ports gives ports 80 and 443 to Caddy, tunnel ports that led to 10080 and 10443 now follow, and move back when it is turned off. Before, the tunnel kept "waiting for Caddy" on the old ports. Tunnels already in that state are corrected at the next start.
+- Turning a tunnel on no longer drops changes to **Ports to Forward** that were not saved yet: it saves them. Turning it off keeps them in the form.
 
 ## [2026.12.30.0237] - 2026-12-30
 
