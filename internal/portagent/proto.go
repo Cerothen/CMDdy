@@ -37,8 +37,8 @@ type Spec struct {
 	Address    string `json:"address"`     // the agent's tunnel IP
 	PeerKey    string `json:"peer_key"`    // CMDdy's public key
 	PeerIP     string `json:"peer_ip"`     // CMDdy's tunnel IP
-	// Ports are the UDP ports to try for WireGuard, in order.
-	Ports    []int     `json:"ports"`
+	// Port is the UDP port WireGuard listens on.
+	Port     int       `json:"port"`
 	Forwards []Forward `json:"forwards"`
 }
 

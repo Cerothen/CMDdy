@@ -157,21 +157,15 @@ func runStdin() error {
 		emit(os.Stdout, portagent.Event{Event: "error", Error: err.Error()})
 		return err
 	}
-	var tun *portagent.Tunnel
-	var lastErr error
-	for _, p := range spec.Ports {
-		if p <= 0 || p > 65535 || !portagent.UDPPortFree(p) {
-			lastErr = fmt.Errorf("UDP port %d is not available", p)
-			continue
-		}
-		tun, lastErr = portagent.Open(spec.PrivateKey, addr, p, []portagent.Peer{{PublicKey: spec.PeerKey, Address: peer}}, log.Printf)
-		if lastErr == nil {
-			break
-		}
+	if spec.Port <= 0 || spec.Port > 65535 || !portagent.UDPPortFree(spec.Port) {
+		err := fmt.Errorf("UDP port %d is not available for WireGuard", spec.Port)
+		emit(os.Stdout, portagent.Event{Event: "error", Error: err.Error()})
+		return err
 	}
-	if tun == nil {
-		emit(os.Stdout, portagent.Event{Event: "error", Error: fmt.Sprintf("no UDP port for WireGuard: %v", lastErr)})
-		return lastErr
+	tun, err := portagent.Open(spec.PrivateKey, addr, spec.Port, []portagent.Peer{{PublicKey: spec.PeerKey, Address: peer}}, log.Printf)
+	if err != nil {
+		emit(os.Stdout, portagent.Event{Event: "error", Error: fmt.Sprintf("open WireGuard on UDP port %d: %v", spec.Port, err)})
+		return err
 	}
 	defer tun.Close()
 	emit(os.Stdout, portagent.Event{Event: "ready", Version: version, OS: runtime.GOOS + "/" + runtime.GOARCH, WGPort: tun.Port})

@@ -152,10 +152,9 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
   first address, agents the next ones). **Show** lists its details (the private key stays encrypted in the
   database). **Regenerate** (type `REGENERATE`) makes a new key and can change the subnet; every installed agent
   then has to be rebuilt and installed again, and the Agents table marks them **Out of sync** until then.
-- **SSH Controlled:** the agent's WireGuard port is the SSH port number when that UDP port is free on the server,
-  otherwise the **WireGuard UDP Port** setting (51820). Open that UDP port in the server's firewall. The agent stops
-  when the SSH session ends. Each OS/architecture is built once per CMDdy version (Go toolchain downloaded
-  automatically) and reused; builds are kept in `build/agents/cache` in the data folder.
+- **SSH Controlled:** the agent listens on the **WireGuard UDP Port** setting (default 51820); SSH is only used to log
+  in and start it. Open that UDP port in the server's firewall. The agent stops when the SSH session ends. Each
+  OS/architecture is built once per CMDdy version (Go toolchain downloaded automatically) and reused; builds are kept in `build/agents/cache` in the data folder.
 - **CMDdy Agent (dedicated):** **+ Add Agent** takes the connection (see [Agent connections](#agent-connections)), the
   OS and architecture, the server's hostname and the agent's port (default: the port CMDdy's own UI listens on) and builds an agent with its keys, CMDdy's interface and
   that port compiled in. The build is stored in `build/agents/agent-<id>` until the agent is deleted; backups

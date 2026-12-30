@@ -8700,7 +8700,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
           <div class="form-group"><label>User Name</label><input type="text" id="tn-user" value="${esc(s.user || '')}" autocomplete="off"></div>
         </div>
         <div class="form-row tn-wgssh-only">
-          <div class="form-group"><label>WireGuard UDP Port${infoHtml('Used when the SSH port number cannot be opened for UDP on the remote host.')}</label><input type="number" id="tn-wg-port" min="1" max="65535" step="1" value="${esc(s.wg_port || 51820)}"></div>
+          <div class="form-group"><label>WireGuard UDP Port${infoHtml('The agent listens on this UDP port on the remote host. Allow it in the firewall there.')}</label><input type="number" id="tn-wg-port" min="1" max="65535" step="1" value="${esc(s.wg_port || 51820)}"></div>
         </div>
         <label class="toggle-label block tn-builtin-only"><input type="checkbox" id="tn-passip" ${checked(s.pass_client_ip !== false)}> Pass Visitor IPs to Caddy</label>
         <p class="muted small tn-builtin-only">The SSH server tells the client where each forwarded connection came from. The built-in client hands that address to Caddy in a PROXY protocol header, over the same SSH tunnel (nothing else to install or open). Caddy only accepts that header from this machine, on the HTTP and HTTPS ports the tunnel feeds, so IP rules, GeoIP, fail2ban, CrowdSec, rate limits, request history and X-Forwarded-For all see the real visitor. Apply the configuration after changing this. Layer 4 ports are forwarded without it.</p>

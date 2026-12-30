@@ -46,7 +46,7 @@ test('Tunnels: tab name, tunnel types and the fields each type shows', async ({ 
   await expect(page.locator('.tn-fwd').nth(1)).not.toHaveClass(/row-error/);
   await expect(page.locator('#tn-agents tr[data-id="7"]')).toContainText('Out of sync');
   await expect(page.locator('.tn-fwds th', { hasText: 'Agents' })).toBeVisible();
-  // SSH controlled: the fallback WireGuard port shows.
+  // SSH controlled: the WireGuard port shows.
   await type.selectOption('wg_ssh');
   await expect(page.locator('#tn-wg-port')).toBeVisible();
   await expect(page.locator('#tn-host')).toBeVisible();

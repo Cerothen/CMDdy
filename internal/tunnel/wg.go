@@ -441,18 +441,6 @@ func (m *Manager) logLines(r io.Reader, prefix string) {
 	}
 }
 
-func uniquePorts(ps ...int) []int {
-	var out []int
-	seen := map[int]bool{}
-	for _, p := range ps {
-		if p > 0 && p <= 65535 && !seen[p] {
-			seen[p] = true
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
 func (m *Manager) wgSetup() (models.WGInterface, netip.Addr, error) {
 	if m.WG.Interface == nil {
 		return models.WGInterface{}, netip.Addr{}, errors.New("WireGuard is not available")
@@ -579,7 +567,7 @@ func (m *Manager) runWGSSH(s models.TunnelSettings, stop <-chan struct{}) (time.
 		return fail("agent start failed", err.Error(), "")
 	}
 	spec := portagent.Spec{PrivateKey: agentPriv, Address: agentIP.String(), PeerKey: iface.PublicKey, PeerIP: addr.String(),
-		Ports: uniquePorts(s.Port, s.WGPort), Forwards: portForwards(s)}
+		Port: s.WGPort, Forwards: portForwards(s)}
 	if err := json.NewEncoder(stdin).Encode(spec); err != nil {
 		return fail("agent start failed", err.Error(), "")
 	}

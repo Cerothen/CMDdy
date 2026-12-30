@@ -108,14 +108,13 @@ type TunnelSettings struct {
 	LogFormat string `json:"log_format"`
 	// LogToFile is the on/off setting from before LogFormat, read from old settings only.
 	LogToFile bool `json:"log_to_file,omitempty"`
-	// WGPort is the UDP port the SSH-controlled WireGuard agent listens on when the
-	// SSH port number can't be used for UDP on the remote host.
+	// WGPort is the UDP port the SSH-controlled WireGuard agent listens on.
 	WGPort int `json:"wg_port"`
 	// AgentUPX compresses built agents with upx when it is installed.
 	AgentUPX bool `json:"agent_upx"`
 }
 
-// DefaultWGPort is the fallback UDP port of the SSH-controlled WireGuard agent.
+// DefaultWGPort is the default UDP port of the SSH-controlled WireGuard agent.
 const DefaultWGPort = 51820
 
 // PassesClientIP reports whether visitors' addresses reach Caddy through the tunnel.
