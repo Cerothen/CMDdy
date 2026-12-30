@@ -6,9 +6,11 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.30.0237] - 2026-12-30
+
 ### Fixed
 
-- WireGuard (SSH Controlled) tunnels listen only on the configured WireGuard UDP Port. They no longer try the SSH port number (22) first, so that UDP port must be open in the server's firewall.
+- WireGuard (SSH Controlled) tunnels listen only on the configured WireGuard UDP Port. They no longer try the SSH port number first. Allow that UDP port in the remote server's firewall; ports below 1024 usually need the SSH user to be root.
 
 ## [2026.12.29.0039] - 2026-12-29
 
