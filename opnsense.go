@@ -12,35 +12,47 @@ import (
 
 // applyOPNsense takes over the web ports set on the CMDdy page in OPNsense. When they were
 // just turned on, changed or turned off, hosts that listed the old main ports in their
-// listening ports table move to the new ones.
+// listening ports table and tunnel forwards that lead to them move to the new ones.
 func applyOPNsense(configFile string, gen *caddyfile.Generator, db *database.DB) error {
 	w, err := opnsense.Load(configFile)
 	if err != nil {
 		return err
 	}
-	last, _, err := db.GetState(database.StateOPNsensePorts)
-	if err != nil {
-		return err
-	}
-	oldHTTP, oldHTTPS := gen.MainPorts() // without OPNsense's settings
-	if last != "" {
-		if _, err := fmt.Sscanf(last, "%d/%d", &oldHTTP, &oldHTTPS); err != nil {
-			return fmt.Errorf("stored ports %q: %w", last, err)
-		}
-	}
+	ownHTTP, ownHTTPS := gen.MainPorts() // without OPNsense's settings
 	gen.SetOPNsense(w)
+	newHTTP, newHTTPS := gen.MainPorts()
 	now := ""
 	if w != nil {
 		now = fmt.Sprintf("%d/%d", w.HTTPPort, w.HTTPSPort)
 	}
-	if now == last {
-		return nil
+	// follow moves what still names the ports recorded under key. Hosts and tunnels have
+	// their own record: versions up to 2026.12.30.0237 moved only the hosts.
+	follow := func(key string, move func(oldHTTP, oldHTTPS, newHTTP, newHTTPS int) error) error {
+		last, _, err := db.GetState(key)
+		if err != nil || last == now {
+			return err
+		}
+		oldHTTP, oldHTTPS := ownHTTP, ownHTTPS
+		if last != "" {
+			if _, err := fmt.Sscanf(last, "%d/%d", &oldHTTP, &oldHTTPS); err != nil {
+				return fmt.Errorf("stored ports %q: %w", last, err)
+			}
+		} else if key == database.StateOPNsenseTunnelPorts {
+			// Forwards can still name the package's ports after Settings > Caddy changed them.
+			defHTTP, defHTTPS := gen.DefaultPorts()
+			if err := move(defHTTP, defHTTPS, newHTTP, newHTTPS); err != nil {
+				return err
+			}
+		}
+		if err := move(oldHTTP, oldHTTPS, newHTTP, newHTTPS); err != nil {
+			return err
+		}
+		return db.SetState(key, now)
 	}
-	newHTTP, newHTTPS := gen.MainPorts()
-	if err := db.MoveMainPorts(oldHTTP, oldHTTPS, newHTTP, newHTTPS); err != nil {
+	if err := follow(database.StateOPNsensePorts, db.MoveMainPorts); err != nil {
 		return err
 	}
-	return db.SetState(database.StateOPNsensePorts, now)
+	return follow(database.StateOPNsenseTunnelPorts, db.MoveTunnelPorts)
 }
 
 // cliOPNsenseCheck prints what the port switch must know before it restarts CMDdy:
