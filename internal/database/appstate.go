@@ -14,6 +14,8 @@ const (
 	StateOnDemandAskPort = "ondemand_ask_port"
 	// StateOPNsensePorts is "<http>/<https>" while OPNsense sets Caddy's main ports ("" = it doesn't).
 	StateOPNsensePorts = "opnsense_ports"
+	// StateOPNsenseTunnelPorts is the same for the ports the tunnel forwards lead to.
+	StateOPNsenseTunnelPorts = "opnsense_tunnel_ports"
 	// StateOPNsenseLocalDNS is what the CMDdy page in OPNsense last set up for Local DNS (JSON).
 	StateOPNsenseLocalDNS = "opnsense_localdns"
 )

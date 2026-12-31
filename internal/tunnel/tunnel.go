@@ -93,6 +93,8 @@ type Status struct {
 	EchoSocket string `json:"echo_socket"` // server Unix socket of the echo forward ("" = loopback port)
 	// Preflight is the server-side check of the listening ports (see preflight.go).
 	Preflight *Preflight `json:"preflight"`
+	// Firewall is the check of the server's firewall rules (see firewall.go).
+	Firewall *FirewallCheck `json:"firewall"`
 	// Traffic per forwarded port (built-in client), and the total rate right now.
 	Ports   []PortStatus `json:"ports"`
 	RateIn  float64      `json:"rate_in"`
@@ -631,7 +633,7 @@ func (m *Manager) runOnce(s models.TunnelSettings, stop <-chan struct{}) (time.D
 	m.st.Forwards = fwd
 	m.st.Since = time.Time{}
 	m.st.EchoPort, m.st.EchoSocket = echoPort, ""
-	m.st.Preflight = nil
+	m.st.Preflight, m.st.Firewall = nil, nil
 	m.st.Socket = "TCP keep-alive (OpenSSH TCPKeepAlive)"
 	if kind == "plink" {
 		m.st.Cipher, m.st.CipherWhy = "", "plink uses its own cipher order"

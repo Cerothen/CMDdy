@@ -84,6 +84,17 @@ func TestParseCaddyfile(t *testing.T) {
 	}
 }
 
+// invoke is replaced with the named route's directives, like a snippet's import.
+func TestParseCaddyfileNamedRoute(t *testing.T) {
+	c, _, err := ParseCaddyfile("&(app) {\n\treverse_proxy 192.168.1.20:8080\n}\n\na.example.com {\n\tinvoke app\n}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c) != 1 || c[0].Host.Type != "reverse_proxy" || c[0].Host.DestHost != "192.168.1.20" || c[0].Host.DestPort != "8080" {
+		t.Fatalf("named route not expanded: %+v", c)
+	}
+}
+
 func TestParseCaddyfileUnclosed(t *testing.T) {
 	if _, _, err := ParseCaddyfile("a.example.com {\n reverse_proxy x:1\n"); err == nil {
 		t.Error("unclosed block accepted")

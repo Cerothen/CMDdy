@@ -6,6 +6,31 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.31.0156] - 2026-12-31
+
+### New
+
+- **Tunnels:** CMDdy checks over SSH whether the server's own firewall (iptables, nftables, ufw or firewalld) blocks a forwarded port or the WireGuard port of the SSH Controlled type, and shows the command that allows it under **Tunnel stats**. A failed WireGuard connection now says whether that firewall is the cause. Needs a Linux server and an SSH user that is root or can use `sudo` without a password.
+- **CMDdy Agent:** on Linux, `--install` warns when the server's firewall blocks the agent's port.
+- **IP access lists:** a **Downloaded list (URL)** rule has a menu of ten suggested blocklists (FireHOL, Spamhaus DROP, blocklist.de, NetAPI and others) that fills in the address and refresh interval.
+
+### Improved
+
+- **IP access lists** with list files or downloaded lists are now shared by the hosts using them (a Caddy named route) instead of being copied into each one, so big lists take far less memory. Caddy builds without named routes get a snippet.
+- **Access Control:** every tab has a **Help** link.
+- **IP access lists:** saving a rule that denies a downloaded list without an **Allow LAN** rule above it now offers to add one, so a public list that contains private ranges can't lock out your own network.
+
+### Fixed
+
+- **OPNsense:** when Web Ports gives ports 80 and 443 to Caddy, tunnel ports that led to 10080 and 10443 now follow, and move back when it is turned off. Before, the tunnel kept "waiting for Caddy" on the old ports. Tunnels already in that state are corrected at the next start.
+- Turning a tunnel on no longer drops changes to **Ports to Forward** that were not saved yet: it saves them. Turning it off keeps them in the form.
+
+## [2026.12.30.0237] - 2026-12-30
+
+### Fixed
+
+- WireGuard (SSH Controlled) tunnels listen only on the configured WireGuard UDP Port. They no longer try the SSH port number first. Allow that UDP port in the remote server's firewall; ports below 1024 usually need the SSH user to be root.
+
 ## [2026.12.29.0039] - 2026-12-29
 
 Full release of everything since 2026.12.28.0201, listed under the 2026.12.28.1711 pre-release below, plus:

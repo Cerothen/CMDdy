@@ -470,11 +470,21 @@ func TestPortTunnelSSHControlled(t *testing.T) {
 	e.secureHost("one.e2e.test")
 	home := t.TempDir()
 	sshPort := sshServer(t, home)
-	web := freePort(t)
+	web, wgPort := freePort(t), freeUDPPort(t)
 	e.tunnel(map[string]any{"enabled": true, "client": "wg_ssh", "host": "127.0.0.1", "port": sshPort, "user": "tun",
-		"auth": "password", "password": "e2e-ssh-pw", "wg_port": freeUDPPort(t), "pass_client_ip": true,
+		"auth": "password", "password": "e2e-ssh-pw", "wg_port": wgPort, "pass_client_ip": true,
 		"forwards": []any{forward("tcp", web, e.httpPort)}})
 	eventually(t, "HTTP", visitorOK, 8*time.Minute, func() string { return fetch("http", "one.e2e.test", web) })
+	// WireGuard uses the configured UDP port, not the SSH port number.
+	var st struct {
+		Agents []struct {
+			Endpoint string `json:"endpoint"`
+		} `json:"agents"`
+	}
+	if _, b := e.do("GET", "/api/settings/tunnel/status", nil); json.Unmarshal(b, &st) != nil || len(st.Agents) != 1 ||
+		st.Agents[0].Endpoint != fmt.Sprintf("127.0.0.1:%d", wgPort) {
+		t.Errorf("WireGuard endpoint, want UDP port %d: %s", wgPort, b)
+	}
 	if f, _ := filepath.Glob(filepath.Join(home, ".cache", "cmddy", "cmddy-port-agent-*")); len(f) != 1 {
 		t.Errorf("uploaded agents: %v", f)
 	}

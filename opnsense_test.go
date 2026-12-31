@@ -34,6 +34,12 @@ func TestApplyOPNsenseMovesPorts(t *testing.T) {
 	if err := db.ClearAllPending(); err != nil {
 		t.Fatal(err)
 	}
+	ts := db.GetTunnelSettings()
+	ts.Forwards = []models.TunnelForward{{Protocol: "tcp", RemotePort: 80, LocalPort: 10080}, {Protocol: "tcp", RemotePort: 443, LocalPort: 10443},
+		{Protocol: "tcp", RemotePort: 9000, LocalPort: 9000}, {Protocol: "tcp", RemotePort: 8443, LocalPort: 10443, DestHost: "192.168.1.5"}}
+	if err := db.SaveTunnelSettingsQuiet(ts); err != nil {
+		t.Fatal(err)
+	}
 	start := func(wantHTTPS int, wantPort string) {
 		t.Helper()
 		gen := caddyfile.New(db, dir)
@@ -51,6 +57,11 @@ func TestApplyOPNsenseMovesPorts(t *testing.T) {
 		if got.Listeners[0].Port != wantPort || !got.Port443 || got.CustomPorts != "9000" || got.Pending {
 			t.Errorf("host: %+v port443=%v custom=%q pending=%v", got.Listeners, got.Port443, got.CustomPorts, got.Pending)
 		}
+		hp, sp := gen.MainPorts()
+		f := db.GetTunnelSettings().Forwards
+		if len(f) != 4 || f[0].LocalPort != hp || f[1].LocalPort != sp || f[2].LocalPort != 9000 || f[3].LocalPort != 10443 {
+			t.Errorf("tunnel forwards with Caddy on %d/%d: %+v", hp, sp, f)
+		}
 	}
 	start(10443, "10443")
 	file := filepath.Join(dir, opnsense.FileName)
@@ -59,6 +70,21 @@ func TestApplyOPNsenseMovesPorts(t *testing.T) {
 	}
 	start(443, "443")
 	start(443, "443")
+	// The option was turned on by a version that left the tunnel on the old ports: they are
+	// moved once, also when Settings > Caddy names other ports than the package's.
+	if err := db.SaveTunnelSettingsQuiet(ts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetState(database.StateOPNsenseTunnelPorts, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetMainPorts(80, 443); err != nil {
+		t.Fatal(err)
+	}
+	start(443, "443")
+	if err := db.SetMainPorts(0, 0); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}

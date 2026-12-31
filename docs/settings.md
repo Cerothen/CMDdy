@@ -123,6 +123,11 @@ The rest of this section describes the SSH types; see [WireGuard types](#wiregua
   switches the tunnel to key login and deletes the stored password.
 - **Server check:** on connect, CMDdy checks over SSH that each forwarded port listens on the public address and
   explains how to fix it if not.
+- **Firewall check:** over the same SSH login, CMDdy reads the server's iptables and nftables rules (including those
+  of ufw and firewalld) and warns in **Tunnel stats** when one blocks a forwarded port or the **WireGuard UDP Port** of
+  the SSH Controlled type, with the command that allows it. CMDdy changes nothing on the server. Reading the rules
+  needs an SSH user that is root or can use `sudo` without a password. It works on Linux servers only, leaves out
+  rules it can't judge (rate limits, address lists), and can't see a cloud firewall at the hosting provider.
 - **Health check through the tunnel:** a round-trip echo and a check that Caddy answers. With the built-in
   client the echo goes through a Unix socket on the server (`/tmp/cmddy-check-<user>-<port>.sock`, readable only
   by the SSH user), so it takes no TCP port there; where the server can't forward Unix sockets (Windows OpenSSH,
@@ -152,10 +157,9 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
   first address, agents the next ones). **Show** lists its details (the private key stays encrypted in the
   database). **Regenerate** (type `REGENERATE`) makes a new key and can change the subnet; every installed agent
   then has to be rebuilt and installed again, and the Agents table marks them **Out of sync** until then.
-- **SSH Controlled:** the agent's WireGuard port is the SSH port number when that UDP port is free on the server,
-  otherwise the **WireGuard UDP Port** setting (51820). Open that UDP port in the server's firewall. The agent stops
-  when the SSH session ends. Each OS/architecture is built once per CMDdy version (Go toolchain downloaded
-  automatically) and reused; builds are kept in `build/agents/cache` in the data folder.
+- **SSH Controlled:** the agent listens on the **WireGuard UDP Port** setting (default 51820); SSH is only used to log
+  in and start it. Open that UDP port in the server's firewall. The agent stops when the SSH session ends. Each
+  OS/architecture is built once per CMDdy version (Go toolchain downloaded automatically) and reused; builds are kept in `build/agents/cache` in the data folder.
 - **CMDdy Agent (dedicated):** **+ Add Agent** takes the connection (see [Agent connections](#agent-connections)), the
   OS and architecture, the server's hostname and the agent's port (default: the port CMDdy's own UI listens on) and builds an agent with its keys, CMDdy's interface and
   that port compiled in. The build is stored in `build/agents/agent-<id>` until the agent is deleted; backups
@@ -165,6 +169,8 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
     FreeBSD: rc.d service via `daemon -u cmddyagent` (allow ports below 1024 with `mac_portacl` or
     `sysctl net.inet.ip.portrange.reservedhigh=0`); macOS: launch daemon as `cmddyagent`; Windows: a service
     running as `NT AUTHORITY\LocalService` with a firewall rule.
+  - On Linux, `--install` warns when the server's firewall blocks the agent's own port. The ports it opens for
+    visitors are not checked.
   - Running `--install` again updates the program in place and keeps the service's port unless `--port` or
     `CMDDY_WG_PORT` is given; it asks before replacing (`-y` confirms without a terminal).
   - `--uninstall` removes the service, the program and the `cmddyagent` user. Without `--install` the agent just

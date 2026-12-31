@@ -69,7 +69,9 @@ The generator turns the database into a Caddyfile. Its design rules:
   exclusions or directives of its own (`cmddy_waf`), the fail2ban checks (`cmddy_fail2ban` and
   `cmddy_fail2ban_wl` with the matcher, ban file and whitelist as arguments, `cmddy_fail2ban_ranges` for banned
   CIDR ranges), the CrowdSec bouncer (`cmddy_crowdsec`, `cmddy_crowdsec_wl`), and a host's access rules when
-  several of its routes inherit them (`cmddy_h<id>_rules`, defined just before the host). An import is spliced in
+  several of its routes inherit them (`cmddy_h<id>_rules`, defined just before the host). IP access lists that read list files or downloads are named
+  routes (`cmddy_acl_<id>`, used with `invoke`), so Caddy loads their addresses once instead of once per host; a
+  Caddy without the `http.handlers.invoke` module gets them as snippets. An import is spliced in
   at its own place, so the order of the checks is unchanged. Diffs and the applied configuration use this form; a
   single host's Caddyfile download and **Export full Caddyfile without snippets** write the snippets out in place.
 - **Your own lines stay inside their block.** Custom Caddyfile lines added on a host's Advanced (Code) tab are

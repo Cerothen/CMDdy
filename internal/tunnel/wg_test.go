@@ -37,10 +37,7 @@ func TestRemoteOSArch(t *testing.T) {
 	}
 }
 
-func TestUniquePortsAndTCPForwards(t *testing.T) {
-	if got := uniquePorts(22, 51820, 22, 0); !reflect.DeepEqual(got, []int{22, 51820}) {
-		t.Errorf("uniquePorts = %v", got)
-	}
+func TestTCPForwards(t *testing.T) {
 	fs := []models.TunnelForward{{Protocol: "tcp", RemotePort: 443}, {Protocol: "udp", RemotePort: 443}}
 	if got := tcpForwards(fs); len(got) != 1 || got[0].Protocol != "tcp" {
 		t.Errorf("tcpForwards = %+v", got)

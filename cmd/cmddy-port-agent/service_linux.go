@@ -1,10 +1,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Cerothen/CMDdy/internal/portagent"
 )
 
 const (
@@ -94,7 +100,48 @@ WantedBy=multi-user.target
 		return err
 	}
 	fmt.Printf("Installed %s as the %s service (user %s). Allow its port in the firewall (UDP for WireGuard, TCP for WebSocket).\n", linuxBin, serviceName, agentUser)
+	checkFirewall(port, keep, useConfig)
 	return nil
+}
+
+// checkFirewall warns when this host's firewall blocks the port CMDdy connects to. The
+// service itself can't read the rules, only the installer (root) can.
+func checkFirewall(port, keep int, useConfig bool) {
+	path := ""
+	if useConfig {
+		path = systemConfig()
+	} else if port == 0 {
+		port = keep
+	}
+	src, err := loadSource(path)
+	if err != nil {
+		return
+	}
+	if port == 0 {
+		port = src.file.Port
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "sh", "-c", portagent.FirewallCommand).Output()
+	fw, ok := portagent.ParseFirewall(string(out))
+	if !ok {
+		return
+	}
+	seen := map[string]bool{}
+	for _, t := range src.file.Tunnels {
+		proto := "udp"
+		if t.WebSocket() {
+			proto = "tcp"
+		}
+		if seen[proto] {
+			continue
+		}
+		seen[proto] = true
+		for _, b := range fw.Blocks(portagent.FirewallPacket{Proto: proto, Port: port}) {
+			fmt.Printf("Warning: this host's firewall blocks %s port %d (%s), so CMDdy can't connect. To allow it: %s\n",
+				strings.ToUpper(proto), port, b.Rule, strings.ReplaceAll(b.Fix, "`", ""))
+		}
+	}
 }
 
 func uninstallService() error {

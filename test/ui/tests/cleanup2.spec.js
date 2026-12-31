@@ -237,14 +237,65 @@ test('IP access lists accept list URLs with a refresh interval and show their do
   await row.locator('.acl-value').fill('http://127.0.0.1:1/no-list.netset');
   await row.locator('.acl-every').fill('6');
   await page.locator('.modal-footer-fixed button[type=submit]').last().click();
+  // Nothing above the deny rule allows the LAN: Cancel goes back to the form, unsaved.
+  await expect(page.locator('.confirm-text')).toContainText('no rule above it allows your LAN');
+  await page.click('[data-act="no"]');
+  await expect(page.locator('#acl-rules .acl-rule')).toHaveCount(1);
+  await page.locator('.modal-footer-fixed button[type=submit]').last().click();
+  await page.click('[data-act="alt"]');
   await expect(page.locator('.toast', { hasText: 'could not be downloaded' })).toBeVisible();
   const src = page.locator('#acl-list .acl-source', { hasText: '127.0.0.1:1/no-list.netset' });
   await expect(src).toContainText('not downloaded');
   await expect(src.locator('.badge-danger')).toBeVisible();
   const lists = (await api(page, 'GET', '/api/access-lists')).data;
   const mine = lists.find((l) => (l.sources || []).some((s) => s.url === 'http://127.0.0.1:1/no-list.netset'));
+  expect(mine.rules).toHaveLength(1);
   expect(mine.rules[0]).toMatchObject({ type: 'url', action: 'deny', refresh_hours: 6 });
+  // Saving again and accepting puts the LAN rule above the list; then nothing is asked.
+  const edit = page.locator(`#acl-list .acl-edit[data-id="${mine.id}"]`);
+  await edit.click();
+  await page.fill('#acl-desc', 'with a LAN rule');
+  await page.locator('.modal-footer-fixed button[type=submit]').last().click();
+  await page.click('[data-act="yes"]');
+  const rules = async () => (await api(page, 'GET', '/api/access-lists')).data.find((l) => l.id === mine.id).rules;
+  await expect.poll(async () => (await rules()).length).toBe(2);
+  const saved = await rules();
+  expect(saved[0]).toMatchObject({ type: 'lan', action: 'allow' });
+  expect(saved[0].comment).toContain('Anti-lockout');
+  expect(saved[1]).toMatchObject({ type: 'url', action: 'deny' });
+  await expect(page.locator('#acl-form')).toHaveCount(0);
+  await edit.click();
+  await page.fill('#acl-desc', 'saved again');
+  await page.locator('.modal-footer-fixed button[type=submit]').last().click();
+  await expect(page.locator('#acl-form')).toHaveCount(0);
+  await expect(page.locator('.confirm-text')).toHaveCount(0);
   await api(page, 'DELETE', `/api/access-lists/${mine.id}`);
+});
+
+test('a downloaded list rule offers suggested blocklists', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/access/ip');
+  await page.click('#btn-add-acl');
+  const row = page.locator('#acl-rules .acl-rule').first();
+  const quick = row.locator('.acl-blocklist');
+  await expect(quick).toBeHidden();
+  await row.locator('.acl-type').selectOption('url');
+  await expect(quick.locator('option')).toHaveCount(11);
+  await expect(quick.locator('option').nth(5)).toContainText('NetAPI');
+  await quick.selectOption({ index: 5 });
+  await expect(row.locator('.acl-action')).toHaveValue('deny');
+  await expect(row.locator('.acl-value')).toHaveValue('https://netapi.com/api2/netapi-compromised-ips.txt');
+  await expect(row.locator('.acl-every')).toHaveValue('6');
+  // A second list goes on its own line and keeps the shorter interval; no list is added twice.
+  await quick.selectOption({ index: 3 });
+  await quick.selectOption({ index: 3 });
+  await expect(row.locator('.acl-value')).toHaveValue('https://netapi.com/api2/netapi-compromised-ips.txt\nhttps://www.spamhaus.org/drop/drop.txt');
+  await expect(row.locator('.acl-every')).toHaveValue('6');
+  // An allow rule with lists is left alone.
+  await row.locator('.acl-action').selectOption('allow');
+  await quick.selectOption({ index: 1 });
+  await expect(page.locator('.toast', { hasText: 'Add the blocklist to a Deny rule' })).toBeVisible();
+  await expect(row.locator('.acl-value')).not.toHaveValue(/firehol/);
 });
 
 test('Settings > Updates lists recent releases with install buttons and warns before a downgrade', async ({ page }) => {

@@ -3,8 +3,8 @@
 Access control decides **who may reach a site**. It is set globally on the **Access Control** page (reusable
 providers, groups, lists and zones) and applied per host or per route on the editor's **Access Control** tab.
 
-The Access Control page has the tabs **Forward auth**, **Basic auth**, **IP access lists**, **caddy-security**
-and **Rate limits**. A tab whose plugin is missing shows a marker, and its section title carries a
+The Access Control page has the tabs **Forward Auth**, **Basic Auth**, **IP Access Lists**, **caddy-security**
+and **Rate Limits**. **Help** at the end of the tab bar opens the section about the tab you are on. A tab whose plugin is missing shows a marker, and its section title carries a
 **Needs …** badge.
 
 ## Order of evaluation
@@ -41,22 +41,50 @@ handles everything else. Rule types:
 | IP or CIDR | `203.0.113.7`, `198.51.100.0/24`, `2001:db8::/32` |
 | LAN | all private ranges |
 | List file | a file with one address per line |
-| Downloaded list (URL) | a public blocklist such as `https://iplists.firehol.org/files/firehol_level1.netset` |
+| Downloaded list (URL) | one or more URLs of public IP lists; ten blocklists can be picked from a menu |
 | Hostname | `home.example.net` (resolved continuously; needs the caddy-remote-host plugin) |
 
 Attach a list to any number of hosts or routes. Changing the list changes every host that uses it.
 
 ### Downloaded lists
 
-A **Downloaded list** rule takes one or more `http://` or `https://` URLs of IP lists, for example the
-[FireHOL IP lists](https://iplists.firehol.org/). CMDdy downloads each list when you save, keeps a copy in
-`data/blocklists`, and downloads it again at the rule's interval (every 24 hours unless you pick another).
-Comments and anything that is not an IP address or CIDR range are ignored, and lists up to 64 MB are accepted.
+A **Downloaded list** rule takes one or more `http://` or `https://` URLs of IP lists. CMDdy
+downloads each list when you save, keeps a copy in `data/blocklists`, and downloads it again at the rule's
+interval (every 24 hours unless you pick another). Comments and anything that is not an IP address or CIDR range are ignored, and lists up to 64 MB are accepted.
 
 A refresh only replaces the copy in use when the download works and contains addresses: if the server is down
 or returns an empty or broken page, the previous copy stays active and the list shows **last refresh failed**.
 When a refreshed list changes, Caddy is reloaded within a minute, like for list files. **Refresh lists** on the
 IP access lists page downloads them straight away.
+
+> **Warning:** Some public lists contain the private address ranges (FireHOL level 1 does), so denying them can
+> lock out your own network. Put an **Allow LAN / private ranges** rule above the list. If there is none, CMDdy
+> offers to add it when you save. VPN ranges such as Tailscale's `100.64.0.0/10` are not part of the LAN rule:
+> allow those with an extra IP rule.
+
+**+ Add a suggested blocklist** adds the URL of one of these lists to the rule, sets the rule to **Deny** and picks
+a refresh interval:
+
+| List | Holds | Refresh |
+| --- | --- | --- |
+| [FireHOL level 1](https://iplists.firehol.org/?ipset=firehol_level1) | the worst networks, few false positives | 24 h |
+| [FireHOL level 2](https://iplists.firehol.org/?ipset=firehol_level2) | attacks of the last 48 hours | 12 h |
+| [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | hijacked networks and networks run by criminals | 24 h |
+| [blocklist.de](https://www.blocklist.de/) | reported attackers | 12 h |
+| [NetAPI](https://netapi.com/compromised-ips/) | attackers seen by its honeypots in the last 48 hours | 6 h |
+| [CINS Army](https://cinsscore.com/) | addresses with a bad reputation | 12 h |
+| [Emerging Threats](https://rules.emergingthreats.net/) | compromised hosts | 24 h |
+| [GreenSnow](https://greensnow.co/) | scans and password guessing | 12 h |
+| [IPsum level 3](https://github.com/stamparm/ipsum) | addresses on three or more blocklists | 24 h |
+| [Tor exit nodes](https://check.torproject.org/) | every Tor exit, so all Tor visitors | 6 h |
+
+The lists belong to their publishers and have their own terms; CMDdy only knows their addresses, and your
+installation downloads them. Start with one or two: the lists overlap, and each can hold tens of thousands of
+addresses.
+
+A list with **List file** or **Downloaded list** rules is written into the configuration once, as a Caddy
+[named route](https://caddyserver.com/docs/caddyfile/concepts#named-routes) that every host using it shares, so a
+big list costs memory once instead of once per host. Caddy builds too old for named routes get a snippet instead.
 
 ## Basic auth
 

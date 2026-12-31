@@ -46,7 +46,7 @@ test('Tunnels: tab name, tunnel types and the fields each type shows', async ({ 
   await expect(page.locator('.tn-fwd').nth(1)).not.toHaveClass(/row-error/);
   await expect(page.locator('#tn-agents tr[data-id="7"]')).toContainText('Out of sync');
   await expect(page.locator('.tn-fwds th', { hasText: 'Agents' })).toBeVisible();
-  // SSH controlled: the fallback WireGuard port shows.
+  // SSH controlled: the WireGuard port shows.
   await type.selectOption('wg_ssh');
   await expect(page.locator('#tn-wg-port')).toBeVisible();
   await expect(page.locator('#tn-host')).toBeVisible();
@@ -78,6 +78,24 @@ test('Tunnels: ports are added in a dialog and saved with the settings', async (
   await page.click('#tn-save');
   await expect.poll(() => saved.body && saved.body.forwards.length).toBe(3);
   expect(saved.body.forwards[2]).toMatchObject({ protocol: 'tcp', remote_port: 8080, dest_host: '192.168.1.20', local_port: 80 });
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('Tunnels: the switch keeps port changes that are not saved yet', async ({ page }) => {
+  const errors = watchErrors(page);
+  const saved = {};
+  await signIn(page);
+  await mock(page, saved);
+  await page.route('**/api/settings/tunnel/enabled', (r) => r.fulfill({ json: {} }));
+  await page.goto('/#/settings/tunnel');
+  await page.locator('.tn-fwd-edit').first().click();
+  await page.locator('#tf-rport').fill('8443');
+  await page.locator('.modal-card', { hasText: 'Edit Port to Forward' }).locator('button[type="submit"]').click();
+  await expect(page.locator('.tn-fwd').first()).toContainText('0.0.0.0:8443');
+  // Turning the tunnel on saves the changed ports with it.
+  await page.locator('#tn-enabled').evaluate((el) => el.click());
+  await expect.poll(() => saved.body && saved.body.enabled).toBe(true);
+  expect(saved.body.forwards[0].remote_port).toBe(8443);
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
@@ -276,5 +294,23 @@ test('Tunnels: Reconnect asks for one agent and its status updates by itself', a
   await expect(row.locator('.badge-warning')).toHaveText('Partial', { timeout: 4000 });
   await expect(dlg.locator('#ag-status .badge-warning')).toHaveText('Partial');
   await expect(dlg.locator('#ag-status')).toContainText('in use');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test("Tunnels: the status shows ports the server's firewall blocks and the command to allow them", async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await mock(page, {});
+  const status = {
+    state: 'error', last_error: 'no WireGuard handshake with 192.0.2.1:51820', hint: "The server's firewall blocks UDP port 51820. Run on the server: `sudo ufw allow 51820/udp`",
+    firewall: { state: 'blocked', items: [{ port: 51820, proto: 'udp', wireguard: true, rule: 'iptables: -P INPUT DROP' }], fixes: ['`sudo ufw allow 51820/udp`'], note: '' },
+  };
+  await page.route('**/api/settings/tunnel', (r) => r.fulfill({ json: { settings: { ...settings, enabled: true, client: 'wg_ssh' }, status, key_dir: '/data/tunnel', admin_port: 2019, clients: {} } }));
+  await page.route('**/api/settings/tunnel/status', (r) => r.fulfill({ json: status }));
+  await page.goto('/#/settings/tunnel');
+  await page.click('#tn-stats-btn');
+  const box = page.locator('.modal-card .tn-firewall');
+  await expect(box).toContainText('51820/udp (WireGuard)');
+  await expect(box.locator('.tn-fixes code')).toHaveText('sudo ufw allow 51820/udp');
   expect(errors, errors.join('\n')).toEqual([]);
 });

@@ -177,7 +177,8 @@ func renderNodes(ns []*node, indent string) string {
 
 var argRe = regexp.MustCompile(`\{args(?:\[(\d+)\]|\.(\d+))\}`)
 
-// expandImports replaces "import <snippet> [args]" with the snippet's directives.
+// expandImports replaces "import <snippet> [args]" and "invoke <named route>" with the
+// directives of the snippet or route (named routes are kept under "&name").
 func expandImports(ns []*node, snippets map[string]*node, depth int, notes *[]string) []*node {
 	var out []*node
 	for _, n := range ns {
@@ -187,6 +188,12 @@ func expandImports(ns []*node, snippets map[string]*node, depth int, notes *[]st
 				continue
 			}
 			*notes = append(*notes, fmt.Sprintf("import %s: other files are not read; copy those directives in by hand.", n.tokens[1]))
+		}
+		if len(n.tokens) == 2 && n.tokens[0] == "invoke" && depth < 10 {
+			if s, ok := snippets["&"+n.tokens[1]]; ok {
+				out = append(out, expandImports(s.children, snippets, depth+1, notes)...)
+				continue
+			}
 		}
 		c := *n
 		c.children = expandImports(n.children, snippets, depth, notes)
@@ -336,6 +343,9 @@ func ParseCaddyfile(text string) ([]Candidate, []string, error) {
 		if len(b.tokens) == 1 && strings.HasPrefix(b.tokens[0], "(") && strings.HasSuffix(b.tokens[0], ")") {
 			snippets[strings.Trim(b.tokens[0], "()")] = b
 		}
+		if len(b.tokens) == 1 && strings.HasPrefix(b.tokens[0], "&(") && strings.HasSuffix(b.tokens[0], ")") {
+			snippets["&"+strings.Trim(b.tokens[0], "&()")] = b
+		}
 	}
 	for _, b := range blocks {
 		if len(b.tokens) == 0 {
@@ -344,7 +354,7 @@ func ParseCaddyfile(text string) ([]Candidate, []string, error) {
 			out = append(out, l4...)
 			continue
 		}
-		if strings.HasPrefix(b.tokens[0], "(") {
+		if strings.HasPrefix(b.tokens[0], "(") || strings.HasPrefix(b.tokens[0], "&(") {
 			continue
 		}
 		if !b.block {

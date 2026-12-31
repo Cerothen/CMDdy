@@ -359,6 +359,7 @@ func (m *Manager) runPreflight(ctx context.Context, s models.TunnelSettings, gen
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+	go m.runFirewallCheck(ctx, s, gen, run, nil)
 	last := ""
 	for round := 1; ; round++ {
 		m.mu.Lock()
