@@ -169,6 +169,8 @@ address, like the built-in SSH client; UDP (HTTP/3, UDP layer 4 hosts) is forwar
     FreeBSD: rc.d service via `daemon -u cmddyagent` (allow ports below 1024 with `mac_portacl` or
     `sysctl net.inet.ip.portrange.reservedhigh=0`); macOS: launch daemon as `cmddyagent`; Windows: a service
     running as `NT AUTHORITY\LocalService` with a firewall rule.
+  - On Linux, `--install` warns when the server's firewall blocks the agent's own port. The ports it opens for
+    visitors are not checked.
   - Running `--install` again updates the program in place and keeps the service's port unless `--port` or
     `CMDDY_WG_PORT` is given; it asks before replacing (`-y` confirms without a terminal).
   - `--uninstall` removes the service, the program and the `cmddyagent` user. Without `--install` the agent just
