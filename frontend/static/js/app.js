@@ -873,6 +873,7 @@
   // In-app confirmation and question dialogs (same look as every other dialog).
   // confirmAction resolves true when confirmed; destructive actions get a red button.
   const CONFIRM_VERBS = ['Delete', 'Remove', 'Forget', 'Reset', 'Stop', 'Restore', 'Re-issue', 'Switch', 'Apply', 'Fill', 'Make', 'Put', 'Create', 'Use', 'Download'];
+  // opts.alt adds a second way to go on; choosing it resolves 'alt'.
   function confirmAction(message, opts = {}) {
     const first = String(message).split(/[\s?]/)[0];
     const verb = CONFIRM_VERBS.find((v) => v.toLowerCase() === first.toLowerCase());
@@ -883,11 +884,13 @@
       const finish = (v) => { if (!done) { done = true; resolve(v); } };
       const ov = openOverlay(esc(opts.title || 'Please confirm'), `
         <p class="confirm-text">${esc(message).replace(/\n/g, '<br>')}</p>${opts.target ? `<p class="confirm-target"><strong>${esc(opts.target)}</strong></p>` : ''}
-        <div class="modal-footer"><button type="button" class="btn btn-secondary" data-act="no">Cancel</button>
+        <div class="modal-footer"><button type="button" class="btn btn-secondary" data-act="no">Cancel</button>${opts.alt ? `
+          <button type="button" class="btn btn-secondary" data-act="alt">${esc(opts.alt)}</button>` : ''}
           <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-act="yes">${esc(ok)}</button></div>`,
       { onClose: () => finish(false) });
       ov.$('[data-act="no"]').onclick = () => { finish(false); ov.close(); };
       ov.$('[data-act="yes"]').onclick = () => { finish(true); ov.close(); };
+      if (opts.alt) ov.$('[data-act="alt"]').onclick = () => { finish('alt'); ov.close(); };
       ov.$('[data-act="yes"]').focus();
     });
   }
@@ -7270,6 +7273,14 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     </div>`;
   }
 
+  // Index of the first downloaded deny list that no "Allow LAN" (or "Allow everyone") rule
+  // precedes, or -1. Public lists such as FireHOL level 1 contain the private ranges.
+  function aclLockoutIndex(rules) {
+    const deny = rules.findIndex((r) => r.action === 'deny' && r.type === 'url');
+    const allow = rules.findIndex((r) => r.action === 'allow' && (r.type === 'lan' || r.type === 'any'));
+    return deny >= 0 && (allow < 0 || allow > deny) ? deny : -1;
+  }
+
   function openAccessListModal(list, onSaved) {
     const isNew = !list;
     const a = list ? JSON.parse(JSON.stringify(list)) : { name: '', description: '', rules: [{ action: 'allow', type: 'lan', value: '', comment: '' }], default_action: 'deny', deny_action: '403', use_client_ip: true };
@@ -7330,6 +7341,16 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         name: ov.$('#acl-name').value.trim(), description: ov.$('#acl-desc').value.trim(), rules: readRules(),
         default_action: ov.$('#acl-default').value, deny_action: ov.$('#acl-deny').value, use_client_ip: ov.$('#acl-clientip').checked,
       };
+      const lockout = aclLockoutIndex(payload.rules);
+      if (lockout >= 0) {
+        const pick = await confirmAction(`Rule ${lockout + 1} denies a downloaded list, and no rule above it allows your LAN. Some public lists (FireHOL level 1, for example) contain the private address ranges, so your own network could be locked out.\n\nAdd an "Allow LAN / private ranges" rule above it?`,
+          { title: 'Prevent a LAN lockout?', ok: 'Add rule and save', alt: 'Save without it' });
+        if (!pick) return;
+        if (pick === true) {
+          payload.rules.splice(lockout, 0, { action: 'allow', type: 'lan', value: '', comment: 'Anti-lockout: keeps the lists below from blocking your LAN', refresh_hours: 0 });
+          draw(payload.rules);
+        }
+      }
       try {
         const res = isNew ? await API.post('/api/access-lists', payload) : await API.put(`/api/access-lists/${a.id}`, payload);
         Toast.show(isNew ? 'Access list created' : 'Access list saved; hosts using it are pending apply', 'success');

@@ -6,6 +6,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### Improved
+
+- **IP access lists:** saving a rule that denies a downloaded list without an **Allow LAN** rule above it now offers to add one, so a public list that contains private ranges can't lock out your own network.
+
 ## [2026.12.30.2345] - 2026-12-30
 
 ### Fixed

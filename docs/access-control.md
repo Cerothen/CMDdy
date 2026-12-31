@@ -58,6 +58,11 @@ or returns an empty or broken page, the previous copy stays active and the list 
 When a refreshed list changes, Caddy is reloaded within a minute, like for list files. **Refresh lists** on the
 IP access lists page downloads them straight away.
 
+> **Warning:** Some public lists contain the private address ranges (FireHOL level 1 does), so denying them can
+> lock out your own network. Put an **Allow LAN / private ranges** rule above the list. If there is none, CMDdy
+> offers to add it when you save. VPN ranges such as Tailscale's `100.64.0.0/10` are not part of the LAN rule:
+> allow those with an extra IP rule.
+
 ## Basic auth
 
 **Basic auth groups** hold users and bcrypt password hashes. Users are stored inline, or in a `.basicauth` file

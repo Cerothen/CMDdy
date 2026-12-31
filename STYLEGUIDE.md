@@ -85,7 +85,7 @@ colour in `app.css`.
 | `timeHtml(ts, text)` | Timestamp: local time shown, full local and ISO date-time on hover. |
 | `badgeList(items, {max: 4})` | Up to 4 badges and a `+ N More` badge listing everything. |
 | `menuHtml(id, items, label, text)` | Row overflow menu (`⋯`), or a labelled menu button in a dialog footer when `text` is given. Group with `{ sep: true }`; items with `danger: true` always go last, red, after a divider. The menu floats above scrolling tables. |
-| `confirmAction(message, {target, danger, ok})` | The one confirmation dialog. Every destructive action uses it and names the item with `target`. |
+| `confirmAction(message, {target, danger, ok, alt})` | The one confirmation dialog. Every destructive action uses it and names the item with `target`. `alt` adds a second way to go on (resolves `'alt'`). |
 | `skeletonHtml('table'|'card'|'form', rows)` | Layout-shaped loading placeholder instead of a spinner or "Loading...". |
 | `loadingCoverHtml()` | Last child of a `.loading-box`: CMDdy's animation over the box while it has `is-loading`. For cards that can load slowly; the card and its old content stay in place. |
 | `emptyHtml(text, cta)` | Empty state with a clear next step. |
