@@ -6,6 +6,8 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+## [2026.12.31.0156] - 2026-12-31
+
 ### New
 
 - **Tunnels:** CMDdy checks over SSH whether the server's own firewall (iptables, nftables, ufw or firewalld) blocks a forwarded port or the WireGuard port of the SSH Controlled type, and shows the command that allows it under **Tunnel stats**. A failed WireGuard connection now says whether that firewall is the cause. Needs a Linux server and an SSH user that is root or can use `sudo` without a password.
@@ -17,8 +19,6 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 - **IP access lists** with list files or downloaded lists are now shared by the hosts using them (a Caddy named route) instead of being copied into each one, so big lists take far less memory. Caddy builds without named routes get a snippet.
 - **Access Control:** every tab has a **Help** link.
 - **IP access lists:** saving a rule that denies a downloaded list without an **Allow LAN** rule above it now offers to add one, so a public list that contains private ranges can't lock out your own network.
-
-## [2026.12.30.2345] - 2026-12-30
 
 ### Fixed
 
