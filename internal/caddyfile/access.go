@@ -28,13 +28,16 @@ type Features struct {
 	WAF        bool // github.com/corazawaf/coraza-caddy/v2
 	// ClientRevocation checks client certificates against CMDdy's revocation list (github.com/gr33nbl00d/caddy-revocation-validator).
 	ClientRevocation bool
+	// NamedRoutes is Caddy's own invoke handler (http.handlers.invoke). Builds that lack it are
+	// older than named routes and get snippets instead.
+	NamedRoutes bool
 	// DNS lists the dns.providers.* modules; nil means unknown (assume present).
 	DNS map[string]bool
 }
 
 // AllFeatures is used when the Caddy binary could not be inspected.
 func AllFeatures() Features {
-	return Features{Security: true, RateLimit: true, RemoteHost: true, Fail2Ban: true, CrowdSec: true, CrowdSecL4: true, AppSec: true, GeoIP: true, L4: true, WAF: true, ClientRevocation: true}
+	return Features{Security: true, RateLimit: true, RemoteHost: true, Fail2Ban: true, CrowdSec: true, CrowdSecL4: true, AppSec: true, GeoIP: true, L4: true, WAF: true, ClientRevocation: true, NamedRoutes: true}
 }
 
 func (f Features) hasDNS(provider string) bool {
@@ -142,7 +145,51 @@ func (g *Generator) writeAccessList(buf *strings.Builder, host *models.Host, ind
 		buf.WriteString(indent + "respond \"Forbidden\" 403\n")
 		return
 	}
-	g.writeAccessListRules(buf, al, indent)
+	if !sharedAccessList(al) {
+		g.writeAccessListRules(buf, al, indent)
+		return
+	}
+	verb := "import"
+	if g.feat().NamedRoutes {
+		verb = "invoke"
+	}
+	buf.WriteString(indent + verb + " " + accessListRoute(al.ID) + "\n")
+}
+
+// sharedAccessList reports whether a list is written once and shared by the hosts using it.
+// Lists read from files or downloads can hold tens of thousands of addresses; written into
+// every host, each copy would be loaded by Caddy on its own.
+func sharedAccessList(al *models.AccessList) bool {
+	for _, r := range al.Rules {
+		if r.Type == "url" || r.Type == "file" {
+			return true
+		}
+	}
+	return false
+}
+
+// accessListRoute names the named route (or snippet) holding a shared access list.
+func accessListRoute(id int64) string { return fmt.Sprintf("cmddy_acl_%d", id) }
+
+// accessListDef defines a shared access list: a named route, which Caddy loads once for all
+// hosts invoking it, or a snippet for Caddy builds without named routes.
+func (g *Generator) accessListDef(id int64) string {
+	al, err := g.db.GetAccessList(id)
+	if err != nil {
+		return ""
+	}
+	var b strings.Builder
+	if g.feat().NamedRoutes {
+		// The route block keeps the rules in the written order.
+		b.WriteString("&(" + accessListRoute(id) + ") {\n\troute {\n")
+		g.writeAccessListRules(&b, al, "\t\t")
+		b.WriteString("\t}\n}\n")
+	} else {
+		b.WriteString("(" + accessListRoute(id) + ") {\n")
+		g.writeAccessListRules(&b, al, "\t")
+		b.WriteString("}\n")
+	}
+	return useErrorPages(b.String(), g.activeErrorPages())
 }
 
 func (g *Generator) writeAccessListRules(buf *strings.Builder, al *models.AccessList, indent string) {

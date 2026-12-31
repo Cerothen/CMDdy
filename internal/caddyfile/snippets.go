@@ -196,6 +196,9 @@ func (g *Generator) hostSnippetDefs(host *models.Host, block string) string {
 
 var sharedImportRe = regexp.MustCompile(`(?m)^\s*import (cmddy_(?:page_503|maint_page|maint_page_bypass|down_page|geoip|error_pages|error_pages_cs|waf|fail2ban|fail2ban_wl|fail2ban_ranges|crowdsec|crowdsec_wl|appsec|appsec_wl))(?:\s|$)`)
 
+// accessListUseRe finds the shared IP access lists a body uses (see accessListDef).
+var accessListUseRe = regexp.MustCompile(`(?m)^\s*(?:invoke|import) cmddy_acl_(\d+)$`)
+
 func importRe(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?m)^\s*import ` + regexp.QuoteMeta(name) + `(?:\s|$)`)
 }
@@ -250,18 +253,27 @@ func (g *Generator) sharedSnippetDefs(body string) string {
 		}
 		b.WriteString(threatDefs[n] + "\n")
 	}
+	lists := map[int64]bool{}
+	for _, m := range accessListUseRe.FindAllStringSubmatch(body, -1) {
+		id, err := strconv.ParseInt(m[1], 10, 64)
+		if err == nil && !lists[id] {
+			lists[id] = true
+			b.WriteString(g.accessListDef(id) + "\n")
+		}
+	}
 	return b.String()
 }
 
 var (
-	expandDefRe    = regexp.MustCompile(`(?ms)^(?:# Basic auth group: [^\n]*\n)?\(((?:cmddy|basicauth)_[A-Za-z0-9_]+)\) \{\n(.*?)^\}\n\n?`)
-	expandImportRe = regexp.MustCompile(`(?m)^([ \t]*)import ((?:cmddy|basicauth)_[A-Za-z0-9_]+)((?:[ \t]+[^\n]*)?)$`)
+	expandDefRe    = regexp.MustCompile(`(?ms)^(?:# Basic auth group: [^\n]*\n)?&?\(((?:cmddy|basicauth)_[A-Za-z0-9_]+)\) \{\n(.*?)^\}\n\n?`)
+	expandImportRe = regexp.MustCompile(`(?m)^([ \t]*)(?:import|invoke) ((?:cmddy|basicauth)_[A-Za-z0-9_]+)((?:[ \t]+[^\n]*)?)$`)
 	expandArgRe    = regexp.MustCompile(`\{args\[(\d+)(:?)\]\}`)
 )
 
-// ExpandSnippets writes the snippets CMDdy generates (shared checks, a host's access
-// rules, basic auth groups) out in place, the way Caddy's import splices them in, and
-// drops their definitions: the same configuration, readable without jumping around.
+// ExpandSnippets writes the snippets and named routes CMDdy generates (shared checks, a
+// host's access rules, IP access lists, basic auth groups) out in place, the way Caddy's
+// import splices them in, and drops their definitions: the same rules, readable without
+// jumping around.
 // Snippets from custom code are left as they are.
 func ExpandSnippets(src string) string {
 	defs := map[string]string{}
