@@ -1,0 +1,50 @@
+name: Docker latest
+
+# Moves ghcr.io/cerothen/cmddy:latest to a release that was promoted by hand (Set as a
+# pre-release turned off on GitHub). The image itself was built with the pre-release, so
+# nothing is rebuilt. Full releases published by release-main.yml set :latest themselves.
+# The release event uses the workflow file of the release's tag; for older tags run it by
+# hand: Actions > Docker latest > Run workflow.
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to point :latest at; empty = the latest release"
+        required: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-latest
+
+jobs:
+  move:
+    name: Move the latest tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point latest at the release's image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          newest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          TAG="${TAG:-$newest}"
+          if [ "$TAG" != "$newest" ]; then
+            echo "::notice::$TAG is not the latest release ($newest is); :latest stays where it is"
+            exit 0
+          fi
+          img="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx imagetools create -t "$img:latest" "$img:${TAG#v}"
+          want="$(docker buildx imagetools inspect "$img:${TAG#v}" --format '{{.Manifest.Digest}}')"
+          got="$(docker buildx imagetools inspect "$img:latest" --format '{{.Manifest.Digest}}')"
+          echo "$img:latest is $TAG ($got)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$got" != "$want" ]; then echo "::error::latest is $got, want $want"; exit 1; fi
