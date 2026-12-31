@@ -123,6 +123,11 @@ The rest of this section describes the SSH types; see [WireGuard types](#wiregua
   switches the tunnel to key login and deletes the stored password.
 - **Server check:** on connect, CMDdy checks over SSH that each forwarded port listens on the public address and
   explains how to fix it if not.
+- **Firewall check:** over the same SSH login, CMDdy reads the server's iptables and nftables rules (including those
+  of ufw and firewalld) and warns in **Tunnel stats** when one blocks a forwarded port or the **WireGuard UDP Port** of
+  the SSH Controlled type, with the command that allows it. CMDdy changes nothing on the server. Reading the rules
+  needs an SSH user that is root or can use `sudo` without a password. It works on Linux servers only, leaves out
+  rules it can't judge (rate limits, address lists), and can't see a cloud firewall at the hosting provider.
 - **Health check through the tunnel:** a round-trip echo and a check that Caddy answers. With the built-in
   client the echo goes through a Unix socket on the server (`/tmp/cmddy-check-<user>-<port>.sock`, readable only
   by the SSH user), so it takes no TCP port there; where the server can't forward Unix sockets (Windows OpenSSH,

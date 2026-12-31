@@ -296,3 +296,21 @@ test('Tunnels: Reconnect asks for one agent and its status updates by itself', a
   await expect(dlg.locator('#ag-status')).toContainText('in use');
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test("Tunnels: the status shows ports the server's firewall blocks and the command to allow them", async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await mock(page, {});
+  const status = {
+    state: 'error', last_error: 'no WireGuard handshake with 192.0.2.1:51820', hint: "The server's firewall blocks UDP port 51820. Run on the server: `sudo ufw allow 51820/udp`",
+    firewall: { state: 'blocked', items: [{ port: 51820, proto: 'udp', wireguard: true, rule: 'iptables: -P INPUT DROP' }], fixes: ['`sudo ufw allow 51820/udp`'], note: '' },
+  };
+  await page.route('**/api/settings/tunnel', (r) => r.fulfill({ json: { settings: { ...settings, enabled: true, client: 'wg_ssh' }, status, key_dir: '/data/tunnel', admin_port: 2019, clients: {} } }));
+  await page.route('**/api/settings/tunnel/status', (r) => r.fulfill({ json: status }));
+  await page.goto('/#/settings/tunnel');
+  await page.click('#tn-stats-btn');
+  const box = page.locator('.modal-card .tn-firewall');
+  await expect(box).toContainText('51820/udp (WireGuard)');
+  await expect(box.locator('.tn-fixes code')).toHaveText('sudo ufw allow 51820/udp');
+  expect(errors, errors.join('\n')).toEqual([]);
+});

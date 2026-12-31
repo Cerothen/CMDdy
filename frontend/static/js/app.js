@@ -3902,7 +3902,7 @@
       ${tile('Connections', formatNum(t.open_connections || 0), `open now · ${formatNum(t.connections_total || 0)} since connect`)}
       ${tile('Traffic', esc(formatBytes((t.bytes_in || 0) + (t.bytes_out || 0))), `in ${esc(formatBytes(t.bytes_in || 0))} / out ${esc(formatBytes(t.bytes_out || 0))} · now ${esc(formatBytes(Math.round((t.rate_in_bps || 0) + (t.rate_out_bps || 0))))}/s`)}
       ${tile('Visitor addresses', t.passing_client_ips ? '<span class="badge badge-accent">Passed to Caddy</span>' : '<span class="badge badge-muted">Not passed</span>', t.passing_client_ips ? 'Caddy sees each visitor\'s real IP' : (t.client === 'system' ? 'the system ssh client can\'t pass them' : 'turned off in tunnel settings'))}
-    </div>${t.last_error ? `<p class="form-error" style="margin-top:8px">${esc(t.last_error)}</p>` : ''}${t.hint ? `<p class="muted small">${esc(t.hint)}</p>` : ''}`;
+    </div>${t.last_error ? `<p class="form-error" style="margin-top:8px">${esc(t.last_error)}</p>` : ''}${t.hint ? `<p class="muted small">${tunnelText(t.hint)}</p>` : ''}`;
   }
 
   // The SSH tunnel log widget: shown while a tunnel is set up, refreshed with the dashboard.
@@ -8606,13 +8606,32 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     if (all && hasTime) bindTimeChart(box, 'tch-up', b, res, [{ value: (x) => x.uptime, label: 'Connected', color: CH.good, fmt: pct }, { value: (x) => x.down_sec, label: 'Down', color: CH.crit, fmt: (v) => durText(v) }], pct);
   }
 
+  // Escaped text with `commands` as code.
+  const tunnelText = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
+  const tunnelFixesHtml = (fixes) => ((fixes || []).length ? `<p class="small"><strong>Recommended fixes</strong></p><ol class="small tn-fixes">${fixes.map((f) => `<li>${tunnelText(f)}</li>`).join('')}</ol>` : '');
+
+  // The check of the server's own firewall rules for the tunnel's ports.
+  function tunnelFirewallHtml(fw) {
+    if (!fw) return '';
+    switch (fw.state) {
+      case 'blocked':
+        return `<div class="pending-banner tn-preflight tn-firewall"><div><strong>The server's firewall blocks ports this tunnel needs.</strong></div>
+          <ul class="small tn-pf-items">${(fw.items || []).map((it) => `<li><span class="badge badge-warning">blocked</span>
+            <span class="mono">${esc(it.port)}/${esc(it.proto)}</span>${it.wireguard ? ' (WireGuard)' : ''}<div class="small muted mono">${esc(it.rule)}</div></li>`).join('')}</ul>${tunnelFixesHtml(fw.fixes)}
+          <p class="small muted">Run these on the server. A cloud firewall or security group at the hosting provider can block ports too; CMDdy can't see it.</p></div>`;
+      case 'unavailable':
+        return `<div class="tn-preflight tn-firewall muted small"><p>${esc(fw.note || '')}</p>${tunnelFixesHtml(fw.fixes)}</div>`;
+      default:
+        return '<p class="muted small tn-firewall">Server firewall: found no rule that blocks the tunnel\'s ports. A cloud firewall at the hosting provider can\'t be checked from here.</p>';
+    }
+  }
+
   // The server-side check of which addresses the forwarded ports listen on.
   function tunnelPreflightHtml(pf) {
     if (!pf) return '';
-    const code = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
     const items = (pf.items || []).map((it) => `<li>${it.ok ? '<span class="badge badge-accent">ok</span>' : '<span class="badge badge-warning">problem</span>'}
       Port <span class="mono">${esc(it.port)}</span>${it.check ? ' (tunnel check, loopback only)' : ''}: asked for <span class="mono">${esc(it.bind)}</span>, listening on <span class="mono">${esc((it.found || []).join(', ') || 'nothing')}</span>${it.problem ? `<div class="small tn-pf-problem">${esc(it.problem)}</div>` : ''}</li>`).join('');
-    const fixes = (pf.fixes || []).length ? `<p class="small"><strong>Recommended fixes</strong></p><ol class="small tn-fixes">${pf.fixes.map((f) => `<li>${code(f)}</li>`).join('')}</ol>` : '';
+    const fixes = tunnelFixesHtml(pf.fixes);
     const via = pf.tool ? ` <span class="muted">(via ${esc(pf.tool)})</span>` : '';
     switch (pf.state) {
       case 'running':
@@ -8639,9 +8658,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
     return `
       <div class="tn-status-head"><span class="badge ${cls}">${esc(label)}</span>
         ${st.client ? `<span class="muted small">Client: ${esc(st.client)} <span class="mono">${esc(st.client_path || '')}</span>${st.pid ? ` · PID ${st.pid}` : ''}</span>` : ''}</div>
-      ${st.hint ? `<div class="pending-banner">${esc(st.hint)}</div>` : ''}
+      ${st.hint ? `<div class="pending-banner"><div>${tunnelText(st.hint)}</div></div>` : ''}
       ${st.last_error && st.state !== 'connected' ? `<p class="form-error">${esc(st.last_error)}</p>` : ''}
       ${st.state === 'connected' ? tunnelPreflightHtml(st.preflight) : ''}
+      ${['off', 'waiting_for_caddy'].includes(st.state) ? '' : tunnelFirewallHtml(st.firewall)}
       <div class="stats-grid tn-stats">
         <div class="stat-card"><div class="stat-label">Connected for</div><div class="stat-value">${esc(up || '–')}</div><div class="stat-sub">${st.connect_ms ? `Connected in ${fmtMs(st.connect_ms)}` : 'Not connected'}</div></div>
         <div class="stat-card"><div class="stat-label">Reconnects</div><div class="stat-value">${formatNum(st.restarts || 0)}</div><div class="stat-sub">${fails.length ? `Last drop ${esc(relTime(fails[0].time))}` : 'No drops recorded'}</div></div>

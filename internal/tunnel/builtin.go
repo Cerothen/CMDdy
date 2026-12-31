@@ -119,7 +119,7 @@ func (m *Manager) runBuiltin(s models.TunnelSettings, stop <-chan struct{}) (tim
 	m.st.ActiveConns = 0
 	m.st.PassingIPs = s.PassClientIP
 	m.st.EchoPort, m.st.EchoSocket, m.st.ProbeVia = 0, "", ""
-	m.st.Preflight = nil
+	m.st.Preflight, m.st.Firewall = nil, nil
 	ciphers, pref, why := cipherOrder(s.Cipher)
 	m.st.Cipher, m.st.CipherWhy = pref, why
 	ka := time.Duration(s.KeepAliveSec) * time.Second

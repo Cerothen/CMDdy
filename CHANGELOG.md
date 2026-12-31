@@ -6,6 +6,10 @@ date-based versions (vYYYY.MM.DD.HHmm, UTC; releases up to 0.1.0-beta.5 used [Se
 
 ## [Unreleased]
 
+### New
+
+- **Tunnels:** CMDdy checks over SSH whether the server's own firewall (iptables, nftables, ufw or firewalld) blocks a forwarded port or the WireGuard port of the SSH Controlled type, and shows the command that allows it under **Tunnel stats**. A failed WireGuard connection now says whether that firewall is the cause. Needs a Linux server and an SSH user that is root or can use `sudo` without a password.
+
 ### Improved
 
 - **IP access lists:** saving a rule that denies a downloaded list without an **Allow LAN** rule above it now offers to add one, so a public list that contains private ranges can't lock out your own network.

@@ -147,7 +147,7 @@ func (m *Manager) beginRun(cancel context.CancelFunc, start time.Time, client st
 	m.st.ActiveConns = 0
 	m.st.PassingIPs = passIP
 	m.st.EchoPort, m.st.EchoSocket, m.st.ProbeVia = 0, "", ""
-	m.st.Preflight = nil
+	m.st.Preflight, m.st.Firewall = nil, nil
 	m.st.Cipher, m.st.CipherWhy, m.st.Socket = "", "", ""
 	m.st.Agents = []AgentStatus{}
 	return m.gen
@@ -525,6 +525,9 @@ func (m *Manager) runWGSSH(s models.TunnelSettings, stop <-chan struct{}) (time.
 		return fail(r, errText, hint)
 	}
 	defer client.Close()
+	remote := func(ctx context.Context, cmd string) (string, error) { return sessionOutput(ctx, client, cmd) }
+	firewall := make(chan *FirewallCheck, 1)
+	go m.runFirewallCheck(ctx, s, gen, remote, firewall)
 	osArch, err := remoteOSArch(ctx, client)
 	if err != nil {
 		return fail("unsupported remote host", err.Error(), "")
@@ -623,8 +626,12 @@ func (m *Manager) runWGSSH(s models.TunnelSettings, stop <-chan struct{}) (time.
 	deadline := time.Now().Add(20 * time.Second)
 	for tun.LastHandshake(agentPub).IsZero() {
 		if time.Now().After(deadline) {
-			return fail("no WireGuard handshake", fmt.Sprintf("no WireGuard handshake with %s", endpoint),
-				fmt.Sprintf("Allow UDP port %d in the remote host's firewall (and any cloud security group).", ready.WGPort))
+			var fc *FirewallCheck
+			select {
+			case fc = <-firewall:
+			default:
+			}
+			return fail("no WireGuard handshake", "no WireGuard handshake with "+endpoint, handshakeHint(ready.WGPort, fc))
 		}
 		select {
 		case <-stop:
@@ -646,7 +653,6 @@ func (m *Manager) runWGSSH(s models.TunnelSettings, stop <-chan struct{}) (time.
 		a.Handshake = tun.LastHandshake(agentPub)
 	})
 	m.markUp(s, fwd)
-	remote := func(ctx context.Context, cmd string) (string, error) { return sessionOutput(ctx, client, cmd) }
 	m.setRemote(remote)
 	defer m.setRemote(nil)
 
