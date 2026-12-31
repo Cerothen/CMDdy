@@ -6825,13 +6825,13 @@ A snapshot of the current settings is kept in Settings → History & backup afte
   }
 
   // ========== Access Control (forward auth + basic auth groups) ==========
-  const ACC_TABS = [['forward', 'Forward Auth'], ['basic', 'Basic Auth'], ['ip', 'IP Access Lists'], ['security', 'caddy-security'], ['ratelimit', 'Rate Limits']];
+  const ACC_TABS = [['forward', 'Forward Auth', 'forward-auth-sign-in-providers'], ['basic', 'Basic Auth', 'basic-auth'], ['ip', 'IP Access Lists', 'ip-access-lists'], ['security', 'caddy-security', 'caddy-security'], ['ratelimit', 'Rate Limits', 'rate-limits']];
   async function renderAccessControl() {
     const main = document.getElementById('main-content');
     const editable = canEditGlobal();
     const tabBadge = (k) => ((k === 'security' && !state.caps.security) || (k === 'ratelimit' && !state.caps.ratelimit) ? '<span class="tab-dot dot-warn" title="Needs a plugin" aria-label="Needs a plugin"></span>' : '');
     main.innerHTML = `
-      <div class="tabs settings-tabs" id="acc-tabs">${ACC_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}${tabBadge(k)}</button>`).join('')}</div>
+      <div class="tabs settings-tabs" id="acc-tabs">${ACC_TABS.map(([k, l]) => `<button type="button" class="tab-btn" data-tab="${k}">${l}${tabBadge(k)}</button>`).join('')}<a id="acc-help" class="cat-help" href="#/help/docs/access-control.md" title="Open the built-in help for this page">&#10067; Help</a></div>
       <div class="tab-pane" data-pane="forward"><div class="card">
         <div class="card-header">
           <div>
@@ -6880,6 +6880,10 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       main.querySelectorAll('#acc-tabs .tab-btn').forEach((bt) => bt.classList.toggle('active', bt.dataset.tab === tab));
       main.querySelectorAll(':scope > .tab-pane').forEach((pn) => pn.classList.toggle('active', pn.dataset.pane === tab));
       localStorage.setItem('cmddy_access_tab', tab);
+      const [, label, anchor] = ACC_TABS.find(([k]) => k === tab);
+      const help = document.getElementById('acc-help');
+      help.href = `#/help/docs/access-control.md#${anchor}`;
+      help.title = `Help: ${label}`;
       if (window.location.hash !== `#/access/${tab}`) window.history.replaceState(null, '', `#/access/${tab}`);
       if (loaded.has(tab)) return;
       loaded.add(tab);
@@ -7203,6 +7207,20 @@ A snapshot of the current settings is kept in Settings → History & backup afte
 
   // ========== Round 9: IP access lists, caddy-security, rate limits, request history ==========
   const ACL_TYPES = [['ip', 'IP addresses / CIDR'], ['file', 'List file(s)'], ['url', 'Downloaded list (URL)'], ['lan', 'LAN / private ranges'], ['host', 'Hostname (DNS)'], ['any', 'Everyone']];
+  // Quick picks for "Downloaded list (URL)" rules: name, what it holds, URL, refresh hours.
+  // Only the links are part of CMDdy; every installation downloads the lists itself.
+  const ACL_BLOCKLISTS = [
+    ['FireHOL level 1', 'worst networks, few false positives', 'https://iplists.firehol.org/files/firehol_level1.netset', 24],
+    ['FireHOL level 2', 'attacks of the last 48 hours', 'https://iplists.firehol.org/files/firehol_level2.netset', 12],
+    ['Spamhaus DROP', 'hijacked and criminal networks', 'https://www.spamhaus.org/drop/drop.txt', 24],
+    ['blocklist.de', 'reported attackers', 'https://lists.blocklist.de/lists/all.txt', 12],
+    ['NetAPI', 'honeypot attackers of the last 48 hours', 'https://netapi.com/api2/netapi-compromised-ips.txt', 6],
+    ['CINS Army', 'addresses with a bad reputation', 'https://cinsscore.com/list/ci-badguys.txt', 12],
+    ['Emerging Threats', 'compromised hosts', 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt', 24],
+    ['GreenSnow', 'scans and password guessing', 'https://blocklist.greensnow.co/greensnow.txt', 12],
+    ['IPsum level 3', 'on three or more blocklists', 'https://raw.githubusercontent.com/stamparm/ipsum/master/levels/3.txt', 24],
+    ['Tor exit nodes', 'blocks all Tor visitors', 'https://check.torproject.org/torbulkexitlist', 6],
+  ];
   function aclRuleSummary(r) {
     const t = (ACL_TYPES.find(([k]) => k === r.type) || [r.type, r.type])[1];
     const v = r.type === 'lan' || r.type === 'any' ? '' : `: ${String(r.value || '').split('\n').slice(0, 3).join(', ')}${String(r.value || '').split('\n').length > 3 ? ' …' : ''}`;
@@ -7267,6 +7285,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
       <select class="acl-action">${opt('allow', 'Allow', r.action)}${opt('deny', 'Deny', r.action)}</select>
       <select class="acl-type">${ACL_TYPES.map(([k, l]) => `<option value="${k}" ${r.type === k ? 'selected' : ''} ${k === 'host' && needsHost && r.type !== 'host' ? 'disabled' : ''}>${esc(l)}${k === 'host' && needsHost ? ' (needs caddy-remote-host)' : ''}</option>`).join('')}</select>
       <textarea class="acl-value code-input" rows="2" placeholder="">${esc(r.value || '')}</textarea>
+      <select class="acl-blocklist" data-nodirty aria-label="Add a suggested blocklist"><option value="">+ Add a suggested blocklist...</option>${ACL_BLOCKLISTS.map(([name, about], n) => `<option value="${n}">${esc(`${name}: ${about}`)}</option>`).join('')}</select>
       <label class="acl-refresh-hours small" title="How often the list is downloaded again">Refresh Every <input type="number" class="acl-every input-xs" min="1" max="720" value="${esc(r.refresh_hours || 24)}"> h</label>
       <input type="text" class="acl-comment" placeholder="Note (optional)" value="${esc(r.comment || '')}">
       <span class="acl-btns"><button type="button" class="btn btn-ghost btn-sm acl-up" title="Move up">&uarr;</button><button type="button" class="btn btn-ghost btn-sm acl-down" title="Move down">&darr;</button><button type="button" class="btn btn-ghost btn-sm acl-rm" title="Remove">&times;</button></span>
@@ -7301,7 +7320,7 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         <p class="muted small indent">Use this when Caddy sits behind Cloudflare or another proxy and <em>trusted_proxies</em> is set. Hostname rules then use the forwarded address too.</p>
         <p class="muted small">List files hold one IP or CIDR per line (# comments allowed); relative paths are in the data directory. Hostname rules look the client address up in DNS and need a plugin ${needsBadge('remote_host', state.caps.remote_host)}.
           Changing a list file is picked up automatically: CMDdy re-applies the configuration within a minute.</p>
-        <p class="muted small">Downloaded lists (for example from <a href="https://iplists.firehol.org/" target="_blank" rel="noopener">FireHOL IP lists</a>) are saved in <span class="mono">data/blocklists</span> and downloaded again at the chosen interval. A failed or empty download keeps the previous copy in use.</p>
+        <p class="muted small">Downloaded lists are saved in <span class="mono">data/blocklists</span> and downloaded again at the chosen interval. A failed or empty download keeps the previous copy in use.</p>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="acl-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary">${isNew ? 'Create list' : 'Save list'}</button>
@@ -7322,10 +7341,25 @@ A snapshot of the current settings is kept in Settings → History & backup afte
         const sync = () => {
           const t = typeSel.value;
           val.classList.toggle('hidden', t === 'lan' || t === 'any');
-          val.placeholder = t === 'file' ? 'blocklist.txt (one file path per line)' : t === 'url' ? 'https://iplists.firehol.org/files/firehol_level1.netset (one URL per line)' : t === 'host' ? 'home.example.org (one hostname per line)' : '203.0.113.0/24\n198.51.100.7';
+          val.placeholder = t === 'file' ? 'blocklist.txt (one file path per line)' : t === 'url' ? 'https://example.com/blocklist.txt (one URL per line)' : t === 'host' ? 'home.example.org (one hostname per line)' : '203.0.113.0/24\n198.51.100.7';
           row.querySelector('.acl-refresh-hours').classList.toggle('hidden', t !== 'url');
+          row.querySelector('.acl-blocklist').classList.toggle('hidden', t !== 'url');
         };
         typeSel.onchange = sync;
+        const quick = row.querySelector('.acl-blocklist');
+        quick.onchange = () => {
+          const [name, , url, hours] = ACL_BLOCKLISTS[quick.value];
+          quick.value = '';
+          const urls = val.value.split(/[\s,]+/).filter(Boolean);
+          const action = row.querySelector('.acl-action');
+          if (urls.length && action.value === 'allow') { Toast.show('This rule allows its lists. Add the blocklist to a Deny rule.', 'warning'); return; }
+          if (urls.includes(url)) { Toast.show(`${name} is already in this rule`, 'info'); return; }
+          const every = row.querySelector('.acl-every');
+          every.value = urls.length ? Math.min(Number(every.value) || 24, hours) : hours;
+          action.value = 'deny';
+          val.value = [...urls, url].join('\n');
+          val.dispatchEvent(new Event('input', { bubbles: true }));
+        };
         sync();
         row.querySelector('.acl-up').onclick = () => { const r = readRules(); if (i > 0) { [r[i - 1], r[i]] = [r[i], r[i - 1]]; draw(r); } };
         row.querySelector('.acl-down').onclick = () => { const r = readRules(); if (i < r.length - 1) { [r[i + 1], r[i]] = [r[i], r[i + 1]]; draw(r); } };

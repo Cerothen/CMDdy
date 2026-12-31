@@ -272,6 +272,32 @@ test('IP access lists accept list URLs with a refresh interval and show their do
   await api(page, 'DELETE', `/api/access-lists/${mine.id}`);
 });
 
+test('a downloaded list rule offers suggested blocklists', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/access/ip');
+  await page.click('#btn-add-acl');
+  const row = page.locator('#acl-rules .acl-rule').first();
+  const quick = row.locator('.acl-blocklist');
+  await expect(quick).toBeHidden();
+  await row.locator('.acl-type').selectOption('url');
+  await expect(quick.locator('option')).toHaveCount(11);
+  await expect(quick.locator('option').nth(5)).toContainText('NetAPI');
+  await quick.selectOption({ index: 5 });
+  await expect(row.locator('.acl-action')).toHaveValue('deny');
+  await expect(row.locator('.acl-value')).toHaveValue('https://netapi.com/api2/netapi-compromised-ips.txt');
+  await expect(row.locator('.acl-every')).toHaveValue('6');
+  // A second list goes on its own line and keeps the shorter interval; no list is added twice.
+  await quick.selectOption({ index: 3 });
+  await quick.selectOption({ index: 3 });
+  await expect(row.locator('.acl-value')).toHaveValue('https://netapi.com/api2/netapi-compromised-ips.txt\nhttps://www.spamhaus.org/drop/drop.txt');
+  await expect(row.locator('.acl-every')).toHaveValue('6');
+  // An allow rule with lists is left alone.
+  await row.locator('.acl-action').selectOption('allow');
+  await quick.selectOption({ index: 1 });
+  await expect(page.locator('.toast', { hasText: 'Add the blocklist to a Deny rule' })).toBeVisible();
+  await expect(row.locator('.acl-value')).not.toHaveValue(/firehol/);
+});
+
 test('Settings > Updates lists recent releases with install buttons and warns before a downgrade', async ({ page }) => {
   const errors = watchErrors(page);
   const releases = Array.from({ length: 8 }, (_, i) => {

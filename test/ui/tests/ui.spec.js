@@ -495,6 +495,21 @@ test('sidebar shows the tunnel status only while the tunnel is on', async ({ pag
   await expect(page.locator('#st-sub')).toContainText('2 reconnects');
 });
 
+test('every Access Control tab links to an existing help article heading', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  for (const k of ['forward', 'basic', 'ip', 'security', 'ratelimit']) {
+    await page.goto(`/?p=${k}#/access/${k}`);
+    const help = page.locator('#acc-help');
+    await expect(help).toHaveAttribute('href', /^#\/help\/docs\/access-control\.md#[\w-]+$/);
+    const anchor = (await help.getAttribute('href')).split('#')[2];
+    await help.click();
+    await expect(page.locator('#help-doc h1')).toBeVisible();
+    await expect(page.locator(`#help-doc [id="${anchor}"]`), k).toHaveCount(1);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('every global settings tab links to an existing help article heading', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
